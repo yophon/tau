@@ -77,4 +77,42 @@ const expectations = [
 ];
 for (const [ok, message] of expectations) if (!ok) fail(message);
 
-console.log("QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals).");
+// P64: tool_search's tokenizer and BM25 ranking (Unicode property escapes, normalize, no Intl) in a fresh context.
+const searchBundle = await build({
+	entryPoints: [join(root, "test-fixtures/quickjs/vm-entry-tool-search.ts")],
+	bundle: true,
+	platform: "neutral",
+	format: "iife",
+	write: false,
+	logLevel: "silent",
+});
+const searchContext = QuickJS.newContext();
+const searchEval = searchContext.evalCode(searchBundle.outputFiles[0].text, "vm-entry-tool-search.js");
+if (searchEval.error) {
+	const error = searchContext.dump(searchEval.error);
+	searchEval.error.dispose();
+	fail(`tool-search eval error: ${JSON.stringify(error)}`);
+}
+searchEval.value.dispose();
+const searchHandle = searchContext.getProp(searchContext.global, "__RESULT");
+const search = JSON.parse(searchContext.dump(searchHandle));
+searchHandle.dispose();
+searchContext.dispose();
+for (const message of checkToolSearch(search)) fail(message);
+
+console.log(
+	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries.",
+);
+
+/** P64: the expectations for vm-entry-tool-search (smoke-quickjs-legacy has the same). */
+function checkToolSearch(result) {
+	const expectations = [
+		[JSON.stringify(result.terms) === '["用","git","hub","搜索","issue"]', `terms: ${JSON.stringify(result.terms)}`],
+		[result.nfc === "café", `nfc: ${result.nfc}`],
+		[result.chinese === "mcp__chat__search_history", `chinese: ${result.chinese}`],
+		[result.files === "mcp__drive__list_files", `files: ${result.files}`],
+		[result.mixed === "mcp__github__list_issues", `mixed: ${result.mixed}`],
+		[result.none === 0, `none: ${result.none}`],
+	];
+	return expectations.filter(([ok]) => !ok).map(([, message]) => `tool-search ${message}`);
+}

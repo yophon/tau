@@ -115,3 +115,52 @@ test("tool_search rejects an empty query and a bad limit", async () => {
 	await assert.rejects(search.execute({ query: "  " }), /query must not be empty/);
 	await assert.rejects(search.execute({ query: "x", limit: 0 }), /limit must be a positive integer/);
 });
+
+// P64: before, everything outside a-z0-9 was a separator, so Chinese queries matched nothing.
+test("tokenize keeps non-ASCII words and splits unspaced scripts into two-character terms", () => {
+	assert.deepEqual(tokenize("搜索聊天记录"), ["搜索", "索聊", "聊天", "天记", "记录"]);
+	assert.deepEqual(tokenize("图"), ["图"]);
+	assert.deepEqual(tokenize("用GitHub搜索issues，再看图"), ["用", "git", "hub", "搜索", "issue", "再看", "看图"]);
+	assert.deepEqual(tokenize("サーバーを再起動"), ["サー", "ーバ", "バー", "ーを", "を再", "再起", "起動"]);
+	assert.deepEqual(tokenize("поиск файлов, café"), ["поиск", "файлов", "café"]);
+	assert.deepEqual(tokenize("cafe\u0301"), tokenize("café"), "canonically equivalent text gives the same terms");
+	assert.deepEqual(tokenize("the 第3步 is ok"), ["第", "3", "步", "ok"]);
+});
+
+const chineseTools = [
+	tool("mcp__chat__search_history", "搜索聊天记录，按关键词查找以前的消息。"),
+	tool("mcp__drive__list_files", "列出目录里的文件和文件夹。", { path: { type: "string", description: "目录路径" } }),
+	tool("mcp__chat__send_message", "发送一条消息给联系人。"),
+	tool("mcp__github__list_issues", "List issues in a repository."),
+];
+const chineseDocuments = chineseTools.map((entry) => createToolSearchDocument(entry));
+
+test("Bm25Ranker ranks Chinese and mixed Chinese-English queries", () => {
+	const ranker = new Bm25Ranker();
+	assert.equal(ranker.rank("搜索记录", chineseDocuments, 8)[0]?.name, "mcp__chat__search_history");
+	assert.equal(ranker.rank("文件夹", chineseDocuments, 8)[0]?.name, "mcp__drive__list_files");
+	assert.equal(ranker.rank("目录路径", chineseDocuments, 8)[0]?.name, "mcp__drive__list_files");
+	assert.equal(ranker.rank("发消息", chineseDocuments, 8)[0]?.name, "mcp__chat__send_message");
+	assert.equal(ranker.rank("github 上的 issues", chineseDocuments, 8)[0]?.name, "mcp__github__list_issues");
+	assert.deepEqual(ranker.rank("天气预报", chineseDocuments, 8), []);
+});
+
+test("tool_search loads a deferred tool for a Chinese query", async () => {
+	const registry = await ExtensionRegistry.load([
+		createToolSearchExtension(),
+		(api) => {
+			for (const entry of chineseTools) api.registerTool({ ...entry, exposure: "deferred" });
+		},
+	]);
+	// The agent is the host that activates the matches.
+	const agent = new Agent({
+		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+		platform: fakePlatform([]),
+		extensions: registry,
+	});
+	const search = registry.tools.get("tool_search");
+	assert.ok(search);
+	const result = await search.execute({ query: "查找聊天记录", limit: 1 });
+	assert.deepEqual(result.details, { loaded: ["mcp__chat__search_history"] });
+	assert.ok(agent.getActiveTools().includes("mcp__chat__search_history"));
+});

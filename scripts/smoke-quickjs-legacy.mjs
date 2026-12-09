@@ -141,6 +141,25 @@ if (typeof patched.raw !== "string" || patched.raw.startsWith("ERROR") || patche
 const failures = checkExpectations(JSON.parse(patched.raw));
 if (failures.length > 0) fail(failures.join("; "));
 
+// ---- 4) P64：tool_search 的分词与排序，不加 polyfill 直接在老引擎跑（Unicode 属性转义、normalize，没有 Intl）----
+const search = runInLegacyEngine(QuickJS, await bundle("test-fixtures/quickjs/vm-entry-tool-search.ts"));
+if (search.evalError) fail(`tool-search eval error: ${search.evalError}`);
+const searchFailures = checkToolSearch(JSON.parse(search.raw));
+if (searchFailures.length > 0) fail(searchFailures.join("; "));
+
 console.log(
-	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green.",
+	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries without polyfills.",
 );
+
+/** P64: the same expectations as smoke-quickjs.mjs's checkToolSearch. */
+function checkToolSearch(result) {
+	const expectations = [
+		[JSON.stringify(result.terms) === '["用","git","hub","搜索","issue"]', `terms: ${JSON.stringify(result.terms)}`],
+		[result.nfc === "café", `nfc: ${result.nfc}`],
+		[result.chinese === "mcp__chat__search_history", `chinese: ${result.chinese}`],
+		[result.files === "mcp__drive__list_files", `files: ${result.files}`],
+		[result.mixed === "mcp__github__list_issues", `mixed: ${result.mixed}`],
+		[result.none === 0, `none: ${result.none}`],
+	];
+	return expectations.filter(([ok]) => !ok).map(([, message]) => `tool-search ${message}`);
+}

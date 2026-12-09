@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -297,6 +297,57 @@ test("a .cmd shim starts as a stdio server on Windows (cross-spawn)", {
 		await s.settled();
 		const result = await s.registry.tools.get("mcp__shim__echo")?.execute({ text: "via cmd" });
 		assert.equal((result?.content[0] as { text: string } | undefined)?.text, "mcp:via cmd");
+	} finally {
+		await s.end();
+	}
+});
+
+// P64 (cross-spawn 7.1): on Windows a command with its arguments written into it used to run
+// through cmd.exe by accident; now it is one program name there too, as on other systems.
+test("a command with its arguments written into it does not start; arguments go in args", async () => {
+	// The usual shape is `npx -y some-server`. Here node from PATH and a script name relative to cwd:
+	// with cross-spawn 7.0.6 this form connected on Windows (a drive path in it did not).
+	const inline = { name: "inline", command: "node mock-mcp-server.mjs", cwd: dirname(MOCK_SERVER) };
+	const s = await session([inline, mock()]);
+	try {
+		await s.settled();
+		assert.equal(s.final("inline")?.state, "offline");
+		assert.equal(s.final("mock")?.state, "connected");
+	} finally {
+		await s.end();
+	}
+});
+
+test("a .cmd shim gets its arguments verbatim on Windows (cross-spawn 7.1)", {
+	skip: process.platform !== "win32",
+}, async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tau-mcp-cmd-"));
+	const shim = join(dir, "mock server.cmd");
+	writeFileSync(shim, ["@echo off", `"${process.execPath}" "${MOCK_SERVER}" %*`, ""].join("\r\n"));
+	// cross-spawn 7.0.6 dropped the ^ (c^d arrived as cd); the rest are cmd.exe's metacharacters.
+	const args = ["a&b", "%PATH%", 'q"x', "c^d", "two words", "x|y>z"];
+	const s = await session([{ name: "shim", command: shim, args, env: { MOCK_ARGV_TOOL: "1" } }]);
+	try {
+		await s.settled();
+		const result = await s.registry.tools.get("mcp__shim__argv")?.execute({});
+		assert.deepEqual(JSON.parse((result?.content[0] as { text: string } | undefined)?.text ?? "null"), args);
+	} finally {
+		await s.end();
+	}
+});
+
+test("a .cmd shim with a line break in an argument is refused on Windows; other servers connect", {
+	skip: process.platform !== "win32",
+}, async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tau-mcp-cmd-"));
+	const shim = join(dir, "mock.cmd");
+	writeFileSync(shim, ["@echo off", `"${process.execPath}" "${MOCK_SERVER}" %*`, ""].join("\r\n"));
+	const s = await session([{ name: "shim", command: shim, args: ["line1\nline2"] }, mock()]);
+	try {
+		await s.settled();
+		assert.equal(s.final("shim")?.state, "offline");
+		assert.match(s.final("shim")?.error ?? "", /line breaks/);
+		assert.equal(s.final("mock")?.state, "connected");
 	} finally {
 		await s.end();
 	}

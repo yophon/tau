@@ -4,6 +4,22 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Security (P64)
+- `cross-spawn` 7.1.2 in `@yophon/tau-ext-mcp` and `@yophon/tau-ext-lsp` (GHSA-ghv9-86vm-4v8m, critical;
+  GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f, high): command and argument injection on Windows when a
+  server is started through cmd.exe (`.cmd`/`.bat` shims such as `npx`). Arguments now reach the shim
+  verbatim, including `^`, which 7.0.6 dropped. On Windows a stdio MCP server whose `command` has its
+  arguments written into it (`"npx -y foo"`) no longer starts, as on other systems: put them in `args`.
+  An argument with a line break makes such a server fail to start instead of being cut at the break.
+- `ws` 8.23.0 in `@yophon/tau-cli` (GHSA-37g9-w4hg-h9qr, high): a peer of the resident server's remote
+  WebSocket could exhaust its memory with pings it never read the pongs of, before giving a device token.
+
+### Fixed (P64)
+- `tool_search` and codemode's `searchTools()` find tools for Chinese, Japanese, Thai and other queries:
+  the tokenizer kept only `a-z0-9`. Words in any script count now, text is NFC-normalized, and runs of
+  scripts written without spaces become overlapping two-character terms (`搜索记录` → 搜索, 索记, 记录),
+  which needs no `Intl` and runs in bare QuickJS. ASCII text gives the same terms as before.
+
 ### Changed (P63: memory as an extension package)
 - Long-term memory moved out of the CLI into `@yophon/tau-ext-memory` (pure ES): `memory_write` /
   `memory_edit` / `memory_read`, `/remember`, `/memory` and the frozen prompt section, over an async

@@ -69,15 +69,48 @@ function stem(term: string): string {
 	return term;
 }
 
-/** Lowercase terms, split at camelCase boundaries and non-alphanumerics, without stop words. */
+/**
+ * Scripts written without spaces between words. Intl.Segmenter would split them into words, but
+ * bare engines such as QuickJS have no Intl, so their runs become overlapping two-character terms
+ * instead (P64; the usual approach for CJK full-text search, e.g. Lucene's CJKAnalyzer). Script
+ * extensions, so the shared marks ー and 々 stay inside their run.
+ */
+const UNSPACED_RUN =
+	/([\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]+)/u;
+
+function bigrams(run: string): string[] {
+	const chars = Array.from(run);
+	if (chars.length === 1) return chars;
+	const terms: string[] = [];
+	for (let i = 0; i + 1 < chars.length; i++) terms.push(chars[i] + chars[i + 1]);
+	return terms;
+}
+
+/**
+ * Lowercase terms, split at camelCase boundaries and at anything but letters, marks and digits,
+ * without stop words. ASCII words fold plurals; other words are kept as written (after NFC), and
+ * runs of unspaced scripts (Chinese, Japanese, Thai, …) become two-character terms.
+ */
 export function tokenize(text: string): string[] {
-	return text
+	const normalized = typeof text.normalize === "function" ? text.normalize("NFC") : text;
+	const terms: string[] = [];
+	const chunks = normalized
 		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
 		.replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
 		.toLowerCase()
-		.split(/[^a-z0-9]+/)
-		.filter((term) => term.length > 0 && !STOP_WORDS.has(term))
-		.map(stem);
+		.split(/[^\p{L}\p{M}\p{N}]+/u);
+	for (const chunk of chunks) {
+		// Splitting with a capturing group alternates other text (even indexes) with unspaced runs (odd).
+		const parts = chunk.split(UNSPACED_RUN);
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			if (part.length === 0) continue;
+			if (i % 2 === 1) terms.push(...bigrams(part));
+			else if (!/^[a-z0-9]+$/.test(part)) terms.push(part);
+			else if (!STOP_WORDS.has(part)) terms.push(stem(part));
+		}
+	}
+	return terms;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

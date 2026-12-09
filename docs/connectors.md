@@ -45,7 +45,7 @@ tau credentials audit                           # 找配置文件里直接写着
 }
 ```
 
-- `url` 是 Streamable HTTP 服务器，`command`/`args`/`env`/`cwd` 是本机 stdio 服务器。
+- `url` 是 Streamable HTTP 服务器，`command`/`args`/`env`/`cwd` 是本机 stdio 服务器。`command` 只写程序（名字或路径），参数一项一项放进 `args`：写成 `"command": "npx -y foo"` 会被当成一个叫这个名字的程序，找不到（P64 起 Windows 上也这样，以前经 cmd.exe 碰巧能跑）。Windows 上 npm 装的 `.cmd` 外壳（`npx`、`uvx` 等）能直接写名字，参数原样传给它；经 cmd.exe 启动时参数里不能有换行。
 - 值里可以写 `${VAR}`、`${VAR:-缺省}`、`${cred:名字}`。
 - `exposure`：`direct`（缺省，工具直接给模型）、`deferred`（经 `tool_search` 按需加载）、`codemode`、`hidden`；`toolExposure` 逐个工具覆盖。
 - `toolRisk`：按工具名（可用 `*`）声明风险。标成 `low` 的在 supervised 档下不用审批；没声明的按 medium 处理。服务器自己的标注永远不会把风险调低。

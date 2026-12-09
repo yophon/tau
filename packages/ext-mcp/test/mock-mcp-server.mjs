@@ -19,6 +19,10 @@ const tools = [
 	{ name: "drop", description: "Withdraw the snapshot tool", inputSchema: { type: "object", properties: {} } },
 ];
 const initializeDelayMs = Number(process.env.MOCK_INITIALIZE_DELAY_MS ?? 0);
+// P64: MOCK_ARGV_TOOL=1 adds a tool that returns the arguments the server was started with.
+if (process.env.MOCK_ARGV_TOOL === "1") {
+	tools.push({ name: "argv", description: "Return the process arguments", inputSchema: { type: "object", properties: {} } });
+}
 
 function send(message) {
 	process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -34,6 +38,7 @@ function callTool(name, args) {
 			],
 		};
 	}
+	if (name === "argv") return { content: [{ type: "text", text: JSON.stringify(process.argv.slice(2)) }] };
 	if (name === "stats") return { content: [{ type: "text", text: "{\"count\":3}" }], structuredContent: { count: 3 } };
 	if (name === "drop") {
 		tools.splice(
