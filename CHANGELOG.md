@@ -4,6 +4,16 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P65: tool_search ranking)
+- `tool_search` and codemode's `searchTools()` rank by fields (after pi 1.5.0, #11331): a query term in a tool's
+  name outweighs any number of mentions in its description; a query that is exactly a tool's name (also as
+  `thread read`, `Thread_Read` or the part after a `__`) ranks it first, and a query holding a tool's whole
+  local name (`peekaboo app` for `mcp__peekaboo__app`) lifts it; tools matching more of the query's terms rank
+  above tools matching fewer, which also helps Chinese queries share more two-character terms; long namespace
+  instructions no longer lower the scores of the server's tools; ties keep document order on every engine.
+- `ToolSearchDocument` has a `namespaceText` field, and `text` no longer repeats the name or the namespace.
+  A host with its own `ToolRanker` reads the name from `name`.
+
 ### Security (P64)
 - `cross-spawn` 7.1.2 in `@yophon/tau-ext-mcp` and `@yophon/tau-ext-lsp` (GHSA-ghv9-86vm-4v8m, critical;
   GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f, high): command and argument injection on Windows when a

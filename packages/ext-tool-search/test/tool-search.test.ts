@@ -164,3 +164,151 @@ test("tool_search loads a deferred tool for a Chinese query", async () => {
 	assert.deepEqual(result.details, { loaded: ["mcp__chat__search_history"] });
 	assert.ok(agent.getActiveTools().includes("mcp__chat__search_history"));
 });
+
+// P65: the ranking's fields and order. The first four scenes are pi's (#11331).
+const names = (matches: { name: string }[]) => matches.map((match) => match.name);
+
+test("Bm25Ranker ranks a tool first when the query is its name, in any of its spellings", () => {
+	const named = [
+		tool("mcp__app__queue_read", "Read a queued message of this thread."),
+		tool(
+			"mcp__dev-app__thread_read",
+			"Read durable state and a paginated timeline from any thread. The default view returns user messages, assistant messages and plans. Continue with afterPosition until hasMore is false.",
+		),
+	].map((entry) => createToolSearchDocument(entry));
+	const ranker = new Bm25Ranker();
+	for (const query of [
+		"thread_read",
+		"dev_app__thread_read",
+		"mcp__dev-app__thread_read",
+		"Thread_Read",
+		"thread read",
+	]) {
+		assert.deepEqual(names(ranker.rank(query, named, 1)), ["mcp__dev-app__thread_read"], query);
+	}
+	// A part of a name is no name: BM25 decides.
+	assert.deepEqual(names(ranker.rank("read", named, 1)), ["mcp__app__queue_read"]);
+});
+
+test("Bm25Ranker ranks a name match above any number of mentions in descriptions", () => {
+	const deploy = [
+		tool("mcp__ci__status", "Deploy status: last deploy, deploy log, deploy errors."),
+		tool(
+			"mcp__ci__deploy_release",
+			"Start a release of the current branch to an environment, run the migrations, switch traffic over, and wait until the new version is live and healthy.",
+		),
+	].map((entry) => createToolSearchDocument(entry));
+	assert.deepEqual(names(new Bm25Ranker().rank("deploy", deploy, 2)), ["mcp__ci__deploy_release", "mcp__ci__status"]);
+});
+
+test("Bm25Ranker ranks a tool first when the query holds its whole name", () => {
+	const peekaboo = { name: "mcp__peekaboo", instructions: "Peekaboo controls macOS apps by app name." };
+	const apps = [
+		tool("mcp__peekaboo__see", "Capture the app window of the peekaboo app and describe the app."),
+		tool("mcp__peekaboo__menu", "Click a menu item of an app."),
+		tool(
+			"mcp__peekaboo__app",
+			"Launch, quit, relaunch, focus, hide, or switch applications. Targets an application by name, bundle identifier, or process ID, and can wait until it is ready.",
+		),
+		tool("mcp__app__queue_read", "Read a queued message of this thread."),
+		tool(
+			"mcp__dev-app__thread_read",
+			"Read durable state and a paginated timeline from any thread. The default view returns user messages, assistant messages and plans.",
+		),
+	].map((entry) => createToolSearchDocument(entry, entry.name.startsWith("mcp__peekaboo__") ? peekaboo : undefined));
+	const first = (query: string) => names(new Bm25Ranker().rank(query, apps, 1));
+	// Before P65 the two tools that only mention "app" came first.
+	assert.deepEqual(first("peekaboo app"), ["mcp__peekaboo__app"]);
+	assert.deepEqual(first("open the peekaboo app tool"), ["mcp__peekaboo__app"]);
+	assert.deepEqual(first("read thread_read state"), ["mcp__dev-app__thread_read"]);
+	// Without a whole name, the descriptions decide.
+	assert.deepEqual(first("describe window"), ["mcp__peekaboo__see"]);
+});
+
+test("Bm25Ranker ranks a tool matching more query terms first, whatever the scores", () => {
+	const peekaboo = [
+		tool("mcp__peekaboo__app", "Launch, quit, focus, or switch applications by name or bundle identifier."),
+		tool("mcp__peekaboo__see", "Capture the app window and describe the UI elements of the app."),
+		tool("mcp__peekaboo__window", "Move, resize, or close a window of an app."),
+		tool("mcp__peekaboo__image", "Take a screenshot of the screen, an app, or a window."),
+	].map((entry) => createToolSearchDocument(entry));
+	const ranker = new Bm25Ranker();
+	const first = (query: string) => names(ranker.rank(query, peekaboo, 1));
+	// `window` and `app` are whole names with the higher scores, but each covers one of the two terms.
+	assert.deepEqual(first("screenshot window"), ["mcp__peekaboo__image"]);
+	assert.deepEqual(first("describe app"), ["mcp__peekaboo__see"]);
+	// An exact name still ranks first.
+	assert.deepEqual(first("window"), ["mcp__peekaboo__window"]);
+});
+
+test("Bm25Ranker does not let a namespace's long instructions lower its tools' scores", () => {
+	const kube = { name: "mcp__kube", instructions: "These tools talk to a Kubernetes cluster. ".repeat(30) };
+	const logs = [
+		createToolSearchDocument(tool("mcp__kube__logs", "Fetch the logs of a pod."), kube),
+		createToolSearchDocument(tool("mcp__docker__logs", "Fetch the logs of a pod.")),
+		createToolSearchDocument(tool("mcp__fs__read", "Read a file from disk.")),
+	];
+	const [kubeLogs, dockerLogs] = new Bm25Ranker().rank("pod logs", logs, 8);
+	// Before P65 the instructions counted toward the document's length, so mcp__kube__logs came second.
+	assert.equal(kubeLogs.name, "mcp__kube__logs");
+	assert.equal(dockerLogs.name, "mcp__docker__logs");
+	assert.equal(kubeLogs.score, dockerLogs.score);
+	// The namespace still finds the server's tools.
+	assert.deepEqual(names(new Bm25Ranker().rank("kubernetes", logs, 8)), ["mcp__kube__logs"]);
+});
+
+test("Bm25Ranker ranks the tool sharing more of a Chinese query's terms first", () => {
+	const drive = [
+		tool("mcp__photos__list", "列出相册里的照片，照片按拍摄时间排序。"),
+		tool("mcp__drive__upload", "把本机文件上传至网盘的某个目录，大文件支持断点续传。"),
+		tool("mcp__drive__download", "从网盘下载文件到本机。"),
+		tool("mcp__drive__share", "给网盘里的文件或文件夹建分享链接。"),
+		tool("mcp__mail__send", "发一封邮件，可以上传附件。"),
+	].map((entry) => createToolSearchDocument(entry));
+	const ranker = new Bm25Ranker();
+	// 上传 and 网盘 against 照片 twice: before P65 the photo list came first on its score.
+	assert.deepEqual(names(ranker.rank("把照片上传到网盘", drive, 2)), ["mcp__drive__upload", "mcp__photos__list"]);
+});
+
+test("Bm25Ranker weighs English names in mixed Chinese-English queries", () => {
+	const ci = [
+		tool("mcp__ci__status", "查看部署状态：最近一次 deploy、deploy 日志和 deploy 报错。"),
+		tool("mcp__ci__deploy", "把当前分支发布到指定环境，跑完迁移后切换流量，等新版本上线。"),
+	].map((entry) => createToolSearchDocument(entry));
+	const ranker = new Bm25Ranker();
+	// Before P65 the three mentions of deploy won.
+	assert.deepEqual(names(ranker.rank("deploy", ci, 1)), ["mcp__ci__deploy"]);
+	// Two terms covered beat the whole name.
+	assert.deepEqual(names(ranker.rank("deploy 日志", ci, 1)), ["mcp__ci__status"]);
+});
+
+test("Bm25Ranker keeps document order on ties, and a query in another script names no tool by its length", () => {
+	const twins = [tool("first", "Search the web."), tool("second", "Search the web.")].map((entry) =>
+		createToolSearchDocument(entry),
+	);
+	const ranker = new Bm25Ranker();
+	assert.deepEqual(names(ranker.rank("search", twins, 8)), ["first", "second"]);
+	assert.deepEqual(names(ranker.rank("search", [...twins].reverse(), 8)), ["second", "first"]);
+	// The query and the first name are four characters that are not identifier characters, so as identifiers they are
+	// the same four underscores; the other name is five.
+	const unnamed = [
+		tool("天气预报", "查询城市的天气预报。"),
+		tool("搜索互联网", "搜索互联网上的网页，也能搜索天气。"),
+	].map((entry) => createToolSearchDocument(entry));
+	assert.deepEqual(names(ranker.rank("搜索天气", unnamed, 1)), ["搜索互联网"]);
+	// The name as written still counts.
+	assert.deepEqual(names(ranker.rank("天气预报", unnamed, 1)), ["天气预报"]);
+});
+
+test("createToolSearchDocument keeps the name and the namespace out of the text", () => {
+	const document = createToolSearchDocument(
+		tool("mcp__x__run", "Run it.", { target: { type: "string", description: "What to run" } }),
+		{ name: "mcp__x", description: "Kubernetes cluster tools" },
+	);
+	assert.deepEqual(document, {
+		name: "mcp__x__run",
+		text: "Run it. target What to run",
+		namespaceText: "mcp__x Kubernetes cluster tools",
+	});
+	assert.deepEqual(createToolSearchDocument(tool("plain", "Plain.")), { name: "plain", text: "Plain." });
+});

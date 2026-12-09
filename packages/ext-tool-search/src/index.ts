@@ -1,5 +1,6 @@
-// Tool discovery (pi coding-agent extensions/tool-search, 1.2.0): a BM25 ranker
-// over tool metadata, shared with codemode's searchTools(), and the optional
+// Tool discovery (pi coding-agent extensions/tool-search, 1.2.0; the ranking's
+// fields and coverage after pi 1.5.0, #11331, P65): a BM25 ranker over tool
+// metadata, shared with codemode's searchTools(), and the optional
 // `tool_search` tool. tool_search searches tools that are not declared to the
 // model (`codemode` and `deferred` exposure) and activates the matches, so the
 // next request declares them. Activation goes through the active tool set, so it
@@ -21,10 +22,14 @@ import {
 export const TOOL_SEARCH_TOOL_NAME = "tool_search";
 export const DEFAULT_TOOL_SEARCH_LIMIT = 8;
 
-/** A tool as the ranker sees it: its name and the text built by {@link createToolSearchDocument}. */
+/** A tool as the ranker sees it, in the fields built by {@link createToolSearchDocument}. */
 export interface ToolSearchDocument {
+	/** The tool's name. The ranker reads the name's terms from here; `text` does not repeat it. */
 	name: string;
+	/** The description, and the schema's descriptions and property names. */
 	text: string;
+	/** Name, description and instructions of the tool's namespace, the same for every tool of a server. */
+	namespaceText?: string;
 }
 
 export interface ToolSearchMatch {
@@ -135,21 +140,99 @@ function schemaText(schema: unknown, parts: string[]): void {
 }
 
 /**
- * Search text of a tool: the name, the name with `_` as spaces, the description,
- * schema descriptions and property names, and the namespace with its description
- * and instructions.
+ * Search fields of a tool: the name; the description with the schema's descriptions and property
+ * names; and the namespace's name, description and instructions.
  */
 export function createToolSearchDocument(
 	tool: { name: string; description: string; parameters: JsonSchema },
 	namespace?: ToolNamespace,
 ): ToolSearchDocument {
-	const parts = [tool.name, tool.name.split("_").join(" "), tool.description];
+	const parts = [tool.description];
 	schemaText(tool.parameters, parts);
-	if (namespace) parts.push(namespace.name, namespace.description ?? "", namespace.instructions ?? "");
-	return { name: tool.name, text: parts.filter((part) => part.trim()).join(" ") };
+	const document: ToolSearchDocument = { name: tool.name, text: parts.filter((part) => part.trim()).join(" ") };
+	if (namespace) {
+		const namespaceText = [namespace.name, namespace.description ?? "", namespace.instructions ?? ""]
+			.filter((part) => part.trim())
+			.join(" ");
+		if (namespaceText) document.namespaceText = namespaceText;
+	}
+	return document;
 }
 
-/** Okapi BM25 with the usual parameters. Ties keep document order. */
+/**
+ * A query term in the name counts this many times its IDF. The description's part of a term is at
+ * most `k1 + 1` (2.2) times its IDF and about 1 for one mention, so a name match beats any number
+ * of mentions in the description.
+ */
+const NAME_WEIGHT = 3;
+
+/**
+ * A query term in the namespace counts this many times its IDF. The namespace is the same for every
+ * tool of a server, so it helps find the server but not the tool in it.
+ */
+const NAMESPACE_WEIGHT = 0.5;
+
+/** A name as a script identifier, lowercase: anything but a-z, 0-9, `_` and `$` becomes `_` (`dev-app` → `dev_app`). */
+function identifierOf(name: string): string {
+	return name
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9_$]/g, "_");
+}
+
+/**
+ * Whether the whole query is the tool's name: as written (case aside), or as an identifier that is
+ * the name or the part of it after a `__`, so `thread read`, `Thread_Read` and `app__thread_read`
+ * all name `mcp__app__thread_read`. The identifier form needs an ASCII letter or digit, so a query
+ * in another script, which becomes all `_`, does not name a tool by accident.
+ */
+function isNameQuery(query: string, queryIdentifier: string, name: string): boolean {
+	if (query.trim().toLowerCase() === name.trim().toLowerCase()) return true;
+	if (!/[a-z0-9]/.test(queryIdentifier)) return false;
+	const identifier = identifierOf(name);
+	return identifier === queryIdentifier || identifier.endsWith(`__${queryIdentifier}`);
+}
+
+/** A document split into the fields the ranker weighs differently. */
+interface IndexedDocument {
+	nameTerms: ReadonlySet<string>;
+	/** Terms of the name after its last `__`, the part a model says: `thread`, `read` for `mcp__app__thread_read`. */
+	localNameTerms: readonly string[];
+	textCounts: ReadonlyMap<string, number>;
+	textLength: number;
+	namespaceTerms: ReadonlySet<string>;
+}
+
+function indexDocument(document: ToolSearchDocument): IndexedDocument {
+	const textCounts = new Map<string, number>();
+	let textLength = 0;
+	for (const term of tokenize(document.text)) {
+		textCounts.set(term, (textCounts.get(term) ?? 0) + 1);
+		textLength++;
+	}
+	const segments = document.name.split("__");
+	return {
+		nameTerms: new Set(tokenize(document.name)),
+		localNameTerms: [...new Set(tokenize(segments[segments.length - 1]))],
+		textCounts,
+		textLength,
+		namespaceTerms: new Set(tokenize(document.namespaceText ?? "")),
+	};
+}
+
+/**
+ * Okapi BM25 (k1 1.2, b 0.75) over the description, with the name and the namespace as fields of
+ * their own (P65):
+ * - a query term in the name adds 3 times its IDF, in the namespace 0.5 times; only the
+ *   description is length-normalized, so long namespace instructions do not lower a tool's score;
+ * - a tool whose whole local name is in the query (`app` in `peekaboo app` for
+ *   `mcp__peekaboo__app`) gets the sum of the query terms' IDF on top, as if every term matched
+ *   once more;
+ * - the order is: a query that is exactly the tool's name first, then tools matching more of the
+ *   query's terms (in any field), then the score, then document order.
+ * Scripts without spaces match by two-character terms (see {@link tokenize}), so a Chinese query
+ * ranks the tools sharing more of its terms first.
+ */
 export class Bm25Ranker implements ToolRanker {
 	private readonly k1: number;
 	private readonly b: number;
@@ -162,31 +245,48 @@ export class Bm25Ranker implements ToolRanker {
 	rank(query: string, documents: readonly ToolSearchDocument[], limit: number): ToolSearchMatch[] {
 		const queryTerms = [...new Set(tokenize(query))];
 		if (queryTerms.length === 0 || documents.length === 0 || limit <= 0) return [];
-		const termCounts = documents.map((document) => {
-			const counts = new Map<string, number>();
-			for (const term of tokenize(document.text)) counts.set(term, (counts.get(term) ?? 0) + 1);
-			return counts;
-		});
-		const lengths = termCounts.map((counts) => [...counts.values()].reduce((sum, count) => sum + count, 0));
-		const averageLength = lengths.reduce((sum, length) => sum + length, 0) / documents.length || 1;
+		const indexed = documents.map(indexDocument);
+		const averageLength = indexed.reduce((sum, document) => sum + document.textLength, 0) / indexed.length || 1;
 		const idf = new Map(
 			queryTerms.map((term) => {
-				const frequency = termCounts.filter((counts) => counts.has(term)).length;
-				return [term, Math.log(1 + (documents.length - frequency + 0.5) / (frequency + 0.5))] as const;
+				const frequency = indexed.filter(
+					(document) =>
+						document.nameTerms.has(term) || document.textCounts.has(term) || document.namespaceTerms.has(term),
+				).length;
+				return [term, Math.log(1 + (indexed.length - frequency + 0.5) / (frequency + 0.5))] as const;
 			}),
 		);
-		const matches: ToolSearchMatch[] = [];
-		documents.forEach((document, index) => {
+		const wholeNameBonus = [...idf.values()].reduce((sum, value) => sum + value, 0);
+		const querySet = new Set(queryTerms);
+		const queryIdentifier = identifierOf(query);
+		const ranked: { name: string; score: number; covered: number; exact: boolean; index: number }[] = [];
+		indexed.forEach((document, index) => {
+			const norm = this.k1 * (1 - this.b + (this.b * document.textLength) / averageLength);
 			let score = 0;
+			let covered = 0;
 			for (const term of queryTerms) {
-				const count = termCounts[index].get(term);
-				if (!count) continue;
-				const norm = this.k1 * (1 - this.b + (this.b * lengths[index]) / averageLength);
-				score += (idf.get(term) ?? 0) * ((count * (this.k1 + 1)) / (count + norm));
+				const count = document.textCounts.get(term) ?? 0;
+				const weight =
+					(document.nameTerms.has(term) ? NAME_WEIGHT : 0) +
+					(document.namespaceTerms.has(term) ? NAMESPACE_WEIGHT : 0) +
+					(count * (this.k1 + 1)) / (count + norm);
+				if (weight === 0) continue;
+				covered++;
+				score += (idf.get(term) ?? 0) * weight;
 			}
-			if (score > 0) matches.push({ name: document.name, score });
+			if (covered === 0) return;
+			const local = document.localNameTerms;
+			if (local.length > 0 && local.every((term) => querySet.has(term))) score += wholeNameBonus;
+			const name = documents[index].name;
+			ranked.push({ name, score, covered, exact: isNameQuery(query, queryIdentifier, name), index });
 		});
-		return matches.sort((a, b) => b.score - a.score).slice(0, limit);
+		// The index breaks ties explicitly: engines differ in whether sort is stable.
+		return ranked
+			.sort(
+				(a, b) => Number(b.exact) - Number(a.exact) || b.covered - a.covered || b.score - a.score || a.index - b.index,
+			)
+			.slice(0, limit)
+			.map(({ name, score }) => ({ name, score }));
 	}
 }
 

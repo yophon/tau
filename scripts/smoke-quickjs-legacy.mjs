@@ -148,10 +148,10 @@ const searchFailures = checkToolSearch(JSON.parse(search.raw));
 if (searchFailures.length > 0) fail(searchFailures.join("; "));
 
 console.log(
-	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries without polyfills.",
+	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills.",
 );
 
-/** P64: the same expectations as smoke-quickjs.mjs's checkToolSearch. */
+/** P64, P65: the same expectations as smoke-quickjs.mjs's checkToolSearch. */
 function checkToolSearch(result) {
 	const expectations = [
 		[JSON.stringify(result.terms) === '["用","git","hub","搜索","issue"]', `terms: ${JSON.stringify(result.terms)}`],
@@ -160,6 +160,10 @@ function checkToolSearch(result) {
 		[result.files === "mcp__drive__list_files", `files: ${result.files}`],
 		[result.mixed === "mcp__github__list_issues", `mixed: ${result.mixed}`],
 		[result.none === 0, `none: ${result.none}`],
+		[result.wholeName === "mcp__peekaboo__app", `wholeName: ${result.wholeName}`],
+		[result.exactName === "mcp__dev-app__thread_read", `exactName: ${result.exactName}`],
+		[result.coverage === "mcp__peekaboo__image", `coverage: ${result.coverage}`],
+		[result.ties === "0,1,2,3,4,5,6,7,8,9,10,11", `ties: ${result.ties}`],
 	];
 	return expectations.filter(([ok]) => !ok).map(([, message]) => `tool-search ${message}`);
 }

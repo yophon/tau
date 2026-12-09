@@ -101,10 +101,10 @@ searchContext.dispose();
 for (const message of checkToolSearch(search)) fail(message);
 
 console.log(
-	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries.",
+	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage.",
 );
 
-/** P64: the expectations for vm-entry-tool-search (smoke-quickjs-legacy has the same). */
+/** P64, P65: the expectations for vm-entry-tool-search (smoke-quickjs-legacy has the same). */
 function checkToolSearch(result) {
 	const expectations = [
 		[JSON.stringify(result.terms) === '["用","git","hub","搜索","issue"]', `terms: ${JSON.stringify(result.terms)}`],
@@ -113,6 +113,10 @@ function checkToolSearch(result) {
 		[result.files === "mcp__drive__list_files", `files: ${result.files}`],
 		[result.mixed === "mcp__github__list_issues", `mixed: ${result.mixed}`],
 		[result.none === 0, `none: ${result.none}`],
+		[result.wholeName === "mcp__peekaboo__app", `wholeName: ${result.wholeName}`],
+		[result.exactName === "mcp__dev-app__thread_read", `exactName: ${result.exactName}`],
+		[result.coverage === "mcp__peekaboo__image", `coverage: ${result.coverage}`],
+		[result.ties === "0,1,2,3,4,5,6,7,8,9,10,11", `ties: ${result.ties}`],
 	];
 	return expectations.filter(([ok]) => !ok).map(([, message]) => `tool-search ${message}`);
 }

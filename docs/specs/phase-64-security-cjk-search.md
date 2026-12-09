@@ -81,17 +81,17 @@
 - [x] ext-tool-search：`tokenize` 对 ASCII 的结果不变（原有测试）；中文出二元组、单字保留、中英混排各自成词、NFC 归一、西里尔字母保留；`Bm25Ranker` 用中文、中英混合查询排出对的工具；`tool_search` 工具用中文查询能激活对应的 deferred 工具。
 - [x] `smoke:quickjs`、`smoke:quickjs:legacy` 跑过新加的 tool-search 检查。
 - [x] `npm run check`、`npm test` 全绿。
-- [ ] DoD 通用项：除「push 后 CI 全绿」外都已满足（见实施记录）；CI 等用户决定提交时验。
+- [x] DoD 通用项：都已满足（见实施记录）；push 后 CI 全绿（run 48259426559，含 `smoke:pack`）。
 
 ## 风险与开放问题
 
-- Windows 上原来把参数写进 `command` 的 mcp.json 会连不上：显示的原因只有「MCP connection closed」（#39），文档写明了写法；用户自己的 `~/.tau/mcp.json` 是否有这种写法没查（不读用户配置）。
+- Windows 上原来把参数写进 `command` 的 mcp.json 会连不上：显示的原因只有「MCP connection closed」（#39），文档写明了写法；用户本机的 `~/.tau` 里没有配 MCP 服务器，不受影响（提交前查过）。
 - 二元组让中文文档的词数变多，BM25 的长度归一会让中文描述长的工具略吃亏；工具描述通常一两句，影响小。
 - Hermes（React Native）对 Unicode 属性转义与 `normalize` 的支持没实测（仓库里没有 Hermes 冒烟）；`normalize` 做了存在性判断，正则不行的话模块加载就会报错。
 
 ## 实施记录（2026-12-09）
 
-- 未提交（硬规则 6，本阶段由 fork 执行，用户另行决定提交）。
+- 提交 `d7003e8`（用户：「push」）；push 后 CI run 48259426559 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。
 - **依赖**：ext-mcp、ext-lsp 的 `cross-spawn` 7.0.6 → 7.1.2；cli 的 `ws` 8.22.0 → 8.23.0；`package-lock.json` 与 `packages/cli/npm-shrinkwrap.json` 重新生成。`npm audit` 0 个漏洞（原来 1 个严重、1 个高危）。
 - **cross-spawn 的行为变化**：在 Windows + Node 24 上把 7.0.6 与 7.1.2 放在一起实测（设计第 2 节的表）。ext-mcp 新加三个测试，在 7.1.2 上通过；临时把 `node_modules/cross-spawn` 换回 7.0.6 跑，三个都失败（参数写进 `command` 时连上了；`c^d` 到达时是 `cd`；换行参数没被拒），证明测到了。7.0.6 那次还顺带复现了注入本身：参数 `x|y>z` 被 cmd.exe 当成重定向，在仓库根目录建了一个空文件 `z`（已删）。
   - 参数写进 `command` 的测试用 `node mock-mcp-server.mjs` 加 `cwd`：写成带盘符的绝对路径时 7.0.6 也连不上（它会把命令规整成 `.
@@ -101,5 +101,5 @@ ode …`），测不出差别。
 - **冒烟**：新入口 `test-fixtures/quickjs/vm-entry-tool-search.ts`；`smoke:quickjs` 在新的 context 里跑它，`smoke:quickjs:legacy` 在老引擎里不加垫片直接跑（分词没用到需要垫片的内置）。两个脚本各有一份同样的 `checkToolSearch` 期望。把分词临时换回旧版，两个冒烟都失败（terms 只剩 `git,hub,issue`、中文查询没有结果）。
 - **测试**：全量 1466 个，1462 通过、4 跳过、0 失败（阶段开始前 1460 个、1456 通过）；新增 6 个：ext-tool-search 3 个（分词、中文与中英混合排序、`tool_search` 用中文查询激活 deferred 工具），ext-mcp 3 个（见上，其中两个只在 Windows 跑）。
 - **其余验证**：`npm run check` 通过（biome 格式化了 1 个文件）；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web`（网页客户端经常驻服务的 WebSocket 配对、接会话、审批、重启后回来）通过。e2e：真 CLI 在临时 HOME 下 `tau mcp list --check`，mcp.json 里一个放在带空格目录里的 `.cmd` 外壳（参数含 `&`、`%PATH%`、`^`）连上、报 7 个工具；参数写进 `command` 的那个失败，原因「MCP connection closed」。
-- **没跑的**：`smoke:pack`（技术债 #37，Windows 上跑不了；shrinkwrap 变了，提交后看 CI 的 smoke）；push 后的 CI。
+- **本地没跑的**：`smoke:pack`（技术债 #37，Windows 上跑不了；shrinkwrap 变了），由 push 后 CI 的 smoke 补上，已通过。
 - **文档**：`docs/connectors.md` 补「参数放 `args`」与 Windows 的说明；`architecture.md` 的 ext-tool-search 一条与裸 QuickJS 一段、`development.md` 的 smoke 说明；CHANGELOG `[Unreleased]`；roadmap 阶段行与技术债 #39。`pi-parity.md`、`decisions.md` 没动（用户决定不再跟 pi，相关文档另行处理）。
