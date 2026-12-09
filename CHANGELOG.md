@@ -4,6 +4,16 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P69: session files out of the kernel) — breaking for embedders
+- New package `@yophon/tau-sessions` (pure ES): `SessionRepo`, `CreateSessionOptions`, `ForkOptions`,
+  `getEntriesToFork`, `InMemorySessionRepo`, `JsonlSessionRepo`, `SessionHeader` and `sessionDirSlug` moved
+  from `@yophon/tau-kernel` under the same names and with the same behavior. Import them from
+  `@yophon/tau-sessions`.
+- The kernel keeps the entry format, `SessionStore`, `SessionMetadata`, `InMemorySessionStore`, `SessionRecorder`
+  and `restoreSession`/`messagesFromPath`: an embedder with its own store (gopan) is unaffected.
+- The session format is unchanged; files written by earlier versions open as before.
+- `@yophon/tau-host-browser` depends on `@yophon/tau-sessions`. CLI: unchanged for users.
+
 ### Changed (P68: the coding tools out of the kernel) — breaking for embedders
 - New package `@yophon/tau-tools` (pure ES): the coding tools — read, write, edit, apply_patch, grep, find, ls,
   bash, powershell, task_stop — with `createCodingTools`, the patch functions (`parsePatch`, `applyPatch`,

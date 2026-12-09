@@ -12,9 +12,9 @@ import {
 	defaultPlatform,
 	type Extension,
 	ExtensionRegistry,
-	JsonlSessionRepo,
 	SessionRecorder,
 } from "@yophon/tau-kernel";
+import { JsonlSessionRepo } from "@yophon/tau-sessions";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { todoExtension } from "../src/todo.ts";

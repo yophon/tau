@@ -8,6 +8,7 @@ import { join } from "node:path";
 export const PUBLISHABLE_PACKAGES = [
 	"kernel",
 	"tools",
+	"sessions",
 	"permissions",
 	"protocol",
 	"host-node",

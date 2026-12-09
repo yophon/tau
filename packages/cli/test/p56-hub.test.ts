@@ -7,7 +7,6 @@ import {
 	Agent,
 	type AgentMessage,
 	ExtensionRegistry,
-	InMemorySessionRepo,
 	type Platform,
 	type PlatformRequestInit,
 	type SessionRecorder,
@@ -20,6 +19,7 @@ import {
 	type ServerRequests,
 	TauClient,
 } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import {
 	fakePlatform,
 	makeAbortableStreamResponse,

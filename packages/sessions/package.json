@@ -1,0 +1,25 @@
+{
+	"name": "@yophon/tau-sessions",
+	"version": "0.2.0",
+	"description": "tau's session repositories: the in-memory repo and JSONL session files over the kernel's FileSystem capability, pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/sessions"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-kernel": "^0.2.0"
+	}
+}

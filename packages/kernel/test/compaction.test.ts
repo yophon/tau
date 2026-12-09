@@ -6,11 +6,12 @@ import {
 	SUMMARIZATION_SYSTEM_PROMPT,
 	shouldCompact,
 } from "../../ext-compaction/src/index.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { estimateContextTokens, estimateStringTokens, estimateTokens } from "../src/context-usage.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, emptyUsage, messageText, type Usage } from "../src/messages.ts";
-import { InMemorySessionRepo, restoreSession, SessionRecorder } from "../src/session.ts";
+import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 function usageOf(totalTokens: number): Usage {

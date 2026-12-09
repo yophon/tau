@@ -3,10 +3,11 @@
 // stopReason error/aborted 的 assistant 消息进入对话与会话,prompt 正常收尾。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import type { AssistantMessage } from "../src/messages.ts";
-import { InMemorySessionRepo, restoreSession, SessionRecorder } from "../src/session.ts";
+import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { SseParser } from "../src/sse.ts";
 import type { Tool } from "../src/tools.ts";
 import {

@@ -301,24 +301,16 @@ export {
 } from "./retry.ts";
 export {
 	type ContextEditableContent,
-	type CreateSessionOptions,
-	type ForkOptions,
-	getEntriesToFork,
-	InMemorySessionRepo,
 	InMemorySessionStore,
-	JsonlSessionRepo,
 	messagesFromPath,
 	type RestoredSession,
 	restoreSession,
 	type SessionEntry,
 	type SessionEntryBase,
 	type SessionEntryDraft,
-	type SessionHeader,
 	type SessionMetadata,
 	SessionRecorder,
-	type SessionRepo,
 	type SessionStore,
-	sessionDirSlug,
 } from "./session.ts";
 export { type SseEvent, SseParser, type SseParserOptions } from "./sse.ts";
 export { PreflightLock } from "./tool-batch.ts";

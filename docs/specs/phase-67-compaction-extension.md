@@ -228,7 +228,7 @@ export function createCompactor(options?: CompactorOptions): Compactor<Compactio
 
 **gopan（只写说明，本阶段不改）**
 
-gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.29.0），用的是 P63 的内核，所以**今天有自动压缩**。同步到 P67 之后的 tau，如果不装压缩器，自动压缩会**悄悄没掉**，长对话会以上下文溢出报错结束。同步时要：
+gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`；网页从 3.30.0 起传，安卓与服务器的运行时到 3.31.0 才重新生成，三处都有自动压缩是 3.32.0 起，据 gopan 会话 2026-12-09 更正），用的是 P63 的内核，所以**今天有自动压缩**。同步到 P67 之后的 tau，如果不装压缩器，自动压缩会**悄悄没掉**，长对话会以上下文溢出报错结束。同步时要：
 
 - `web/scripts/vendor-tau.mjs:15` 与 `web/scripts/build-assistant-runtime.mjs:16` 两份 `TAU_PACKAGES` 加 `ext-compaction`；
 - `web/vite.config.ts:24–29`、`web/tsconfig.json:22–27` 手写别名各加一行；

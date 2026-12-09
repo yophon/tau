@@ -1,10 +1,5 @@
-import {
-	type FileSystem,
-	JsonlSessionRepo,
-	type JsonlSessionRepo as JsonlSessionRepoType,
-	type Platform,
-	sessionDirSlug,
-} from "@yophon/tau-kernel";
+import type { FileSystem, Platform } from "@yophon/tau-kernel";
+import { JsonlSessionRepo, type JsonlSessionRepo as JsonlSessionRepoType, sessionDirSlug } from "@yophon/tau-sessions";
 
 export interface BrowserSessionRepoOptions {
 	fs: FileSystem;

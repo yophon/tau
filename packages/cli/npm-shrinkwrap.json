@@ -27,6 +27,7 @@
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-permissions": "^0.2.0",
 				"@yophon/tau-protocol": "^0.2.0",
+				"@yophon/tau-sessions": "^0.2.0",
 				"@yophon/tau-tools": "^0.2.0",
 				"@yophon/tau-web": "^0.2.0",
 				"highlight.js": "10.7.3",
@@ -192,6 +193,14 @@
 			"version": "0.2.0",
 			"resolved": "https://registry.npmjs.org/@yophon/tau-protocol/-/tau-protocol-0.2.0.tgz",
 			"license": "MIT"
+		},
+		"node_modules/@yophon/tau-sessions": {
+			"version": "0.2.0",
+			"resolved": "https://registry.npmjs.org/@yophon/tau-sessions/-/tau-sessions-0.2.0.tgz",
+			"license": "MIT",
+			"dependencies": {
+				"@yophon/tau-kernel": "^0.2.0"
+			}
 		},
 		"node_modules/@yophon/tau-tools": {
 			"version": "0.2.0",

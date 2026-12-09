@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BRANCH_SUMMARY_PREAMBLE, createCompactor } from "../../ext-compaction/src/index.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { SessionError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry, type SessionTreeEvent, type TreePreparation } from "../src/extensions.ts";
@@ -8,7 +9,7 @@ import { type AgentMessage, type AssistantMessage, emptyUsage, messageText } fro
 import { collectEntriesForBranchSummary } from "../src/navigation.ts";
 import { OPENAI_COMPLETIONS_API } from "../src/openai.ts";
 import type { PlatformResponse } from "../src/platform.ts";
-import { InMemorySessionRepo, InMemorySessionStore, type SessionEntry, SessionRecorder } from "../src/session.ts";
+import { InMemorySessionStore, type SessionEntry, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn } from "./helpers.ts";
 
 const TS = "2026-01-01T00:00:00.000Z";

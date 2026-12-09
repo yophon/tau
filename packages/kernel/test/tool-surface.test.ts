@@ -2,6 +2,7 @@
 // structuredContent through tool_result (pi 0.99.0–1.2.0 tool surface).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,
@@ -11,7 +12,7 @@ import {
 	type Tool,
 	textResult,
 } from "../src/index.ts";
-import { InMemorySessionRepo, type InMemorySessionStore, SessionRecorder } from "../src/session.ts";
+import { type InMemorySessionStore, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const CONFIG = { baseUrl: "http://mock/v1", apiKey: "k", model: "m" };

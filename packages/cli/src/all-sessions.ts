@@ -5,7 +5,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { NodeFileSystem } from "@yophon/tau-host-node";
-import { defaultPlatform, JsonlSessionRepo, type SessionMetadata } from "@yophon/tau-kernel";
+import { defaultPlatform, type SessionMetadata } from "@yophon/tau-kernel";
+import { JsonlSessionRepo } from "@yophon/tau-sessions";
 
 export async function listAllSessions(home: string, limit: number): Promise<SessionMetadata[]> {
 	const root = join(home, ".tau", "sessions");

@@ -9,19 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-	Agent,
-	type AgentMessage,
-	ExtensionRegistry,
-	InMemorySessionRepo,
-	type SessionRecorder,
-} from "@yophon/tau-kernel";
+import { Agent, type AgentMessage, ExtensionRegistry, type SessionRecorder } from "@yophon/tau-kernel";
 import {
 	createLineTransport,
 	createMemoryTransportPair,
 	type ServerNotification,
 	TauClient,
 } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
 import { SessionHub } from "../src/server/hub.ts";

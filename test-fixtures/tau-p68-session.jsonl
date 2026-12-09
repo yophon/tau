@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"01a25a9f-c60d-7056-a553-07a4f7656f42","timestamp":"2026-12-09T11:45:50.094Z","cwd":"/old-cwd"}
+{"type":"message","message":{"role":"user","content":"第一个问题 hello","timestamp":1},"id":"f96e7766","parentId":null,"timestamp":"2026-12-09T11:45:50.110Z"}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"answer one"}],"api":"openai-completions","provider":"t","model":"m","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":2},"id":"86636bc9","parentId":"f96e7766","timestamp":"2026-12-09T11:45:50.114Z"}
+{"type":"session_info","name":"旧会话","id":"58017b9c","parentId":"86636bc9","timestamp":"2026-12-09T11:45:50.127Z"}
+{"type":"message","message":{"role":"user","content":"second","timestamp":3},"id":"9eb8e410","parentId":"58017b9c","timestamp":"2026-12-09T11:45:50.128Z"}
+{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"answer two"}],"api":"openai-completions","provider":"t","model":"m","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":4},"id":"f44ab5c2","parentId":"9eb8e410","timestamp":"2026-12-09T11:45:50.128Z"}
+{"type":"leaf","id":"5e9333be","parentId":null,"timestamp":"2026-12-09T11:45:50.129Z","leafId":"f96e7766"}

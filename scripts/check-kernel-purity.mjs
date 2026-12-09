@@ -16,6 +16,8 @@ const PURE_PACKAGES = [
 	{ dir: "kernel", external: [] },
 	// P68: the coding tools over the capability interfaces.
 	{ dir: "tools", external: ["@yophon/tau-kernel"] },
+	// P69: session repositories and JSONL files over the FileSystem capability.
+	{ dir: "sessions", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-mcp-http", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-provider-anthropic", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-provider-openai-responses", external: ["@yophon/tau-kernel"] },

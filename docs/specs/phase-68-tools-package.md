@@ -175,7 +175,7 @@ gopan 按 tau 的某个提交编译进自己仓库（`web/src/vendor/tau/SOURCE.
 
 1. 包清单**两处**都要改：`web/scripts/vendor-tau.mjs:15` 与 `web/scripts/build-assistant-runtime.mjs:16` 的 `TAU_PACKAGES`，加 `tools`、`ext-compaction`（P67）；gopan 自己实现 `ToolPolicy`，不用 `permissions`。`build-assistant-runtime.mjs` 的 esbuild 别名由这张表生成。
 2. 手写的别名**两处**：`web/vite.config.ts:21–29` 与 `web/tsconfig.json:22–27` 各加 `@yophon/tau-tools`、`@yophon/tau-ext-compaction`。
-3. **压缩**：gopan 3.29.0 已传 `contextWindow`（`web/src/assistant/agent.ts:223`），P67 以后只传窗口不再自动压缩，必须同时装 `compactor: createCompactor()`，否则长对话的自动压缩会悄悄消失；网页、安卓 QuickJS、服务器 qjs 三处装配都要装。
+3. **压缩**：gopan 已传 `contextWindow`（3.30.0 起；三处运行时都带上是 3.32.0 起）（`web/src/assistant/agent.ts:223`），P67 以后只传窗口不再自动压缩，必须同时装 `compactor: createCompactor()`，否则长对话的自动压缩会悄悄消失；网页、安卓 QuickJS、服务器 qjs 三处装配都要装。
 4. `web/src/assistant/files.ts`：`cleanReadPath`、`NON_VISION_IMAGE_NOTE` 改从 `@yophon/tau-tools` 引；`createCodingTools({ fs }, …).filter((t) => names.includes(t.name))` 改成 `[createReadTool(fs, supportsImages ? { supportsImages } : undefined), createWriteTool(fs), createEditTool(fs)]`；`FILE_TOOLS` 若别处不用可以删。
 5. P66：`ToolPolicy.assess` 不再收档位参数，gopan 的 `assess(call)` 本来就不看档位，不用改。
 6. 重跑两个脚本，安卓与服务器两份运行时一起重打；对照验收表最后一行看运行时体积。

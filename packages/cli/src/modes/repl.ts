@@ -11,7 +11,6 @@ import {
 	messageText,
 	restoreSession,
 	SessionRecorder,
-	type SessionRepo,
 	type SessionStore,
 	TauError,
 	thinkingText,
@@ -20,6 +19,7 @@ import {
 	type UserContent,
 	userContentText,
 } from "@yophon/tau-kernel";
+import type { SessionRepo } from "@yophon/tau-sessions";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
 import type { HostApprovalRequest } from "../permissions.ts";

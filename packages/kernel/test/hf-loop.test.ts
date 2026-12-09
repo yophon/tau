@@ -9,10 +9,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { JsonlSessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
-import { JsonlSessionRepo, SessionRecorder } from "../src/session.ts";
+import { SessionRecorder } from "../src/session.ts";
 import type { Tool } from "../src/tools.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 

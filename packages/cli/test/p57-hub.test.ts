@@ -10,7 +10,6 @@ import {
 	type AgentMessage,
 	type Extension,
 	ExtensionRegistry,
-	InMemorySessionRepo,
 	type Platform,
 	type SessionRecorder,
 	type Tool,
@@ -26,6 +25,7 @@ import {
 	TauClient,
 	type ThreadState,
 } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";

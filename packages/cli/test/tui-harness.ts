@@ -15,8 +15,6 @@ import {
 	defaultPlatform,
 	type Extension,
 	ExtensionRegistry,
-	InMemorySessionRepo,
-	JsonlSessionRepo,
 	type SessionEntry,
 	type SessionMetadata,
 	SessionRecorder,
@@ -26,6 +24,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { createMemoryTransportPair, type MessageTransport, TauClient } from "@yophon/tau-protocol";
+import { InMemorySessionRepo, JsonlSessionRepo } from "@yophon/tau-sessions";
 import { render } from "ink-testing-library";
 import React from "react";
 import { fakePlatform } from "../../kernel/test/helpers.ts";

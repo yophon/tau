@@ -2,13 +2,14 @@
 // 重试语义照抄 pi:指数退避、错误消息移出内存留在会话、退避可中断、成功复位。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
 import { type AssistantMessage, userContentText } from "../src/messages.ts";
 import type { Platform } from "../src/platform.ts";
 import { isContextOverflowError, isRetryableAssistantError } from "../src/retry.ts";
-import { InMemorySessionRepo, restoreSession, SessionRecorder } from "../src/session.ts";
+import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, TestAbortController, textTurn, toolCallTurn } from "./helpers.ts";
 
 // stallTimeoutMs 0:重试/动作测试里关掉停滞钟,免得它的 sleep 混进退避断言。

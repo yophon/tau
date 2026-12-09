@@ -19,16 +19,15 @@ import {
 	type AgentMessage,
 	type ApprovalRequest,
 	type ExtensionRegistry,
-	JsonlSessionRepo,
 	type ModelPricing,
 	type Platform,
 	type SessionRecorder,
-	sessionDirSlug,
 	type ThinkingLevel,
 	textResult,
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
 import { createCodingTools } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";

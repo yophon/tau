@@ -6,8 +6,9 @@
 // prompt on CI.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
-import { InMemorySessionRepo, type SessionEntry, SessionRecorder } from "../src/session.ts";
+import { type SessionEntry, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 async function collect(events: AsyncGenerator<AgentEvent>): Promise<AgentEvent[]> {

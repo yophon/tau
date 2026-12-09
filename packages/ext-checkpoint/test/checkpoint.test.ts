@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	Agent,
-	ExtensionRegistry,
-	type FileInfo,
-	type FileSystem,
-	InMemorySessionRepo,
-	SessionRecorder,
-} from "@yophon/tau-kernel";
+import { Agent, ExtensionRegistry, type FileInfo, type FileSystem, SessionRecorder } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { createCheckpointExtension, createFileBackupBackend, trackedPaths } from "../src/index.ts";
 
 /** Files in a map under `cwd`; paths are kept as given (absolute here). */

@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-09（P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
+> 最后更新：2026-12-09（P69 会话的文件存储搬出内核成为 `@yophon/tau-sessions` 完成，内核只留条目格式与一个会话的存储，格式不变；精简内核第二轮排定 P70 模型协议；P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -82,6 +82,7 @@
 | [P66](specs/phase-66-permissions-package.md) | 权限搬出内核（精简内核的搬家第一步）：新包 `@yophon/tau-permissions`（纯 ES）装档位、档位×风险的表、权限规则、bash/PowerShell 分词、保护路径、危险命令、ci、子 agent 取更严，`createDefaultPolicy` 返回自己记着档位的 `PermissionPolicy`（`mode`/`setMode`/`forChild`/`deniesAsks`/`onDecision`）；内核只留 `ToolPolicy`（加 `deniesAsks`、`forChild`、`riskText`）与审批通道，不传策略全部放行，`Agent` 去掉档位，`AgentSpawnOptions.policy` 替代 `permissionMode`；`createCodingTools` 的 `mode` 换成 `readOnly`；CLI 每个 Agent 一个策略（`agent-permissions.ts`），审计改走 `onDecision`；ext-subagents 用 `childPolicy`。同阶段 D65：不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档、`check-pi-parity.mjs` 删除。只引入 Agent 的打包 143.4 → 124.4 KB | 2026-12-09 | D65、D66 |
 | [P67](specs/phase-67-compaction-extension.md) | 压缩做成注入的压缩器（精简内核的搬家第二步）：新包 `@yophon/tau-ext-compaction`（纯 ES）装 pi 的压缩与分支摘要（阈值、切点、摘要提示词、迭代更新、拆分轮次、读写过的文件、摘要模型），`createCompactor()` 交给新的 `AgentOptions.compactor`（子代理继承）；内核留时机（轮前、手动、溢出后重跑）、运行槽、事件（顺序不变）、摘要请求的通道 `Complete`、写入前查 `firstKeptEntryId` 与投影，token 估算拆进 `context-usage.ts`；不装压缩器就不压缩（溢出直接报错、`compact()` 报 `unsupported`、切分支不写摘要）；`AgentOptions` 去掉 `compaction`、`branchSummary`、`summaryModel`；嵌套调用的 `path` 不再按工具名留；CLI 每个 Agent 装一个压缩器。只引入 Agent 的打包 124.4 → 108.9 KB | 2026-12-09 | D67 |
 | [P68](specs/phase-68-tools-package.md) | 编码工具搬出内核（精简内核的搬家第三步，搬家完成）：新包 `@yophon/tau-tools`（纯 ES）装 `coding-tools.ts`、`search-tools.ts`、`edit-diff.ts`、`apply-patch.ts`，名字不变，另导出单个工具的工厂（`createReadTool`、`createWriteTool`、`createEditTool`、`createApplyPatchTool`、`createBashTool`、`createPowerShellTool`、`createTaskStopTool`），与 `createCodingTools` 共用写入队列；`context-files.ts`、`prompt-shim.ts` 进 CLI；权限包、压缩包、ext-checkpoint、ext-lsp 改从工具包引；内核里不再有工具名、补丁格式和档位（16,776 → 12,038 行，公开导出 427 → 344，P66 前起算） | 2026-12-09 | D68 |
+| [P69](specs/phase-69-sessions-package.md) | 会话的文件存储搬出内核（精简内核第二轮第一步）：新包 `@yophon/tau-sessions`（纯 ES）装 `SessionRepo`、`CreateSessionOptions`、`ForkOptions`、`getEntriesToFork`、`InMemorySessionRepo`、`JsonlSessionRepo`（JSONL 读写、列表、`importFile`）、`SessionHeader`、`sessionDirSlug`，名字与行为不变；`JsonlSessionStore` 包一层内核的 `InMemorySessionStore`；内核只留条目格式、`SessionStore`、`SessionMetadata`、内存存储、记录与恢复；会话格式不变（P68 写出的文件作测试夹具）；CLI 与 host-browser 改从新包引（12,038 → 11,547 行，公开导出 344 → 336） | 2026-12-09 | D69 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -105,6 +106,19 @@
 | gopan 同步后的引法（`Agent` + read/write/edit 三个工厂 + 压缩器） | — | — | — | 136.9 KB |
 
 内核里已没有工具名、补丁格式和档位（`grep` 守住，见 P68 规格书验收）。gopan 的运行时从 174.2 KB（P63 的内核，压缩在内）到同步后的 136.9 KB（同样有压缩），少 37.3 KB。
+
+## 精简内核：第二轮（P69–P70）🚧
+
+2026-12-09 用户：「打算先搞一下模型协议和会话的存储」，看过方案后「不着急同步；其他按你建议来，开搞吧」。顺序先会话（小、不影响 gopan），后模型协议（接口改动大）；gopan 等协议这步做完再一次同步，用户说不着急。
+
+- ✅ P69 会话的文件存储 → `@yophon/tau-sessions`（见上表）。内核里不再有"会话文件"：`SessionRepo` 与两个实现、JSONL、`sessionDirSlug` 都在新包，内核只留条目格式、`SessionStore`、内存存储、记录与恢复。
+- ⬜ P70 模型协议：OpenAI 兼容客户端搬出内核，四种协议合并成一个包（协议工具箱成为它的内部代码），`AgentOptions` 只收模型信息加必传的 `transport`，备用模型链做成 transport 包装，SSE 与重试、错误分类留内核（规格书起草中）。
+
+| | P68 后 | P69 后 |
+|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 12,038 | 11,547 |
+| 内核公开导出 | 344 | 336 |
+| 只引入 `Agent` | 108.8 KB | 108.8 KB（`Agent` 本来就不引 JSONL） |
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 

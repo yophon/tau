@@ -15,7 +15,6 @@ import {
 	Agent,
 	type AgentMessage,
 	ExtensionRegistry,
-	InMemorySessionRepo,
 	type SessionRecorder,
 	type Tool,
 	textResult,
@@ -29,6 +28,7 @@ import {
 	type ServerNotification,
 	TauClient,
 } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { WebSocket } from "ws";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { daemonDir, defaultAddress } from "../src/daemon.ts";

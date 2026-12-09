@@ -248,6 +248,17 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D69：会话的文件存储搬出内核成为独立包，内核只留条目格式与一个会话的存储（2026-12-09，P69，用户确认）
+
+用户：「不着急同步；其他按你建议来，开搞吧」（精简内核第二轮：先会话 P69、后模型协议 P70，会话格式不改）。
+
+- **为什么**：`Agent` 只认一个 `SessionStore`；"一个地方有哪些会话、怎么存成文件"（列出、新建、打开、删除、分叉，JSONL 文件，按工作目录命名的目录）是宿主的事——CLI 的 `--continue`、`/resume`、`/fork`，浏览器宿主的 OPFS。内核自己从不用 `SessionRepo`。
+- **独立包 `@yophon/tau-sessions`，不放 host-node**：JSONL 只依赖 FileSystem，是纯 ES，CLI（Node）与浏览器宿主（OPFS）共用；和 P68 一样用独立包，边界由 `exports` 守住。
+- **内核留下**：条目格式（`SessionEntry` 等）、`SessionStore`、`SessionMetadata`（`getMetadata()` 返回它）、`InMemorySessionStore`（`Agent` 不传存储时的缺省）、`SessionRecorder`、`restoreSession`/`messagesFromPath`。gopan 用的正是这几样，这一步 gopan 不用改。
+- **`JsonlSessionStore` 包一层 `InMemorySessionStore`**：新包只能用内核的公开导出，原来两者共用的内核内部 `EntryTree`（条目树、叶子、深冻结、列表摘要）与 id 生成不导出，JSONL 存储改成"先写文件、再交给内存存储"，这些逻辑仍只在内核里有一份。列表不打开文件时用的 `contentLine` 在新包里放了一份同样的，测试守住列表与打开后的摘要一致。
+- **会话格式不变**：D65 以后格式不必再迁就 pi，但没有改的理由；`~/.tau` 里的旧会话与 gopan 数据库里的条目照样能读（测试夹具 `test-fixtures/tau-p68-session.jsonl` 是 P68 的代码写出的文件）。
+- **结果**：`packages/kernel/src` 12,038 → 11,547 行，公开导出 344 → 336；只引入 `Agent` 的打包不变（108.8 KB：`Agent` 本来就不引 JSONL）。
+
 ## D68：编码工具搬出内核成为独立包，导出单个工具的工厂（2026-12-09，P68，用户确认）
 
 用户：「2独立拆包」「4可以拆工厂」；顺序「可以，按你建议来，直接开干」；「push，以后直接push即可；按你建议来」。

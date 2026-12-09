@@ -15,13 +15,13 @@ import {
 	parsePermissionRule,
 	parsePowerShellCommand,
 } from "../../permissions/src/index.ts";
+import { JsonlSessionRepo } from "../../sessions/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,
 	type ChatTransport,
 	type Extension,
 	ExtensionRegistry,
-	JsonlSessionRepo,
 	SessionRecorder,
 	type TreePreparation,
 	type UiCapability,

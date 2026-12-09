@@ -4,9 +4,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { Agent, ExtensionRegistry, InMemorySessionRepo, SessionRecorder } from "@yophon/tau-kernel";
+import { Agent, ExtensionRegistry, SessionRecorder } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
 	appendFact,
 	createMemoryExtension,

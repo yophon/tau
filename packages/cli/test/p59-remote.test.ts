@@ -11,7 +11,6 @@ import {
 	Agent,
 	type AgentMessage,
 	ExtensionRegistry,
-	InMemorySessionRepo,
 	type SessionMetadata,
 	type SessionRecorder,
 	type Tool,
@@ -24,6 +23,7 @@ import {
 	TauClient,
 	type WebSocketLike,
 } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { WebSocket } from "ws";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { DeviceStore, PAIRING_TRIES, PAIRING_TTL_MS, PairingCodes } from "../src/server/devices.ts";

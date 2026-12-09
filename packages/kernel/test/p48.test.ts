@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
 	Agent,
 	type AgentMessage,
@@ -12,7 +13,6 @@ import {
 	type Extension,
 	ExtensionRegistry,
 	emptyUsage,
-	InMemorySessionRepo,
 	type InMemorySessionStore,
 	isContextOverflowError,
 	isRetryableAssistantError,

@@ -8,14 +8,9 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import {
-	Agent,
-	type AgentMessage,
-	ExtensionRegistry,
-	InMemorySessionRepo,
-	type SessionRecorder,
-} from "@yophon/tau-kernel";
+import { Agent, type AgentMessage, ExtensionRegistry, type SessionRecorder } from "@yophon/tau-kernel";
 import { createMemoryTransportPair, JsonRpcError, JsonRpcPeer, TauClient } from "@yophon/tau-protocol";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { parseArgs } from "../src/args.ts";
 import { defaultAddress, prepareUserDirectory, socketTransport } from "../src/daemon.ts";

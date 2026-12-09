@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { JsonlSessionRepo } from "../../sessions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { messageText } from "../src/messages.ts";
 import { buildSessionProjection, getCurrentSystemPrompt, getCurrentTools, sumSessionUsage } from "../src/projection.ts";
-import { JsonlSessionRepo, restoreSession, SessionRecorder } from "../src/session.ts";
+import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const FIXTURE = join(import.meta.dirname, "..", "..", "..", "test-fixtures", "pi-1.2.0-session.jsonl");

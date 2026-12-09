@@ -24,12 +24,12 @@ import {
 	Agent,
 	defaultPlatform,
 	ExtensionRegistry,
-	JsonlSessionRepo,
 	restoreSession,
 	SessionRecorder,
 } from "../packages/kernel/src/index.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "../packages/kernel/test/helpers.ts";
 import { createMemoryTransportPair, TauClient } from "../packages/protocol/src/index.ts";
+import { JsonlSessionRepo } from "../packages/sessions/src/index.ts";
 
 const sizesArg = process.argv.indexOf("--sizes");
 const sizes =

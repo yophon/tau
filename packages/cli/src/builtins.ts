@@ -15,14 +15,8 @@ import { createSubagentsExtension, type SubagentsOptions } from "@yophon/tau-ext
 import { createToolSearchExtension } from "@yophon/tau-ext-tool-search";
 import { createWebExtension, type WebSearchConfig } from "@yophon/tau-ext-web";
 import { NodeFileSystem } from "@yophon/tau-host-node";
-import {
-	type Agent,
-	type AgentMessage,
-	type Extension,
-	type FileSystem,
-	sessionDirSlug,
-	type ToolInfo,
-} from "@yophon/tau-kernel";
+import type { Agent, AgentMessage, Extension, FileSystem, ToolInfo } from "@yophon/tau-kernel";
+import { sessionDirSlug } from "@yophon/tau-sessions";
 import { mainCheckoutOf } from "./git-paths.ts";
 import { resolveConfigValue } from "./models.ts";
 import { createSecretGuard } from "./secret-guard.ts";

@@ -414,7 +414,7 @@ test("untrusted project settings and skills are ignored headless; a broken exten
 
 test("project memory from ~/.tau/projects reaches the system prompt (P26c)", async () => {
 	await withSandbox(async ({ cwd, home }) => {
-		const { sessionDirSlug } = await import("@yophon/tau-kernel");
+		const { sessionDirSlug } = await import("@yophon/tau-sessions");
 		const dir = join(home, ".tau", "projects", sessionDirSlug(cwd));
 		await mkdir(dir, { recursive: true });
 		await writeFile(join(dir, "MEMORY.md"), "- The user wants answers in French\n");
