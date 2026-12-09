@@ -5,11 +5,11 @@
  * in the input box. The system prompt and the request are pi's, word for word.
  */
 import {
-	type AgentMessage,
 	compactionSettingsForWindow,
 	DEFAULT_COMPACTION_SETTINGS,
 	serializeConversation,
-} from "@yophon/tau-kernel";
+} from "@yophon/tau-ext-compaction";
+import type { AgentMessage } from "@yophon/tau-kernel";
 
 export const HANDOFF_SYSTEM_PROMPT = `You are a context transfer assistant. Given a conversation history and the user's goal for a new thread, generate a focused prompt that:
 

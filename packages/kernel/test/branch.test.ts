@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BRANCH_SUMMARY_PREAMBLE, createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
-import { BRANCH_SUMMARY_PREAMBLE, collectEntriesForBranchSummary, prepareBranchEntries } from "../src/branch.ts";
-import { computeFileLists } from "../src/compaction.ts";
 import { SessionError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry, type SessionTreeEvent, type TreePreparation } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
+import { collectEntriesForBranchSummary } from "../src/navigation.ts";
 import { OPENAI_COMPLETIONS_API } from "../src/openai.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import { InMemorySessionRepo, InMemorySessionStore, type SessionEntry, SessionRecorder } from "../src/session.ts";
@@ -75,98 +75,6 @@ test("collectEntriesForBranchSummary: deepest common ancestor across forks, ance
 	});
 });
 
-test("prepareBranchEntries: selects messages, skips tool results, extracts file operations", () => {
-	const entries: SessionEntry[] = [
-		messageEntry("e1", null, userMessage("explore")),
-		messageEntry(
-			"e2",
-			"e1",
-			assistantMessage([{ type: "toolCall", id: "c1", name: "read", arguments: { path: "/a" } }]),
-		),
-		messageEntry("e3", "e2", {
-			role: "toolResult",
-			toolCallId: "c1",
-			toolName: "read",
-			content: [{ type: "text", text: "contents" }],
-			isError: false,
-			timestamp: 3,
-		}),
-		messageEntry(
-			"e4",
-			"e3",
-			assistantMessage([{ type: "toolCall", id: "c2", name: "edit", arguments: { path: "/b" } }]),
-		),
-	];
-	const preparation = prepareBranchEntries(entries);
-	assert.deepEqual(
-		preparation.messages.map((message) => message.role),
-		["user", "assistant", "assistant"],
-	);
-	assert.ok(preparation.totalTokens > 0);
-	assert.deepEqual(computeFileLists(preparation.fileOps), { readFiles: ["/a"], modifiedFiles: ["/b"] });
-});
-
-test("prepareBranchEntries: budget keeps the newest messages", () => {
-	const entries: SessionEntry[] = [
-		messageEntry("e1", null, userMessage("x".repeat(400))),
-		messageEntry("e2", "e1", userMessage("y".repeat(400))),
-	];
-	const preparation = prepareBranchEntries(entries, 110);
-	assert.equal(preparation.messages.length, 1);
-	assert.equal(messageText(preparation.messages[0]), "y".repeat(400));
-});
-
-test("prepareBranchEntries: over-budget nested summaries still land under 90% of budget", () => {
-	const summaryEntry: SessionEntry = {
-		type: "branch_summary",
-		id: "b1",
-		parentId: null,
-		timestamp: TS,
-		fromId: "old",
-		summary: "s".repeat(360), // 90 tokens
-	};
-	// 30 tokens used: the 90-token summary overshoots but 30 < 90% of 100.
-	const kept = prepareBranchEntries([summaryEntry, messageEntry("e1", "b1", userMessage("x".repeat(120)))], 100);
-	assert.deepEqual(
-		kept.messages.map((message) => message.role),
-		["branchSummary", "user"],
-	);
-	// 95 tokens used: over the 90% line, the summary is dropped.
-	const dropped = prepareBranchEntries([summaryEntry, messageEntry("e1", "b1", userMessage("x".repeat(380)))], 100);
-	assert.deepEqual(
-		dropped.messages.map((message) => message.role),
-		["user"],
-	);
-});
-
-test("prepareBranchEntries: inherits file lists from generated nested summaries, not hook-provided ones", () => {
-	const entries: SessionEntry[] = [
-		{
-			type: "branch_summary",
-			id: "b1",
-			parentId: null,
-			timestamp: TS,
-			fromId: "old",
-			summary: "generated",
-			details: { readFiles: ["/r"], modifiedFiles: ["/m"] },
-		},
-		{
-			type: "branch_summary",
-			id: "b2",
-			parentId: "b1",
-			timestamp: TS,
-			fromId: "old2",
-			summary: "from hook",
-			details: { readFiles: ["/hook-only"], modifiedFiles: [] },
-			fromHook: true,
-		},
-	];
-	const { fileOps } = prepareBranchEntries(entries);
-	assert.ok(fileOps.read.has("/r"));
-	assert.ok(fileOps.edited.has("/m"));
-	assert.ok(!fileOps.read.has("/hook-only"));
-});
-
 // ---------------------------------------------------------------------------
 // Agent.navigateTo integration on a fake platform.
 // ---------------------------------------------------------------------------
@@ -192,6 +100,8 @@ async function twoTurnAgent(
 		platform,
 		session: await SessionRecorder.open(store),
 		extensions: extensionList.length > 0 ? await ExtensionRegistry.load(extensionList) : undefined,
+		// P67: branch summaries come from the compactor.
+		compactor: createCompactor(),
 	});
 	await drain(agent.prompt("q1"));
 	await drain(agent.prompt("q2"));

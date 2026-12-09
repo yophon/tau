@@ -3,11 +3,14 @@
 // the calling tool's result, one preflight lock per agent tree.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+	extractFileOpsFromMessage,
+	type FileOperations,
+	prepareBranchEntries,
+} from "../../ext-compaction/src/index.ts";
 // P66: modes and the default policy live in the permissions package (test-only import).
 import { createDefaultPolicy } from "../../permissions/src/index.ts";
-import { prepareBranchEntries } from "../src/branch.ts";
 import { createCodingTools, limitOutputBytes } from "../src/coding-tools.ts";
-import { extractFileOpsFromMessage, type FileOperations } from "../src/compaction.ts";
 import {
 	Agent,
 	type AgentEvent,

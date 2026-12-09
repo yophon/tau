@@ -22,7 +22,7 @@ Markdown 文件，frontmatter 写 `name`、`description`，可选 `tools`（逗�
 | 字段 | 作用 |
 |---|---|
 | `effort` | 思考级别（`low` 到 `max`），调用时的 `effort` 优先 |
-| `autoCompactWindow` | 100000 到 1000000 之间的 token 数：子 agent 按这个窗口自动压缩，比主会话的小时生效；主会话没配上下文窗口时，子 agent 照它开启自动压缩 |
+| `autoCompactWindow` | 100000 到 1000000 之间的 token 数：子 agent 按这个窗口自动压缩，比主会话的小时生效；主会话没配上下文窗口时，子 agent 照它开启自动压缩。子 agent 用主会话的压缩器（P67；CLI 总有），主会话没有压缩器时不压缩 |
 | `disallowedTools` | 先按 `tools` 挑，再去掉这些 |
 | `maxTurns` | 一次运行最多几轮，到了就停并报错 |
 | `background: true` | 总在后台跑，等于每次调用都带 `background` |

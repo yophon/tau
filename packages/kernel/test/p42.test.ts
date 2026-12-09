@@ -1,7 +1,9 @@
 // P42b: writes extend the projection in place; the per-request check compares the
 // projection rebuilt from the log with the messages sent.
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import {
 	Agent,
 	type AgentMessage,
@@ -56,7 +58,7 @@ describe("P42b: the projection kept in place equals a full rebuild", () => {
 				config: { baseUrl: "https://fake.test/v1", model: "m" },
 				platform: routed(400),
 				session: await SessionRecorder.open(store),
-				compaction: { keepRecentTokens: 1 },
+				compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 			});
 			const next = random(seed);
 			const done = { compactions: 0, moves: 0 };

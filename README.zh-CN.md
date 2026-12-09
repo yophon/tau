@@ -57,7 +57,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 
 | 包 | 职责 | 可碰运行时？ |
 |----|------|--------------|
-| `@yophon/tau-kernel` | Agent 循环、OpenAI 兼容流式客户端、会话、压缩、分支、工具、权限、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
+| `@yophon/tau-kernel` | Agent 循环、OpenAI 兼容流式客户端、会话、分支、工具、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
 | `@yophon/tau-host-node` | Node.js 的文件系统、bash 与 PowerShell、后台命令、图片缩放 | 可 |
 | `@yophon/tau-host-browser` | OPFS 与内存文件系统、浏览器会话库 | 可 |
 | `@yophon/tau-host-weapp` | 微信小程序 `Platform` 适配器（`wx.request` 分块流式） | 可 |
@@ -73,6 +73,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 | `@yophon/tau-ext-provider-google` | Gemini API `ChatTransport`：思考级别与预算、thought signature | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch`（HTML 转 markdown）与自带 key 的 `web_search`（Brave、Tavily、Exa、SearXNG） | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-memory` | 长期记忆（`memory_write` / `memory_edit` / `memory_read`、`/remember`、`/memory`），存储由宿主注入（异步） | **不可**——纯 `Platform` |
+| `@yophon/tau-ext-compaction` | 上下文压缩与分支摘要，做成压缩器（`createCompactor()` 交给 `AgentOptions.compactor`），pi 的算法 | **不可**——纯 ES |
 | `@yophon/tau-ext-tool-search` | `tool_search`：在延迟加载的工具里 BM25 检索并加载命中的 | 不可——纯 ES |
 | `@yophon/tau-ext-loop-detection` | 一直重复同一个工具调用时停下这次运行（Gemini CLI 的检测） | 不可——纯 ES |
 | `@yophon/tau-ext-checkpoint` | 每次提示改文件前存下原样，TUI 的 `/rewind` 还原 | 不可——纯 ES，经 `FileSystem` |
@@ -303,7 +304,7 @@ export default guard;
 - [docs/architecture.md](docs/architecture.md)——按包和模块写的当前架构、代码地图、术语表
 - [docs/roadmap.md](docs/roadmap.md)——已完成阶段、当前工作、Backlog、技术债登记
 - [docs/specs/](docs/specs/)——各阶段规格书（动码前撰写并经确认）
-- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D63）
+- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D67）
 - [docs/settings.md](docs/settings.md)——settings.json 的每个键、缺省值、项目能否设置
 - [docs/rpc.md](docs/rpc.md)——JSON、RPC、ACP 三种模式
 - [docs/protocol.md](docs/protocol.md)——`tau serve`、常驻服务、远程设备与 tau 的客户端协议（几个客户端接同一个会话）

@@ -3,9 +3,8 @@
 // so nothing here is part of Agent's public surface; each module takes a Pick of it.
 import type { Agent, AgentEvent, AgentOptions } from "./agent.ts";
 import type { ImageProcessor } from "./capabilities.ts";
-import type { CompactionSettings, SummarizationRetry } from "./compaction.ts";
+import type { CompactionReason, Compactor, Complete } from "./compactor.ts";
 import type {
-	CompactionReason,
 	ExtensionCapabilities,
 	ExtensionContext,
 	ExtensionRegistry,
@@ -15,7 +14,7 @@ import type {
 import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
 import type { ChatTransport, OpenAICompatConfig, TransportRequest } from "./openai.ts";
 import type { QueueMode } from "./pending-queue.ts";
-import type { Platform } from "./platform.ts";
+import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { ApprovalRequest, ToolPolicy } from "./policy.ts";
 import type { RetrySettings } from "./retry.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
@@ -28,16 +27,24 @@ export interface AgentInternals {
 	readonly activePath: readonly SessionEntry[];
 	/** Tools the agent was created with; extension tools override them by name (pi). */
 	readonly baseTools: Tool[];
-	readonly branchSummaryReserveTokens: number | undefined;
 	readonly capabilities: ExtensionCapabilities;
-	readonly compactionSettings: CompactionSettings;
+	/** P67: the compactor, if any (subagents inherit it). */
+	readonly compactor: Compactor | undefined;
+	/**
+	 * The request channel handed to the compactor for one operation: the agent's summary path
+	 * (or the request's route), the operation's signal, retries reported as summarization_retry_*.
+	 */
+	complete(
+		source: { source: "compaction"; reason: CompactionReason } | { source: "branchSummary" },
+		emit: ((event: AgentEvent) => void) | undefined,
+		signal: TauAbortSignal | undefined,
+	): Complete;
 	readonly config: OpenAICompatConfig;
 	createAgent(options: AgentOptions): Agent;
 	readonly currentModel: string;
 	readonly currentThinkingLevel: ThinkingLevel | undefined;
 	/** Every registered tool of the parent (base, extension, MCP). */
 	currentTools(): Map<string, Tool>;
-	effectiveCompactionSettings(): CompactionSettings;
 	enqueueBackground(write: () => Promise<unknown>): void;
 	enqueueWrite<T>(write: () => Promise<T>): Promise<T>;
 	extensionContext(): ExtensionContext;
@@ -68,13 +75,6 @@ export interface AgentInternals {
 	readonly retrySettings: RetrySettings;
 	readonly session: SessionRecorder;
 	readonly steeringMode: QueueMode;
-	summarizationRetry(
-		source: { source: "compaction"; reason: CompactionReason } | { source: "branchSummary" },
-		emit?: (event: AgentEvent) => void,
-	): SummarizationRetry;
-	summaryTransport(): ChatTransport;
-	/** The output cap for summary requests (P53c: the summary model's when there is one). */
-	summaryMaxTokens(): number | undefined;
 	readonly systemPrompt: string | undefined;
 	readonly toolExecution: ToolExecutionMode;
 	readonly transport: ChatTransport;

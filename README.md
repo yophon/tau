@@ -74,7 +74,7 @@ its boundaries.
 
 | Package | Role | May touch the runtime? |
 |---------|------|------------------------|
-| `@yophon/tau-kernel` | Agent loop, OpenAI-compatible streaming client, sessions, compaction, branching, tools, permissions, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-kernel` | Agent loop, OpenAI-compatible streaming client, sessions, branching, tools, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
 | `@yophon/tau-host-node` | Filesystem, bash and PowerShell, background commands, image resizing for Node.js | Yes |
 | `@yophon/tau-host-browser` | OPFS and in-memory filesystems, browser session repo | Yes |
 | `@yophon/tau-host-weapp` | WeChat mini-program `Platform` adapter (`wx.request` chunked streaming) | Yes |
@@ -90,6 +90,7 @@ its boundaries.
 | `@yophon/tau-ext-provider-google` | Gemini API `ChatTransport`: thinking levels and budgets, thought signatures | **No** — pure `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch` (HTML to markdown) and BYOK `web_search` (Brave, Tavily, Exa, SearXNG) | **No** — pure `Platform` |
 | `@yophon/tau-ext-memory` | Long-term memory (`memory_write` / `memory_edit` / `memory_read`, `/remember`, `/memory`) over a host-provided async store | **No** — pure `Platform` |
+| `@yophon/tau-ext-compaction` | Context compaction and branch summaries as a compactor (`createCompactor()` for `AgentOptions.compactor`), pi's algorithm | **No** — pure ES |
 | `@yophon/tau-ext-tool-search` | `tool_search`: BM25 over deferred tools, loading the matches | No — pure ES |
 | `@yophon/tau-ext-loop-detection` | Stops a run that keeps repeating the same tool call (Gemini CLI's check) | No — pure ES |
 | `@yophon/tau-ext-checkpoint` | Files kept before each prompt changes them; the TUI's `/rewind` restores them | No — pure ES over `FileSystem` |
@@ -349,7 +350,7 @@ Living docs under [docs/](docs/) — start here when picking up development:
 - [docs/architecture.md](docs/architecture.md) — current architecture by package and module, code maps, glossary
 - [docs/roadmap.md](docs/roadmap.md) — completed phases, current work, backlog, tech-debt register
 - [docs/specs/](docs/specs/) — per-phase specifications (written and confirmed before coding each phase)
-- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D63)
+- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D67)
 - [docs/settings.md](docs/settings.md) — every settings.json key, its default, and whether a project may set it
 - [docs/rpc.md](docs/rpc.md) — the JSON, RPC and ACP modes
 - [docs/protocol.md](docs/protocol.md) — `tau serve`, the resident server, remote devices and tau's client protocol (several clients on one session)

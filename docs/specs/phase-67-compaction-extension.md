@@ -1,8 +1,8 @@
 # Phase 67：压缩做成扩展（内核只留机制）规格书
 
-> 状态：已确认方向，细节待审（2026-12-09 起草）。用户：「两种都要，先按扩展的方式拆出去」（压缩既要做成可装可换的扩展，以后也要有给模型调用的改上下文工具；本阶段只做前者）；「可以，按你建议来，直接开干」（顺序"权限 P66 → 压缩 P67 → 工具 P68"，分支摘要跟着压缩一起搬出去）。下文「待审的设计选择」一节的各点实施前要过一遍。
+> 状态：已完成（2026-12-09）。已确认（2026-12-09）。用户：「两种都要，先按扩展的方式拆出去」（压缩既要做成可装可换的扩展，以后也要有给模型调用的改上下文工具；本阶段只做前者）；「可以，按你建议来，直接开干」（顺序"权限 P66 → 压缩 P67 → 工具 P68"，分支摘要跟着压缩一起搬出去）；「push，以后直接push即可；按你建议来」（下文「设计选择」九点全按推荐，含第 1 点用注入缝 `AgentOptions.compactor`）。
 > 对应 roadmap 阶段：Phase 67。决策记为 D67（D65「不受 pi 限制」、D66 已由 P66 用掉）。
-> 读的代码是 `d3618f8`（P65）。P66 正在实施（权限搬出内核），凡与它交叉处按 P66 之后的形态写，并标注「以 P66 落地后的代码为准」。
+> 起草时读的代码是 `d3618f8`（P65），实施时按 P66（`1d69272`）落地后的代码做；标注「以 P66 落地后的代码为准」的地方都照实际代码处理。
 
 ## 目标
 
@@ -281,13 +281,13 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
 
 ## 验收清单
 
-- [ ] `packages/kernel/src` 里没有 `compaction.ts`、`branch.ts`；`git grep -nE '"(read|write|edit|apply_patch)"' packages/kernel/src` 除 P68 前仍在内核的编码工具文件外无结果（P66 搬走权限后的口径）。
-- [ ] 不装压缩器的 6 条行为（测试第 1 组）通过。
-- [ ] 假压缩器的契约（测试第 2 组）通过。
-- [ ] 装上 `createCompactor()` 后，`loop-steps.test.ts`、`run-slot.test.ts`、`p40.test.ts`、`hf-loop.test.ts` 等原有顺序与行为断言不改即通过。
-- [ ] `npm run check`、`npm test` 全绿；`smoke:quickjs`、`smoke:quickjs:legacy`（含新的压缩入口）、`smoke:quickjs:mcp`、`smoke:web` 通过。
-- [ ] 真 CLI e2e（mock 模型、临时 HOME）：小 `--context-window` 的长会话触发自动压缩、TUI 或 REPL 显示 `[compacted: …]`；mock 先返回上下文溢出再返回正常，溢出恢复压一次并重跑成功；`/compact` 出摘要；`/tree` 切分支写出分支摘要（`summarize` 开）。
-- [ ] 体积：只引入 `Agent` 的入口、"gopan 那样"的入口各量一次（P66 后的数由 P66 记），P67 后再量；新包单独打包量一次。估算：压缩与分支摘要现在约占 16.7 KB（compaction 12.2、compaction-run 1.5、branch 3.0），留在内核的 token 估算、摘要通道与编排约 4–5 KB，预计只引入 `Agent` 的入口降 11–13 KB（估算，没实测）。
+- [x] `packages/kernel/src` 里没有 `compaction.ts`、`branch.ts`；`git grep -nE '"(read|write|edit|apply_patch)"' packages/kernel/src` 除 P68 前仍在内核的编码工具文件外无结果（P66 搬走权限后的口径）。
+- [x] 不装压缩器的 6 条行为（测试第 1 组）通过。
+- [x] 假压缩器的契约（测试第 2 组）通过。
+- [x] 装上 `createCompactor()` 后，`loop-steps.test.ts`、`run-slot.test.ts`、`p40.test.ts`、`hf-loop.test.ts` 等原有顺序与行为断言不改即通过。
+- [x] `npm run check`、`npm test` 全绿；`smoke:quickjs`、`smoke:quickjs:legacy`（含新的压缩入口）、`smoke:quickjs:mcp`、`smoke:web` 通过。
+- [x] 真 CLI e2e（mock 模型、临时 HOME）：小 `--context-window` 的长会话触发自动压缩、TUI 或 REPL 显示 `[compacted: …]`；mock 先返回上下文溢出再返回正常，溢出恢复压一次并重跑成功；`/compact` 出摘要；`/tree` 切分支写出分支摘要（`summarize` 开）。
+- [x] 体积：只引入 `Agent` 的入口、"gopan 那样"的入口各量一次（P66 后的数由 P66 记），P67 后再量；新包单独打包量一次。估算：压缩与分支摘要现在约占 16.7 KB（compaction 12.2、compaction-run 1.5、branch 3.0），留在内核的 token 估算、摘要通道与编排约 4–5 KB，预计只引入 `Agent` 的入口降 11–13 KB（估算，没实测）。
 - [ ] DoD 通用项（见 development.md）：文档逐条对代码、decisions.md 记 D67、roadmap 阶段行与依赖、push 后 CI 全绿（提交由用户决定）。
 
 ## 风险与开放问题
@@ -299,7 +299,7 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
 - **与 P66 的交叉**：两阶段都改 `agent.ts`、`subagent-spawn.ts`、`extension-types.ts`、`index.ts` 与 CLI `workspace.ts`；P67 在 P66 合入后再动手，冲突按 P66 之后的代码解。`AgentSpawnOptions` 与 `createAgent` 的权限字段以 P66 落地后的代码为准。
 - **用户钩子 PreCompact/PostCompact**（`hooks-extension.ts:247–267`）只在装了压缩器时才会触发；CLI 总装，所以不变。若以后 CLI 允许关掉压缩器，要在文档里写明钩子随之不触发。
 
-## 待审的设计选择
+## 设计选择（已定：九点全按推荐，用户「按你建议来」）
 
 1. **压缩器经 `AgentOptions.compactor` 注入（推荐），还是加 `ExtensionAPI.registerCompactor()`？** 推荐前者：和 `transport`、`policy` 同一种注入缝，子代理继承一行就够，宿主（CLI、gopan）建 Agent 时本来就在拼选项。用户说的"按扩展的方式"指可装可换、不进内核，这个缝满足；扩展照旧能经 `session_before_compact` 返回 `result` 接管某一次压缩。代价：放在 `.tau/extensions` 里的用户扩展不能整个换掉 CLI 的压缩器，只能逐次接管。要支持整个换掉，再加 `registerCompactor` 不迟。
 2. **压缩器分两步 `prepare` / `compact`（推荐），还是一步 `compact()`？** 推荐两步：内核才能在"有东西可压"之后、真正花钱之前发 `session_before_compact`（取消、接管），事件语义和顺序与现在一致，用户钩子 PreCompact 不变。一步的写法更简单，但要么 `session_before_compact` 在不知道有没有东西可压时就发，要么挪进压缩器、由各压缩器自己守约，顺序测试都要改。
@@ -310,3 +310,34 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
 7. **没有压缩器时 `Agent.compact()` reject `unsupported`、`ctx.compact` 不提供（推荐），还是静默不做？** 推荐明确报错：静默会让宿主以为压过了。
 8. **包名 `@yophon/tau-ext-compaction`（推荐），还是 `@yophon/tau-compaction`？** 推荐前者：`ext-provider-*` 提供的也是注入缝对象（transport）而不是 `(api) => void`，`ext-` 前缀在 tau 里本来就指"内核之外、按需装的能力"。
 9. **内核里那些装压缩器的旧测试经相对路径引真压缩器（推荐），还是改写成假压缩器？** 推荐引真的：断言一字不改，就是"行为不变"最直接的证据；假压缩器只用来测新契约。
+
+## 实施记录（2026-12-09）
+
+- **内核**：新文件 `compactor.ts`（注入缝 `Compactor` 与 `CompactorRequest`、`BranchSummaryRequest`、`CompleteRequest`、`Complete`，`CompactionReason`、`CompactionResult` 搬到这里，`extension-events.ts` 照旧导出 `CompactionReason`）、`context-usage.ts`（token 估算与 `ContextUsage`）、`completion.ts`（摘要请求的通道，`completeText`、`getSummarizationFailure`、`SummarizationRetry` 改为内部，列进 barrel 测试的 INTERNAL）；`compaction.ts`、`branch.ts` 删除，`collectEntriesForBranchSummary` 挪进 `navigation.ts`。`compaction-run.ts` 经 `compactor.prepare` / `compactor.compact`，写条目前查 `firstKeptEntryId` 在当前分支上；`navigation.ts` 经 `compactor.summarizeBranch`；`turn-recovery.ts` 的溢出分支加上"有压缩器"；`agent.ts` 去掉 `compaction`、`branchSummary`、`summaryModel` 三个选项与 `SummaryModel` 类型，加 `compactor`，`summaryTransport(route)` 取代摘要模型那条路，`complete(source, emit, signal)` 交给压缩器，`compact()` 没有压缩器时 reject `unsupported` 且不占槽，`ctx.compact` 只在有压缩器时提供，`getContextUsage().reserveTokens` 取 `compactor.reserveTokens`；子代理继承压缩器；`nested-calls.ts` 对任何工具保留 `path`。内核里除 P68 前仍在的编码工具文件外，没有工具名和补丁读取（验收的 `git grep` 只剩 `coding-tools.ts` 与 `index.ts` 的 `patchTargets` 导出）。
+- **新包 `@yophon/tau-ext-compaction`**（`packages/ext-compaction`，纯 ES，进纯度门禁与发版清单）：`src/compaction.ts`（设置、阈值、切点、提示词、序列化、文件操作、准备、`runCompaction`）、`src/branch.ts`（分支摘要）、`src/index.ts`（`createCompactor`、`CompactorOptions`、`SummaryModel` 与 26 个原样搬来的导出）。
+- **CLI**：`workspace.ts` 给每个 Agent 装 `createCompactor({ ...compactorOptionsFromSettings(settings), summaryModel })`；`settings.ts` 的 `agentOptionsFromSettings` 不再给 `compaction`、`branchSummary`，新增 `compactorOptionsFromSettings`（设置文件格式不变）；`handoff.ts` 改从新包引三个名字；依赖与 shrinkwrap 加新包。
+- **和规格的出入**：
+  1. 内核多导出一个 `completeOver(transport, signal?)`：在 Agent 之外（测试、工具）给压缩器的函数一个 `Complete`（不重试、不过钩子、`route` 照用）。新包的测试靠它调 `runCompaction`、`generateBranchSummary`。
+  2. 新包的 `generateSummaryWithUsage`、`generateSummary`、`runCompaction`、`generateBranchSummary` 第一个参数是 `Complete`，不再收 `signal` 与 `retry`（都绑在 `Complete` 里）；`runCompaction` 的参数是 `(complete, preparation, customInstructions?, summaryMaxTokens?)`。
+  3. 子代理继承的压缩器带着摘要模型，所以子代理的压缩摘要也走摘要模型；以前子代理只继承压缩设置，摘要用子代理自己的模型。
+  4. 不装压缩器又有窗口时，`read` 的 `allow_large` 按 16384 的固定保留量算（以前缺省设置按窗口缩小）；CLI 总装压缩器，行为不变。
+  5. 测试没按规格书拆成 `context-usage.test.ts`：内核的 `compaction.test.ts` 留 token 估算与 Agent 层用例；只看算法的用例（切点、迭代摘要、拆分轮次、序列化、两条 P48 输出上限、四条 `prepareBranchEntries`）搬到 `ext-compaction/test/compaction.test.ts`、`branch.test.ts`，断言不改；`nested-calls.test.ts`、`p55.test.ts`、`run-slot.test.ts`、`transport.test.ts` 只把 import 改指新包。
+- **测试里改了什么**：
+  - 原有顺序与行为断言一字未改。传 `compaction: {…}` 的改成 `compactor: createCompactor({ settings: {…} })`（内核 13 个文件、CLI `p57-hub`、`scripts/smoke-dialects.mjs`）；`p53` 的 `summaryModel` 挪进 `createCompactor`。
+  - 靠内核缺省压缩的用例加 `compactor: createCompactor()`：内核 `branch.test.ts` 的 `twoTurnAgent`、`p40.test.ts` 的 tree 夹具、`p49.test.ts` 的保留量用例、`registry.test.ts` 的过期 ctx 用例（`ctx.compact` 只在有压缩器时存在）、`run-slot.test.ts` 的"没东西可压"那个 Agent、`compaction.test.ts` 的取消用例；ext-subagents `p49.test.ts` 的父代理（子代理继承它才会压缩）。
+  - `compaction.test.ts` 的接管用例：`event.preparation.firstKeptEntryId` 改成先断言成新包的 `CompactionPreparation`（`preparation` 现在是 `unknown`）。
+  - CLI 两处断言随接口改：`p40.test.ts` 的 `agentOptionsFromSettings` 期望值去掉 `compaction`、`branchSummary`，同样的值改由 `compactorOptionsFromSettings` 断言；`p53.test.ts` 的 `agentOptionsFromSettings(settings).compaction` 换成 `compactorOptionsFromSettings(settings).settings`，期望值不变。
+  - 新增：内核 `p67.test.ts` 13 个（不装压缩器 4 个：不按阈值压、溢出结束运行且失败的那次留在上下文、`compact()` 报 `unsupported` 不占槽且没有 `ctx.compact`、切分支不写摘要不发请求；契约 8 个：没东西可压不发事件、`session_before_compact` 拿到的就是 `prepare` 的返回值、扩展给的结果跳过 `compact`、`firstKeptEntryId` 不在分支上则失败且日志不动、保留量来自压缩器、`complete` 走自己的摘要路径或 `route`（思考档位、`cacheRetention`、请求头钩子）、重试事件带 `source`、子代理拿到同一个压缩器且阈值检查看到子代理更小的窗口；切分支问 `summarizeBranch` 1 个）；新包 `compactor.test.ts` 5 个。
+- **冒烟**：新入口 `test-fixtures/quickjs/vm-entry-compaction.ts`（老引擎经 `vm-entry-compaction-legacy.ts` 先加 polyfills）：两轮对话、一次手动压缩（拆分轮次，两次摘要请求）、一次切分支的分支摘要；`smoke:quickjs`、`smoke:quickjs:legacy` 各跑一遍，期望 `checkCompaction` 两边相同。
+- **e2e**（真 CLI `--repl`，mock 模型与临时 HOME，脚本放临时目录不入库）：`-w 2000` 时第二轮前按阈值压缩（`[compacted: ~1915 tokens summarized]`）；设置文件 `compaction.keepRecentTokens: 100`、`-w 100000` 时 mock 先回一次上下文溢出，压缩（两次摘要请求）后重跑这一轮拿到回答；`--continue` 后 `/compact` 出 `Compacted: ~1910 tokens summarized.`；`/tree <q3>` 回到 q3 之前，mock 收到分支摘要请求，会话文件末尾是 `branch_summary`。
+- **DoD**：`npm run check` 通过（biome 格式化 27 个文件，shrinkwrap 重生成）；`npm test` 1503 个，1499 通过、4 跳过、0 失败（P66 后 1485 个）；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web` 通过；`smoke:quickjs:mcp` 两次断言都通过，第二次退出时报技术债 #40 的 libuv 断言（退出码 127）。`smoke:pack` 在 Windows 跑不了（#37），看 push 后的 CI。
+- **数字**：`packages/kernel/src` 15,138 → 14,337 行；内核公开导出 402 → 380 个；新包源码 1,006 行、29 个导出。打包体积（esbuild `platform: "neutral"`、minify、`target: es2022`）：
+
+  | 入口 | P66 后 | P67 后 |
+  |---|---|---|
+  | 只引入 `Agent` | 124.4 KB | 108.9 KB |
+  | gopan 那样引入（Agent、createCodingTools、会话、平台、扩展注册表） | 155.3 KB | 143.4 KB |
+  | `Agent` + `createCompactor` | — | 125.2 KB |
+  | gopan 那样 + `createCompactor`（gopan 同步后实际的形态） | — | 156.1 KB |
+
+  只引入 `Agent` 的入口降了 15.5 KB，比规格书估的 11–13 KB 多：`apply-patch.ts` 的解析部分随压缩一起不再被带上（P66 后只剩压缩在用 `patchTargets`）。

@@ -1,7 +1,7 @@
 import { applyPatch, PatchApplyError, patchTargets } from "./apply-patch.ts";
 import { encodeBase64 } from "./base64.ts";
 import type { BackgroundShell, FileSystem, ImageProcessor, Shell } from "./capabilities.ts";
-import { estimateStringTokens } from "./compaction.ts";
+import { estimateStringTokens } from "./context-usage.ts";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
 import { ShellError } from "./errors.ts";
 import { createFindTool, createGrepTool, createLsTool } from "./search-tools.ts";

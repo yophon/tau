@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { CompactorOptions } from "@yophon/tau-ext-compaction";
 import {
 	type AgentOptions,
 	FALLBACK_REASONS,
@@ -261,34 +262,37 @@ export function loadSettings(options: { home: string; cwd: string; projectTruste
 
 /**
  * The Agent options settings choose (P40c, pi): retries (`envRetry`, from TAU_MAX_RETRIES and
- * TAU_RETRY_BASE_DELAY_MS, wins), compaction, the branch summary's reserve, the queue modes, and
- * the optional turn cap (no cap unless set: pi does not cap a prompt).
+ * TAU_RETRY_BASE_DELAY_MS, wins), the queue modes, and the optional turn cap (no cap unless set:
+ * pi does not cap a prompt). Compaction and the branch summary's reserve go to the compactor
+ * (compactorOptionsFromSettings, P67).
  */
 export function agentOptionsFromSettings(
 	settings: TauSettings,
 	envRetry: Partial<RetrySettings> = {},
-): Pick<
-	AgentOptions,
-	"retry" | "compaction" | "branchSummary" | "steeringMode" | "followUpMode" | "maxTurnsPerPrompt"
-> {
+): Pick<AgentOptions, "retry" | "steeringMode" | "followUpMode" | "maxTurnsPerPrompt"> {
 	return {
 		retry: { ...settings.retry, ...envRetry },
-		...(settings.compaction ? { compaction: compactionOptions(settings.compaction) } : {}),
-		...(settings.branchSummary?.reserveTokens !== undefined
-			? { branchSummary: { reserveTokens: settings.branchSummary.reserveTokens } }
-			: {}),
 		...(settings.steeringMode ? { steeringMode: settings.steeringMode } : {}),
 		...(settings.followUpMode ? { followUpMode: settings.followUpMode } : {}),
 		...(settings.maxTurnsPerPrompt !== undefined ? { maxTurnsPerPrompt: settings.maxTurnsPerPrompt } : {}),
 	};
 }
 
-/** The kernel's compaction settings: compaction.model is resolved by the workspace (P53c). */
-function compactionOptions(
-	compaction: NonNullable<TauSettings["compaction"]>,
-): NonNullable<AgentOptions["compaction"]> {
-	const { model: _model, ...rest } = compaction;
-	return rest;
+/**
+ * The compactor's options settings choose (P40c; P67: they went from AgentOptions to
+ * createCompactor): compaction's thresholds and the branch summary's reserve. compaction.model
+ * is resolved by the workspace (P53c).
+ */
+export function compactorOptionsFromSettings(
+	settings: TauSettings,
+): Pick<CompactorOptions, "settings" | "branchSummary"> {
+	const { model: _model, ...compaction } = settings.compaction ?? {};
+	return {
+		...(settings.compaction ? { settings: compaction } : {}),
+		...(settings.branchSummary?.reserveTokens !== undefined
+			? { branchSummary: { reserveTokens: settings.branchSummary.reserveTokens } }
+			: {}),
+	};
 }
 
 const THINKING: readonly string[] = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max"];

@@ -5,7 +5,6 @@ export {
 	type AgentOperation,
 	type AgentOptions,
 	type SetModelOptions,
-	type SummaryModel,
 } from "./agent.ts";
 export {
 	type AppliedFile,
@@ -21,18 +20,6 @@ export {
 	seekSequence,
 } from "./apply-patch.ts";
 export { decodeBase64, encodeBase64 } from "./base64.ts";
-export {
-	BRANCH_SUMMARY_MAX_TOKENS,
-	BRANCH_SUMMARY_PREAMBLE,
-	type BranchPreparation,
-	type BranchSummaryDetails,
-	type BranchSummaryResult,
-	type CollectEntriesResult,
-	collectEntriesForBranchSummary,
-	type GenerateBranchSummaryOptions,
-	generateBranchSummary,
-	prepareBranchEntries,
-} from "./branch.ts";
 export type {
 	BackgroundShell,
 	BackgroundTaskInfo,
@@ -57,41 +44,30 @@ export {
 	mutationQueueKey,
 	NON_VISION_IMAGE_NOTE,
 } from "./coding-tools.ts";
-export {
-	type CompactionPreparation,
-	type CompactionResult,
-	type CompactionSettings,
-	type ContextUsageEstimate,
-	type CutPointResult,
-	calculateContextTokens,
-	compactionSettingsForWindow,
-	computeFileLists,
-	DEFAULT_COMPACTION_SETTINGS,
-	estimateContextTokens,
-	estimateProjectedContextTokens,
-	estimateStringTokens,
-	estimateTokens,
-	extractFileOpsFromMessage,
-	type FileOperations,
-	findCutPoint,
-	findTurnStartIndex,
-	formatFileOperations,
-	generateSummary,
-	generateSummaryWithUsage,
-	getSummarizationFailure,
-	prepareCompaction,
-	runCompaction,
-	SUMMARIZATION_SYSTEM_PROMPT,
-	type SummarizationRetry,
-	serializeConversation,
-	shouldCompact,
-} from "./compaction.ts";
+export type {
+	BranchSummaryRequest,
+	CompactionResult,
+	Compactor,
+	CompactorRequest,
+	Complete,
+	CompleteRequest,
+} from "./compactor.ts";
+export { completeOver } from "./completion.ts";
 export {
 	CONTEXT_FILE_NAMES,
 	type ContextFile,
 	loadProjectContextFiles,
 	renderProjectContext,
 } from "./context-files.ts";
+export {
+	type ContextUsage,
+	type ContextUsageEstimate,
+	calculateContextTokens,
+	estimateContextTokens,
+	estimateProjectedContextTokens,
+	estimateStringTokens,
+	estimateTokens,
+} from "./context-usage.ts";
 export { editDiff, type LocatedEdit } from "./edit-diff.ts";
 export {
 	describeError,
@@ -273,6 +249,7 @@ export {
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
+export { type CollectEntriesResult, collectEntriesForBranchSummary } from "./navigation.ts";
 export {
 	type ExecuteToolOptions,
 	NESTED_CALL_LIMITS,

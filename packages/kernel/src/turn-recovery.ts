@@ -1,7 +1,8 @@
 // What the loop does after a request failed (P62: split out of agent.ts): an overflow is compacted
-// and the turn runs again once (P40d, pi _checkCompaction), a retryable error waits and retries
-// (pi agent-session._prepareRetry), and when retries are spent a run nothing has answered moves to
-// the next model (P54c). The loop keeps the control flow: it runs the turn again or returns.
+// and the turn runs again once (P40d, pi _checkCompaction; P67: when there is a compactor), a
+// retryable error waits and retries (pi agent-session._prepareRetry), and when retries are spent a
+// run nothing has answered moves to the next model (P54c). The loop keeps the control flow: it
+// runs the turn again or returns.
 import type { AgentEvent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { type CompactionRunHost, compactWithEvents } from "./compaction-run.ts";
@@ -55,8 +56,9 @@ export async function* recoverFromFailure(
 		host.platform.sleep !== undefined &&
 		isRetryableAssistantError(failed);
 	// Overflow recovery (P40d, pi _checkCompaction): the request ran out of context. Leave the
-	// failed attempt out, compact, and run this turn again; once until a request succeeds.
-	if (failed.stopReason === "error" && isContextOverflowError(failed)) {
+	// failed attempt out, compact, and run this turn again; once until a request succeeds. P67:
+	// only with a compactor — without one an overflow ends the run like any error that does not retry.
+	if (host.compactor !== undefined && failed.stopReason === "error" && isContextOverflowError(failed)) {
 		if (!recovery.overflowRecoveryAttempted) {
 			recovery.overflowRecoveryAttempted = true;
 			await omitFailed();

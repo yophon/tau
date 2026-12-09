@@ -1,8 +1,10 @@
 // P23b: the turn loop in pi runLoop order — preparation before turn_start, steering
 // polled after turn_end and committed after the next turn_start, continuation runs,
 // agent_before_settle / agent_settled, finishTurn, actionable turn_end, length guard.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 // P66: modes and the default policy live in the permissions package (test-only import).
 import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
@@ -117,7 +119,7 @@ test("compaction runs before turn_start, and steering lands after turn_end, afte
 	agent = makeAgent(scripted([callTool("echo"), answer("done")]), registry, {
 		tools: [echoTool()],
 		initialMessages: [{ role: "user", content: "old ".repeat(40), timestamp: 1 }, reply("old answer ".repeat(40))],
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	await drain(agent.prompt("go"));
 	assert.deepEqual(seen, [

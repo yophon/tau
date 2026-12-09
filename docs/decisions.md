@@ -142,6 +142,8 @@ D3 预留的"扩展层协议适配"口子兑现为内核 `ChatTransport` 注入�
 
 ## D29：嵌套调用记录为 read/write/edit 保留 path（2026-10-16，P24，用户确认）
 
+> **部分推翻，见 D67**（2026-12-09）：参数被省略时，任何有字符串 `path` 的工具都留下它，内核不再按名字只认 read/write/edit。
+
 pi 的 `NestedCallRecorder` 在参数超过单次 8 KiB 或累计 32 KiB 时只记 `argumentsBytes`、丢掉整份参数。压缩与分支摘要靠这份记录列出脚本碰过的文件（`<read-files>`/`<modified-files>`），于是参数大的 write 会连路径一起丢；累计满 32 KiB 后，后续所有调用都丢参数，脚本越重漏得越多，压缩后 agent 会忘记自己改过的文件。
 
 tau 偏离一处：参数因超限被省略时，read/write/edit 仍记 `arguments: { path }`（path 截 4096 字符），`argumentsBytes` 照记。读者看到 `argumentsBytes` 就知道 `arguments` 不完整。其余上限（256 条、错误截 500 字符、结果从不记录）照抄 pi。
@@ -245,6 +247,19 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **鼠标上报滚轮和按键**：滚轮能翻 tau 的视图，代价是终端原生拖选要按住 Shift（三家都这样提示）。tau 自己的选中即复制不做。
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
+
+## D67：压缩做成注入的压缩器，内核只留时机、事件、写入与投影（2026-12-09，P67，用户确认）
+
+用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」；整套顺序「可以，按你建议来，直接开干」；设计选择「按你建议来」。
+
+- **为什么**：压缩（阈值、切点、摘要提示词、迭代更新、拆分轮次、读写过的文件、分支摘要）是一种改上下文的策略，不是循环本身。它在内核里时，内核得认工具名与补丁格式（压缩列文件），自己管上下文的宿主得反过来挡它（tau-freehand 用 `session_before_compact` 返回 cancel，溢出时内核照样压）。pi 的循环（pi-agent-core）也只有 `transformContext`，压缩在它上层的会话层。
+- **内核留机制**：`compaction`、`branch_summary`、`context_edit` 条目与投影规则（会话格式不变，旧会话、gopan 服务器上存的条目照样读）；主循环里的三个时机（每轮开始前、手动请求、上下文溢出后重跑这一轮）与运行槽、中止、全部事件（顺序不变）；发一次摘要请求的通道 `Complete`（摘要路径、重试、`summarization_retry_*`）；写条目前的检查（`firstKeptEntryId` 必须在当前分支上，扩展经 `session_before_compact` 交来的结果也查）；token 估算与上下文用量。
+- **注入缝而不是扩展注册**：`AgentOptions.compactor`，和 `transport`、`policy` 同一种做法，子代理继承；宿主建 Agent 时本来就在拼选项。用户说的"按扩展的方式"指可装可换、不进内核，这个缝满足；扩展照旧能经 `session_before_compact` 返回结果接管某一次压缩。要让 `.tau/extensions` 里的扩展整个换掉压缩器时再加 `registerCompactor` 不迟。
+- **两步 `prepare` / `compact`**：内核在"有东西可压"之后、真正发请求之前发 `session_before_compact`（取消、接管），事件语义与用户钩子 PreCompact 不变；`preparation` 对内核是 `unknown`，形状是压缩策略的一部分。
+- **不装压缩器就不压缩**：轮前什么都不做；溢出按普通不可重试错误结束运行，不发压缩事件；`compact()` reject `unsupported`、不占槽；`ctx.compact` 不提供；切分支照常、不写分支摘要。宁可明确报错，也不静默让宿主以为压过了。
+- **`@yophon/tau-ext-compaction`**：`createCompactor({ settings, branchSummary, summaryModel })` 是原来内核里的 pi 压缩，`AgentOptions` 原来的 `compaction`、`branchSummary`、`summaryModel` 三项挪进它；`ext-` 前缀在 tau 指"内核之外、按需装的能力"（`ext-provider-*` 给的也是注入缝对象）。摘要模型随压缩器走，所以子代理的压缩摘要也走摘要模型。
+- **D29 的名字表去掉**：嵌套调用的参数超限被省略时，任何工具只要有字符串 `path` 就留下（以前只认 read/write/edit），内核不再认工具名；列不列这些文件由压缩器决定，结果不变。
+- **以后**："给模型调用的改上下文工具"建在同一套条目与写入路径上，另立阶段。
 
 ## D66：权限搬出内核，内核只留策略缝与审批通道，不传策略全部放行（2026-12-09，P66，用户确认）
 
@@ -358,7 +373,7 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **范围与做法**：只复刻 yo-agent 真正实现了的能力（它只预留接口的 docker、ssh 执行后端，设计里的 OTel 不做）；有 pi、Claude Code、Codex 对应物的照它们，没有的照 yo-agent。P53 做第一批，P54–P59 的规格书由用户逐个判定做不做。把 yo-agent 换成 tau 的 CLI 的迁移另有草案，搁置。
 - **`-r/--resume` 照 pi 是不带参数的开关**（TUI 启动即打开 `/resume` 的选择器，命令行提示词发到选中的会话）；带参数的恢复用 `--session <路径|id|名字>`，匹配规则同 `/resume <会话>`。规格书原想照 yo-agent 让 `--resume` 带可选参数，但 tau 的位置参数是提示词，`tau -r 修一下` 分不清，所以改照 pi。非 TUI 模式不接受 `-r`。
 - **截断续写**：回复（不含工具调用）被输出上限截断时，追加一条不显示的自定义消息（`continue_after_length`，进日志）请模型接着写。内核缺省 0（同 pi 截断即止），CLI 缺省开、连续 3 次（`continueOnMaxTokens`）。偏离 pi 与 Claude Code（Claude Code 报错，让用户自己说「继续」），照 yo-agent 与 Anthropic 文档的续写做法。工具调用被截断照旧作错误结果。OpenAI 兼容协议的对话请求本来不带 `max_tokens`（P48），所以那里只在服务器自己的上限截断时触发。
-- **摘要模型**：`summaryModel` 是独立的 transport 与模型，压缩、轮次前半段、分支摘要都走它，不带 agent 模型的思考等级；CLI 只认 models.json 里的模型（`compaction.model`），解析不了的报一句并用当前模型。
+- **摘要模型**：`summaryModel` 是独立的 transport 与模型，压缩、轮次前半段、分支摘要都走它，不带 agent 模型的思考等级；CLI 只认 models.json 里的模型（`compaction.model`），解析不了的报一句并用当前模型。（P67 起是 `createCompactor` 的选项，不再是 `AgentOptions`，见 D67。）
 - **ci 档**：accept-edits 的放行（读、工作目录里的编辑）加上「要问的直接拒绝、从不询问」，等同 Claude Code 的 `dontAsk` 加 `acceptEdits`。yo-agent 的 ci 是「读与低中风险编辑放行、命令恒拒」；tau 的 bash 是中风险，以 autonomous 为底会放行命令，所以以 accept-edits 为底（命令因为要问而被拒）。严格度排在 supervised 与 accept-edits 之间；`/mode` 里列在最后，Shift+Tab 不循环到它；网关（搁置）不接受它。
 - **结构门禁第一次挡下增长**：agent.ts 到 2509 行，按 D54 先拆（steering 与 follow-up 队列移到 `pending-queue.ts`），没有调高上限。
 

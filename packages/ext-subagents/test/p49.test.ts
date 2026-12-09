@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, messageText, type Platform, type Tool } from "@yophon/tau-kernel";
+import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
-import { SUMMARIZATION_SYSTEM_PROMPT } from "../../kernel/src/compaction.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createSubagentsExtension, parseAgentFile } from "../src/index.ts";
 
@@ -73,6 +73,8 @@ async function setup(answer: (request: WireRequest) => unknown[]) {
 		extensions: registry,
 		tools: [probe("read"), probe("write")],
 		capabilities: { fs, platform },
+		// P67: compaction comes with a compactor; the child inherits the parent's.
+		compactor: createCompactor(),
 	});
 	return { agent, requests };
 }

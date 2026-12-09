@@ -1,11 +1,12 @@
 // Running one compaction (P62: split out of agent.ts), shared by Agent.compact() and the loop's
-// manual, threshold and overflow compactions (pi _runAutoCompaction / compact).
+// manual, threshold and overflow compactions (pi _runAutoCompaction / compact). P67: the
+// compactor (AgentOptions.compactor) prepares and summarizes; this keeps the order, the events,
+// the checks and the write.
 import { AbortHandle, throwIfAborted } from "./abort.ts";
 import type { AgentEvent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
-import { type CompactionResult, prepareCompaction, runCompaction } from "./compaction.ts";
+import type { CompactionReason, CompactionResult } from "./compactor.ts";
 import { TauError, toError } from "./errors.ts";
-import type { CompactionReason } from "./extensions.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
 
@@ -17,7 +18,9 @@ export type CompactionOutcome =
 /** What a compaction reads of the agent. */
 export type CompactionRunHost = Pick<
 	AgentInternals,
-	| "effectiveCompactionSettings"
+	| "compactor"
+	| "complete"
+	| "config"
 	| "enqueueWrite"
 	| "extensionContext"
 	| "extensions"
@@ -26,15 +29,13 @@ export type CompactionRunHost = Pick<
 	| "priced"
 	| "refresh"
 	| "session"
-	| "summarizationRetry"
-	| "summaryMaxTokens"
-	| "summaryTransport"
 >;
 
 /**
  * The compaction itself: never throws. Aborts are checked around every asynchronous step, and a
- * failure — abort, extension cancel, summary error — is reported as session_compact_failed and
- * leaves the log untouched.
+ * failure — abort, extension cancel, summary error, a result whose firstKeptEntryId is off the
+ * branch — is reported as session_compact_failed and leaves the log untouched. Without a
+ * compactor there is nothing to do (callers only start one when there is a compactor).
  */
 export async function runCompactionOperation(
 	host: CompactionRunHost,
@@ -45,6 +46,8 @@ export async function runCompactionOperation(
 	/** P40d (pi): an overflow recovery runs the turn again after this compaction. */
 	willRetry = false,
 ): Promise<CompactionOutcome> {
+	const compactor = host.compactor;
+	if (!compactor) return { kind: "none" };
 	const ctx = host.extensionContext();
 	// session_before_compact always gets a signal (pi: required); without a caller's, one that never fires.
 	const hookSignal = signal ?? new AbortHandle().signal;
@@ -53,8 +56,8 @@ export async function runCompactionOperation(
 	try {
 		await host.flushWrites();
 		const pathEntries = await host.session.store.getPathToRoot(host.session.currentLeafId);
-		const preparation = prepareCompaction(pathEntries, host.effectiveCompactionSettings());
-		if (!preparation) return { kind: "none" };
+		const preparation = compactor.prepare(pathEntries, { contextWindow: host.config.contextWindow });
+		if (preparation === undefined) return { kind: "none" };
 		throwIfAborted(signal);
 
 		const decision = host.extensions
@@ -71,15 +74,23 @@ export async function runCompactionOperation(
 		fromExtension = decision.result !== undefined;
 		const result =
 			decision.result ??
-			(await runCompaction(
-				host.summaryTransport(),
-				preparation,
+			(await compactor.compact(preparation, {
+				reason,
 				customInstructions,
 				signal,
-				host.summarizationRetry({ source: "compaction", reason }, onEvent),
-				host.summaryMaxTokens(),
-			));
+				complete: host.complete({ source: "compaction", reason }, onEvent, signal),
+				contextWindow: host.config.contextWindow,
+				maxOutputTokens: host.config.maxOutputTokens,
+			}));
 		throwIfAborted(signal);
+		// P67: the result comes from outside the kernel (a compactor or a handler); a kept entry off
+		// this branch would break the projection.
+		if (!pathEntries.some((entry) => entry.id === result.firstKeptEntryId)) {
+			throw new TauError(
+				"compaction_failed",
+				`firstKeptEntryId ${result.firstKeptEntryId} is not on the current branch`,
+			);
+		}
 		if (result.usage) result.usage = host.priced(result.usage);
 
 		await host.enqueueWrite(async () => {

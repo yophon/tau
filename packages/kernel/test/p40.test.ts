@@ -1,8 +1,10 @@
 // P40 in the kernel: the PowerShell tool and its permission rules (40b); the rest of pi's
 // extension surface (40d): provider events, UI prompt events, markdown transformers, overflow
 // recovery, and the tree preparation's summary choice and label.
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 // P66: the default policy and the rules live in the permissions package (test-only import).
 import {
 	createDefaultPolicy,
@@ -353,7 +355,7 @@ describe("P40d: registerMarkdownTransformer (pi)", () => {
 });
 
 describe("P40d: overflow recovery (pi)", () => {
-	const settings = { compaction: { keepRecentTokens: 1 } };
+	const settings = { compactor: createCompactor({ settings: { keepRecentTokens: 1 } }) };
 
 	it("compacts with reason overflow and runs the turn again", async () => {
 		const compactions: Array<{ reason: string; willRetry: boolean }> = [];
@@ -445,6 +447,8 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 			platform: fakePlatform(responses, requests),
 			session: await SessionRecorder.open(store),
 			extensions: await ExtensionRegistry.load(extensions),
+			// P67: branch summaries come from the compactor.
+			compactor: createCompactor(),
 		});
 		await drain(agent, "first question");
 		await drain(agent, "second question");

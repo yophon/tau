@@ -100,9 +100,71 @@ searchHandle.dispose();
 searchContext.dispose();
 for (const message of checkToolSearch(search)) fail(message);
 
+// P67: the compactor (ext-compaction through the kernel's seam): a manual compaction and a branch summary.
+const compactionBundle = await build({
+	entryPoints: [join(root, "test-fixtures/quickjs/vm-entry-compaction.ts")],
+	bundle: true,
+	platform: "neutral",
+	format: "iife",
+	write: false,
+	logLevel: "silent",
+});
+const compactionRuntime = QuickJS.newRuntime();
+const compactionContext = compactionRuntime.newContext();
+const compactionEval = compactionContext.evalCode(compactionBundle.outputFiles[0].text, "vm-entry-compaction.js");
+if (compactionEval.error) {
+	const error = compactionContext.dump(compactionEval.error);
+	compactionEval.error.dispose();
+	fail(`compaction eval error: ${JSON.stringify(error)}`);
+}
+compactionEval.value.dispose();
+let compactionPumps = 0;
+while (compactionRuntime.hasPendingJob()) {
+	const jobResult = compactionRuntime.executePendingJobs(50);
+	if (jobResult.error) {
+		const error = compactionContext.dump(jobResult.error);
+		jobResult.error.dispose();
+		fail(`compaction pending job error: ${JSON.stringify(error)}`);
+	}
+	if (++compactionPumps > 10_000) fail("compaction: event loop never drained");
+}
+const compactionHandle = compactionContext.getProp(compactionContext.global, "__RESULT");
+const compactionRaw = compactionContext.dump(compactionHandle);
+compactionHandle.dispose();
+compactionContext.dispose();
+compactionRuntime.dispose();
+if (typeof compactionRaw !== "string" || compactionRaw.startsWith("ERROR") || compactionRaw === "(pending)") {
+	fail(`compaction: ${String(compactionRaw)}`);
+}
+for (const message of checkCompaction(JSON.parse(compactionRaw))) fail(message);
+
 console.log(
-	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage.",
+	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage; the compactor compacts and summarizes a branch.",
 );
+
+/** P67: the expectations for vm-entry-compaction (smoke-quickjs-legacy has the same). */
+function checkCompaction(result) {
+	const expectations = [
+		[
+			typeof result.summary === "string" &&
+				result.summary.startsWith("## Goal\n历史摘要") &&
+				result.summary.includes("轮次前缀"),
+			`summary: ${JSON.stringify(result.summary)}`,
+		],
+		[result.afterCompaction === "compactionSummary,assistant", `afterCompaction: ${result.afterCompaction}`],
+		[result.navigated === true, "navigateTo was cancelled"],
+		[
+			result.branchSummary === `${result.preamble}## Goal\n分支摘要`,
+			`branchSummary: ${JSON.stringify(result.branchSummary)}`,
+		],
+		[result.requests === 5, `requests: ${result.requests}`],
+		[
+			result.systems.slice(2).every((system) => system.startsWith("You are a context summarization")),
+			`systems: ${JSON.stringify(result.systems)}`,
+		],
+	];
+	return expectations.filter(([ok]) => !ok).map(([, message]) => `compaction ${message}`);
+}
 
 /** P64, P65: the expectations for vm-entry-tool-search (smoke-quickjs-legacy has the same). */
 function checkToolSearch(result) {

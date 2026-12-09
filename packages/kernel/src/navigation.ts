@@ -1,22 +1,22 @@
 // Navigating the session tree (P50: split out of agent.ts; pi navigateTree): summarize the
-// branch being left, move the leaf, record the branch summary, rebuild the conversation.
+// branch being left, move the leaf, record the branch summary, rebuild the conversation. P67:
+// the summary comes from a session_before_tree handler or the compactor's summarizeBranch;
+// without either the leaf moves without one.
 
 import type { AgentEvent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
-import { collectEntriesForBranchSummary, generateBranchSummary } from "./branch.ts";
-
 import { SessionError, TauError } from "./errors.ts";
 import type { TreePreparation } from "./extensions.ts";
 import { userContentText } from "./messages.ts";
-
 import type { TauAbortSignal } from "./platform.ts";
+import type { SessionEntry, SessionStore } from "./session.ts";
 
 /** What a navigation reads from the agent (live: getters and forwarding methods). */
 export type NavigationHost = Pick<
 	AgentInternals,
-	| "branchSummaryReserveTokens"
+	| "compactor"
+	| "complete"
 	| "config"
-	| "effectiveCompactionSettings"
 	| "enqueueWrite"
 	| "extensionContext"
 	| "extensions"
@@ -25,10 +25,48 @@ export type NavigationHost = Pick<
 	| "refresh"
 	| "restoreToolsFromTranscript"
 	| "session"
-	| "summarizationRetry"
-	| "summaryMaxTokens"
-	| "summaryTransport"
 >;
+
+/** Entries selected for branch summarization. */
+export interface CollectEntriesResult {
+	/** Entries to summarize in chronological order. */
+	entries: SessionEntry[];
+	/** Deepest common ancestor between the previous leaf and target entry. */
+	commonAncestorId: string | null;
+}
+
+/**
+ * Collect the entries a navigation leaves behind (pi collectEntriesForBranchSummary, P67: moved
+ * here from branch.ts, whose summarization went to @yophon/tau-ext-compaction).
+ */
+export async function collectEntriesForBranchSummary(
+	store: SessionStore,
+	oldLeafId: string | null,
+	targetId: string,
+): Promise<CollectEntriesResult> {
+	if (!oldLeafId) {
+		return { entries: [], commonAncestorId: null };
+	}
+	const oldPath = new Set((await store.getPathToRoot(oldLeafId)).map((entry) => entry.id));
+	const targetPath = await store.getPathToRoot(targetId);
+	let commonAncestorId: string | null = null;
+	for (let i = targetPath.length - 1; i >= 0; i--) {
+		if (oldPath.has(targetPath[i].id)) {
+			commonAncestorId = targetPath[i].id;
+			break;
+		}
+	}
+	const entries: SessionEntry[] = [];
+	let current: string | null = oldLeafId;
+	while (current && current !== commonAncestorId) {
+		const entry = await store.getEntry(current);
+		if (!entry) throw new SessionError("invalid_session", `Entry ${current} not found`);
+		entries.push(entry);
+		current = entry.parentId;
+	}
+	entries.reverse();
+	return { entries, commonAncestorId };
+}
 
 /** Agent.navigateTo's work, inside the operation it holds (abort cancels through `signal`). */
 export async function runNavigation(
@@ -73,19 +111,20 @@ export async function runNavigation(
 	let summaryText = hook.summary?.summary;
 	let summaryDetails = hook.summary?.details;
 	let summaryUsage = hook.summary?.usage;
-	if (!summaryText && options?.summarize !== false && entries.length > 0) {
+	const summarizeBranch = host.compactor?.summarizeBranch?.bind(host.compactor);
+	if (!summaryText && summarizeBranch && options?.summarize !== false && entries.length > 0) {
 		try {
-			const generated = await generateBranchSummary(host.summaryTransport(), entries, {
+			const generated = await summarizeBranch({
+				entries,
 				customInstructions: hook.customInstructions ?? options?.customInstructions,
 				...(replaceInstructions !== undefined ? { replaceInstructions } : {}),
-				contextWindow: host.config.contextWindow,
-				...(host.summaryMaxTokens() !== undefined ? { maxTokens: host.summaryMaxTokens() } : {}),
-				reserveTokens: host.branchSummaryReserveTokens ?? host.effectiveCompactionSettings().reserveTokens,
 				signal,
-				retry: host.summarizationRetry({ source: "branchSummary" }, options?.onEvent),
+				complete: host.complete({ source: "branchSummary" }, options?.onEvent, signal),
+				contextWindow: host.config.contextWindow,
+				maxOutputTokens: host.config.maxOutputTokens,
 			});
 			summaryText = generated.summary;
-			summaryDetails = { readFiles: generated.readFiles, modifiedFiles: generated.modifiedFiles };
+			summaryDetails = generated.details;
 			summaryUsage = generated.usage;
 		} catch (error) {
 			// As in pi: an aborted summary generation cancels the navigation.

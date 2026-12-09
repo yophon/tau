@@ -4,6 +4,7 @@
 // widgets, dialogs) worked out server-side and sent as data.
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { createCompactor } from "@yophon/tau-ext-compaction";
 import {
 	Agent,
 	type AgentMessage,
@@ -81,7 +82,7 @@ function testHost(options: {
 							extensions: registry,
 							policy,
 							retry: { enabled: false },
-							compaction: { keepRecentTokens: 1 },
+							compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 							...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
 							...(spec.ui ? { ui: spec.ui } : {}),
 							...(messages ? { initialMessages: messages } : {}),

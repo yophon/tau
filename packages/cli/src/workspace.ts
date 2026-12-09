@@ -4,6 +4,7 @@
 // The CLI opens one for its working directory; the session hub one per session.
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { createCompactor, type SummaryModel } from "@yophon/tau-ext-compaction";
 import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
 import {
 	findPowerShell,
@@ -12,7 +13,7 @@ import {
 	NodeImageProcessor,
 	NodeShell,
 } from "@yophon/tau-host-node";
-import type { FallbackOptions, FallbackRoute, SummaryModel, ToolExecutionMode } from "@yophon/tau-kernel";
+import type { FallbackOptions, FallbackRoute, ToolExecutionMode } from "@yophon/tau-kernel";
 import {
 	Agent,
 	type AgentMessage,
@@ -62,7 +63,13 @@ import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./
 import { saveProjectTrust } from "./project-trust.ts";
 import { createPushNotificationExtension } from "./push-notification.ts";
 import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
-import { agentOptionsFromSettings, loadSettings, readSettings, type TauSettings } from "./settings.ts";
+import {
+	agentOptionsFromSettings,
+	compactorOptionsFromSettings,
+	loadSettings,
+	readSettings,
+	type TauSettings,
+} from "./settings.ts";
 import { createStatusLineExtension } from "./statusline.ts";
 import { dim, firstLine, userHome } from "./util.ts";
 import { followMainTrust, openWorktree, removeWorktree, type WorktreeSession, worktreeState } from "./worktree.ts";
@@ -567,11 +574,16 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			imageProcessor,
 			initialMessages: messages,
 			session,
-			// P40c (pi): settings' retry, compaction, branch summary, queue modes and turn cap; the env wins for retries.
+			// P40c (pi): settings' retry, queue modes and turn cap; the env wins for retries.
 			...agentOptionsFromSettings(workspaceSettings, retry),
-			// P53c (yo-agent): continue a cut-off reply; summaries on another model.
+			// P67: compaction and branch summaries — the settings' thresholds and branch summary
+			// reserve, P53c's summary model (yo-agent).
+			compactor: createCompactor({
+				...compactorOptionsFromSettings(workspaceSettings),
+				...summaryModelOption(context, workspaceSettings.compaction?.model),
+			}),
+			// P53c (yo-agent): continue a cut-off reply.
 			continueAfterLength: workspaceSettings.continueOnMaxTokens === false ? 0 : 3,
-			...summaryModelOption(context, workspaceSettings.compaction?.model),
 			...fallbackOption(context, workspaceSettings),
 			pricing,
 			thinkingLevel: run.thinkingLevel,

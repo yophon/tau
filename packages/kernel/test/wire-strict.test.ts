@@ -1,8 +1,10 @@
 // P23d: Chat Completions fails closed (finish_reason, usage, tool call ids, request
 // cleanup), retry/overflow tables follow pi v1.2.0, and the transport seam carries
 // headers, model, thinking level and cache retention.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { describeError, TauError } from "../src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
@@ -323,7 +325,7 @@ test("before_provider_headers runs per request, summaries included; a transport 
 				content: [{ type: "text", text: "a ".repeat(40) }],
 			},
 		],
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	const events = await drain(agent.prompt("hi"));
 	assert.deepEqual(requests[0].headers, { "x-trace": "t1", authorization: null });

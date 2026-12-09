@@ -11,6 +11,7 @@
 //   TAU_DIALECT_OPENROUTER_KEY / TAU_DIALECT_OPENROUTER_MODEL（默认 openai/gpt-4o-mini）
 //   TAU_DIALECT_OLLAMA_BASE_URL / TAU_DIALECT_OLLAMA_MODEL（默认 llama3.2；本地无 key）
 //   TAU_DIALECT_OPENAI_COMPAT_BASE_URL / _KEY / _MODEL（通用槽位：任意 OpenAI 兼容端点）
+import { createCompactor } from "../packages/ext-compaction/src/index.ts";
 import { Agent, defaultPlatform } from "../packages/kernel/src/index.ts";
 
 const env = process.env;
@@ -80,7 +81,7 @@ async function runScenario(dialect) {
 			...(env.TAU_MAX_TOKENS_FIELD ? { maxTokensField: env.TAU_MAX_TOKENS_FIELD } : {}),
 		},
 		// Keep almost nothing out of the summary so the two short turns have something to compact.
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 		platform: defaultPlatform(),
 		tools: [
 			{

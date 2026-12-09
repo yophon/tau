@@ -1,6 +1,6 @@
 # tau 架构
 
-> 最后更新：2026-12-09（P66：权限搬出内核成为独立包 `@yophon/tau-permissions`——档位、档位×风险的表、规则、保护路径、危险命令、ci、子 agent 取更严的档都在包里，内核只留 `ToolPolicy` 与审批通道，不传策略全部放行；D65：不再受 pi 限制，`pi-parity.md` 归档；P65：tool_search 的排序分字段（名字、描述、服务说明），名字命中加权、整名加分、正好是名字排第一、先比覆盖的查询词数；P64：tool_search 的分词认任意文字，ext-mcp/ext-lsp 的 cross-spawn 与 CLI 的 ws 做安全升级；P63：长期记忆抽成纯 ES 包 `@yophon/tau-ext-memory`，CLI 的 `memory.ts` 删掉、`session_search` 成独立内置扩展；P62：拆出的模块、常驻服务自查的修正、Ink 8；P62 归档：网关、两个渠道、飞书扩展与三个示例应用移进 `archive/2026-10-25/`，CLI 的 cron 搬进 `cron.ts`；P60：编辑器接常驻会话——`--mode acp` 改成协议上的适配层（`modes/acp.ts`、`modes/acp-updates.ts`、`acp-hub.ts`），协议加客户端带来的 MCP server；P59：远程设备与网页客户端——`server/remote.ts`、`server/devices.ts`、新包 `@yophon/tau-web`，TUI 断线重连；P58：常驻服务与本机 socket——`daemon.ts`、`tui-link.ts`、`tau serve --listen unix://` 与 `start|stop|restart|status`，中枢服务多个目录；P57：TUI 与 `--mode rpc` 成为会话中枢的客户端——`local-hub.ts`、`tui/session-client.ts`、中枢的 `control.ts`/`ui.ts`/`native.ts`；P56：客户端协议包与 CLI 的会话中枢、`tau serve`；P55：apply_patch、循环检测与 checkpoint 两个包、TUI 的 `/rewind`；P54：OpenAI Responses 与 Gemini 两个 transport 包、内核的模型降级与 prompt shim、CLI 端点的 native 联合；P51：TUI 各部分的窄接口、内核的 `AgentInternals`、结构门禁；P50 按包和模块重写为现状，旧版在 [archive/2026-10-22/architecture.md](archive/2026-10-22/architecture.md)）
+> 最后更新：2026-12-09（P67：压缩做成注入的压缩器——内核留时机、事件、摘要请求的通道、写入前的检查与投影，`compaction.ts`、`branch.ts` 删掉，算法与分支摘要成为 `@yophon/tau-ext-compaction`，token 估算拆进 `context-usage.ts`；P66：权限搬出内核成为独立包 `@yophon/tau-permissions`——档位、档位×风险的表、规则、保护路径、危险命令、ci、子 agent 取更严的档都在包里，内核只留 `ToolPolicy` 与审批通道，不传策略全部放行；D65：不再受 pi 限制，`pi-parity.md` 归档；P65：tool_search 的排序分字段（名字、描述、服务说明），名字命中加权、整名加分、正好是名字排第一、先比覆盖的查询词数；P64：tool_search 的分词认任意文字，ext-mcp/ext-lsp 的 cross-spawn 与 CLI 的 ws 做安全升级；P63：长期记忆抽成纯 ES 包 `@yophon/tau-ext-memory`，CLI 的 `memory.ts` 删掉、`session_search` 成独立内置扩展；P62：拆出的模块、常驻服务自查的修正、Ink 8；P62 归档：网关、两个渠道、飞书扩展与三个示例应用移进 `archive/2026-10-25/`，CLI 的 cron 搬进 `cron.ts`；P60：编辑器接常驻会话——`--mode acp` 改成协议上的适配层（`modes/acp.ts`、`modes/acp-updates.ts`、`acp-hub.ts`），协议加客户端带来的 MCP server；P59：远程设备与网页客户端——`server/remote.ts`、`server/devices.ts`、新包 `@yophon/tau-web`，TUI 断线重连；P58：常驻服务与本机 socket——`daemon.ts`、`tui-link.ts`、`tau serve --listen unix://` 与 `start|stop|restart|status`，中枢服务多个目录；P57：TUI 与 `--mode rpc` 成为会话中枢的客户端——`local-hub.ts`、`tui/session-client.ts`、中枢的 `control.ts`/`ui.ts`/`native.ts`；P56：客户端协议包与 CLI 的会话中枢、`tau serve`；P55：apply_patch、循环检测与 checkpoint 两个包、TUI 的 `/rewind`；P54：OpenAI Responses 与 Gemini 两个 transport 包、内核的模型降级与 prompt shim、CLI 端点的 native 联合；P51：TUI 各部分的窄接口、内核的 `AgentInternals`、结构门禁；P50 按包和模块重写为现状，旧版在 [archive/2026-10-22/architecture.md](archive/2026-10-22/architecture.md)）
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -22,10 +22,11 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 │  ext-tool-search · ext-codemode · ext-web · ext-memory · ext-lsp       │
 │  ext-loop-detection · ext-checkpoint（纯 ES 的运行保护）               │
 │  permissions（档位、缺省策略、权限规则，纯 ES；P66 出内核）            │
+│  ext-compaction（压缩器：压缩与分支摘要，纯 ES；P67 出内核）           │
 │  ext-provider-anthropic · -openai-responses · -google（纯 Platform 的协议）│
 ├─ 内核层（禁止碰运行时，门禁强制）──────────────────────────┤
 │  @yophon/tau-kernel  agent 循环 · ChatTransport 缝（缺省 OpenAI 兼容）· │
-│                      会话日志 · 工具 · 策略缝与审批 · 扩展系统 · 能力接口 │
+│                      会话日志 · 工具 · 策略缝与审批 · 压缩器缝 · 扩展系统 · 能力接口 │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,17 +65,19 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 | `agent-internals.ts` | `AgentInternals`：拆出的模块可以读的 Agent 状态与方法。Agent 里只有一个适配器（`exposeInternals`，getter 读当前值、方法转调），建一次；各模块的 host 类型是它的 `Pick`（`ToolStateHost` 等），所以每个模块碰了 Agent 的什么一眼可见，`Agent` 的公开面不因此变宽 |
 | `tool-state.ts` | 工具集（`ToolState`）：已注册工具的合并（基础工具，扩展工具按名覆盖）、active 集（声明给模型的那些）、从转录恢复的名字等它注册（pi `_pendingToolNames`）、`setDefaultTools` 的 `+/-`、按请求算 loadout（`prepareLoadout` 改描述、隐藏声明）；`withoutHiddenDeclarations` 把隐藏的声明滤出请求 |
 | `tool-batch.ts` | `ToolBatchRunner`：逐个 preflight（tool_call 钩子 → 参数校验 → 策略与审批 → tool_execution_start）、sequential/parallel 执行与更新泵、tool_result 钩子；按请求时的工具快照分派，结果按源序提交 |
-| `nested-calls.ts` | 嵌套工具调用（照抄 pi）：`ctx.executeTool` 背后的运行器，嵌套 id `<parent>/<n>`，走同一条 preflight 管线，记在调用方 `ToolResultMessage.nestedCalls` 并累加用量；`NESTED_CALL_LIMITS` |
+| `nested-calls.ts` | 嵌套工具调用（照抄 pi）：`ctx.executeTool` 背后的运行器，嵌套 id `<parent>/<n>`，走同一条 preflight 管线，记在调用方 `ToolResultMessage.nestedCalls` 并累加用量；`NESTED_CALL_LIMITS`；参数超限被省略时留下字符串 `path`（D29，P67 起不分工具） |
 | `pending-queue.ts` | steering 与 follow-up 队列（照抄 pi 的 PendingMessageQueue，`QueueMode`）；P53 结构门禁到线时从 agent.ts 拆出 |
-| `subagent-spawn.ts` | `runSubagent`（`ctx.runSubagent`）：建子 Agent（继承端点、策略与审批；策略取 `AgentSpawnOptions.policy(父策略)`，没给就取父策略的 `forChild()`、再没有就共用父策略，只许收紧，P66）、父会话扩展对子 agent 工具调用的钩子、`subagent_start`/`subagent_stop`，返回子 agent 的文字、消息与用量 |
+| `subagent-spawn.ts` | `runSubagent`（`ctx.runSubagent`）：建子 Agent（继承端点、压缩器（P67）、策略与审批；策略取 `AgentSpawnOptions.policy(父策略)`，没给就取父策略的 `forChild()`、再没有就共用父策略，只许收紧，P66）、父会话扩展对子 agent 工具调用的钩子、`subagent_start`/`subagent_stop`，返回子 agent 的文字、消息与用量 |
 | `aside.ts` | `askAside`（/btw）：按下一次请求的同一前缀加问题发一次请求（暖的 prompt cache 能命中），不进对话、不跑工具，用量记成 `usage` 条目 |
-| `navigation.ts` | `runNavigation`（`navigateTo` 的实际工作）：`session_before_tree`、分支摘要、移动叶子并记 `branch_summary`、目标是用户消息时把文字交回编辑器、恢复新分支的工具集、`session_tree` |
+| `navigation.ts` | `collectEntriesForBranchSummary`（离开的分支上要摘要的条目，P67 从 branch.ts 挪来）；`runNavigation`（`navigateTo` 的实际工作）：`session_before_tree`、分支摘要（扩展给的，否则问压缩器的 `summarizeBranch`，没有就不写）、移动叶子并记 `branch_summary`、目标是用户消息时把文字交回编辑器、恢复新分支的工具集、`session_tree` |
 | `tool-result-images.ts` | `normalizeToolResultImages`：tool_result 钩子之后按 `AgentOptions.imageProcessor` 转换与缩放图片 |
 | **会话** | |
 | `session.ts` | **pi v3 会话格式**：条目 message/custom/custom_message/session_info/compaction/branch_summary/context_edit/label/usage/model_change/thinking_level_change，外加 tau 的 leaf（tau 读 pi，反之不保证）；未知类型作为不透明链节点保留，坏行跳过，条目入树即深冻结。`SessionStore`/`SessionRepo` 镜像 pi；`InMemorySessionRepo`、`JsonlSessionRepo`（只依赖 FileSystem；新会话在第一条消息时才写文件）；`SessionRecorder` 维护 parentId 链 |
 | `projection.ts` | 日志到模型上下文的纯函数：`buildContextEntries`/`buildSessionProjection`（最新压缩在前、context_edit 按分支取最新）、转录回放（`getCurrentSystemMessage`/`getCurrentTools`/`getToolStateChanges`/`diffSystemPromptSections`）、`sumSessionUsage` |
-| `compaction.ts` | **压缩照抄 pi coding-agent（跟到 1.4）**：token 估算（usage 加 CJK 加权启发式）、在投影上选切点、摘要 prompt（pi 原文加标识符保护条款）、迭代更新、拆分轮次；摘要请求用模型输出上限 `maxOutputTokens`，走 Agent 的同一 transport，用量汇进 `CompactionResult.usage`。`completeText` 是一次摘要调用（内部用） |
-| `branch.ts` | pi 分支摘要：最深公共祖先收集、预算裁剪、文件操作列表继承、branch summary 的 prompt |
+| `compactor.ts` | **压缩器注入缝（P67，D67）**：`Compactor`（`shouldCompact?`、`reserveTokens?`、`prepare`、`compact`、`summarizeBranch?`）、`CompactorRequest`、`BranchSummaryRequest`、`CompleteRequest`/`Complete`（一次摘要请求，`route` 指向摘要模型）、`CompactionReason`、`CompactionResult`。没有压缩器的 Agent 不压缩 |
+| `compaction-run.ts` | 一次压缩的编排（`Agent.compact()` 与循环的手动、阈值、溢出压缩共用）：flush → 取路径 → `compactor.prepare` → `session_before_compact`（取消、接管）→ `compactor.compact` → 查 `firstKeptEntryId` 在当前分支上 → 计价 → 写 `compaction` 条目（补 system 检查点）→ `session_compact`；失败只报告（`session_compact_failed`），日志不动。`compactWithEvents` 把重试事件实时交给循环 |
+| `context-usage.ts` | token 估算（P67 从 compaction.ts 拆出；usage 加 CJK 加权启发式，P14）：`estimateStringTokens`/`estimateTokens`/`estimateContextTokens`/`estimateProjectedContextTokens`（压缩或 context_edit 之后不信之前的 usage）、`ContextUsage`（`getContextUsage()` 的返回：估算、窗口、压缩器的保留量） |
+| `completion.ts` | 一次对话之外的请求（P67 从 compaction.ts 拆出）：`completeText`（重试后判定，截断或失败抛 `compaction_failed`，pi 原文）供 `Agent.completeText()` 与给压缩器的 `Complete`；`completeOver(transport)` 在 Agent 之外造一个 `Complete` |
 | **工具** | |
 | `tools.ts` | `Tool = ToolDefinition + execute(args, signal, onUpdate?, ctx?)`、`ToolResult`（content/details/structuredContent/isError/terminate/usage）；pi 的工具面：`ToolExposure` 五档（direct/model-only/codemode/deferred/hidden）、namespace、`outputSchema`、`reachesTools`、`defaultActive`、`prepareLoadout`、`promptSnippet`/`promptGuidelines`、`ToolInfo`；`applyToolModifiers`；`assertToolSchema`、`validateToolArgs`（JSON Schema 子集，宽松放行未知关键字） |
 | `capabilities.ts` | 能力接口：`FileSystem`（读写、追加、列目录、stat、删除、cwd）、`Shell`（exec，流式回调）、`BackgroundShell`（start/stop/list，可选的前台 `run` 与 `moveToBackground`）、`ImageProcessor`。全部可选 |
@@ -91,19 +94,19 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 ### Agent 的运行
 
 - **运行槽**：`prompt`/`resume`/`compact`/`navigateTo` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
-- **所有 LLM 请求**（对话、压缩、分支摘要、/btw、`completeText`）都经 `AgentOptions.transport` 发出（缺省为 OpenAI 兼容包装；子 agent 继承）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议，跨协议回放由 transport 的 `transformMessages` 负责（D33）。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
+- **所有 LLM 请求**（对话、压缩、分支摘要、/btw、`completeText`）都经 `AgentOptions.transport` 发出（缺省为 OpenAI 兼容包装；子 agent 继承）；压缩器的摘要请求经内核给的 `Complete`，除非请求带着摘要模型的 `route`（P67）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议，跨协议回放由 transport 的 `transformMessages` 负责（D33）。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
 - **工具执行前**依次过 tool_call 钩子、参数校验、权限门（`policy.assess` → allow/ask/deny；钩子可以免掉或强制询问，ask 规则照问；`policy.deniesAsks()` 给出原因时要问的直接拒绝；ask 走 `onApproval` ?? `ui.confirm`，都没有则 deny；不传策略全部放行）。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
 - **事件全序**（有约束力，照抄 pi runLoop；hooks.test.ts / loop-steps.test.ts / parallel-tools.test.ts 断言）：`input → before_agent_start → agent_start` 在循环前；run 开始先拉一次 steering；每轮 `[压缩（手动请求优先，否则阈值）] → 若无待处理消息再拉 steering → turn_start → 提交待处理消息 → context → message_start → message_update* → message_end → 工具批次 → finishTurn → turn_end → 拉 steering`；无工具调用且无 steering 时拉 follow-up，都没有则 `agent_end`；队列非空则续跑一个 run（再发 agent_start），否则 `agent_before_settle`（可再要一个 run），最后 `agent_settled`。**扩展先于宿主收到事件**（可改写内容）。
-- **溢出恢复**：请求报上下文溢出时，跳过失败的那次、压缩（`overflow`），重跑这一轮。
+- **溢出恢复**：有压缩器时，请求报上下文溢出就跳过失败的那次、压缩（`overflow`），重跑这一轮；没有压缩器时溢出和别的不可重试错误一样结束这次运行（P67）。
 - **截断续写**（P53，照 yo-agent）：`continueAfterLength` 大于 0 时，回复（不含工具调用）被输出上限截断后，追加一条不显示的自定义消息（`continue_after_length`）请模型接着写，连续最多这么多次；缺省 0，同 pi 截断即止。
-- **摘要模型**（P53）：`summaryModel`（transport、模型、输出上限）给了时，压缩、轮次前半段与分支摘要的请求走它，不带 agent 模型的思考等级。
+- **摘要模型**（P53）：`createCompactor({ summaryModel })` 给了时（P67 前是 `AgentOptions.summaryModel`），压缩、轮次前半段与分支摘要的请求经 `CompleteRequest.route` 走它，不带 agent 模型的思考等级。
 
 ### 会话日志是唯一事实
 
 Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一条代码路径）。所有写入经单一串行写入器追加条目；`Agent.messages` 是活动路径的投影（冻结数组，写入后能原地追加就原地追加，否则重建）；每次 LLM 请求都从它构造，`verifyTranscript`（缺省开）发出前用 JSON 往返重放日志核对。每轮请求前按需追加声明 prompt（含 before_agent_start 的改写，D27）与工具差分的 system 消息；重试把失败的尝试用 context_edit 移出上下文（失败的尝试留在日志里）。用量按全部条目汇总（`getSessionUsage()`，压缩不会让它变小）。扩展经 `ctx.sessionManager`（只读、同步）读日志。
 
-- **压缩**：配置了 `contextWindow` 后在两轮之间自动触发（`tokens > contextWindow - reserveTokens`），也可手动；压缩条目带 system 检查点。
+- **压缩**（P67 起经 `AgentOptions.compactor`）：每轮开始前问压缩器的 `shouldCompact`（`createCompactor` 的是 pi 的阈值 `tokens > contextWindow - reserveTokens`，要有 `contextWindow`），也可手动（`compact()`、`ctx.compact()`）；压缩条目带 system 检查点。没有压缩器就不压缩，`compact()` 报 `unsupported`。
 - **分支**：`navigateTo` 在同一棵树里移动叶子，必要时记 `branch_summary`；resume 与导航后 active 工具集取自转录。
 - **CLI 布局**：`~/.tau/sessions/--<cwd slug>--/<时间戳>_<uuid>.jsonl`，`--continue` 在原文件续写。
 
@@ -147,6 +150,7 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 - **`@yophon/tau-ext-codemode`**：`codemode` 工具（脚本没有环境权限，经 `ctx.executeTool` 调工具，每个嵌套调用照样过权限门）。纯 ES 入口过纯度门禁；`./node` 接 pi-codemode 的 worker 线程 QuickJS 沙箱（工作进程池缺省 2，`TAU_CODEMODE_MAX_WORKERS`）；`store()`/`load()` 读写活动分支上的条目。
 - **`@yophon/tau-ext-web`**（纯 Platform）：`web_fetch`（HTML 经 `html.ts` 转 markdown，50 KB 分页）与 `web_search`（Brave、Tavily、Exa、SearXNG，自带 key，没有就不注册）。
 - **`@yophon/tau-ext-memory`**（纯 ES）：长期记忆（P63 从 CLI 搬来）。`createMemoryExtension({ store, getScope })`：`memory_write` / `memory_edit` / `memory_read` 三个工具（低风险）、`/remember` 与 `/memory`、第一次 `before_agent_start` 时读取并冻结到下个 `session_start` 的提示词段落；记忆文件经宿主给的 `MemoryStore`（异步的 `read` / `write` / `list`）读写，同一文件的读写排队串行，读失败时这次会话没有记忆段。`fileSystemMemoryStore(fs)` 接内核的 `FileSystem`（终端用 NodeFileSystem，浏览器可用 OPFS）。纯函数 `appendFact`、`replaceOnce`、`loadLimitReminder`、`memoryPromptSection`、`resolveMemoryFile` 也导出。语义见 [memory.md](memory.md)。
+- **`@yophon/tau-ext-compaction`**（纯 ES，P67 从内核搬来）：`createCompactor({ settings, branchSummary, summaryModel })` 是 pi 的压缩（跟到 1.4）——阈值 `tokens > contextWindow - reserveTokens`、在投影上选切点（保留约 `keepRecentTokens`）、摘要 prompt（pi 原文加标识符保护条款）、迭代更新、拆分轮次、读写过的文件（认 read/write/edit/apply_patch，经内核的 `patchTargets`）、摘要用模型输出上限；小窗口按窗口缩小两项预算（tau）；分支摘要（预算裁剪、嵌套摘要的文件列表继承）。摘要模型经 `CompleteRequest.route`。原样导出 `prepareCompaction`、`runCompaction`、`generateBranchSummary`、`serializeConversation` 等，第一个参数是 `Complete`。
 - **`@yophon/tau-ext-lsp`**（纯 ES 入口，`./node` 启进程）：`config.ts`（Claude Code 的 `.lsp.json`）、`framing.ts`（按字节的 Content-Length 分帧）、`connection.ts`（JSON-RPC）、`client.ts`（一个服务器：懒启动、文档同步、崩溃后重启）、`manager.ts`（按扩展名路由、等诊断）、`diagnostics.ts`、`tool.ts`（`lsp` 工具，九种操作）、`extension.ts`（改完文件后在 `turn_end` 追加诊断、`/lsp`）、`catalog.ts`（Claude Code 官方 12 个语言插件的配置）、`gitignore.ts`（照 Claude Code，从定义、引用、实现、工作区符号的结果里去掉被 gitignore 的路径）、`node.ts`。使用说明见 [connectors.md](connectors.md)。
 - **`@yophon/tau-ext-provider-anthropic`**（纯 Platform，零依赖）：`createAnthropicTransport(config, platform)`，手写 Anthropic Messages 流式协议，消息与事件映射照抄 pi：thinking 原生流式（signature、redacted）、`none` 在支持的模型上发 disabled、tool_result 图片、`cache_control` 打点、cacheRead/cacheWrite 用量。
 - **`@yophon/tau-ext-provider-openai-responses`**（纯 Platform，零依赖）：`createOpenAIResponsesTransport(config, platform)`，手写 OpenAI Responses 流式协议（`POST {baseUrl}/responses`），映射照抄 pi 的 shared：指令作 developer（推理模型）或 system 输入、function tools、`reasoning.effort` 按思考级别、`store: false` 加 `reasoning.encrypted_content`，推理项与消息项 id（`textSignature`）同模型原样回放，tool call id 是 `call_id|item_id`，用量减去缓存命中，`incomplete`/`failed` 映射到 stopReason。没有模型目录：`reasoning`、`input` 由配置给。
@@ -181,10 +185,10 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 | `wire.ts` | 协议线上的 JSON 与内核类型之间的转换（P62：tau/1 原样携带内核的值，协议边界上的类型断言都在这里） |
 | `endpoint.ts` | 会话跑在哪个模型与端点上：启动时的选择（`-m` → settings 缺省 → 第一个可用模型 → 环境变量；`-b`/`-k`/`--provider` 是只对一种协议生效的临时端点）、`buildEndpoint`（按 `api` 给出 OpenAI 兼容配置与 `native` 联合——Anthropic、Responses、Gemini 的 transport 配置——填 `maxOutputTokens`）、`endpointTransport`（建对应的 transport，models.json `toolCalling: "prompt"` 或 `TAU_TOOL_SHIM=1` 时套 prompt shim）、`createPricing`、`createModelSwitch`（TUI 的 `/model`，跨供应商） |
 | `models.ts` | `~/.tau/models.json`（pi 格式子集：供应商 `baseUrl`/`api`（openai-completions、anthropic-messages、openai-responses、google-generative-ai）/`apiKey`/`headers`，模型 `contextWindow`/`maxTokens`/`cost`/`input`/`reasoning`/`toolCalling`；`apiKey` 支持 `$NAME`、`!command`、`${cred:…}`），只列密钥可用的模型；`--list-models` |
-| `settings.ts` | 设置分层：用户的 `~/.tau/settings.json`，项目受信任时叠加项目设置（`USER_ONLY_KEYS` 不读）；`agentOptionsFromSettings` 把重试、压缩、队列模式、轮数上限转成 Agent 选项 |
+| `settings.ts` | 设置分层：用户的 `~/.tau/settings.json`，项目受信任时叠加项目设置（`USER_ONLY_KEYS` 不读）；`agentOptionsFromSettings` 把重试、队列模式、轮数上限转成 Agent 选项，`compactorOptionsFromSettings` 把压缩与分支摘要的保留量转成压缩器选项（P67） |
 | `http-dispatcher.ts` | 照抄 pi：undici 的 `EnvHttpProxyAgent` 作全局 dispatcher，`httpProxy`/`httpIdleTimeoutMs` 设置 |
 | **工作区** | |
-| `workspace.ts` | 按一个工作目录装配的一切：扩展与项目信任、设置、文件系统与 shell（bash、PowerShell、后台命令）、权限（P66：每个 Agent 一个权限包的策略，审计经 `onDecision`）、钩子、审计、项目上下文、会话库、建 Agent；`cwd` 可变（`moveTo` 搬全部依赖，下次空闲时重载扩展）；`sessionEnvironment` 给模型的命令带 `TAU_SESSION_*`；read 收不收图片按会话当前的模型（P61：中枢给 `sessionModel`，模型表里有就看它的 `input`，否则看进程的端点） |
+| `workspace.ts` | 按一个工作目录装配的一切：扩展与项目信任、设置、文件系统与 shell（bash、PowerShell、后台命令）、权限（P66：每个 Agent 一个权限包的策略，审计经 `onDecision`）、压缩器（P67：`createCompactor`，设置文件的压缩项与 `compaction.model` 解析出的摘要模型）、钩子、审计、项目上下文、会话库、建 Agent；`cwd` 可变（`moveTo` 搬全部依赖，下次空闲时重载扩展）；`sessionEnvironment` 给模型的命令带 `TAU_SESSION_*`；read 收不收图片按会话当前的模型（P61：中枢给 `sessionModel`，模型表里有就看它的 `input`，否则看进程的端点） |
 | `project-trust.ts` | 项目信任：`~/.tau/trust.json` 记下审过内容的摘要，内容变了重新问；`GATED_PROJECT_RESOURCES`/`presentGatedResources` 列出要信任才加载的项目资源 |
 | `extension-loading.ts` | 加载扩展（全局 → 信任后的项目 → 设置里的 → `-e`）与加载报告、扩展 flag、系统提示的来源（`--system-prompt`/`--append-system-prompt`、`SYSTEM.md`/`APPEND_SYSTEM.md`）、缺省系统提示 |
 | `builtins.ts` | 用户扩展之前加载的内置扩展：tool_search、codemode（都 inactive）、提示工具行（每次 run 按 `getDeclaredTools()` 重写）、技能与模板（ext-resources，约定目录与 `--skill`/`--prompt-template`/`-ns`/`-np`）、设置里的资源与 `images.blockImages`、secret guard（排第一）、subagent 与子 agent 的 worktree 隔离（`setSubagentIsolation`）、todo、记忆、web_fetch/web_search、循环检测（设置 `loopDetection`）与 checkpoint（设置 `checkpoints`，`checkpointBackend` 给出 `~/.tau/checkpoints/<会话>` 的后端，启动时清掉 30 天没动的） |
@@ -296,5 +300,6 @@ P57 起 TUI 是会话中枢的客户端（D59），P58 起中枢可以是常驻�
 | **扩展（extension）** | `(api: ExtensionAPI) => void` 纯函数（静态值），经 `ExtensionRegistry.load` 汇集，钩入循环事件 |
 | **钩子/事件（hook/event）** | 扩展经 `api.on()` 订阅的循环生命周期点，命名与语义照抄 pi。CLI 的"用户钩子"（hooks.ts）是 Claude Code 格式的外部命令，翻译到这些事件上 |
 | **策略与档位（policy / mode）** | 策略是内核的 `ToolPolicy`：每次工具调用前判放行、询问或拒绝；不传就全部放行。档位（supervised 等六档）是权限包 `@yophon/tau-permissions` 的概念，记在它的策略对象上（P66，D66） |
+| **压缩器（compactor）** | 内核的 `Compactor` 注入缝（P67）：决定要不要压、切在哪、摘要写什么，以及切分支时的分支摘要；内核管什么时候问、事件、写条目与投影。不传就不压缩。`@yophon/tau-ext-compaction` 的 `createCompactor()` 是 pi 的算法 |
 | **turn（轮）** | 一次 LLM 请求加它的全部工具执行。一次 `prompt()` 含至少一轮 |
 | **阶段（Phase）** | roadmap 的交付单元，编号见 [roadmap.md](roadmap.md)，流程见 [development.md](development.md) |

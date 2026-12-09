@@ -33,9 +33,8 @@ export const NESTED_CALL_LIMITS = {
 	maxErrorChars: 500,
 } as const;
 
-/** Longest path kept for read/write/edit calls whose arguments were omitted (D29). */
+/** Longest path kept for calls whose arguments were omitted (D29). */
 const MAX_KEPT_PATH_CHARS = 4096;
-const PATH_TOOLS: ReadonlySet<string> = new Set(["read", "write", "edit"]);
 
 /** What a nested call returns (pi AgentToolCallOutcome). */
 export interface ToolCallOutcome {
@@ -90,9 +89,10 @@ export class NestedCallRecorder {
 		) {
 			record.argumentsBytes = bytes;
 			this.complete = false;
-			// D29: a big write must not lose its path, or compaction forgets the file.
+			// D29: a big write must not lose its path, or compaction forgets the file. P67: kept for
+			// any tool — which tools' paths count is the compactor's call, not the kernel's.
 			const path = toolCall.arguments?.path;
-			if (PATH_TOOLS.has(toolCall.name) && typeof path === "string") {
+			if (typeof path === "string") {
 				record.arguments = { path: path.slice(0, MAX_KEPT_PATH_CHARS) };
 			}
 		} else {

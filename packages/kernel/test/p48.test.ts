@@ -3,35 +3,27 @@
 // reasoning before content, retry and overflow tables.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import {
 	Agent,
 	type AgentMessage,
 	type AssistantMessage,
-	type ChatTransport,
 	createOpenAICompatTransport,
 	type Extension,
 	ExtensionRegistry,
 	emptyUsage,
-	generateBranchSummary,
 	InMemorySessionRepo,
 	type InMemorySessionStore,
 	isContextOverflowError,
 	isRetryableAssistantError,
 	parseJsonWithRepair,
 	parseToolCallArguments,
-	prepareCompaction,
 	repairJson,
-	runCompaction,
-	type SessionEntry,
 	SessionRecorder,
-	SUMMARIZATION_SYSTEM_PROMPT,
 	type Tool,
-	type TransportRequest,
 	textResult,
 } from "../src/index.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
-
-const SETTINGS = { enabled: true, reserveTokens: 16384, keepRecentTokens: 1 };
 
 const user = (text: string): AgentMessage => ({ role: "user", content: text, timestamp: 1 });
 const assistant = (text: string): AssistantMessage => ({
@@ -58,82 +50,9 @@ const toolResult = (text: string): AgentMessage => ({
 	timestamp: 1,
 });
 
-function chain(items: AgentMessage[]): SessionEntry[] {
-	return items.map(
-		(message, i) =>
-			({
-				type: "message",
-				id: `e${i + 1}`,
-				parentId: i === 0 ? null : `e${i}`,
-				timestamp: "2026-10-22T00:00:00.000Z",
-				message,
-			}) as SessionEntry,
-	);
-}
-
-function scripted(texts: string[], requests: TransportRequest[]): ChatTransport {
-	let i = 0;
-	return async function* (request) {
-		requests.push(request);
-		yield { type: "response_end", message: assistant(texts[i++] ?? "extra") };
-	};
-}
-
 // --- summaries use the model's output limit ---
-
-test("a split-turn compaction sends the output limit on both requests and /compact's focus to the prefix (pi 1.4)", async () => {
-	const entries = chain([
-		user("old"),
-		assistant("old answer"),
-		user("task"),
-		toolCall(),
-		toolResult("done"),
-		assistant("step"),
-	]);
-	const preparation = prepareCompaction(entries, SETTINGS);
-	assert.ok(preparation?.isSplitTurn);
-	assert.ok(preparation.messagesToSummarize.length > 0);
-
-	const requests: TransportRequest[] = [];
-	await runCompaction(
-		scripted(["HISTORY", "PREFIX"], requests),
-		preparation,
-		"keep the file names",
-		undefined,
-		undefined,
-		32000,
-	);
-	assert.equal(requests.length, 2);
-	assert.deepEqual(
-		requests.map((request) => request.maxTokens),
-		[32000, 32000],
-	);
-	const prefixPrompt = requests[1].messages.at(-1);
-	assert.ok(prefixPrompt?.role === "user" && typeof prefixPrompt.content === "string");
-	assert.ok(prefixPrompt.content.endsWith("\n\nAdditional focus: keep the file names"), prefixPrompt.content);
-
-	// Unknown output limit: the reserveTokens shares as before (P48 confirm 2a).
-	const fallback: TransportRequest[] = [];
-	await runCompaction(scripted(["HISTORY", "PREFIX"], fallback), preparation);
-	assert.deepEqual(
-		fallback.map((request) => request.maxTokens),
-		[Math.floor(0.8 * 16384), Math.floor(0.5 * 16384)],
-	);
-	const plainPrefix = fallback[1].messages.at(-1);
-	assert.ok(plainPrefix?.role === "user" && typeof plainPrefix.content === "string");
-	assert.ok(!plainPrefix.content.includes("Additional focus"));
-});
-
-test("branch summaries use the output limit when known, else 4096", async () => {
-	const entries = chain([user("explore"), assistant("found it")]);
-	const requests: TransportRequest[] = [];
-	await generateBranchSummary(scripted(["S1"], requests), entries, { maxTokens: 64000 });
-	await generateBranchSummary(scripted(["S2"], requests), entries);
-	assert.deepEqual(
-		requests.map((request) => request.maxTokens),
-		[64000, 4096],
-	);
-});
+// P67: the two algorithm cases (a split turn's requests, branch summaries) moved to
+// ext-compaction/test/compaction.test.ts.
 
 test("the agent's compaction uses config.maxOutputTokens and follows setModel", async () => {
 	const requests: { max_tokens?: number; messages: { content: unknown }[] }[] = [];
@@ -149,7 +68,7 @@ test("the agent's compaction uses config.maxOutputTokens and follows setModel", 
 	const agent = new Agent({
 		config: { baseUrl: "https://fake.test/v1", model: "m1", maxOutputTokens: 32000 },
 		platform,
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	const drain = async (text: string) => {
 		for await (const _event of agent.prompt(text)) {

@@ -16,7 +16,7 @@ export type SubagentHost = Pick<
 	AgentInternals,
 	| "baseTools"
 	| "capabilities"
-	| "compactionSettings"
+	| "compactor"
 	| "config"
 	| "createAgent"
 	| "currentThinkingLevel"
@@ -114,7 +114,8 @@ export async function runSubagent(
 		maxTurnsPerPrompt: options.maxTurnsPerPrompt ?? host.maxTurnsPerPrompt,
 		steeringMode: host.steeringMode,
 		followUpMode: host.followUpMode,
-		compaction: host.compactionSettings,
+		// P67: the parent's compactor (its settings and summary model); P49's narrower window above.
+		...(host.compactor ? { compactor: host.compactor } : {}),
 		// Subagents inherit the permission stance — spawning a child must not
 		// be a policy escape hatch; a spawn may only make it stricter (P26b, P66).
 		policy: options.policy ? options.policy(host.policy) : (host.policy.forChild?.() ?? host.policy),

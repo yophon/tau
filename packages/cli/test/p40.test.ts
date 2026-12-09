@@ -30,7 +30,12 @@ import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../ker
 import { summarizeToolArgs } from "../src/audit.ts";
 import { powershellAllowedBy, suggestRules } from "../src/permissions.ts";
 import { createSecretGuard } from "../src/secret-guard.ts";
-import { agentOptionsFromSettings, loadSettings, mergeSettings } from "../src/settings.ts";
+import {
+	agentOptionsFromSettings,
+	compactorOptionsFromSettings,
+	loadSettings,
+	mergeSettings,
+} from "../src/settings.ts";
 import { editInExternalEditor } from "../src/tui/controller.ts";
 import { toolView } from "../src/tui/render/tool-views.ts";
 import { harness } from "./tui-harness.ts";
@@ -447,26 +452,28 @@ describe("P40c: settings in layers (pi)", () => {
 	});
 
 	it("settings choose the Agent's retry, compaction, branch summary reserve, queue modes and turn cap", () => {
-		const options = agentOptionsFromSettings(
-			{
-				retry: { enabled: true, maxRetries: 7, baseDelayMs: 50, maxAgentDelayMs: 1000 },
-				compaction: { enabled: false, reserveTokens: 1000 },
-				branchSummary: { reserveTokens: 2000, skipPrompt: true },
-				steeringMode: "all",
-				followUpMode: "all",
-				maxTurnsPerPrompt: 9,
-			},
-			{ maxRetries: 0, enabled: false },
-		);
+		const settings = {
+			retry: { enabled: true, maxRetries: 7, baseDelayMs: 50, maxAgentDelayMs: 1000 },
+			compaction: { enabled: false, reserveTokens: 1000 },
+			branchSummary: { reserveTokens: 2000, skipPrompt: true },
+			steeringMode: "all" as const,
+			followUpMode: "all" as const,
+			maxTurnsPerPrompt: 9,
+		};
+		const options = agentOptionsFromSettings(settings, { maxRetries: 0, enabled: false });
 		assert.deepEqual(options, {
 			retry: { enabled: false, maxRetries: 0, baseDelayMs: 50, maxAgentDelayMs: 1000 },
-			compaction: { enabled: false, reserveTokens: 1000 },
-			branchSummary: { reserveTokens: 2000 },
 			steeringMode: "all",
 			followUpMode: "all",
 			maxTurnsPerPrompt: 9,
 		});
+		// P67: compaction and the branch summary reserve go to the compactor.
+		assert.deepEqual(compactorOptionsFromSettings(settings), {
+			settings: { enabled: false, reserveTokens: 1000 },
+			branchSummary: { reserveTokens: 2000 },
+		});
 		assert.deepEqual(agentOptionsFromSettings({}), { retry: {} });
+		assert.deepEqual(compactorOptionsFromSettings({}), {});
 	});
 
 	it("defaultTools picks the tools at start; --tools changes it; a trusted project's +/- list changes it too", async () => {

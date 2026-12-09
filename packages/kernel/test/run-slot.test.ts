@@ -2,8 +2,12 @@
 // whichever it is, cancellation races end the run cleanly, summaries fail closed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+	compactionSettingsForWindow,
+	createCompactor,
+	DEFAULT_COMPACTION_SETTINGS,
+} from "../../ext-compaction/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
-import { compactionSettingsForWindow, DEFAULT_COMPACTION_SETTINGS } from "../src/compaction.ts";
 import { TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason } from "../src/messages.ts";
@@ -84,7 +88,7 @@ function agentWith(
 		transport,
 		platform: { ...fakePlatform([]), sleep: sleepNow },
 		initialMessages: history,
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 		extensions,
 		...extra,
 	});
@@ -252,7 +256,12 @@ test("a compaction cancelled by session_before_compact rejects cancelled, unlike
 	const agent = agentWith(scripted([]), registry);
 	await assert.rejects(agent.compact(), (error: unknown) => error instanceof TauError && error.code === "cancelled");
 	assert.deepEqual(failed, [{ aborted: true, errorMessage: undefined }]);
-	const empty = new Agent({ config, transport: scripted([]), platform: fakePlatform([]) });
+	const empty = new Agent({
+		config,
+		transport: scripted([]),
+		platform: fakePlatform([]),
+		compactor: createCompactor(),
+	});
 	assert.equal(await empty.compact(), undefined);
 });
 

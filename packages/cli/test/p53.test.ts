@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { type MockOpenAI, mockTextTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import { parseArgs } from "../src/args.ts";
 import { subagentText } from "../src/background.ts";
-import { agentOptionsFromSettings, readSettings } from "../src/settings.ts";
+import { compactorOptionsFromSettings, readSettings } from "../src/settings.ts";
 import { ESC, harness } from "./tui-harness.ts";
 
 const CLI_PATH = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -140,7 +140,7 @@ describe("P53b /tasks shows a subagent's activity", () => {
 });
 
 describe("P53c small items in the CLI", () => {
-	it("reads continueOnMaxTokens and compaction.model; the kernel's compaction options leave the model out", () => {
+	it("reads continueOnMaxTokens and compaction.model; the compactor's options leave the model out", () => {
 		const dir = mkdtempSync(join(tmpdir(), "tau-p53-settings-"));
 		const path = join(dir, "settings.json");
 		writeFileSync(
@@ -150,7 +150,8 @@ describe("P53c small items in the CLI", () => {
 		const settings = readSettings(path);
 		assert.equal(settings.continueOnMaxTokens, false);
 		assert.deepEqual(settings.compaction, { reserveTokens: 1000, model: "deepseek/cheap" });
-		assert.deepEqual(agentOptionsFromSettings(settings).compaction, { reserveTokens: 1000 });
+		// P67: compaction settings go to the compactor, not AgentOptions.
+		assert.deepEqual(compactorOptionsFromSettings(settings).settings, { reserveTokens: 1000 });
 	});
 
 	it("takes --permission-mode ci", () => {

@@ -2,25 +2,16 @@ import { AbortHandle } from "./abort.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { askAside } from "./aside.ts";
 import type { ImageProcessor } from "./capabilities.ts";
-import {
-	type CompactionResult,
-	type CompactionSettings,
-	type ContextUsageEstimate,
-	compactionSettingsForWindow,
-	completeText,
-	DEFAULT_COMPACTION_SETTINGS,
-	estimateProjectedContextTokens,
-	type SummarizationRetry,
-	shouldCompact,
-} from "./compaction.ts";
 import { compactWithEvents, runCompactionOperation } from "./compaction-run.ts";
+import type { CompactionReason, CompactionResult, Compactor, Complete, CompleteRequest } from "./compactor.ts";
+import { completeText, type SummarizationRetry } from "./completion.ts";
+import { type ContextUsage, estimateProjectedContextTokens } from "./context-usage.ts";
 import { SessionError, TauError, toError } from "./errors.ts";
 import {
 	type ActivityOutcome,
 	type AgentRunResult,
 	type AgentSpawnOptions,
 	type BoundaryDraft,
-	type CompactionReason,
 	commandPromptContent,
 	type ExtensionCapabilities,
 	type ExtensionContext,
@@ -163,15 +154,15 @@ export interface AgentOptions {
 	maxTurnsPerPrompt?: number;
 	steeringMode?: QueueMode;
 	followUpMode?: QueueMode;
-	/** Compaction thresholds; auto-compaction also requires config.contextWindow. */
-	compaction?: Partial<CompactionSettings>;
-	/** pi's branchSummary.reserveTokens (P40c): tokens kept free when a branch is summarized; default compaction's. */
-	branchSummary?: { reserveTokens?: number };
 	/**
-	 * P53c (yo-agent's YO_COMPACT_MODEL): summaries — compaction, turn prefixes, branch summaries — go to
-	 * this model instead of the agent's. Absent: the agent's model.
+	 * How the context is kept within the window (P67, D67): compactions before a turn, on request
+	 * and after a context overflow, and the summary of a branch a navigation leaves. Absent (the
+	 * default): the agent never compacts — an overflow ends the run, compact() rejects with
+	 * "unsupported", navigation moves without a summary. @yophon/tau-ext-compaction's
+	 * createCompactor() is pi's compaction (its settings, branch summary reserve and summary model).
+	 * Subagents inherit it.
 	 */
-	summaryModel?: SummaryModel;
+	compactor?: Compactor;
 	/**
 	 * P53c (yo-agent): how many times in a row a reply cut off by the output cap (stopReason "length",
 	 * no tool calls) is continued with a request to go on. 0 (the default, pi) ends the run there.
@@ -341,9 +332,7 @@ export class Agent {
 	private readonly steeringQueue: PendingMessageQueue;
 	private readonly followUpQueue: PendingMessageQueue;
 	private readonly session: SessionRecorder;
-	private readonly compactionSettings: CompactionSettings;
-	private readonly branchSummaryReserveTokens: number | undefined;
-	private readonly summaryModel: SummaryModel | undefined;
+	private readonly compactor: Compactor | undefined;
 	private readonly continueAfterLength: number;
 	private readonly fallback: FallbackOptions | undefined;
 	private readonly retrySettings: RetrySettings;
@@ -431,9 +420,7 @@ export class Agent {
 		this.maxTurnsPerPrompt = options.maxTurnsPerPrompt ?? DEFAULT_MAX_TURNS;
 		this.steeringQueue = new PendingMessageQueue(options.steeringMode ?? "one-at-a-time");
 		this.followUpQueue = new PendingMessageQueue(options.followUpMode ?? "one-at-a-time");
-		this.compactionSettings = { ...DEFAULT_COMPACTION_SETTINGS, ...options.compaction };
-		this.branchSummaryReserveTokens = options.branchSummary?.reserveTokens;
-		this.summaryModel = options.summaryModel;
+		this.compactor = options.compactor;
 		this.continueAfterLength = Math.max(0, options.continueAfterLength ?? 0);
 		this.fallback = options.fallback && options.fallback.routes.length > 0 ? options.fallback : undefined;
 		this.retrySettings = { ...DEFAULT_RETRY_SETTINGS, ...options.retry };
@@ -940,10 +927,15 @@ export class Agent {
 			},
 			capabilities: this.capabilities,
 			getContextUsage: () => this.getContextUsage(),
-			compact: (customInstructions) => {
-				this.extensions?.assertActive();
-				this.pendingCompaction = customInstructions ?? "";
-			},
+			// P67: only with a compactor (an optional capability).
+			...(this.compactor
+				? {
+						compact: (customInstructions?: string) => {
+							this.extensions?.assertActive();
+							this.pendingCompaction = customInstructions ?? "";
+						},
+					}
+				: {}),
 			runSubagent: (prompt, options, signal) => this.runSubagent(prompt, options, signal),
 			abort: () => {
 				this.extensions?.assertActive();
@@ -1179,10 +1171,11 @@ export class Agent {
 	 * The transport for summary requests (compaction, turn prefix, branch summary):
 	 * the agent's model and thinking level, no prompt-cache write (pi 0.82.0), and
 	 * the before_provider_headers changes — pi runs the hook for every provider call.
+	 * A request's route (P53c's summary model, now the compactor's) has its own
+	 * transport and model, without the agent model's thinking level.
 	 */
-	private summaryTransport(): ChatTransport {
-		// P53c: a separate summary model has its own transport; the thinking level is the agent model's.
-		const separate = this.summaryModel;
+	private summaryTransport(route?: CompleteRequest["route"]): ChatTransport {
+		const separate = route;
 		const inner = separate?.transport ?? this.transport;
 		const agent = this;
 		const transport: ChatTransport = (request) =>
@@ -1207,23 +1200,18 @@ export class Agent {
 		return transport;
 	}
 
-	/** The output cap for summary requests: the summary model's when there is one (P53c), else the agent model's. */
-	private summaryMaxTokens(): number | undefined {
-		return this.summaryModel ? this.summaryModel.maxOutputTokens : this.config.maxOutputTokens;
-	}
-
 	/**
 	 * Current context-token estimate (pi semantics: last assistant usage + trailing heuristic).
-	 * With a window, `reserveTokens` is what compaction keeps free (P49: read's allow_large
-	 * reads what is left between them).
+	 * With a window and a compactor, `reserveTokens` is what compaction keeps free (P49: read's
+	 * allow_large reads what is left between them; P67: the compactor says how much).
 	 */
-	getContextUsage(): ContextUsageEstimate & { contextWindow?: number; reserveTokens?: number } {
+	getContextUsage(): ContextUsage {
+		const window = this.config.contextWindow;
+		const reserveTokens = window !== undefined ? this.compactor?.reserveTokens?.(window) : undefined;
 		return {
 			...estimateProjectedContextTokens(this.activeProjection, this.activePath),
-			contextWindow: this.config.contextWindow,
-			...(this.config.contextWindow !== undefined
-				? { reserveTokens: this.effectiveCompactionSettings().reserveTokens }
-				: {}),
+			contextWindow: window,
+			...(reserveTokens !== undefined ? { reserveTokens } : {}),
 		};
 	}
 
@@ -1234,11 +1222,6 @@ export class Agent {
 	 */
 	getSessionUsage(): Usage {
 		return this.sessionUsage;
-	}
-
-	/** Compaction settings for the configured window (small windows scale the budgets down). */
-	private effectiveCompactionSettings(): CompactionSettings {
-		return compactionSettingsForWindow(this.compactionSettings, this.config.contextWindow);
 	}
 
 	/** Claim the agent for one operation; a second one throws busy (D14: a programming error). */
@@ -1277,6 +1260,27 @@ export class Agent {
 				onRetryFinished: () => emit({ type: "summarization_retry_finished" }),
 			},
 		};
+	}
+
+	/**
+	 * The request channel a compactor gets for one operation (P67): the summary transport (or the
+	 * request's route), this operation's signal, summarization retries under the agent's
+	 * RetrySettings reported through emit.
+	 */
+	private complete(
+		source: { source: "compaction"; reason: CompactionReason } | { source: "branchSummary" },
+		emit: ((event: AgentEvent) => void) | undefined,
+		signal: TauAbortSignal | undefined,
+	): Complete {
+		return (request) =>
+			completeText(
+				this.summaryTransport(request.route),
+				request.systemPrompt,
+				request.prompt,
+				request.maxTokens,
+				signal,
+				{ label: request.label, retry: this.summarizationRetry(source, emit) },
+			);
 	}
 
 	/**
@@ -1344,6 +1348,7 @@ export class Agent {
 	 * session_compact_failed first, then rejects (pi manual semantics):
 	 * TauError("cancelled") when a session_before_compact handler cancelled,
 	 * TauError("aborted") on abort, TauError("compaction_failed") otherwise.
+	 * Without a compactor (P67) it rejects with TauError("unsupported") and holds nothing.
 	 */
 	async compact(
 		customInstructions?: string,
@@ -1351,6 +1356,12 @@ export class Agent {
 		signal?: TauAbortSignal,
 		onEvent?: (event: AgentEvent) => void,
 	): Promise<CompactionResult | undefined> {
+		if (!this.compactor) {
+			throw new TauError(
+				"unsupported",
+				"No compactor: pass AgentOptions.compactor, e.g. createCompactor() from @yophon/tau-ext-compaction",
+			);
+		}
 		const handle = this.beginOperation("compact", signal);
 		try {
 			const outcome = await runCompactionOperation(this.internals, customInstructions, reason, handle.signal, onEvent);
@@ -1733,10 +1744,8 @@ export class Agent {
 					compactionReason = "manual";
 					customInstructions = this.pendingCompaction === "" ? undefined : this.pendingCompaction;
 					this.pendingCompaction = null;
-				} else if (
-					this.config.contextWindow !== undefined &&
-					shouldCompact(this.getContextUsage().tokens, this.config.contextWindow, this.effectiveCompactionSettings())
-				) {
+				} else if (this.compactor?.shouldCompact?.(this.getContextUsage())) {
+					// P67: the compactor decides (pi's threshold needs config.contextWindow).
 					compactionReason = "threshold";
 				}
 				if (compactionReason !== undefined) {
@@ -2055,15 +2064,13 @@ export class Agent {
 			get baseTools() {
 				return agent.baseTools;
 			},
-			get branchSummaryReserveTokens() {
-				return agent.branchSummaryReserveTokens;
-			},
 			get capabilities() {
 				return agent.capabilities;
 			},
-			get compactionSettings() {
-				return agent.compactionSettings;
+			get compactor() {
+				return agent.compactor;
 			},
+			complete: (source, emit, signal) => agent.complete(source, emit, signal),
 			get config() {
 				return agent.config;
 			},
@@ -2075,7 +2082,6 @@ export class Agent {
 				return agent.currentThinkingLevel;
 			},
 			currentTools: () => agent.toolState.currentTools(),
-			effectiveCompactionSettings: () => agent.effectiveCompactionSettings(),
 			enqueueBackground: (write) => agent.enqueueBackground(write),
 			enqueueWrite: (write) => agent.enqueueWrite(write),
 			extensionContext: () => agent.extensionContext(),
@@ -2131,9 +2137,6 @@ export class Agent {
 			get steeringMode() {
 				return agent.steeringQueue.mode;
 			},
-			summarizationRetry: (source, emit) => agent.summarizationRetry(source, emit),
-			summaryTransport: () => agent.summaryTransport(),
-			summaryMaxTokens: () => agent.summaryMaxTokens(),
 			get systemPrompt() {
 				return agent.systemPrompt;
 			},
@@ -2157,14 +2160,6 @@ const MAX_LENGTH_TRUNCATED_TURNS = 3;
 const CONTINUE_AFTER_LENGTH = "continue_after_length";
 const CONTINUE_AFTER_LENGTH_TEXT =
 	"Your previous reply was cut off by the output limit. Continue exactly where it stopped, without repeating what you already wrote.";
-
-/** P53c: a separate model for summaries (compaction, turn prefixes, branch summaries). */
-export interface SummaryModel {
-	transport: ChatTransport;
-	model: string;
-	/** Its output cap, for the summary request's max_tokens (pi 1.4); absent: the reserve-based size. */
-	maxOutputTokens?: number;
-}
 
 /** Error text for a tool call of a length-truncated response, verbatim from pi 0.80.4. */
 function truncatedToolCallText(toolName: string): string {

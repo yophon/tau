@@ -1,27 +1,21 @@
+import { type AgentMessage, type Complete, estimateTokens, type SessionEntry, type Usage } from "@yophon/tau-kernel";
 import {
-	completeText,
 	computeFileLists,
-	estimateTokens,
 	extractFileOpsFromMessage,
 	type FileOperations,
 	formatFileOperations,
 	SUMMARIZATION_SYSTEM_PROMPT,
-	type SummarizationRetry,
 	serializeConversation,
 } from "./compaction.ts";
-import { SessionError } from "./errors.ts";
-import type { AgentMessage, Usage } from "./messages.ts";
-import type { ChatTransport } from "./openai.ts";
-import type { TauAbortSignal } from "./platform.ts";
-import type { SessionEntry, SessionStore } from "./session.ts";
 
 /**
  * Branch summarization for session-tree navigation, ported from pi
- * (packages/agent/src/harness/compaction/branch-summarization.ts): collecting
- * the entries a navigation abandons, budgeted message selection with nested
- * summary handling, and the structured summary prompt (verbatim). Deviations:
- * errors throw (TauError/SessionError) instead of pi's Result type, and
- * summarization runs over the agent's ChatTransport (P16), as in compaction.ts.
+ * (packages/agent/src/harness/compaction/branch-summarization.ts): budgeted
+ * message selection with nested summary handling, and the structured summary
+ * prompt (verbatim). Deviations: errors throw (TauError) instead of pi's Result
+ * type, and summaries go through the kernel's Complete, as in compaction.ts.
+ * Collecting the entries a navigation leaves behind stayed in the kernel
+ * (collectEntriesForBranchSummary, navigation.ts; P67).
  */
 
 /** File-operation details stored on generated branch summary entries. */
@@ -42,14 +36,6 @@ export interface BranchPreparation {
 	totalTokens: number;
 }
 
-/** Entries selected for branch summarization. */
-export interface CollectEntriesResult {
-	/** Entries to summarize in chronological order. */
-	entries: SessionEntry[];
-	/** Deepest common ancestor between the previous leaf and target entry. */
-	commonAncestorId: string | null;
-}
-
 export interface BranchSummaryResult {
 	summary: string;
 	readFiles: string[];
@@ -62,9 +48,6 @@ export interface BranchSummaryResult {
 export const BRANCH_SUMMARY_MAX_TOKENS = 4096;
 
 export interface GenerateBranchSummaryOptions {
-	signal?: TauAbortSignal;
-	/** Retry policy for the summary call (pi completeSummarization). */
-	retry?: SummarizationRetry;
 	/** Optional instructions appended to or replacing the default prompt. */
 	customInstructions?: string;
 	/** Replace the default prompt with custom instructions instead of appending them. */
@@ -79,36 +62,6 @@ export interface GenerateBranchSummaryOptions {
 	 * 128000, as before.
 	 */
 	contextWindow?: number;
-}
-
-/** Collect entries that should be summarized before navigating to a different session tree entry. */
-export async function collectEntriesForBranchSummary(
-	store: SessionStore,
-	oldLeafId: string | null,
-	targetId: string,
-): Promise<CollectEntriesResult> {
-	if (!oldLeafId) {
-		return { entries: [], commonAncestorId: null };
-	}
-	const oldPath = new Set((await store.getPathToRoot(oldLeafId)).map((entry) => entry.id));
-	const targetPath = await store.getPathToRoot(targetId);
-	let commonAncestorId: string | null = null;
-	for (let i = targetPath.length - 1; i >= 0; i--) {
-		if (oldPath.has(targetPath[i].id)) {
-			commonAncestorId = targetPath[i].id;
-			break;
-		}
-	}
-	const entries: SessionEntry[] = [];
-	let current: string | null = oldLeafId;
-	while (current && current !== commonAncestorId) {
-		const entry = await store.getEntry(current);
-		if (!entry) throw new SessionError("invalid_session", `Entry ${current} not found`);
-		entries.push(entry);
-		current = entry.parentId;
-	}
-	entries.reverse();
-	return { entries, commonAncestorId };
 }
 
 function getMessageFromEntry(entry: SessionEntry): AgentMessage | undefined {
@@ -231,7 +184,7 @@ Keep each section concise. Preserve exact file paths, function names, and error 
 
 /** Generate a summary for abandoned branch entries (pi's generateBranchSummary). */
 export async function generateBranchSummary(
-	transport: ChatTransport,
+	complete: Complete,
 	entries: SessionEntry[],
 	options?: GenerateBranchSummaryOptions,
 ): Promise<BranchSummaryResult> {
@@ -256,14 +209,12 @@ export async function generateBranchSummary(
 
 	// The model's output limit when the host knows it (pi 1.4 drops the cap); otherwise 4096 as
 	// in pi 0.85.0 (#8845: reasoning used up 2048 and left an empty summary).
-	const generated = await completeText(
-		transport,
-		SUMMARIZATION_SYSTEM_PROMPT,
-		promptText,
-		options?.maxTokens ?? BRANCH_SUMMARY_MAX_TOKENS,
-		options?.signal,
-		{ label: "Branch summarization", retry: options?.retry },
-	);
+	const generated = await complete({
+		systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+		prompt: promptText,
+		maxTokens: options?.maxTokens ?? BRANCH_SUMMARY_MAX_TOKENS,
+		label: "Branch summarization",
+	});
 	let summary = BRANCH_SUMMARY_PREAMBLE + generated.text;
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);
 	summary += formatFileOperations(readFiles, modifiedFiles);

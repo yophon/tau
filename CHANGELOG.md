@@ -4,6 +4,26 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P67: compaction as a compactor) — breaking for embedders
+- New package `@yophon/tau-ext-compaction` (pure ES): pi's compaction and branch summaries as a compactor.
+  `createCompactor({ settings, branchSummary, summaryModel })` goes in the new `AgentOptions.compactor`; the
+  algorithm functions (`prepareCompaction`, `runCompaction`, `generateBranchSummary`, `serializeConversation`, …)
+  moved there and take a `Complete` instead of a transport and retry settings.
+- The kernel keeps the timing (before a turn, on request, after a context overflow), the events (same order), the
+  request channel (`Complete`, `completeOver(transport)`), recording and projection, and token estimation
+  (`estimateTokens`, `estimateContextTokens`, …). New types: `Compactor`, `CompactorRequest`,
+  `BranchSummaryRequest`, `CompleteRequest`, `ContextUsage`.
+- Without a compactor an agent never compacts: no threshold compaction, a context overflow ends the run like any
+  other error, `compact()` rejects with `unsupported`, `ctx.compact` is absent, `navigateTo` moves without a
+  branch summary. Hosts that passed `config.contextWindow` for auto-compaction must now also pass
+  `compactor: createCompactor()`.
+- Removed from `AgentOptions`: `compaction`, `branchSummary`, `summaryModel` (now `createCompactor`'s options);
+  `SummaryModel` moved to the new package. `session_before_compact`'s `preparation` is `unknown` (the
+  compactor's own; `CompactionPreparation` for `createCompactor`). A compaction result whose
+  `firstKeptEntryId` is not on the current branch now fails the compaction.
+- Nested calls keep a string `path` for any tool when their arguments are dropped (was: read/write/edit only).
+- CLI: unchanged for users; the settings file's compaction keys and `compaction.model` feed the compactor.
+
 ### Changed (P66: permissions out of the kernel) — breaking for embedders
 - New package `@yophon/tau-permissions` (pure ES): permission modes, the mode × risk matrix, permission rules,
   bash / PowerShell command parsing, protected paths, dangerous commands, ci and the stricter mode for subagents.

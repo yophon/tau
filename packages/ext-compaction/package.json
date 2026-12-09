@@ -1,0 +1,25 @@
+{
+	"name": "@yophon/tau-ext-compaction",
+	"version": "0.2.0",
+	"description": "Context compaction and branch summaries for tau as a compactor (AgentOptions.compactor), ported from pi, pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/ext-compaction"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-kernel": "^0.2.0"
+	}
+}

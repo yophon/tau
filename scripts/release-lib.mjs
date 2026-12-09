@@ -21,6 +21,7 @@ export const PUBLISHABLE_PACKAGES = [
 	"ext-checkpoint",
 	"ext-web",
 	"ext-memory",
+	"ext-compaction",
 	"ext-codemode",
 	"ext-lsp",
 	"ext-provider-anthropic",

@@ -11,6 +11,7 @@
 			"dependencies": {
 				"@yophon/tau-ext-checkpoint": "^0.2.0",
 				"@yophon/tau-ext-codemode": "^0.2.0",
+				"@yophon/tau-ext-compaction": "^0.2.0",
 				"@yophon/tau-ext-loop-detection": "^0.2.0",
 				"@yophon/tau-ext-lsp": "^0.2.0",
 				"@yophon/tau-ext-mcp": "^0.2.0",
@@ -57,6 +58,14 @@
 			"dependencies": {
 				"@earendil-works/pi-codemode": "1.4.0",
 				"@yophon/tau-ext-tool-search": "^0.2.0",
+				"@yophon/tau-kernel": "^0.2.0"
+			}
+		},
+		"node_modules/@yophon/tau-ext-compaction": {
+			"version": "0.2.0",
+			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-compaction/-/tau-ext-compaction-0.2.0.tgz",
+			"license": "MIT",
+			"dependencies": {
 				"@yophon/tau-kernel": "^0.2.0"
 			}
 		},

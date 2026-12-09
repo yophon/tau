@@ -2,6 +2,7 @@
 // Codex's own end-to-end scenarios run in host-node/test/p55.test.ts on a real directory.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { computeFileLists, extractFileOpsFromMessage } from "../../ext-compaction/src/index.ts";
 // P66: the default policy and the rules live in the permissions package (test-only import).
 import {
 	createDefaultPolicy,
@@ -20,7 +21,6 @@ import {
 } from "../src/apply-patch.ts";
 import type { FileInfo, FileSystem } from "../src/capabilities.ts";
 import { createCodingTools } from "../src/coding-tools.ts";
-import { computeFileLists, extractFileOpsFromMessage } from "../src/compaction.ts";
 import { emptyUsage } from "../src/messages.ts";
 import { isActivatedOnRegistration, type Tool, toolResultText } from "../src/tools.ts";
 

@@ -2,7 +2,7 @@
 // extensions.ts; pi coding-agent core/extensions/types.ts). The events are in extension-events.ts.
 import type { AgentEvent } from "./agent.ts";
 import type { FileSystem, Shell } from "./capabilities.ts";
-import type { ContextUsageEstimate } from "./compaction.ts";
+import type { ContextUsage } from "./context-usage.ts";
 import type {
 	AfterProviderResponseEvent,
 	AgentBeforeSettleEvent,
@@ -230,8 +230,8 @@ export interface ExtensionContext {
 	messages: readonly AgentMessage[];
 	capabilities?: ExtensionCapabilities;
 	/** Current context-token estimate (present when an Agent backs this context). */
-	getContextUsage?: () => ContextUsageEstimate & { contextWindow?: number; reserveTokens?: number };
-	/** Request a compaction before the next LLM call. */
+	getContextUsage?: () => ContextUsage;
+	/** Request a compaction before the next LLM call (present when the agent has a compactor, P67). */
 	compact?: (customInstructions?: string) => void;
 	/** Run a child agent with a facade that does not expose the parent Agent internals. */
 	runSubagent?: (prompt: string, options?: AgentSpawnOptions, signal?: TauAbortSignal) => Promise<AgentRunResult>;

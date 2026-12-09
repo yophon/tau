@@ -1,7 +1,9 @@
 // P22c：system 消息进入转录。prompt 与工具声明以 system 消息落盘、只在变化时追加 patch；
 // 线格式缺省折叠回首条 system，与 P22 之前逐字节一致；每次请求前校验「模型看到的就是日志里的」。
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
@@ -248,7 +250,7 @@ test("compaction checkpoints the prompt and tools; the next request needs no new
 		config,
 		systemPrompt: "BASE",
 		tools: [echo],
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 		platform: fakePlatform(
 			[
 				makeSseResponse(textTurn("one")),

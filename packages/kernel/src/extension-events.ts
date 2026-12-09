@@ -1,6 +1,6 @@
 // The extension events and what their handlers may return (P62: split out of extensions.ts). They
 // mirror pi's extension events (pi coding-agent core/extensions/types.ts); see extensions.ts.
-import type { CompactionPreparation, CompactionResult } from "./compaction.ts";
+import type { CompactionReason, CompactionResult } from "./compactor.ts";
 import type { ExtensionContext } from "./extension-types.ts";
 import type {
 	AgentMessage,
@@ -355,13 +355,20 @@ export interface SessionInfoChangedEvent {
 	name: string | undefined;
 }
 
-/** What started a compaction; "overflow" = the context overflowed and the turn is retried after it (P40d, pi). */
-export type CompactionReason = "manual" | "threshold" | "overflow";
+// P67: defined with the compactor seam (compactor.ts); exported here as before.
+export type { CompactionReason } from "./compactor.ts";
 
-/** Fired before compaction runs; may cancel it or take it over entirely. */
+/**
+ * Fired before compaction runs, once the compactor found something to compact; may cancel it
+ * or take it over entirely (a result skips the compactor's summary).
+ */
 export interface SessionBeforeCompactEvent {
 	type: "session_before_compact";
-	preparation: CompactionPreparation;
+	/**
+	 * The compactor's own preparation, as it is (P67: the kernel does not shape it). For
+	 * createCompactor() it is @yophon/tau-ext-compaction's CompactionPreparation.
+	 */
+	preparation: unknown;
 	customInstructions?: string;
 	reason: CompactionReason;
 	/** True when the aborted turn is retried after this compaction (overflow recovery, pi). */

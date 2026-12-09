@@ -9,8 +9,10 @@ const SRC = join(import.meta.dirname, "..", "src");
 
 /** Module exports deliberately kept out of the public surface. */
 const INTERNAL = new Set([
-	// One summarization call; callers use generateSummaryWithUsage / generateBranchSummary.
-	"compaction.ts:completeText",
+	// P67: the request channel's internals; compactors get a Complete (completeOver outside an Agent).
+	"completion.ts:completeText",
+	"completion.ts:getSummarizationFailure",
+	"completion.ts:SummarizationRetry",
 	// The agent's tool batch machinery (P23b split); tools and hooks are the public surface.
 	"tool-batch.ts:ToolBatchHost",
 	"tool-batch.ts:ToolBatch",

@@ -1,7 +1,9 @@
 // P49b (Claude Code's Read allow_large): past 2000 lines and 50 KB, up to the room left in the
 // context; 256 KB when the window is unknown; images unchanged. P49a: a child's narrower window.
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent, createCodingTools, type ExtensionToolContext, type FileSystem, type Tool } from "../src/index.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
@@ -127,6 +129,8 @@ test("the agent's context estimate carries the compaction reserve when it has a 
 	const withWindow = new Agent({
 		config: { baseUrl: "https://fake.test/v1", model: "m", contextWindow: 200_000 },
 		platform: fakePlatform([makeSseResponse(textTurn("x"))]),
+		// P67: the reserve is the compactor's.
+		compactor: createCompactor(),
 	});
 	assert.equal(withWindow.getContextUsage().reserveTokens, 16_384);
 	const without = new Agent({ config: { baseUrl: "https://fake.test/v1", model: "m" }, platform: fakePlatform([]) });

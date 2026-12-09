@@ -24,6 +24,8 @@ const PURE_PACKAGES = [
 	{ dir: "protocol", external: [] },
 	{ dir: "ext-web", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-memory", external: ["@yophon/tau-kernel"] },
+	// P67: compaction and branch summaries as a compactor.
+	{ dir: "ext-compaction", external: ["@yophon/tau-kernel"] },
 	// P66: modes, the default policy and the permission rules.
 	{ dir: "permissions", external: ["@yophon/tau-kernel"] },
 	// The pure entry only; ./node wires the worker-thread sandbox (D30).

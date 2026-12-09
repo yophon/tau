@@ -1,36 +1,31 @@
-import { patchTargets } from "./apply-patch.ts";
-import { TauError } from "./errors.ts";
 import {
 	type AgentMessage,
-	type AssistantMessage,
-	combineUsage,
-	emptyUsage,
-	messageText,
-	type Usage,
-} from "./messages.ts";
-import type { ChatTransport } from "./openai.ts";
-import type { TauAbortSignal } from "./platform.ts";
-import {
 	buildSessionProjection,
-	getCurrentSystemMessage,
+	type CompactionResult,
+	type Complete,
+	combineUsage,
+	estimateProjectedContextTokens,
+	estimateTokens,
+	messageText,
 	type ProjectedEntry,
-	type SessionProjection,
+	patchTargets,
+	type SessionEntry,
 	sessionEntryToContextMessages,
-} from "./projection.ts";
-import { type RetryCallbacks, type RetrySettings, retryAssistantCall } from "./retry.ts";
-import type { SessionEntry } from "./session.ts";
+	type Usage,
+} from "@yophon/tau-kernel";
 
 /**
  * Context compaction, ported from pi 1.2.0, with pi 1.4's summary output limit (P48)
  * (packages/coding-agent/src/core/compaction/compaction.ts + utils.ts; the
- * harness copy lags behind it, P22): token estimation, cut-point selection over
- * the session projection, structured summarization prompts (verbatim),
- * iterative summary updates, split-turn handling, file-operation extraction,
- * summary usage. Deviations: results throw TauError instead of pi's Result
- * type; summarization runs over the agent's ChatTransport (P16) instead of pi's
- * model registry (D3), so summaries use the same model/protocol as the
- * conversation; the two split-turn calls run sequentially (pi used Promise.all
- * until 0.80.4).
+ * harness copy lags behind it, P22): cut-point selection over the session
+ * projection, structured summarization prompts (verbatim), iterative summary
+ * updates, split-turn handling, file-operation extraction, summary usage.
+ * Deviations: results throw TauError instead of pi's Result type; summaries go
+ * through the kernel's Complete (P67: the agent's summary path, P16's transport
+ * seam) instead of pi's model registry (D3), so they use the conversation's
+ * model and protocol unless a summary model routes them; the two split-turn
+ * calls run sequentially (pi used Promise.all until 0.80.4). P67 moved this out
+ * of the kernel; token estimation stayed there (context-usage.ts).
  */
 
 export interface CompactionSettings {
@@ -48,180 +43,12 @@ export const DEFAULT_COMPACTION_SETTINGS: CompactionSettings = {
 	keepRecentTokens: 20000,
 };
 
-export interface CompactionResult {
-	/** Summary text that replaces compacted history in future context. */
-	summary: string;
-	/** Entry id where retained history starts. */
-	firstKeptEntryId: string;
-	/** Estimated context tokens before compaction. */
-	tokensBefore: number;
-	/** Usage of the summarization call(s) (pi 0.81.0). */
-	usage?: Usage;
-	details?: unknown;
-}
-
-export interface ContextUsageEstimate {
-	tokens: number;
-	usageTokens: number;
-	trailingTokens: number;
-	lastUsageIndex: number | null;
-}
-
-export function calculateContextTokens(usage: Usage): number {
-	return usage.totalTokens || usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
-}
-
-function getAssistantUsage(message: AgentMessage): Usage | undefined {
-	if (message.role !== "assistant") return undefined;
-	if (message.stopReason === "aborted" || message.stopReason === "error" || message.stopReason === "pending") {
-		return undefined;
-	}
-	return calculateContextTokens(message.usage) > 0 ? message.usage : undefined;
-}
-
-const ESTIMATED_IMAGE_CHARS = 4800;
-const ESTIMATED_IMAGE_TOKENS = ESTIMATED_IMAGE_CHARS / 4;
-
-/**
- * CJK-aware weighted token estimate. Deviation from pi's chars/4 heuristic (P14):
- * mainstream BPE tokenizers emit roughly one token per CJK character, so chars/4
- * undercounts Chinese/Japanese/Korean text 3-4x and delays compaction badly for
- * tau's primary audience. CJK-range characters count 1 token each; everything
- * else keeps pi's chars/4. Single pass, charCodeAt only (bare-engine friendly;
- * surrogate halves fall into the non-CJK bucket, which is fine for an estimate).
- */
-export function estimateStringTokens(text: string): number {
-	let cjk = 0;
-	let other = 0;
-	for (let i = 0; i < text.length; i++) {
-		const code = text.charCodeAt(i);
-		if (
-			(code >= 0x3000 && code <= 0x30ff) || // CJK punctuation, hiragana, katakana
-			(code >= 0x3400 && code <= 0x4dbf) || // CJK extension A
-			(code >= 0x4e00 && code <= 0x9fff) || // CJK unified ideographs
-			(code >= 0xac00 && code <= 0xd7af) || // Hangul syllables
-			(code >= 0xf900 && code <= 0xfaff) || // CJK compatibility ideographs
-			(code >= 0xff00 && code <= 0xffef) // full/half-width forms
-		) {
-			cjk++;
-		} else {
-			other++;
-		}
-	}
-	return cjk + Math.ceil(other / 4);
-}
-
-function contentTokens(content: string | { type: string; text?: string; data?: string }[]): number {
-	if (typeof content === "string") return estimateStringTokens(content);
-	let tokens = 0;
-	for (const block of content) {
-		if (block.type === "text" && block.text) tokens += estimateStringTokens(block.text);
-		else if (block.type === "image") tokens += ESTIMATED_IMAGE_TOKENS;
-	}
-	return tokens;
-}
-
 function safeJsonStringify(value: unknown): string {
 	try {
 		return JSON.stringify(value) ?? "undefined";
 	} catch {
 		return "[unserializable]";
 	}
-}
-
-/** Estimate token count for one message (weighted heuristic, see estimateStringTokens). */
-export function estimateTokens(message: AgentMessage): number {
-	switch (message.role) {
-		case "user":
-		case "custom":
-		case "toolResult":
-			return contentTokens(message.content);
-		case "assistant": {
-			let tokens = 0;
-			for (const block of message.content) {
-				if (block.type === "text") tokens += estimateStringTokens(block.text);
-				else if (block.type === "thinking") tokens += estimateStringTokens(block.thinking);
-				else if (block.type === "toolCall")
-					tokens += estimateStringTokens(block.name + safeJsonStringify(block.arguments));
-			}
-			return tokens;
-		}
-		case "compactionSummary":
-		case "branchSummary":
-			return estimateStringTokens(message.summary);
-		case "system": {
-			// pi estimateTokens: content, live sections, and the declared tools' JSON.
-			let tokens = contentTokens(message.content);
-			for (const section of Object.values(message.sections ?? {})) {
-				if (section) tokens += estimateStringTokens(section);
-			}
-			if (message.toolsAdded) tokens += estimateStringTokens(safeJsonStringify(message.toolsAdded));
-			return tokens;
-		}
-	}
-}
-
-/** Estimate context tokens: last valid assistant usage + heuristic for trailing messages. */
-export function estimateContextTokens(messages: readonly AgentMessage[]): ContextUsageEstimate {
-	let usageInfo: { usage: Usage; index: number } | undefined;
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const usage = getAssistantUsage(messages[i]);
-		if (usage) {
-			usageInfo = { usage, index: i };
-			break;
-		}
-	}
-	if (!usageInfo) {
-		let estimated = 0;
-		for (const message of messages) estimated += estimateTokens(message);
-		return { tokens: estimated, usageTokens: 0, trailingTokens: estimated, lastUsageIndex: null };
-	}
-	const usageTokens = calculateContextTokens(usageInfo.usage);
-	let trailingTokens = 0;
-	for (let i = usageInfo.index + 1; i < messages.length; i++) trailingTokens += estimateTokens(messages[i]);
-	return { tokens: usageTokens + trailingTokens, usageTokens, trailingTokens, lastUsageIndex: usageInfo.index };
-}
-
-/**
- * Estimate the projected context without trusting usage captured before a
- * later context edit or compaction on the branch (pi 1.2.0
- * estimateProjectedContextTokens): the kept tail of a compaction still carries
- * assistant usage from the pre-compaction context, and a /compact right below
- * the threshold would otherwise compact again on the next turn.
- */
-export function estimateProjectedContextTokens(
-	projection: SessionProjection,
-	branchEntries: readonly SessionEntry[],
-): ContextUsageEstimate {
-	const estimate = estimateContextTokens(projection.messages);
-	if (estimate.lastUsageIndex !== null) {
-		let projectedMessageIndex = 0;
-		let usageEntryId: string | undefined;
-		for (const entry of projection.entries) {
-			const nextMessageIndex = projectedMessageIndex + entry.messages.length;
-			if (estimate.lastUsageIndex < nextMessageIndex) {
-				usageEntryId = entry.sourceEntry.id;
-				break;
-			}
-			projectedMessageIndex = nextMessageIndex;
-		}
-		const usageEntryIndex = usageEntryId ? branchEntries.findIndex((entry) => entry.id === usageEntryId) : -1;
-		let latestInvalidatingEntryIndex = -1;
-		for (let i = branchEntries.length - 1; i >= 0; i--) {
-			const entry = branchEntries[i];
-			if (entry.type === "context_edit" || entry.type === "compaction") {
-				latestInvalidatingEntryIndex = i;
-				break;
-			}
-		}
-		if (usageEntryIndex > latestInvalidatingEntryIndex) return estimate;
-	}
-	const currentSystem = getCurrentSystemMessage(projection.messages);
-	let tokens = currentSystem ? estimateTokens(currentSystem) : 0;
-	for (const message of projection.messages) {
-		if (message.role !== "system") tokens += estimateTokens(message);
-	}
-	return { tokens, usageTokens: 0, trailingTokens: tokens, lastUsageIndex: null };
 }
 
 /**
@@ -743,99 +570,9 @@ export function prepareCompaction(
 	};
 }
 
-/**
- * Retry policy for summarization calls (pi completeSummarization): the agent's
- * RetrySettings, the host sleep (absent = no retry, D15) and progress callbacks.
- */
-export interface SummarizationRetry {
-	settings: RetrySettings;
-	sleep?: (ms: number, signal?: TauAbortSignal) => Promise<void>;
-	callbacks?: RetryCallbacks;
-}
-
-/**
- * Error text when a summarization response must not be persisted, verbatim from
- * pi 1.2.0: a length stop holds partial text and must not become a session
- * checkpoint — with a reasoning model it may hold no text at all.
- */
-export function getSummarizationFailure(response: AssistantMessage, label: string): string | undefined {
-	if (response.stopReason === "error") {
-		return `${label} failed: ${response.errorMessage || "Unknown error"}`;
-	}
-	if (response.stopReason === "length") {
-		return `${label} failed: generation hit the token cap and the summary is incomplete`;
-	}
-	return undefined;
-}
-
-/** One summarization request as an assistant message: a transport failure becomes stopReason error/aborted. */
-async function requestSummary(
-	transport: ChatTransport,
-	systemPrompt: string,
-	promptText: string,
-	maxTokens: number,
-	signal: TauAbortSignal | undefined,
-): Promise<AssistantMessage> {
-	const now = Date.now();
-	try {
-		const stream = transport({
-			messages: [
-				{ role: "system", content: systemPrompt, timestamp: now },
-				{ role: "user", content: promptText, timestamp: now },
-			],
-			maxTokens,
-			signal,
-		});
-		for await (const event of stream) {
-			if (event.type === "response_end") return event.message;
-		}
-		throw new TauError("stream_error", "Summarization returned no message");
-	} catch (error) {
-		const failure = error instanceof TauError ? error : new TauError("stream_error", String(error), error);
-		return {
-			role: "assistant",
-			content: [],
-			api: "unknown",
-			provider: "unknown",
-			model: "unknown",
-			usage: emptyUsage(),
-			stopReason: failure.code === "aborted" || signal?.aborted ? "aborted" : "error",
-			errorMessage: error instanceof Error ? error.message : String(error),
-			timestamp: now,
-		};
-	}
-}
-
-/**
- * One summarization call (pi completeSummarization + getSummarizationFailure):
- * retried on transient errors, then judged. A truncated or failed summary throws
- * TauError("compaction_failed"); an abort throws TauError("aborted").
- */
-export async function completeText(
-	transport: ChatTransport,
-	systemPrompt: string,
-	promptText: string,
-	maxTokens: number,
-	signal?: TauAbortSignal,
-	options?: { label?: string; retry?: SummarizationRetry },
-): Promise<{ text: string; usage: Usage }> {
-	const retry = options?.retry;
-	const response = await retryAssistantCall(
-		() => requestSummary(transport, systemPrompt, promptText, maxTokens, signal),
-		retry?.settings,
-		retry?.sleep,
-		signal,
-		retry?.callbacks,
-	);
-	if (response.stopReason === "aborted") throw new TauError("aborted", "Summarization aborted");
-	const failure = getSummarizationFailure(response, options?.label ?? "Summarization");
-	if (failure) throw new TauError("compaction_failed", failure);
-	return { text: messageText(response), usage: response.usage };
-}
-
 /** Generate or update a conversation summary and return its usage (pi generateSummaryWithUsage). */
 export async function generateSummaryWithUsage(
-	transport: ChatTransport,
+	complete: Complete,
 	messages: readonly AgentMessage[],
 	options: {
 		reserveTokens: number;
@@ -843,8 +580,6 @@ export async function generateSummaryWithUsage(
 		maxTokens?: number;
 		customInstructions?: string;
 		previousSummary?: string;
-		signal?: TauAbortSignal;
-		retry?: SummarizationRetry;
 	},
 ): Promise<{ text: string; usage: Usage }> {
 	const maxTokens = options.maxTokens ?? Math.floor(0.8 * options.reserveTokens);
@@ -857,24 +592,20 @@ export async function generateSummaryWithUsage(
 		promptText += `<previous-summary>\n${options.previousSummary}\n</previous-summary>\n\n`;
 	}
 	promptText += basePrompt;
-	return completeText(transport, SUMMARIZATION_SYSTEM_PROMPT, promptText, maxTokens, options.signal, {
-		label: "Summarization",
-		retry: options.retry,
-	});
+	return complete({ systemPrompt: SUMMARIZATION_SYSTEM_PROMPT, prompt: promptText, maxTokens, label: "Summarization" });
 }
 
 /** Generate or update a conversation summary (pi's generateSummary). */
 export async function generateSummary(
-	transport: ChatTransport,
+	complete: Complete,
 	messages: readonly AgentMessage[],
 	options: {
 		reserveTokens: number;
 		customInstructions?: string;
 		previousSummary?: string;
-		signal?: TauAbortSignal;
 	},
 ): Promise<string> {
-	return (await generateSummaryWithUsage(transport, messages, options)).text;
+	return (await generateSummaryWithUsage(complete, messages, options)).text;
 }
 
 /**
@@ -884,11 +615,9 @@ export async function generateSummary(
  * summary carries over instead of being replaced by "No prior history." (pi 0.86.0).
  */
 export async function runCompaction(
-	transport: ChatTransport,
+	complete: Complete,
 	preparation: CompactionPreparation,
 	customInstructions?: string,
-	signal?: TauAbortSignal,
-	retry?: SummarizationRetry,
 	/** The model's output limit for every summary request (pi 1.4); unknown keeps the reserveTokens shares. */
 	summaryMaxTokens?: number,
 ): Promise<CompactionResult> {
@@ -899,13 +628,11 @@ export async function runCompaction(
 		let historyText = previousSummary ?? "No prior history.";
 		let historyUsage: Usage | undefined;
 		if (preparation.messagesToSummarize.length > 0) {
-			const history = await generateSummaryWithUsage(transport, preparation.messagesToSummarize, {
+			const history = await generateSummaryWithUsage(complete, preparation.messagesToSummarize, {
 				reserveTokens: settings.reserveTokens,
 				...(summaryMaxTokens !== undefined ? { maxTokens: summaryMaxTokens } : {}),
 				customInstructions,
 				previousSummary,
-				signal,
-				retry,
 			});
 			historyText = history.text;
 			historyUsage = history.usage;
@@ -913,24 +640,20 @@ export async function runCompaction(
 		let prefixPrompt = `# Conversation\n${serializeConversation(preparation.turnPrefixMessages)}\n\n# Instructions\n${TURN_PREFIX_SUMMARIZATION_PROMPT}`;
 		// /compact's instructions reach the split turn's prefix too (pi 1.4, #11058).
 		if (customInstructions) prefixPrompt = `${prefixPrompt}\n\nAdditional focus: ${customInstructions}`;
-		const turnPrefix = await completeText(
-			transport,
-			SUMMARIZATION_SYSTEM_PROMPT,
-			prefixPrompt,
-			summaryMaxTokens ?? Math.floor(0.5 * settings.reserveTokens),
-			signal,
-			{ label: "Turn prefix summarization", retry },
-		);
+		const turnPrefix = await complete({
+			systemPrompt: SUMMARIZATION_SYSTEM_PROMPT,
+			prompt: prefixPrompt,
+			maxTokens: summaryMaxTokens ?? Math.floor(0.5 * settings.reserveTokens),
+			label: "Turn prefix summarization",
+		});
 		summary = `${historyText}\n\n---\n\n**Turn Context (split turn):**\n\n${turnPrefix.text}`;
 		usage = historyUsage ? combineUsage(historyUsage, turnPrefix.usage) : turnPrefix.usage;
 	} else {
-		const result = await generateSummaryWithUsage(transport, preparation.messagesToSummarize, {
+		const result = await generateSummaryWithUsage(complete, preparation.messagesToSummarize, {
 			reserveTokens: settings.reserveTokens,
 			...(summaryMaxTokens !== undefined ? { maxTokens: summaryMaxTokens } : {}),
 			customInstructions,
 			previousSummary,
-			signal,
-			retry,
 		});
 		summary = result.text;
 		usage = result.usage;

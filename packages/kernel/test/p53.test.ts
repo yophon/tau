@@ -1,7 +1,9 @@
 // P53c (yo-agent): continuing a reply the output cap cut off, a separate model for summaries,
 // and the ci permission mode.
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { createDefaultPolicy, resolvePolicyAction, stricterMode } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
@@ -89,13 +91,15 @@ describe("P53c a separate model for summaries", () => {
 		const chat: TransportRequest[] = [];
 		const summary: TransportRequest[] = [];
 		const agent = agentWith(scriptedTransport([reply("reply")], chat), {
-			compaction: { keepRecentTokens: 1 },
+			compactor: createCompactor({
+				settings: { keepRecentTokens: 1 },
+				summaryModel: {
+					transport: scriptedTransport([reply("## Goal\nsummarized")], summary),
+					model: "cheap-model",
+					maxOutputTokens: 777,
+				},
+			}),
 			thinkingLevel: "high",
-			summaryModel: {
-				transport: scriptedTransport([reply("## Goal\nsummarized")], summary),
-				model: "cheap-model",
-				maxOutputTokens: 777,
-			},
 		});
 		await drain(agent, "hello");
 		const result = await agent.compact();

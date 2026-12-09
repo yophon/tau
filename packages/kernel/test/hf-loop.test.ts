@@ -1,11 +1,13 @@
 // P21-HF loop fixes: HF-8 (schemaless tools), HF-9 (loop compaction failure),
 // HF-10 (resume applies before_agent_start), HF-11 (start-window sendUserMessage),
 // HF-12 (notification handler isolation), HF-16 (lazy session file, --continue order).
+
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
@@ -85,7 +87,7 @@ test("a failing threshold compaction is reported and the turn still runs to agen
 			makeSseResponse(textTurn("answered anyway")),
 		]),
 		extensions: registry,
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 		retry: { enabled: false },
 	});
 	await drain(agent.prompt("first"));
@@ -110,7 +112,7 @@ test("Agent.compact() called directly still rethrows provider failures (HF-9)", 
 			makeSseResponse(textTurn("a")),
 			{ ok: false, status: 500, text: async () => "down", body: null },
 		]),
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	await drain(agent.prompt("hello there, this is long enough to compact"));
 	await assert.rejects(agent.compact());

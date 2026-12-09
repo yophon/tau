@@ -147,9 +147,42 @@ if (search.evalError) fail(`tool-search eval error: ${search.evalError}`);
 const searchFailures = checkToolSearch(JSON.parse(search.raw));
 if (searchFailures.length > 0) fail(searchFailures.join("; "));
 
+// ---- 5) P67：压缩器（ext-compaction 经内核的注入缝）在老引擎上跑，带 polyfills（内核热路径要 .at 等）----
+const compaction = runInLegacyEngine(QuickJS, await bundle("test-fixtures/quickjs/vm-entry-compaction-legacy.ts"));
+if (compaction.evalError) fail(`compaction eval error: ${compaction.evalError}`);
+if (typeof compaction.raw !== "string" || compaction.raw.startsWith("ERROR") || compaction.raw === "(pending)") {
+	fail(`compaction: ${String(compaction.raw)}`);
+}
+const compactionFailures = checkCompaction(JSON.parse(compaction.raw));
+if (compactionFailures.length > 0) fail(compactionFailures.join("; "));
+
 console.log(
-	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills.",
+	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills, the compactor compacts and summarizes a branch.",
 );
+
+/** P67: the same expectations as smoke-quickjs.mjs's checkCompaction. */
+function checkCompaction(result) {
+	const expectations = [
+		[
+			typeof result.summary === "string" &&
+				result.summary.startsWith("## Goal\n历史摘要") &&
+				result.summary.includes("轮次前缀"),
+			`summary: ${JSON.stringify(result.summary)}`,
+		],
+		[result.afterCompaction === "compactionSummary,assistant", `afterCompaction: ${result.afterCompaction}`],
+		[result.navigated === true, "navigateTo was cancelled"],
+		[
+			result.branchSummary === `${result.preamble}## Goal\n分支摘要`,
+			`branchSummary: ${JSON.stringify(result.branchSummary)}`,
+		],
+		[result.requests === 5, `requests: ${result.requests}`],
+		[
+			result.systems.slice(2).every((system) => system.startsWith("You are a context summarization")),
+			`systems: ${JSON.stringify(result.systems)}`,
+		],
+	];
+	return expectations.filter(([ok]) => !ok).map(([, message]) => `compaction ${message}`);
+}
 
 /** P64, P65: the same expectations as smoke-quickjs.mjs's checkToolSearch. */
 function checkToolSearch(result) {

@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent } from "../src/agent.ts";
 import {
-	estimateContextTokens,
-	estimateStringTokens,
-	estimateTokens,
-	findCutPoint,
-	prepareCompaction,
+	type CompactionPreparation,
+	createCompactor,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	shouldCompact,
-} from "../src/compaction.ts";
+} from "../../ext-compaction/src/index.ts";
+import { Agent } from "../src/agent.ts";
+import { estimateContextTokens, estimateStringTokens, estimateTokens } from "../src/context-usage.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, emptyUsage, messageText, type Usage } from "../src/messages.ts";
-import { InMemorySessionRepo, restoreSession, type SessionEntry, SessionRecorder } from "../src/session.ts";
+import { InMemorySessionRepo, restoreSession, SessionRecorder } from "../src/session.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 function usageOf(totalTokens: number): Usage {
@@ -34,27 +32,6 @@ function assistantMsg(text: string, usage = emptyUsage(), stopReason: "stop" | "
 		stopReason,
 		timestamp: 0,
 	};
-}
-
-function toolResultMsg(text: string): AgentMessage {
-	return {
-		role: "toolResult",
-		toolCallId: "c",
-		toolName: "t",
-		content: [{ type: "text", text }],
-		isError: false,
-		timestamp: 0,
-	};
-}
-
-function entriesOf(messages: AgentMessage[]): SessionEntry[] {
-	return messages.map((message, i) => ({
-		type: "message" as const,
-		id: `e${i + 1}`,
-		parentId: i === 0 ? null : `e${i}`,
-		timestamp: "",
-		message,
-	}));
 }
 
 test("token estimation: CJK-aware weighting (P14 deviation from pi's chars/4)", () => {
@@ -103,52 +80,6 @@ test("token estimation: weighted heuristic, last valid usage wins, aborted usage
 	);
 });
 
-test("findCutPoint keeps recent budget and detects split turns", () => {
-	const entries = entriesOf([
-		userMsg("q1"),
-		assistantMsg("a1".repeat(2000)), // ~1000 tokens
-		userMsg("q2"),
-		assistantMsg("a2".repeat(2000)),
-		toolResultMsg("r".repeat(4000)), // ~1000 tokens, not a valid cut point
-		assistantMsg("a3"),
-	]);
-	// Tiny keep-budget: cut lands at the last valid cut point (assistant a3).
-	const cut = findCutPoint(entries, 0, entries.length, 1);
-	assert.equal(cut.firstKeptEntryIndex, 5);
-	// a3 is not a user message → the turn starts at q2 (index 2) → split turn.
-	assert.equal(cut.isSplitTurn, true);
-	assert.equal(cut.turnStartIndex, 2);
-	// Large keep-budget: everything is kept from the earliest cut point (q1), no split.
-	const keepAll = findCutPoint(entries, 0, entries.length, 1_000_000);
-	assert.equal(keepAll.firstKeptEntryIndex, 0);
-	assert.equal(keepAll.isSplitTurn, false);
-});
-
-test("prepareCompaction uses the previous compaction summary for iterative updates", () => {
-	const base = entriesOf([userMsg("old1"), assistantMsg("olda")]);
-	const compactionEntry: SessionEntry = {
-		type: "compaction",
-		id: "comp1",
-		parentId: "e2",
-		timestamp: "",
-		summary: "OLD SUMMARY",
-		firstKeptEntryId: "e2",
-		tokensBefore: 123,
-	};
-	const later = entriesOf([userMsg("new1"), assistantMsg("newa"), userMsg("new2")]).map((entry, i) => ({
-		...entry,
-		id: `n${i + 1}`,
-		parentId: i === 0 ? "comp1" : `n${i}`,
-	}));
-	const path = [...base, compactionEntry, ...later];
-	const preparation = prepareCompaction(path, { enabled: true, reserveTokens: 16384, keepRecentTokens: 1 });
-	assert.ok(preparation);
-	assert.equal(preparation.previousSummary, "OLD SUMMARY");
-	// Boundary starts at the previous firstKeptEntryId (e2), so old1 is not re-summarized.
-	assert.ok(!preparation.messagesToSummarize.some((m) => messageText(m) === "old1"));
-	assert.ok(preparation.messagesToSummarize.some((m) => messageText(m) === "new1"));
-});
-
 test("agent auto-compacts between turns when the threshold is exceeded", async () => {
 	const requests: unknown[] = [];
 	const bigUsageTurn = [
@@ -166,7 +97,7 @@ test("agent auto-compacts between turns when the threshold is exceeded", async (
 	const agent = new Agent({
 		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 50000 },
 		platform,
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	for await (const _event of agent.prompt("first question")) {
 		// drain
@@ -208,7 +139,7 @@ test("auto-compaction triggers on CJK-weighted estimate where chars/4 would not"
 	const agent = new Agent({
 		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 500 },
 		platform: fakePlatform(responses, requests),
-		compaction: { reserveTokens: 200, keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { reserveTokens: 200, keepRecentTokens: 1 } }),
 	});
 	let compaction: { tokensBefore: number } | undefined;
 	for await (const event of agent.prompt("你".repeat(400))) {
@@ -235,6 +166,7 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		config: { baseUrl: "https://fake.test/v1", model: "fake" },
 		platform,
 		extensions: await ExtensionRegistry.load([cancelling]),
+		compactor: createCompactor(),
 	});
 	for await (const _event of cancelAgent.prompt("hi")) {
 		// drain
@@ -244,7 +176,12 @@ test("session_before_compact can cancel or take over compaction", async () => {
 	const seen: { fromExtension: boolean }[] = [];
 	const takeover: Extension = (api) => {
 		api.on("session_before_compact", (event) => ({
-			result: { summary: "EXT-SUMMARY", firstKeptEntryId: event.preparation.firstKeptEntryId, tokensBefore: 42 },
+			result: {
+				summary: "EXT-SUMMARY",
+				// P67: the preparation is the compactor's own (createCompactor's CompactionPreparation).
+				firstKeptEntryId: (event.preparation as CompactionPreparation).firstKeptEntryId,
+				tokensBefore: 42,
+			},
 		}));
 		api.on("session_compact", (event) => {
 			seen.push({ fromExtension: event.fromExtension });
@@ -255,7 +192,7 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		config: { baseUrl: "https://fake.test/v1", model: "fake" },
 		platform: takeoverPlatform,
 		extensions: await ExtensionRegistry.load([takeover]),
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	for await (const _event of takeoverAgent.prompt("hi")) {
 		// drain
@@ -282,7 +219,7 @@ test("compaction entry persists and --continue-style restore rebuilds summary + 
 		config: { baseUrl: "https://fake.test/v1", model: "fake" },
 		platform,
 		session: await SessionRecorder.open(store),
-		compaction: { keepRecentTokens: 1 },
+		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	for await (const _event of agent.prompt("question one")) {
 		// drain
