@@ -14,6 +14,7 @@ import {
 	TauError,
 } from "../src/index.ts";
 import type { PlatformResponse } from "../src/platform.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn } from "./helpers.ts";
 
 /** Answers in order; a summary request (it sets max_tokens) gets a summary. */
@@ -54,12 +55,14 @@ describe("P42b: the projection kept in place equals a full rebuild", () => {
 				{ id: "s", cwd: "/w", timestamp: "2026-10-21T00:00:00Z" },
 				seededRandomBytes(seed),
 			);
-			const agent = new Agent({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform: routed(400),
-				session: await SessionRecorder.open(store),
-				compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-			});
+			const agent = new Agent(
+				withCompat({
+					config: { baseUrl: "https://fake.test/v1", model: "m" },
+					platform: routed(400),
+					session: await SessionRecorder.open(store),
+					compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+				}),
+			);
 			const next = random(seed);
 			const done = { compactions: 0, moves: 0 };
 			for (let step = 0; step < 60; step++) {
@@ -106,11 +109,13 @@ describe("P42b: the per-request check", () => {
 			{ id: "s", cwd: "/w", timestamp: "2026-10-21T00:00:00Z" },
 			seededRandomBytes(3),
 		);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform: routed(10),
-			session: await SessionRecorder.open(store),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: routed(10),
+				session: await SessionRecorder.open(store),
+			}),
+		);
 		await drain(agent, "first");
 		// A kernel bug in miniature: the projection gains a message the log never recorded.
 		const forged: AgentMessage = { role: "user", content: "not in the log", timestamp: 1 };

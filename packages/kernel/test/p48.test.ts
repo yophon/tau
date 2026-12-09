@@ -4,12 +4,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
+import { createOpenAICompatTransport } from "../../providers/src/index.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
 	Agent,
 	type AgentMessage,
 	type AssistantMessage,
-	createOpenAICompatTransport,
 	type Extension,
 	ExtensionRegistry,
 	emptyUsage,
@@ -23,6 +23,7 @@ import {
 	type Tool,
 	textResult,
 } from "../src/index.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const user = (text: string): AgentMessage => ({ role: "user", content: text, timestamp: 1 });
@@ -65,11 +66,13 @@ test("the agent's compaction uses config.maxOutputTokens and follows setModel", 
 		Array.from({ length: 12 }, () => reply),
 		requests,
 	);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m1", maxOutputTokens: 32000 },
-		platform,
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m1", maxOutputTokens: 32000 },
+			platform,
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	const drain = async (text: string) => {
 		for await (const _event of agent.prompt(text)) {
 			// drain
@@ -124,11 +127,14 @@ test("parseToolCallArguments reports text that is not a JSON object with what wa
 
 test("whitespace-only tool output goes out as the no-output placeholder (pi 1.4)", async () => {
 	const requests: { messages: { role: string; content: unknown }[] }[] = [];
-	const transport = createOpenAICompatTransport(fakePlatform([makeSseResponse(textTurn("ok"))], requests), {
-		baseUrl: "https://fake.test/v1",
-		model: "m",
-		stallTimeoutMs: 0,
-	});
+	const transport = createOpenAICompatTransport(
+		{
+			baseUrl: "https://fake.test/v1",
+			model: "m",
+			stallTimeoutMs: 0,
+		},
+		fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+	);
 	for await (const _event of transport({ messages: [user("go"), toolCall(), toolResult("  \n\t")] })) {
 		// drain
 	}
@@ -138,13 +144,13 @@ test("whitespace-only tool output goes out as the no-output placeholder (pi 1.4)
 
 test("reasoning and content in one delta keep the thinking first (pi 1.3)", async () => {
 	const transport = createOpenAICompatTransport(
+		{ baseUrl: "https://fake.test/v1", model: "m", stallTimeoutMs: 0 },
 		fakePlatform([
 			makeSseResponse([
 				{ choices: [{ delta: { content: "answer", reasoning_content: "think" } }] },
 				{ choices: [{ delta: {}, finish_reason: "stop" }] },
 			]),
 		]),
-		{ baseUrl: "https://fake.test/v1", model: "m", stallTimeoutMs: 0 },
 	);
 	const deltas: string[] = [];
 	let final: AssistantMessage | undefined;
@@ -213,12 +219,14 @@ function namedTool(name: string, extra: Partial<Tool> = {}): Tool {
 }
 
 async function openAgent(store: InMemorySessionStore, extensions: Extension[], responses = 0): Promise<Agent> {
-	return new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
-		platform: fakePlatform(Array.from({ length: responses }, () => makeSseResponse(textTurn("ok")))),
-		session: await SessionRecorder.open(store),
-		extensions: await ExtensionRegistry.load(extensions),
-	});
+	return new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m" },
+			platform: fakePlatform(Array.from({ length: responses }, () => makeSseResponse(textTurn("ok")))),
+			session: await SessionRecorder.open(store),
+			extensions: await ExtensionRegistry.load(extensions),
+		}),
+	);
 }
 
 async function run(agent: Agent, text: string): Promise<void> {

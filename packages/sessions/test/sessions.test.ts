@@ -9,7 +9,6 @@ import {
 	type AssistantMessage,
 	emptyUsage,
 	messageText,
-	OPENAI_COMPLETIONS_API,
 	restoreSession,
 	SessionError,
 	SessionRecorder,
@@ -24,7 +23,7 @@ function repoContract(name: string, makeRepo: () => Promise<{ repo: SessionRepo;
 	const assistantMessage = (text: string): AssistantMessage => ({
 		role: "assistant",
 		content: [{ type: "text", text }],
-		api: OPENAI_COMPLETIONS_API,
+		api: "openai-completions",
 		provider: "test",
 		model: "test",
 		usage: emptyUsage(),
@@ -271,7 +270,7 @@ test("a listed JSONL session reports what the opened one does: name, first messa
 		await recorder.recordMessage({
 			role: "assistant",
 			content: [{ type: "text", text: "a1" }],
-			api: OPENAI_COMPLETIONS_API,
+			api: "openai-completions",
 			provider: "test",
 			model: "test",
 			usage: emptyUsage(),

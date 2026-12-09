@@ -11,6 +11,7 @@ import { afterEach, describe, it } from "node:test";
 import { Agent, type AgentMessage, ExtensionRegistry, type SessionRecorder } from "@yophon/tau-kernel";
 import { createMemoryTransportPair, JsonRpcError, JsonRpcPeer, TauClient } from "@yophon/tau-protocol";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { parseArgs } from "../src/args.ts";
 import { defaultAddress, prepareUserDirectory, socketTransport } from "../src/daemon.ts";
@@ -56,14 +57,16 @@ function testHost(): HubHost {
 					session: SessionRecorder | undefined,
 					registry: ExtensionRegistry,
 				) =>
-					new Agent({
-						config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-						platform,
-						extensions: registry,
-						retry: { enabled: false },
-						...(messages ? { initialMessages: messages } : {}),
-						...(session ? { session } : {}),
-					}),
+					new Agent(
+						withCompat({
+							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+							platform,
+							extensions: registry,
+							retry: { enabled: false },
+							...(messages ? { initialMessages: messages } : {}),
+							...(session ? { session } : {}),
+						}),
+					),
 			} as unknown as Workspace;
 		},
 	};

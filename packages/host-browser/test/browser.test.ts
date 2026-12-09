@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, messageText, restoreSession, SessionRecorder, toolResultText } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createCodingTools } from "../../tools/src/index.ts";
 import {
@@ -64,12 +65,14 @@ test("browser host fs tools run an agent loop without registering bash", async (
 		makeSseResponse(toolCallTurn("read", { path: "demo.txt" })),
 		makeSseResponse(textTurn("done")),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform,
-		tools,
-		maxTurnsPerPrompt: 5,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform,
+			tools,
+			maxTurnsPerPrompt: 5,
+		}),
+	);
 
 	for await (const _event of agent.prompt("write then read a browser file")) {
 		// drain

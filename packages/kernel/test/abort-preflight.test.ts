@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "./helpers.ts";
 
 function recordingTool(name: string, executed: string[], options: Partial<Tool> = {}): Tool {
@@ -24,15 +25,17 @@ function recordingTool(name: string, executed: string[], options: Partial<Tool> 
 }
 
 function agentFor(tools: Tool[], options: Partial<ConstructorParameters<typeof Agent>[0]> = {}): Agent {
-	return new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(multiToolCallTurn(tools.map((tool) => ({ name: tool.name })))),
-			makeSseResponse(textTurn("done")),
-		]),
-		tools,
-		...options,
-	});
+	return new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(multiToolCallTurn(tools.map((tool) => ({ name: tool.name })))),
+				makeSseResponse(textTurn("done")),
+			]),
+			tools,
+			...options,
+		}),
+	);
 }
 
 async function drain(agent: Agent, signal: AbortSignal): Promise<void> {

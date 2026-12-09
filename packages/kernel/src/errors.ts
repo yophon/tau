@@ -16,6 +16,8 @@ export type TauErrorCode =
 	| "compaction_failed"
 	| "invalid_response"
 	| "invalid_tool"
+	/** AgentOptions lack something required (P70: a transport; JS callers get past the types). */
+	| "invalid_options"
 	/** An extension registered something malformed (a command without handler, a flag default of the wrong type). */
 	| "invalid_extension"
 	/** A captured extension api/ctx was used after its registry was replaced or its setup failed. */

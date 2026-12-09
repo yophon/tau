@@ -4,8 +4,8 @@
 
 运行时无关的 coding agent 内核。内核只依赖纯 ECMAScript 加一个可注入的
 Platform 缝隙；一切宿主能力（文件系统、shell、HTTP、UI……）都由插件提供。
-BYOK only。内核内置 OpenAI 兼容客户端；其他协议经 `ChatTransport` 缝隙接入——
-Anthropic Messages、OpenAI Responses、Gemini 三个 transport 都以扩展包发布。
+BYOK only。内核不认任何线上协议，模型经 `ChatTransport` 缝隙接入；
+OpenAI 兼容、Anthropic Messages、OpenAI Responses、Gemini 四种 transport 在 `@yophon/tau-providers`。
 
 架构与接口设计大量借鉴 [pi](https://github.com/earendil-works/pi)（MIT），
 并再往前推一步：pi 的内核是 browser-safe，tau 的内核则不假设语言标准之外的
@@ -57,7 +57,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 
 | 包 | 职责 | 可碰运行时？ |
 |----|------|--------------|
-| `@yophon/tau-kernel` | Agent 循环、OpenAI 兼容流式客户端、会话条目格式与内存存储、分支、工具接口与执行管线、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
+| `@yophon/tau-kernel` | Agent 循环、模型通道（`ChatTransport`，自己不认协议）、会话条目格式与内存存储、分支、工具接口与执行管线、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
 | `@yophon/tau-tools` | 编码工具（read、write、edit、apply_patch、grep、find、ls、bash、powershell、task_stop），建在能力接口上：`createCodingTools()` 一次建整套，或每个工具一个工厂 | **不可**——纯 ES |
 | `@yophon/tau-sessions` | 建在 `FileSystem` 能力上的会话仓库：pi v3 JSONL 会话文件（`JsonlSessionRepo`）与内存仓库——列出、新建、打开、分叉 | **不可**——纯 ES |
 | `@yophon/tau-host-node` | Node.js 的文件系统、bash 与 PowerShell、后台命令、图片缩放 | 可 |
@@ -70,9 +70,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 | `@yophon/tau-ext-subagents` | 按 Markdown agent 定义运行的 `subagent` 工具与 `send_message` | 不直接碰运行时 API |
 | `@yophon/tau-ext-mcp` | Node 上的 MCP：ext-mcp-http 核心加 stdio 服务器与 OAuth 登录 | 可——子进程 |
 | `@yophon/tau-ext-mcp-http` | 纯 ES 的 MCP 客户端与扩展核心（Streamable HTTP），零依赖 | **不可**——纯 `Platform` |
-| `@yophon/tau-ext-provider-anthropic` | Anthropic Messages `ChatTransport`：原生思考、prompt cache、工具结果图片 | **不可**——纯 `Platform` |
-| `@yophon/tau-ext-provider-openai-responses` | OpenAI Responses `ChatTransport`：推理强度、加密推理无状态回放 | **不可**——纯 `Platform` |
-| `@yophon/tau-ext-provider-google` | Gemini API `ChatTransport`：思考级别与预算、thought signature | **不可**——纯 `Platform` |
+| `@yophon/tau-providers` | 各模型协议的 `ChatTransport`——OpenAI 兼容 Chat Completions、Anthropic Messages（原生思考、prompt cache）、OpenAI Responses（加密推理无状态回放）、Gemini（思考级别、thought signature）——以及共用的线格式工具箱、备用模型路由与提示词垫片 | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch`（HTML 转 markdown）与自带 key 的 `web_search`（Brave、Tavily、Exa、SearXNG） | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-memory` | 长期记忆（`memory_write` / `memory_edit` / `memory_read`、`/remember`、`/memory`），存储由宿主注入（异步） | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-compaction` | 上下文压缩与分支摘要，做成压缩器（`createCompactor()` 交给 `AgentOptions.compactor`），pi 的算法 | **不可**——纯 ES |
@@ -307,7 +305,7 @@ export default guard;
 - [docs/architecture.md](docs/architecture.md)——按包和模块写的当前架构、代码地图、术语表
 - [docs/roadmap.md](docs/roadmap.md)——已完成阶段、当前工作、Backlog、技术债登记
 - [docs/specs/](docs/specs/)——各阶段规格书（动码前撰写并经确认）
-- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D69）
+- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D70）
 - [docs/settings.md](docs/settings.md)——settings.json 的每个键、缺省值、项目能否设置
 - [docs/rpc.md](docs/rpc.md)——JSON、RPC、ACP 三种模式
 - [docs/protocol.md](docs/protocol.md)——`tau serve`、常驻服务、远程设备与 tau 的客户端协议（几个客户端接同一个会话）

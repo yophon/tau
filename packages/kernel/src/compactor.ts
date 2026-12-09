@@ -10,9 +10,9 @@
 // logged (D27).
 import type { ContextUsage } from "./context-usage.ts";
 import type { Usage } from "./messages.ts";
-import type { ChatTransport } from "./openai.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { SessionEntry } from "./session.ts";
+import type { ChatTransport } from "./transport.ts";
 
 /** What started a compaction; "overflow" = the context overflowed and the turn is retried after it (P40d, pi). */
 export type CompactionReason = "manual" | "threshold" | "overflow";

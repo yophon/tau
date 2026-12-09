@@ -5,9 +5,9 @@
 import type { Complete } from "./compactor.ts";
 import { TauError } from "./errors.ts";
 import { type AssistantMessage, emptyUsage, messageText, type Usage } from "./messages.ts";
-import type { ChatTransport } from "./openai.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { type RetryCallbacks, type RetrySettings, retryAssistantCall } from "./retry.ts";
+import type { ChatTransport } from "./transport.ts";
 
 /**
  * Retry policy for summarization calls (pi completeSummarization): the agent's

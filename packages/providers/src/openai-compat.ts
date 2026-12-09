@@ -1,45 +1,43 @@
-import { AbortHandle, throwIfAborted } from "./abort.ts";
-import { describeError, HttpError, TauError } from "./errors.ts";
-import type { ThinkingLevel } from "./extensions.ts";
-import { parseToolCallArguments } from "./json.ts";
+// The OpenAI-compatible Chat Completions client (P0; P70: moved out of the kernel, which speaks no
+// protocol now). Streams any /chat/completions endpoint (OpenAI, DeepSeek, OpenRouter, Ollama, vLLM, …)
+// into the kernel's ChatStreamEvent union.
 import {
 	type AgentMessage,
 	type AssistantMessage,
+	type ChatStreamEvent,
+	type ChatTransport,
+	describeError,
 	emptyUsage,
+	HttpError,
 	type ImageContent,
 	type JsonObject,
-	type StopReason,
-	type TextContent,
-	type ToolCall,
-	type ToolDefinition,
-	type Usage,
-} from "./messages.ts";
-import type { Platform, PlatformResponse, TauAbortSignal } from "./platform.ts";
-import {
-	collapseSystemMessages,
-	getCurrentTools,
-	getSystemMessageText,
+	type Platform,
+	type PlatformResponse,
+	parseToolCallArguments,
 	renderSystemMessageUpdate,
-} from "./projection.ts";
-import { SseParser } from "./sse.ts";
-import { transformMessages } from "./transform.ts";
-import { uuidv7 } from "./uuid.ts";
-
-// Wire framing for summary messages, verbatim from pi's convertToLlm
-// (packages/agent/src/harness/messages.ts). Both summaries enter context as
-// user messages wrapped in <summary> tags. Exported so alternative transports
-// (P16) frame summary messages identically.
-export const COMPACTION_SUMMARY_PREFIX = `The conversation history before this point was compacted into the following summary:
-
-<summary>
-`;
-export const COMPACTION_SUMMARY_SUFFIX = `
-</summary>`;
-export const BRANCH_SUMMARY_PREFIX = `The following is a summary of a branch that this conversation came back from:
-
-<summary>
-`;
-export const BRANCH_SUMMARY_SUFFIX = `</summary>`;
+	SseParser,
+	type StopReason,
+	type TauAbortSignal,
+	TauError,
+	type TextContent,
+	type ThinkingLevel,
+	type ToolCall,
+	type TransportRequest,
+	throwIfAborted,
+	type Usage,
+	uuidv7,
+} from "@yophon/tau-kernel";
+import { withStallTimeout } from "./shared/stall.ts";
+import {
+	BRANCH_SUMMARY_PREFIX,
+	BRANCH_SUMMARY_SUFFIX,
+	COMPACTION_SUMMARY_PREFIX,
+	COMPACTION_SUMMARY_SUFFIX,
+	resolveTranscript,
+	TOOL_RESULT_IMAGES_TEXT,
+} from "./shared/transcript.ts";
+import { transformMessages } from "./shared/transform.ts";
+import { applyHeaderChanges, normalizeToolCallId, responseHeaders, sanitizeSurrogates } from "./shared/wire.ts";
 
 export interface OpenAICompatConfig {
 	/** Base URL up to and including the version segment, e.g. "https://api.openai.com/v1". */
@@ -114,19 +112,6 @@ export interface OpenAICompatConfig {
 /** The `api` field recorded on assistant messages, as in pi. */
 export const OPENAI_COMPLETIONS_API = "openai-completions";
 
-export type { JsonSchema, ToolDefinition } from "./messages.ts";
-
-export type ChatStreamEvent =
-	| { type: "text_delta"; delta: string }
-	| { type: "reasoning_delta"; delta: string }
-	/**
-	 * A tool call's arguments so far, while they stream (P38b, pi's toolcall_delta): hosts
-	 * show the call before it is complete. `index` tells calls of one response apart.
-	 */
-	| { type: "tool_call_delta"; index: number; id?: string; name: string; argumentsText: string }
-	| { type: "tool_call"; toolCall: ToolCall }
-	| { type: "response_end"; message: AssistantMessage };
-
 /** Reasoning fields OpenAI-compatible endpoints stream, in pi's precedence order. */
 const REASONING_FIELDS = ["reasoning_content", "reasoning", "reasoning_text"] as const;
 type ReasoningField = (typeof REASONING_FIELDS)[number];
@@ -165,14 +150,6 @@ interface WireChunk {
 	usage?: WireUsage | null;
 }
 
-/**
- * Removes unpaired UTF-16 surrogates, verbatim from pi utils/sanitize-unicode.ts:
- * they make many providers reject the JSON body. Paired surrogates (emoji) stay.
- */
-export function sanitizeSurrogates(text: string): string {
-	return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
-}
-
 /** User content on the wire; empty text parts are dropped (pi 0.87.1), undefined when nothing is left. */
 function userContentToWire(content: string | (TextContent | ImageContent)[]): unknown {
 	if (typeof content === "string") return sanitizeSurrogates(content);
@@ -200,44 +177,6 @@ function toolResultContentToWire(content: (TextContent | ImageContent)[]): strin
 	// Whitespace-only output counts as none: some providers reject it (pi 1.4).
 	if (text.trim() !== "") return sanitizeSurrogates(text);
 	return content.some((block) => block.type === "image") ? "(see attached image)" : "(no tool output)";
-}
-
-/** pi's user message carrying the images of the tool results just before it. */
-export const TOOL_RESULT_IMAGES_TEXT = "Attached image(s) from tool result:";
-
-/**
- * Tool call ids for Chat Completions replay, from pi's normalizeToolCallId:
- * Responses-style `call_id|item_id` ids are sanitized and held to 40 characters
- * (keeping calls that share a call_id distinct); OpenAI's own endpoint caps
- * plain ids at 40 too.
- */
-export function normalizeToolCallId(id: string, provider: string): string {
-	if (id.includes("|")) {
-		const separatorIndex = id.indexOf("|");
-		const callId = id.slice(0, separatorIndex).replace(/[^a-zA-Z0-9_-]/g, "_");
-		const itemId = id.slice(separatorIndex + 1).replace(/[^a-zA-Z0-9_-]/g, "_");
-		const combinedId = itemId.length > 0 ? `${callId}_${itemId}` : callId;
-		if (combinedId.length <= 40) return combinedId;
-		const hash = shortHash(id).slice(0, 8);
-		const prefix = callId.slice(0, Math.max(1, 40 - hash.length - 1));
-		return `${prefix}_${hash}`;
-	}
-	if (provider === "openai") return id.length > 40 ? id.slice(0, 40) : id;
-	return id;
-}
-
-/** Fast non-cryptographic hash, verbatim from pi utils/hash.ts. */
-export function shortHash(str: string): string {
-	let h1 = 0xdeadbeef;
-	let h2 = 0x41c6ce57;
-	for (let i = 0; i < str.length; i++) {
-		const ch = str.charCodeAt(i);
-		h1 = Math.imul(h1 ^ ch, 2654435761);
-		h2 = Math.imul(h2 ^ ch, 1597334677);
-	}
-	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-	return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
 
 function toWireMessage(message: AgentMessage, replayEmptyReasoning: boolean): Record<string, unknown> | undefined {
@@ -302,25 +241,6 @@ function toWireMessage(message: AgentMessage, replayEmptyReasoning: boolean): Re
 			// Only reached with midConversationSystemMessages; otherwise the transcript is collapsed first.
 			return { role: "system", content: sanitizeSurrogates(renderSystemMessageUpdate(message)) };
 	}
-}
-
-/**
- * Resolve a transcript for the wire (pi resolveTranscript): without
- * mid-conversation system messages the replayed system state is folded into
- * one leading system message; with them, later system messages stay in place.
- * Tools are always the replayed current set.
- */
-export function resolveTranscript(
-	messages: readonly AgentMessage[],
-	midConversationSystemMessages: boolean | undefined,
-): { systemPrompt: string; messages: AgentMessage[]; tools: ToolDefinition[] } {
-	const transcript = midConversationSystemMessages ? [...messages] : collapseSystemMessages(messages);
-	const head = transcript[0]?.role === "system" ? transcript[0] : undefined;
-	return {
-		systemPrompt: head ? getSystemMessageText(head) : "",
-		messages: head ? transcript.slice(1) : transcript,
-		tools: getCurrentTools(messages),
-	};
 }
 
 function toWireMessages(
@@ -392,69 +312,9 @@ function mapStopReason(reason: string): { stopReason: StopReason; errorMessage?:
 	}
 }
 
-/**
- * Merge request-level header changes onto a header set (pi ProviderHeaders): a
- * string adds or replaces, null deletes; names compare case-insensitively.
- */
-export function applyHeaderChanges(
-	headers: Record<string, string>,
-	changes: Record<string, string | null> | undefined,
-): Record<string, string> {
-	if (!changes) return headers;
-	const result = { ...headers };
-	for (const [name, value] of Object.entries(changes)) {
-		for (const existing of Object.keys(result)) {
-			if (existing.toLowerCase() === name.toLowerCase()) delete result[existing];
-		}
-		if (value !== null) result[name] = value;
-	}
-	return result;
-}
-
 function authorityOf(baseUrl: string): string {
 	const match = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(baseUrl);
 	return match ? match[1] : "";
-}
-
-const DEFAULT_STALL_TIMEOUT_MS = 120_000;
-
-/**
- * Race a pending step against the stall clock. Losers are always cleaned up:
- * the sleep is aborted when the step wins, and a timed-out step's eventual
- * rejection is marked handled so it cannot become an unhandled rejection.
- * Exported for alternative transports (P16) so they share the same watchdog.
- */
-export async function withStallTimeout<T>(
-	step: Promise<T>,
-	platform: Platform,
-	stallTimeoutMs: number | undefined,
-	what: string,
-): Promise<T> {
-	const timeoutMs = stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
-	const sleep = platform.sleep;
-	if (!sleep || timeoutMs <= 0) return step;
-	const stallClock = new AbortHandle();
-	// Mark handled: the losing branch's rejection must never surface on its own.
-	const guarded = step.then(
-		(value) => ({ ok: true as const, value }),
-		(error) => ({ ok: false as const, error }),
-	);
-	const clock = sleep(timeoutMs, stallClock.signal).then(
-		() => "timeout" as const,
-		() => "cancelled" as const,
-	);
-	const winner = await Promise.race([guarded, clock]);
-	if (winner === "timeout") {
-		// Wording matters: "timed out" keeps this classifiable by the pi retry patterns.
-		throw new TauError("timeout", `${what} timed out: no data for ${timeoutMs}ms`);
-	}
-	stallClock.abort();
-	if (winner === "cancelled") {
-		// Unreachable: the clock only reports cancelled after stallClock.abort() above.
-		throw new TauError("timeout", `${what} stall clock cancelled unexpectedly`);
-	}
-	if (!winner.ok) throw winner.error;
-	return winner.value;
 }
 
 /**
@@ -747,76 +607,11 @@ export async function* streamChatCompletion(
 	yield { type: "response_end", message };
 }
 
-// ---------------------------------------------------------------------------
-// Transport seam (P16): the agent loop and summarization speak to the LLM
-// through a single injectable function. The default wraps the OpenAI-compatible
-// client above with zero behavior change; protocol adapters (e.g.
-// @yophon/tau-ext-provider-anthropic) provide their own. A transport owns its
-// protocol config via closure — the kernel never sees baseUrl/apiKey.
-// ---------------------------------------------------------------------------
-
 /**
- * One LLM request (P22, pi TranscriptContext). `messages` is the transcript
- * the agent rebuilt from the session log, system messages included: the
- * leading one carries the prompt and tool declarations, later ones patch them.
- * Transports fold it into their wire shape (resolveTranscript /
- * collapseSystemMessages); there are no separate prompt or tool fields.
+ * The OpenAI-compatible transport (P70: `(config, platform)` like the other protocols). Labels: the
+ * config's provider (default "openai-compat") and api (default "openai-completions").
  */
-export interface TransportRequest {
-	messages: AgentMessage[];
-	signal?: TauAbortSignal;
-	/** Cap on generated tokens (summarization requests set it); maps to the protocol's own knob. */
-	maxTokens?: number;
-	/**
-	 * Header changes from before_provider_headers (P23d, pi ProviderHeaders): a
-	 * string adds or replaces, null deletes, case-insensitively, after the
-	 * transport's configured headers. Only sent to transports declaring
-	 * `supportsHeaders`.
-	 */
-	headers?: Record<string, string | null>;
-	/** "none" asks not to write a prompt cache (pi cacheRetention; summaries set it). Transports without cache writes ignore it. */
-	cacheRetention?: "none";
-	/** Thinking level of this request (P23d, pi reasoning): OpenAI-compatible → reasoning_effort, Anthropic → effort/budget. */
-	thinkingLevel?: ThinkingLevel;
-	/** Model of this request (P23d, Agent.setModel); transports fall back to their configured model. */
-	model?: string;
-	/**
-	 * P40d (pi before_provider_request): the request body just before it is sent; a value
-	 * returned replaces it. Only sent to transports declaring `supportsProviderEvents`.
-	 */
-	onPayload?: (payload: unknown) => Promise<unknown>;
-	/** P40d (pi after_provider_response): the status and headers, before the stream is read. */
-	onResponse?: (response: { status: number; headers: Record<string, string> }) => Promise<void>;
-	/** P40d (pi provider_stream_event): each parsed stream event, before it is converted. */
-	onStreamEvent?: (data: unknown) => void;
-}
-
-/**
- * Streams one LLM response. Yields the same event union as
- * streamChatCompletion; failures must be normalized to TauError (D14) so the
- * agent converts them into stopReason error/aborted messages.
- */
-export type ChatTransport = ((request: TransportRequest) => AsyncGenerator<ChatStreamEvent>) & {
-	/** The transport applies TransportRequest.headers; required before before_provider_headers handlers may run (P23d). */
-	supportsHeaders?: boolean;
-	/** The transport calls onPayload / onResponse / onStreamEvent (P40d); required before those handlers may run. */
-	supportsProviderEvents?: boolean;
-};
-
-/** A response's headers as a plain object (P40d), when the platform can list them; else empty. */
-export function responseHeaders(response: PlatformResponse): Record<string, string> {
-	const out: Record<string, string> = {};
-	const headers = response.headers as
-		| (PlatformResponse["headers"] & { forEach?: (callback: (value: string, key: string) => void) => void })
-		| undefined;
-	headers?.forEach?.((value, key) => {
-		out[key] = value;
-	});
-	return out;
-}
-
-/** The default transport: the OpenAI-compatible client, verbatim. */
-export function createOpenAICompatTransport(platform: Platform, config: OpenAICompatConfig): ChatTransport {
+export function createOpenAICompatTransport(config: OpenAICompatConfig, platform: Platform): ChatTransport {
 	const transport: ChatTransport = (request) =>
 		streamChatCompletion(platform, config, request.messages, {
 			signal: request.signal,
@@ -830,5 +625,7 @@ export function createOpenAICompatTransport(platform: Platform, config: OpenAICo
 		});
 	transport.supportsHeaders = true;
 	transport.supportsProviderEvents = true;
+	transport.provider = config.provider ?? "openai-compat";
+	transport.api = config.api ?? OPENAI_COMPLETIONS_API;
 	return transport;
 }

@@ -16,11 +16,11 @@ export type NavigationHost = Pick<
 	AgentInternals,
 	| "compactor"
 	| "complete"
-	| "config"
 	| "enqueueWrite"
 	| "extensionContext"
 	| "extensions"
 	| "flushWrites"
+	| "modelInfo"
 	| "priced"
 	| "refresh"
 	| "restoreToolsFromTranscript"
@@ -120,8 +120,8 @@ export async function runNavigation(
 				...(replaceInstructions !== undefined ? { replaceInstructions } : {}),
 				signal,
 				complete: host.complete({ source: "branchSummary" }, options?.onEvent, signal),
-				contextWindow: host.config.contextWindow,
-				maxOutputTokens: host.config.maxOutputTokens,
+				contextWindow: host.modelInfo.contextWindow,
+				maxOutputTokens: host.modelInfo.maxOutputTokens,
 			});
 			summaryText = generated.summary;
 			summaryDetails = generated.details;

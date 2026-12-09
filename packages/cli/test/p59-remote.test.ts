@@ -25,6 +25,7 @@ import {
 } from "@yophon/tau-protocol";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { WebSocket } from "ws";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { DeviceStore, PAIRING_TRIES, PAIRING_TTL_MS, PairingCodes } from "../src/server/devices.ts";
 import { SessionHub } from "../src/server/hub.ts";
@@ -64,17 +65,19 @@ function testHost(responses: Scripted[], saved: SessionMetadata[] = []): HubHost
 					withMode(
 						"supervised",
 						(policy) =>
-							new Agent({
-								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-								platform,
-								tools: [probe],
-								extensions: registry,
-								policy,
-								retry: { enabled: false },
-								...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-								...(messages ? { initialMessages: messages } : {}),
-								...(session ? { session } : {}),
-							}),
+							new Agent(
+								withCompat({
+									config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+									platform,
+									tools: [probe],
+									extensions: registry,
+									policy,
+									retry: { enabled: false },
+									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+									...(messages ? { initialMessages: messages } : {}),
+									...(session ? { session } : {}),
+								}),
+							),
 					),
 			}) as unknown as Workspace,
 	};

@@ -17,7 +17,6 @@ export type SubagentHost = Pick<
 	| "baseTools"
 	| "capabilities"
 	| "compactor"
-	| "config"
 	| "createAgent"
 	| "currentThinkingLevel"
 	| "currentTools"
@@ -27,6 +26,7 @@ export type SubagentHost = Pick<
 	| "imageProcessor"
 	| "isProjectTrusted"
 	| "maxTurnsPerPrompt"
+	| "modelInfo"
 	| "onApproval"
 	| "platform"
 	| "policy"
@@ -98,12 +98,12 @@ export async function runSubagent(
 	// P49: a smaller window (or one where the parent has none) makes the child compact earlier.
 	const window = options.contextWindow;
 	const narrower =
-		window !== undefined && (host.config.contextWindow === undefined || window < host.config.contextWindow);
+		window !== undefined && (host.modelInfo.contextWindow === undefined || window < host.modelInfo.contextWindow);
 	const child = host.createAgent({
 		extensions: guards,
 		retry: host.retrySettings,
 		isProjectTrusted: host.isProjectTrusted,
-		config: narrower ? { ...host.config, contextWindow: window } : host.config,
+		model: narrower ? { ...host.modelInfo, contextWindow: window } : host.modelInfo,
 		transport: host.transport,
 		platform: host.platform,
 		systemPrompt,

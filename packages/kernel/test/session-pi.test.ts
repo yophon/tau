@@ -14,6 +14,7 @@ import { Agent } from "../src/agent.ts";
 import { messageText } from "../src/messages.ts";
 import { buildSessionProjection, getCurrentSystemPrompt, getCurrentTools, sumSessionUsage } from "../src/projection.ts";
 import { restoreSession, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const FIXTURE = join(import.meta.dirname, "..", "..", "..", "test-fixtures", "pi-1.2.0-session.jsonl");
@@ -85,12 +86,14 @@ test("tau continues a pi session: its own prompt and tools replace pi's sections
 	await withFixture(async (repo, filePath) => {
 		const store = await repo.open(meta(filePath));
 		const requests: unknown[] = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			systemPrompt: "TAU PROMPT",
-			session: await SessionRecorder.open(store),
-			platform: fakePlatform([makeSseResponse(textTurn("going on"))], requests),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				systemPrompt: "TAU PROMPT",
+				session: await SessionRecorder.open(store),
+				platform: fakePlatform([makeSseResponse(textTurn("going on"))], requests),
+			}),
+		);
 		for await (const _event of agent.prompt("go on")) {
 			// drain
 		}

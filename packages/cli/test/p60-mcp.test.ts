@@ -18,6 +18,7 @@ import {
 } from "@yophon/tau-protocol";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
@@ -59,13 +60,15 @@ describe("P60a hub: a client's MCP servers", () => {
 						session: SessionRecorder | undefined,
 						registry: ExtensionRegistry,
 					) =>
-						new Agent({
-							config: { baseUrl: "http://mock/v1", model: "m" },
-							platform,
-							extensions: registry,
-							...(messages ? { initialMessages: messages } : {}),
-							...(session ? { session } : {}),
-						}),
+						new Agent(
+							withCompat({
+								config: { baseUrl: "http://mock/v1", model: "m" },
+								platform,
+								extensions: registry,
+								...(messages ? { initialMessages: messages } : {}),
+								...(session ? { session } : {}),
+							}),
+						),
 				} as unknown as Workspace;
 			},
 		};

@@ -4,8 +4,11 @@
 // are spent (Claude Code retries an overload, then switches). A route that has started answering
 // in a run keeps the rest of the run, so two models never read each other's tool calls mid-run
 // (yo-agent, after LangBot). Which failures switch is configurable (default: all five).
-import { HttpError, TauError } from "./errors.ts";
-import type { ChatTransport } from "./openai.ts";
+//
+// P70: moved out of the kernel. The kernel only calls a router (AgentOptions.fallback) once per run
+// and asks it to fall back once retries are spent; createFallback below makes that router from a
+// list of routes, with the same semantics as before.
+import { type ChatTransport, HttpError, type RunRoute, type RunRouter, TauError } from "@yophon/tau-kernel";
 
 /** What a failure was, for deciding whether to switch. */
 export type FallbackReason = "rate_limit" | "overloaded" | "network" | "auth" | "billing";
@@ -85,6 +88,8 @@ export function createFallbackChain(primary: FallbackRoute, options: FallbackOpt
 		})();
 	transport.supportsHeaders = primary.transport.supportsHeaders;
 	transport.supportsProviderEvents = primary.transport.supportsProviderEvents;
+	if (primary.transport.provider !== undefined) transport.provider = primary.transport.provider;
+	if (primary.transport.api !== undefined) transport.api = primary.transport.api;
 	return {
 		transport,
 		fallBack(failure) {
@@ -97,4 +102,15 @@ export function createFallbackChain(primary: FallbackRoute, options: FallbackOpt
 			return true;
 		},
 	};
+}
+
+/**
+ * The router factory for AgentOptions.fallback (P70): each run gets a fresh chain starting from the
+ * run's primary route, then `options.routes`. Without routes a run keeps its primary transport.
+ */
+export function createFallback(options: FallbackOptions): (primary: RunRoute) => RunRouter {
+	return (primary) =>
+		options.routes.length > 0
+			? createFallbackChain(primary, options)
+			: { transport: primary.transport, fallBack: () => false };
 }

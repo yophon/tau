@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-09（P69 会话的文件存储搬出内核成为 `@yophon/tau-sessions` 完成，内核只留条目格式与一个会话的存储，格式不变；精简内核第二轮排定 P70 模型协议；P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
+> 最后更新：2026-12-09（P70 模型协议搬出内核成为 `@yophon/tau-providers` 完成，内核不认任何协议，`AgentOptions` 收模型信息与必传的 transport，精简内核第二轮（P69–P70）完成；P69 会话的文件存储搬出内核成为 `@yophon/tau-sessions` 完成，内核只留条目格式与一个会话的存储，格式不变；P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -83,6 +83,7 @@
 | [P67](specs/phase-67-compaction-extension.md) | 压缩做成注入的压缩器（精简内核的搬家第二步）：新包 `@yophon/tau-ext-compaction`（纯 ES）装 pi 的压缩与分支摘要（阈值、切点、摘要提示词、迭代更新、拆分轮次、读写过的文件、摘要模型），`createCompactor()` 交给新的 `AgentOptions.compactor`（子代理继承）；内核留时机（轮前、手动、溢出后重跑）、运行槽、事件（顺序不变）、摘要请求的通道 `Complete`、写入前查 `firstKeptEntryId` 与投影，token 估算拆进 `context-usage.ts`；不装压缩器就不压缩（溢出直接报错、`compact()` 报 `unsupported`、切分支不写摘要）；`AgentOptions` 去掉 `compaction`、`branchSummary`、`summaryModel`；嵌套调用的 `path` 不再按工具名留；CLI 每个 Agent 装一个压缩器。只引入 Agent 的打包 124.4 → 108.9 KB | 2026-12-09 | D67 |
 | [P68](specs/phase-68-tools-package.md) | 编码工具搬出内核（精简内核的搬家第三步，搬家完成）：新包 `@yophon/tau-tools`（纯 ES）装 `coding-tools.ts`、`search-tools.ts`、`edit-diff.ts`、`apply-patch.ts`，名字不变，另导出单个工具的工厂（`createReadTool`、`createWriteTool`、`createEditTool`、`createApplyPatchTool`、`createBashTool`、`createPowerShellTool`、`createTaskStopTool`），与 `createCodingTools` 共用写入队列；`context-files.ts`、`prompt-shim.ts` 进 CLI；权限包、压缩包、ext-checkpoint、ext-lsp 改从工具包引；内核里不再有工具名、补丁格式和档位（16,776 → 12,038 行，公开导出 427 → 344，P66 前起算） | 2026-12-09 | D68 |
 | [P69](specs/phase-69-sessions-package.md) | 会话的文件存储搬出内核（精简内核第二轮第一步）：新包 `@yophon/tau-sessions`（纯 ES）装 `SessionRepo`、`CreateSessionOptions`、`ForkOptions`、`getEntriesToFork`、`InMemorySessionRepo`、`JsonlSessionRepo`（JSONL 读写、列表、`importFile`）、`SessionHeader`、`sessionDirSlug`，名字与行为不变；`JsonlSessionStore` 包一层内核的 `InMemorySessionStore`；内核只留条目格式、`SessionStore`、`SessionMetadata`、内存存储、记录与恢复；会话格式不变（P68 写出的文件作测试夹具）；CLI 与 host-browser 改从新包引（12,038 → 11,547 行，公开导出 344 → 336） | 2026-12-09 | D69 |
+| [P70](specs/phase-70-providers-package.md) | 模型协议搬出内核（精简内核第二轮第二步）：内核的 OpenAI 兼容客户端与三个 `ext-provider-*` 包合成 `@yophon/tau-providers`（纯 ES、`sideEffects: false`，只引一种协议时其余被剔除），协议工具箱（`resolveTranscript`、`withStallTimeout`、`transformMessages` 等）、备用模型链、提示词垫片一起搬进去，转换函数与工具箱都公开导出（三个请求体构造函数改名带协议）；内核只留模型通道的接口（`transport.ts`，`ChatTransport` 加 `provider`/`api` 标签）；`AgentOptions` 收 `model: ModelInfo` 与必传的 `transport`，标签取覆盖 → transport → "unknown"；`fallback` 成每次运行的路由工厂（`createFallback`）；工厂一律 `(config, platform)`；SSE 与重试分类留内核。内核 11,547 → 10,588 行、导出 336 → 314，只引入 `Agent` 108.8 → 93.8 KB | 2026-12-09 | D70 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -107,18 +108,22 @@
 
 内核里已没有工具名、补丁格式和档位（`grep` 守住，见 P68 规格书验收）。gopan 的运行时从 174.2 KB（P63 的内核，压缩在内）到同步后的 136.9 KB（同样有压缩），少 37.3 KB。
 
-## 精简内核：第二轮（P69–P70）🚧
+## 精简内核：第二轮（P69–P70）✅
 
 2026-12-09 用户：「打算先搞一下模型协议和会话的存储」，看过方案后「不着急同步；其他按你建议来，开搞吧」。顺序先会话（小、不影响 gopan），后模型协议（接口改动大）；gopan 等协议这步做完再一次同步，用户说不着急。
 
 - ✅ P69 会话的文件存储 → `@yophon/tau-sessions`（见上表）。内核里不再有"会话文件"：`SessionRepo` 与两个实现、JSONL、`sessionDirSlug` 都在新包，内核只留条目格式、`SessionStore`、内存存储、记录与恢复。
-- ⬜ P70 模型协议：OpenAI 兼容客户端搬出内核，四种协议合并成一个包（协议工具箱成为它的内部代码），`AgentOptions` 只收模型信息加必传的 `transport`，备用模型链做成 transport 包装，SSE 与重试、错误分类留内核（规格书起草中）。
+- ✅ P70 模型协议 → `@yophon/tau-providers`（见上表）。内核不认任何协议：OpenAI 兼容客户端、另三种协议、协议工具箱、备用模型链、提示词垫片都在新包；`AgentOptions` 只收模型信息加必传的 `transport`，备用模型链是每次运行的路由工厂，SSE 与重试、错误分类留内核。起草稿要藏起来的转换函数和工具箱，按用户「不能拿『现在没人用』当理由」的原则改成公开导出。
 
-| | P68 后 | P69 后 |
-|---|---|---|
-| `packages/kernel/src` 行数（各文件行数之和） | 12,038 | 11,547 |
-| 内核公开导出 | 344 | 336 |
-| 只引入 `Agent` | 108.8 KB | 108.8 KB（`Agent` 本来就不引 JSONL） |
+| | P68 后 | P69 后 | P70 后 |
+|---|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 12,038 | 11,547 | 10,588 |
+| 内核公开导出 | 344 | 336 | 314 |
+| 只引入 `Agent` | 108.8 KB | 108.8 KB（`Agent` 本来就不引 JSONL） | 93.8 KB（不再带上 OpenAI 兼容客户端、跨模型回放与备用链） |
+| `Agent` + 一种协议（Anthropic） | 119.8 KB | 119.8 KB | 108.7 KB（经 providers 的 index） |
+| `Agent` + 四种协议 | 136.6 KB | 136.4 KB | 135.4 KB |
+
+gopan 四种协议都用，P70 对它几乎没有体积变化；同步到 P70 时建 Agent 的写法要改成 `{ model, transport }`（见 P70 规格书）。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 
@@ -291,12 +296,13 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 |---|---|---|---|
 | 9 | cost 需宿主注入单价才有值（P14 半解：机制就位，tau 不带定价数据——D19-3 不伪造） | 未配 `--pricing`/`TAU_PRICING` 时 footer 仍 unknown | 数据外置为设计决策，机制侧销案；如出现可信定价数据源再议 |
 | 10 | token 估算为加权启发式（P14：CJK 1 token/字 + 其余 chars/4，D19-1），与真实 tokenizer 仍有残余偏差 | 压缩触发点/footer 百分比不精确（中文场景系统性低估已消除） | 残余偏差接受；换真 tokenizer 属大决策不做 |
-| 13 | 11 个包从没发过 npm：ext-checkpoint、ext-codemode、ext-loop-detection、ext-lsp、ext-memory（P63 新增）、ext-provider-google、ext-provider-openai-responses、ext-tool-search、ext-web、protocol、web；已发的 11 个停在 0.2.0（2026-07-21）（P52 复盘更正，P62j 重数） | 只能在仓库里用；npm 上的 `tau` 是三个月前的版本 | 随 0.4.0 首发，或决定不对外发布（复盘候选 C） |
+| 13 | 11 个包从没发过 npm：ext-checkpoint、ext-codemode、ext-loop-detection、ext-lsp、ext-memory（P63 新增）、ext-provider-google、ext-provider-openai-responses、ext-tool-search、ext-web、protocol、web；已发的 11 个停在 0.2.0（2026-07-21）（P52 复盘更正，P62j 重数）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是三个月前的版本 | 随 0.4.0 首发，或决定不对外发布（复盘候选 C） |
 | 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
 | 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
 | 39 | Windows 上 stdio MCP 服务器的命令找不到时（包括 P64 起参数写进 `command` 的配置），显示的原因只有「MCP connection closed」：cross-spawn 经 cmd.exe 启动，cmd.exe 起来了才发现找不到，ENOENT 走传输层的错误事件，「不是内部或外部命令」进了服务器的 stderr（P64 查到） | 配错了不容易看出是命令写错 | 连接在初始化前就关闭时，原因里带上传输层的错误或 stderr 的最后几行 |
 | 40 | `smoke:quickjs:mcp` 在 Windows 上断言全部通过、打印 passed 之后，`process.exit(0)` 时偶尔报 libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`（`srcwinasync.c`），退出码 127（P66 本地三次里两次）；脚本在 `llmServer.close()` 后紧接着退出。没在 P66 之前的代码上复现确认，CI 只在 Ubuntu 跑这个冒烟 | Windows 本地跑冒烟偶尔报失败 | 退出前等服务器真正关闭（`await` close 的回调）再退；顺手确认 P66 之前是否也有 |
+| 41 | 本机（Windows，内存吃紧时）跑全量 `npm test`，`cli/test/tui-p55.test.ts` 的 `/rewind` 用例（"goes back to before a message…"、"Restore code leaves the conversation…"）偶尔超时：等第一轮回复时 write 工具跑了约 10 秒，`waitFor` 先到时；`todo-memory.test.ts` 的 TUI 用例出过一次同样的超时（memory_read 跑了 10 秒）。单独跑这两个文件次次通过（约 2 秒）；在 P69 的提交上原样跑全量也复现了同样两个用例超时，所以不是 P70 带来的（P70 实施时查到） | 本机全量测试偶尔红一到两个 TUI 用例；CI 上没出现过 | 查是 node --test 的并发把 CPU/磁盘压满，还是 Defender 扫临时目录；可以给这几个 `waitFor` 放宽超时，或让 TUI 的 e2e 文件不和别的文件并发 |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

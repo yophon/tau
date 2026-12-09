@@ -13,6 +13,7 @@ import {
 	type PlatformResponse,
 	textResult,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createMcpExtension, type McpServerConfig, type McpServerStatus, StdioTransport } from "../src/index.ts";
 
@@ -42,11 +43,13 @@ async function session(
 		createMcpExtension({ servers, onStatus: (status) => statuses.push(status), startupWaitMs: options.startupWaitMs }),
 		...(options.extensions ?? []),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform(responses, requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform(responses, requests),
+			extensions: registry,
+		}),
+	);
 	await registry.notifySessionStart("startup", agent.extensionContext());
 	const final = (server: string) =>
 		statuses.findLast((status) => status.server === server && status.state !== "connecting");

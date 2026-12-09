@@ -15,11 +15,12 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	ANTHROPIC_MESSAGES_API,
 	type AnthropicTransportConfig,
 	anthropicThinkingForLevel,
-	buildRequestBody,
+	buildAnthropicRequestBody,
 	createAnthropicTransport,
 	defaultMaxTokens,
 	messagesToWire,
@@ -473,7 +474,7 @@ test("tool results with images reach the wire as base64 blocks, never a placehol
 			timestamp: 3,
 		},
 	];
-	const body = buildRequestBody(CONFIG, { messages });
+	const body = buildAnthropicRequestBody(CONFIG, { messages });
 	const serialized = JSON.stringify(body);
 	assert.ok(!serialized.includes("[image omitted]"));
 	const wire = body.messages as { role: string; content: unknown }[];
@@ -502,7 +503,7 @@ test("cache_control auto marks system, the last tool, and the last user block; o
 			],
 		}),
 	};
-	const auto = buildRequestBody(CONFIG, request);
+	const auto = buildAnthropicRequestBody(CONFIG, request);
 	const system = auto.system as { cache_control?: unknown }[];
 	assert.deepEqual(system[0].cache_control, { type: "ephemeral" });
 	const tools = auto.tools as { cache_control?: unknown }[];
@@ -513,19 +514,19 @@ test("cache_control auto marks system, the last tool, and the last user block; o
 	assert.ok(Array.isArray(lastContent), "marked user content becomes a block array");
 	assert.deepEqual(lastContent[lastContent.length - 1].cache_control, { type: "ephemeral" });
 
-	const off = buildRequestBody({ ...CONFIG, cacheControl: "off" }, request);
+	const off = buildAnthropicRequestBody({ ...CONFIG, cacheControl: "off" }, request);
 	assert.ok(!JSON.stringify(off).includes("cache_control"));
 });
 
 test("thinking config maps to the wire and clamps into small output caps", () => {
-	const budget = buildRequestBody({ ...CONFIG, thinking: { budgetTokens: 2048 } }, { messages: [user("hi")] });
+	const budget = buildAnthropicRequestBody({ ...CONFIG, thinking: { budgetTokens: 2048 } }, { messages: [user("hi")] });
 	assert.deepEqual(budget.thinking, { type: "enabled", budget_tokens: 2048 });
 
-	const adaptive = buildRequestBody({ ...CONFIG, thinking: "adaptive" }, { messages: [user("hi")] });
+	const adaptive = buildAnthropicRequestBody({ ...CONFIG, thinking: "adaptive" }, { messages: [user("hi")] });
 	assert.deepEqual(adaptive.thinking, { type: "adaptive", display: "summarized" });
 	assert.equal(adaptive.output_config, undefined);
 
-	const omitted = buildRequestBody(
+	const omitted = buildAnthropicRequestBody(
 		{ ...CONFIG, thinking: "adaptive", thinkingDisplay: "omitted", effort: "xhigh" },
 		{ messages: [user("hi")] },
 	);
@@ -533,12 +534,12 @@ test("thinking config maps to the wire and clamps into small output caps", () =>
 	assert.deepEqual(omitted.output_config, { effort: "xhigh" });
 
 	// effort alone (thinking always on for 5.x; lowest depth for "none")
-	const effortOnly = buildRequestBody({ ...CONFIG, effort: "low" }, { messages: [user("hi")] });
+	const effortOnly = buildAnthropicRequestBody({ ...CONFIG, effort: "low" }, { messages: [user("hi")] });
 	assert.equal(effortOnly.thinking, undefined);
 	assert.deepEqual(effortOnly.output_config, { effort: "low" });
 
 	// pi adjustMaxTokensForThinking (P23d): an explicit cap (a summary) gets the budget on top…
-	const stacked = buildRequestBody(
+	const stacked = buildAnthropicRequestBody(
 		{ ...CONFIG, thinking: { budgetTokens: 16384 } },
 		{ messages: [user("hi")], maxTokens: 4096 },
 	);
@@ -546,7 +547,7 @@ test("thinking config maps to the wire and clamps into small output caps", () =>
 	assert.deepEqual(stacked.thinking, { type: "enabled", budget_tokens: 16384 });
 
 	// …bounded by config.maxTokens, with pi's clamp leaving room for output…
-	const clamped = buildRequestBody(
+	const clamped = buildAnthropicRequestBody(
 		{ ...CONFIG, maxTokens: 8000, thinking: { budgetTokens: 16384 } },
 		{ messages: [user("hi")], maxTokens: 4096 },
 	);
@@ -554,14 +555,14 @@ test("thinking config maps to the wire and clamps into small output caps", () =>
 	assert.deepEqual(clamped.thinking, { type: "enabled", budget_tokens: 8000 - 1024 });
 
 	// …and a cap too small for any budget drops thinking entirely.
-	const dropped = buildRequestBody(
+	const dropped = buildAnthropicRequestBody(
 		{ ...CONFIG, maxTokens: 1024, thinking: { budgetTokens: 16384 } },
 		{ messages: [user("hi")], maxTokens: 1024 },
 	);
 	assert.equal(dropped.thinking, undefined);
 	assert.equal(dropped.max_tokens, 1024);
 
-	const none = buildRequestBody(CONFIG, { messages: [user("hi")] });
+	const none = buildAnthropicRequestBody(CONFIG, { messages: [user("hi")] });
 	assert.equal(none.thinking, undefined);
 });
 
@@ -748,20 +749,27 @@ test("Agent completes a two-turn tool loop over the Anthropic transport", async 
 		],
 		requests,
 	);
-	const agent = new Agent({
-		config: { baseUrl: "https://unused.test", model: CONFIG.model, provider: "anthropic", api: ANTHROPIC_MESSAGES_API },
-		transport: createAnthropicTransport(CONFIG, platform),
-		platform,
-		systemPrompt: "test agent",
-		tools: [
-			{
-				name: "echo_tool",
-				description: "echo",
-				parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-				execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
+	const agent = new Agent(
+		withCompat({
+			config: {
+				baseUrl: "https://unused.test",
+				model: CONFIG.model,
+				provider: "anthropic",
+				api: ANTHROPIC_MESSAGES_API,
 			},
-		],
-	});
+			transport: createAnthropicTransport(CONFIG, platform),
+			platform,
+			systemPrompt: "test agent",
+			tools: [
+				{
+					name: "echo_tool",
+					description: "echo",
+					parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+					execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
+				},
+			],
+		}),
+	);
 	let text = "";
 	for await (const event of agent.prompt("run it")) {
 		if (event.type === "text_delta") text += event.delta;
@@ -798,7 +806,10 @@ test("thinking levels map to adaptive + effort by default and to budgets in budg
 	assert.deepEqual(anthropicThinkingForLevel("none"), { thinking: undefined, effort: "low" });
 	assert.deepEqual(anthropicThinkingForLevel(undefined), { thinking: undefined, effort: undefined });
 	for (const level of ["none", "minimal", "low", "medium", "high", "xhigh"]) {
-		const body = buildRequestBody({ ...CONFIG, ...anthropicThinkingForLevel(level) }, { messages: [user("hi")] });
+		const body = buildAnthropicRequestBody(
+			{ ...CONFIG, ...anthropicThinkingForLevel(level) },
+			{ messages: [user("hi")] },
+		);
 		const wire = JSON.stringify(body);
 		assert.ok(!wire.includes("budget_tokens"), `${level}: ${wire}`);
 		assert.ok(!wire.includes('"disabled"'), `${level}: ${wire}`);

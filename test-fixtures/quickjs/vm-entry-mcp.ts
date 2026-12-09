@@ -10,6 +10,7 @@ import {
 	type Platform,
 	toolResultText,
 } from "../../packages/kernel/src/index.ts";
+import { createOpenAICompatTransport } from "../../packages/providers/src/index.ts";
 import { installBridgedFetch } from "./http-bridge.vm.ts";
 
 const injected = globalThis as typeof globalThis & {
@@ -49,7 +50,11 @@ injected.__RESULT = "(pending)";
 	// 裸引擎宿主没有 session_start 发射方——显式 connect()（ext-mcp-http 的契约）
 	await handle.connect();
 	const agent = new Agent({
-		config: { baseUrl: injected.__LLM_URL, apiKey: "sk-fake", model: "mock-model" },
+		model: { id: "mock-model" },
+		transport: createOpenAICompatTransport(
+			{ baseUrl: injected.__LLM_URL, apiKey: "sk-fake", model: "mock-model" },
+			platform,
+		),
 		platform,
 		tools: [],
 		extensions: registry,

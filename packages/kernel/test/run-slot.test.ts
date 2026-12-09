@@ -11,8 +11,9 @@ import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
 import { retryDelayMs } from "../src/retry.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, TestAbortController } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -83,15 +84,17 @@ function agentWith(
 	extensions?: ExtensionRegistry,
 	extra: Partial<ConstructorParameters<typeof Agent>[0]> = {},
 ): Agent {
-	return new Agent({
-		config,
-		transport,
-		platform: { ...fakePlatform([]), sleep: sleepNow },
-		initialMessages: history,
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		extensions,
-		...extra,
-	});
+	return new Agent(
+		withCompat({
+			config,
+			transport,
+			platform: { ...fakePlatform([]), sleep: sleepNow },
+			initialMessages: history,
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+			extensions,
+			...extra,
+		}),
+	);
 }
 
 /** An extension that requests a manual compaction before the run's first turn. */
@@ -256,12 +259,14 @@ test("a compaction cancelled by session_before_compact rejects cancelled, unlike
 	const agent = agentWith(scripted([]), registry);
 	await assert.rejects(agent.compact(), (error: unknown) => error instanceof TauError && error.code === "cancelled");
 	assert.deepEqual(failed, [{ aborted: true, errorMessage: undefined }]);
-	const empty = new Agent({
-		config,
-		transport: scripted([]),
-		platform: fakePlatform([]),
-		compactor: createCompactor(),
-	});
+	const empty = new Agent(
+		withCompat({
+			config,
+			transport: scripted([]),
+			platform: fakePlatform([]),
+			compactor: createCompactor(),
+		}),
+	);
 	assert.equal(await empty.compact(), undefined);
 });
 

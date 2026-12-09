@@ -15,6 +15,7 @@ import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
 import { SessionRecorder } from "../src/session.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -39,7 +40,7 @@ test("schemaless tools are rejected at registerTool and by the Agent constructor
 	assert.ok(failure instanceof TauError && failure.code === "invalid_tool");
 	assert.equal(registry.tools.size, 0);
 	assert.throws(
-		() => new Agent({ config, platform: fakePlatform([]), tools: [schemaless] }),
+		() => new Agent(withCompat({ config, platform: fakePlatform([]), tools: [schemaless] })),
 		(error: unknown) => error instanceof TauError && error.code === "invalid_tool",
 	);
 });
@@ -47,11 +48,13 @@ test("schemaless tools are rejected at registerTool and by the Agent constructor
 test("a schemaless tool that bypassed registration gets a paired error result, not a crash (HF-8)", async () => {
 	const registry = await ExtensionRegistry.load([]);
 	registry.tools.set("loose", schemaless);
-	const agent = new Agent({
-		config,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("loose", {})), makeSseResponse(textTurn("ok"))]),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("loose", {})), makeSseResponse(textTurn("ok"))]),
+			extensions: registry,
+		}),
+	);
 	await drain(agent.prompt("go"));
 	const result = agent.messages.find((message) => message.role === "toolResult");
 	assert.ok(result && result.role === "toolResult");
@@ -80,17 +83,19 @@ test("a failing threshold compaction is reported and the turn still runs to agen
 		{ choices: [{ delta: { content: "big answer" }, finish_reason: "stop" }] },
 		{ choices: [], usage: { prompt_tokens: 60000, completion_tokens: 10, total_tokens: 60010 } },
 	];
-	const agent = new Agent({
-		config: { ...config, contextWindow: 50000 },
-		platform: fakePlatform([
-			makeSseResponse(bigUsageTurn),
-			{ ok: false, status: 500, text: async () => "summarizer down", body: null },
-			makeSseResponse(textTurn("answered anyway")),
-		]),
-		extensions: registry,
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		retry: { enabled: false },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { ...config, contextWindow: 50000 },
+			platform: fakePlatform([
+				makeSseResponse(bigUsageTurn),
+				{ ok: false, status: 500, text: async () => "summarizer down", body: null },
+				makeSseResponse(textTurn("answered anyway")),
+			]),
+			extensions: registry,
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+			retry: { enabled: false },
+		}),
+	);
 	await drain(agent.prompt("first"));
 	ends.length = 0;
 	const events = await drain(agent.prompt("second"));
@@ -107,14 +112,16 @@ test("a failing threshold compaction is reported and the turn still runs to agen
 });
 
 test("Agent.compact() called directly still rethrows provider failures (HF-9)", async () => {
-	const agent = new Agent({
-		config,
-		platform: fakePlatform([
-			makeSseResponse(textTurn("a")),
-			{ ok: false, status: 500, text: async () => "down", body: null },
-		]),
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([
+				makeSseResponse(textTurn("a")),
+				{ ok: false, status: 500, text: async () => "down", body: null },
+			]),
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	await drain(agent.prompt("hello there, this is long enough to compact"));
 	await assert.rejects(agent.compact());
 });
@@ -130,12 +137,14 @@ test("resume() applies before_agent_start like prompt() (HF-10)", async () => {
 			});
 		},
 	]);
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		platform: fakePlatform([makeSseResponse(textTurn("hi"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			platform: fakePlatform([makeSseResponse(textTurn("hi"))], requests),
+			extensions: registry,
+		}),
+	);
 	registry.attachHostActions({ resumeTurn: () => {} });
 	agent.extensionContext();
 	// An idle custom message (what sendMessage({ triggerTurn }) records) then a resumed run.
@@ -166,7 +175,9 @@ test("sendUserMessage between prompt() start and the loop throws busy instead of
 			submitted = true;
 		},
 	});
-	const agent = new Agent({ config, platform: fakePlatform([makeSseResponse(textTurn("ok"))]), extensions: registry });
+	const agent = new Agent(
+		withCompat({ config, platform: fakePlatform([makeSseResponse(textTurn("ok"))]), extensions: registry }),
+	);
 	await drain(agent.prompt("go"));
 	assert.ok(caught instanceof TauError && caught.code === "busy", String(caught));
 	assert.equal(submitted, false);
@@ -184,7 +195,7 @@ test("with an error sink, a failing notification handler is reported and the oth
 			});
 		},
 	]);
-	const agent = new Agent({ config, platform: fakePlatform([]), extensions: registry });
+	const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
 	await assert.rejects(registry.notifySessionStart("startup", agent.extensionContext()), /mcp server unreachable/);
 
 	seen.length = 0;

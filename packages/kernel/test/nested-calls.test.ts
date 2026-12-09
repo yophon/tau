@@ -28,6 +28,7 @@ import {
 	textResult,
 } from "../src/index.ts";
 import type { SessionEntry } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "./helpers.ts";
 
 const CONFIG = { baseUrl: "http://mock/v1", apiKey: "k", model: "m" };
@@ -108,11 +109,13 @@ test("a nested call runs the pipeline, reports its parent, and is recorded on th
 			});
 		},
 	]);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
+			extensions: registry,
+		}),
+	);
 	await drain(agent.prompt("go"));
 
 	assert.equal(outcome?.toolCall.id, "call_1/1");
@@ -168,16 +171,18 @@ test("nested calls get the same policy, approval and tool_call hooks as model ca
 			);
 		},
 	]);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
-		extensions: registry,
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async (request) => {
-			approvals.push(request);
-			return false;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
+			extensions: registry,
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async (request) => {
+				approvals.push(request);
+				return false;
+			},
+		}),
+	);
 	await drain(agent.prompt("go"));
 	assert.deepEqual(
 		approvals.map((request) => [request.toolName, request.parentToolCallId]),
@@ -189,13 +194,15 @@ test("nested calls get the same policy, approval and tool_call hooks as model ca
 	]);
 
 	// read-only: a non-low nested call is denied without asking.
-	const readOnly = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
-		extensions: registry,
-		policy: createDefaultPolicy({ mode: "read-only" }),
-		onApproval: async () => true,
-	});
+	const readOnly = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
+			extensions: registry,
+			policy: createDefaultPolicy({ mode: "read-only" }),
+			onApproval: async () => true,
+		}),
+	);
 	said.length = 0;
 	await drain(readOnly.prompt("go"));
 	assert.match(said[0], /^danger:true:Denied by policy/);
@@ -216,19 +223,21 @@ test("nested preflights from Promise.all ask for approval one at a time", async 
 			);
 		},
 	]);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
-		extensions: registry,
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async () => {
-			open++;
-			maxOpen = Math.max(maxOpen, open);
-			await new Promise((resolve) => setTimeout(resolve, 10));
-			open--;
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
+			extensions: registry,
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async () => {
+				open++;
+				maxOpen = Math.max(maxOpen, open);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				open--;
+				return true;
+			},
+		}),
+	);
 	await drain(agent.prompt("go"));
 	assert.equal(maxOpen, 1);
 	const result = agent.messages.find((message) => message.role === "toolResult");
@@ -269,23 +278,25 @@ test("parallel subagents share the parent's preflight lock: their approvals neve
 			{ risk: "low" },
 		);
 	};
-	const agent = new Agent({
-		config: CONFIG,
-		platform,
-		tools: [tool("danger")],
-		extensions: await ExtensionRegistry.load([spawn]),
-		policy: {
-			assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
-		},
-		onApproval: async () => {
-			approvals++;
-			open++;
-			maxOpen = Math.max(maxOpen, open);
-			await new Promise((resolve) => setTimeout(resolve, 15));
-			open--;
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform,
+			tools: [tool("danger")],
+			extensions: await ExtensionRegistry.load([spawn]),
+			policy: {
+				assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
+			},
+			onApproval: async () => {
+				approvals++;
+				open++;
+				maxOpen = Math.max(maxOpen, open);
+				await new Promise((resolve) => setTimeout(resolve, 15));
+				open--;
+				return true;
+			},
+		}),
+	);
 	await drain(agent.prompt("go"));
 	assert.equal(approvals, 2);
 	assert.equal(maxOpen, 1);

@@ -7,9 +7,10 @@ import type { CompactionResult, Compactor } from "../src/compactor.ts";
 import { TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import type { SessionEntry } from "../src/session.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -92,12 +93,14 @@ function fakeCompactor(overrides: Partial<Compactor<{ keep: string; path: readon
 describe("P67: without a compactor the agent never compacts", () => {
 	it("no threshold compaction with a window, no reserve in the context usage", async () => {
 		const requests: TransportRequest[] = [];
-		const agent = new Agent({
-			config: { ...config, contextWindow: 100 },
-			transport: scripted(["one", "two"], requests),
-			platform: fakePlatform([]),
-			initialMessages: history,
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { ...config, contextWindow: 100 },
+				transport: scripted(["one", "two"], requests),
+				platform: fakePlatform([]),
+				initialMessages: history,
+			}),
+		);
 		const events = await drain(agent.prompt("q3 ".repeat(200)));
 		await drain(agent.prompt("q4"));
 		assert.ok(!events.some((event) => event.type === "compaction" || event.type === "compaction_failed"));
@@ -116,11 +119,13 @@ describe("P67: without a compactor the agent never compacts", () => {
 				seen.push("session_compact_failed");
 			});
 		};
-		const agent = new Agent({
-			config,
-			platform: fakePlatform([overflowResponse()]),
-			extensions: await ExtensionRegistry.load([spy]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				platform: fakePlatform([overflowResponse()]),
+				extensions: await ExtensionRegistry.load([spy]),
+			}),
+		);
 		const events = await drain(agent.prompt("hi"));
 		assert.ok(!events.some((event) => event.type === "compaction" || event.type === "compaction_failed"));
 		assert.ok(events.some((event) => event.type === "agent_end"));
@@ -131,7 +136,7 @@ describe("P67: without a compactor the agent never compacts", () => {
 	});
 
 	it("compact() rejects unsupported without holding the agent; ctx.compact is absent", async () => {
-		const agent = new Agent({ config, transport: scripted(["after"]), platform: fakePlatform([]) });
+		const agent = new Agent(withCompat({ config, transport: scripted(["after"]), platform: fakePlatform([]) }));
 		await assert.rejects(
 			agent.compact(),
 			(error: unknown) => error instanceof TauError && error.code === "unsupported",
@@ -144,7 +149,9 @@ describe("P67: without a compactor the agent never compacts", () => {
 
 	it("navigateTo moves the leaf without a branch summary and without a request", async () => {
 		const requests: TransportRequest[] = [];
-		const agent = new Agent({ config, transport: scripted(["one", "two"], requests), platform: fakePlatform([]) });
+		const agent = new Agent(
+			withCompat({ config, transport: scripted(["one", "two"], requests), platform: fakePlatform([]) }),
+		);
 		await drain(agent.prompt("q1"));
 		await drain(agent.prompt("q2"));
 		const firstAnswer = agent.extensionContext().sessionManager?.getBranch()[1];
@@ -173,14 +180,16 @@ describe("P67: the compactor contract", () => {
 			});
 		};
 		const { compactor } = fakeCompactor({ prepare: () => undefined });
-		const agent = new Agent({
-			config,
-			transport: scripted([]),
-			platform: fakePlatform([]),
-			initialMessages: history,
-			compactor,
-			extensions: await ExtensionRegistry.load([spy]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport: scripted([]),
+				platform: fakePlatform([]),
+				initialMessages: history,
+				compactor,
+				extensions: await ExtensionRegistry.load([spy]),
+			}),
+		);
 		assert.equal(await agent.compact(), undefined);
 		assert.deepEqual(events, []);
 	});
@@ -193,14 +202,16 @@ describe("P67: the compactor contract", () => {
 			});
 		};
 		const { compactor, seen } = fakeCompactor();
-		const agent = new Agent({
-			config,
-			transport: scripted(["SUMMARY"]),
-			platform: fakePlatform([]),
-			initialMessages: history,
-			compactor,
-			extensions: await ExtensionRegistry.load([spy]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport: scripted(["SUMMARY"]),
+				platform: fakePlatform([]),
+				initialMessages: history,
+				compactor,
+				extensions: await ExtensionRegistry.load([spy]),
+			}),
+		);
 		const result = await agent.compact("focus");
 		assert.equal(result?.summary, "FAKE:SUMMARY");
 		assert.equal(preparations.length, 1);
@@ -223,14 +234,16 @@ describe("P67: the compactor contract", () => {
 				},
 			}));
 		};
-		const agent = new Agent({
-			config,
-			transport: scripted([]),
-			platform: fakePlatform([]),
-			initialMessages: history,
-			compactor,
-			extensions: await ExtensionRegistry.load([takeover]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport: scripted([]),
+				platform: fakePlatform([]),
+				initialMessages: history,
+				compactor,
+				extensions: await ExtensionRegistry.load([takeover]),
+			}),
+		);
 		assert.equal((await agent.compact())?.summary, "EXT");
 		assert.equal(seen.compacted.length, 0);
 	});
@@ -245,14 +258,16 @@ describe("P67: the compactor contract", () => {
 		const { compactor } = fakeCompactor({
 			compact: async () => ({ summary: "BAD", firstKeptEntryId: "not-on-this-branch", tokensBefore: 1 }),
 		});
-		const agent = new Agent({
-			config,
-			transport: scripted([]),
-			platform: fakePlatform([]),
-			initialMessages: history,
-			compactor,
-			extensions: await ExtensionRegistry.load([spy]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport: scripted([]),
+				platform: fakePlatform([]),
+				initialMessages: history,
+				compactor,
+				extensions: await ExtensionRegistry.load([spy]),
+			}),
+		);
 		await agent.flush();
 		const entriesBefore = agent.extensionContext().sessionManager?.getEntries().length;
 		await assert.rejects(
@@ -266,12 +281,14 @@ describe("P67: the compactor contract", () => {
 
 	it("the reserve comes from the compactor; the threshold check sees the context usage", async () => {
 		const { compactor, seen } = fakeCompactor();
-		const agent = new Agent({
-			config: { ...config, contextWindow: 1000 },
-			transport: scripted(["one"]),
-			platform: fakePlatform([]),
-			compactor,
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { ...config, contextWindow: 1000 },
+				transport: scripted(["one"]),
+				platform: fakePlatform([]),
+				compactor,
+			}),
+		);
 		assert.equal(agent.getContextUsage().reserveTokens, 100);
 		await drain(agent.prompt("hi"));
 		assert.equal(seen.usages.length, 1, "asked once, before the turn");
@@ -304,15 +321,17 @@ describe("P67: the compactor contract", () => {
 		const transport = scripted(["OWN"], agentRequests);
 		transport.supportsHeaders = true;
 		route.supportsHeaders = true;
-		const agent = new Agent({
-			config,
-			transport,
-			platform: fakePlatform([]),
-			initialMessages: history,
-			thinkingLevel: "high",
-			compactor: routedOnce,
-			extensions: await ExtensionRegistry.load([headers]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport,
+				platform: fakePlatform([]),
+				initialMessages: history,
+				thinkingLevel: "high",
+				compactor: routedOnce,
+				extensions: await ExtensionRegistry.load([headers]),
+			}),
+		);
 		assert.equal((await agent.compact())?.summary, "OWN+ROUTED");
 		assert.equal(agentRequests[0]?.model, "fake");
 		assert.equal(agentRequests[0]?.thinkingLevel, "high");
@@ -335,13 +354,15 @@ describe("P67: the compactor contract", () => {
 			})();
 		};
 		const { compactor } = fakeCompactor();
-		const agent = new Agent({
-			config,
-			transport: flaky,
-			platform: { ...fakePlatform([]), sleep: async () => {} },
-			initialMessages: history,
-			compactor,
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				transport: flaky,
+				platform: { ...fakePlatform([]), sleep: async () => {} },
+				initialMessages: history,
+				compactor,
+			}),
+		);
 		const events: AgentEvent[] = [];
 		await agent.compact(undefined, "manual", undefined, (event) => events.push(event));
 		assert.deepEqual(
@@ -352,12 +373,14 @@ describe("P67: the compactor contract", () => {
 
 	it("subagents inherit the compactor; its threshold check sees the child's narrower window", async () => {
 		const { compactor, seen } = fakeCompactor();
-		const agent = new Agent({
-			config: { ...config, contextWindow: 100_000 },
-			transport: scripted(["child answer"]),
-			platform: fakePlatform([]),
-			compactor,
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { ...config, contextWindow: 100_000 },
+				transport: scripted(["child answer"]),
+				platform: fakePlatform([]),
+				compactor,
+			}),
+		);
 		await agent.extensionContext().runSubagent?.("child work", { contextWindow: 5000 });
 		assert.deepEqual(
 			seen.usages.map((usage) => (usage as { contextWindow?: number }).contextWindow),
@@ -385,15 +408,17 @@ describe("P67: navigation asks the compactor for the branch summary", () => {
 				return { summary: `BRANCH:${text}`, details: { custom: true }, usage };
 			},
 		};
-		const agent = new Agent({
-			config,
-			platform: fakePlatform([
-				makeSseResponse(textTurn("one")),
-				makeSseResponse(textTurn("two")),
-				makeSseResponse(textTurn("SUM")),
-			]),
-			compactor,
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				platform: fakePlatform([
+					makeSseResponse(textTurn("one")),
+					makeSseResponse(textTurn("two")),
+					makeSseResponse(textTurn("SUM")),
+				]),
+				compactor,
+			}),
+		);
 		await drain(agent.prompt("q1"));
 		await drain(agent.prompt("q2"));
 		const firstAnswer = agent.extensionContext().sessionManager?.getBranch()[1];

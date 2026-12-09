@@ -14,6 +14,7 @@ import {
 	type ToolCall,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
 import { parseToolCallBlocks, withPromptToolShim } from "../src/prompt-shim.ts";
 
@@ -62,13 +63,15 @@ describe("P54d the prompt shim (yo-agent)", () => {
 				content: [{ type: "text", text: `contents of ${(args as { path: string }).path}: hello` }],
 			}),
 		};
-		const agent = new Agent({
-			config: { baseUrl: "https://unused.test/v1", model: "local" },
-			transport: withPromptToolShim(inner),
-			platform: fakePlatform([]),
-			retry: { enabled: false },
-			tools: [read],
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://unused.test/v1", model: "local" },
+				transport: withPromptToolShim(inner),
+				platform: fakePlatform([]),
+				retry: { enabled: false },
+				tools: [read],
+			}),
+		);
 		for await (const _event of agent.prompt("what is in a.ts?")) {
 			// drain
 		}

@@ -1,14 +1,17 @@
-// P54c (yo-agent's fallback chain, Claude Code's --fallback-model): model fallback. P54d, the prompt shim,
-// moved to the CLI with prompt-shim.ts (P68): packages/cli/test/prompt-shim.test.ts.
+// P54c (yo-agent's fallback chain, Claude Code's --fallback-model): model fallback through the agent's
+// per-run router (P70: AgentOptions.fallback; the chain itself is @yophon/tau-providers' createFallback,
+// whose classification test is packages/providers/test/fallback.test.ts). P54d, the prompt shim, is
+// packages/providers/test/prompt-shim.test.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createFallback, type FallbackOptions, type FallbackSwitch } from "../../providers/src/index.ts";
 import { Agent } from "../src/agent.ts";
-import { HttpError, TauError } from "../src/errors.ts";
-import { type FallbackOptions, type FallbackSwitch, fallbackReasonOf } from "../src/fallback.ts";
+import { HttpError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage, messageText, type ToolCall } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
 import type { Platform } from "../src/platform.ts";
 import type { Tool } from "../src/tools.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
 
 function reply(text: string, model = "m", toolCall?: ToolCall): ChatStreamEvent[] {
@@ -54,14 +57,16 @@ function agentWith(main: ChatTransport, fallback: FallbackOptions, maxRetries = 
 			sleeps.push(ms);
 		},
 	};
-	return new Agent({
-		config: { baseUrl: "https://unused.test/v1", model: "big" },
-		transport: main,
-		platform,
-		retry: { enabled: maxRetries > 0, maxRetries },
-		tools: [noop],
-		fallback,
-	});
+	return new Agent(
+		withCompat({
+			config: { baseUrl: "https://unused.test/v1", model: "big" },
+			transport: main,
+			platform,
+			retry: { enabled: maxRetries > 0, maxRetries },
+			tools: [noop],
+			fallback: createFallback(fallback),
+		}),
+	);
 }
 
 async function drain(agent: Agent, prompt: string): Promise<string[]> {
@@ -74,18 +79,6 @@ const replies = (agent: Agent): string[] =>
 	agent.messages.filter((m) => m.role === "assistant").map((m) => messageText(m as AssistantMessage));
 
 describe("P54c model fallback", () => {
-	it("classifies failures by status, then by message", () => {
-		assert.equal(fallbackReasonOf(new HttpError(429, "slow down")), "rate_limit");
-		assert.equal(fallbackReasonOf(new HttpError(429, '{"error":"insufficient_quota"}')), "billing");
-		assert.equal(fallbackReasonOf(new HttpError(401, "bad key")), "auth");
-		assert.equal(fallbackReasonOf(new HttpError(529, "overloaded")), "overloaded");
-		assert.equal(fallbackReasonOf(new HttpError(400, "bad request")), undefined);
-		assert.equal(fallbackReasonOf(new TauError("network_error", "connection refused")), "network");
-		assert.equal(fallbackReasonOf("HTTP 503: Service Unavailable"), "overloaded");
-		assert.equal(fallbackReasonOf("Insufficient Balance"), "billing");
-		assert.equal(fallbackReasonOf("the model refused"), undefined);
-	});
-
 	it("retries its own model first, then falls back; the next run starts on its own model again", async () => {
 		let mainUp = false;
 		const seen: string[] = [];

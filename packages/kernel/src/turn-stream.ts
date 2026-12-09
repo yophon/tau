@@ -6,7 +6,7 @@ import type { AgentInternals } from "./agent-internals.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ExtensionContext } from "./extensions.ts";
 import { type AssistantMessage, computeUsageCost } from "./messages.ts";
-import type { ChatStreamEvent } from "./openai.ts";
+import type { ChatStreamEvent } from "./transport.ts";
 
 /** What pulling a response reads of the agent. */
 export type TurnStreamHost = Pick<AgentInternals, "extensions" | "pricingFor">;

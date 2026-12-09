@@ -9,7 +9,7 @@ import type { ModelPricing } from "@yophon/tau-kernel";
 import { defaultCredentialLookup } from "./credentials.ts";
 import { registerSecret } from "./secrets.ts";
 
-/** Wire APIs tau speaks (pi names): the kernel's Chat Completions and the ext-provider-* transports (P54: Responses, Gemini). */
+/** Wire APIs tau speaks (pi names): the four transports of @yophon/tau-providers (P54: Responses, Gemini; P70: Chat Completions left the kernel). */
 export const MODEL_APIS = [
 	"openai-completions",
 	"anthropic-messages",

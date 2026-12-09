@@ -25,7 +25,6 @@ import {
 	type UIPromptKind,
 	type UiCapability,
 } from "./extensions.ts";
-import { createFallbackChain, type FallbackOptions } from "./fallback.ts";
 import {
 	type AgentMessage,
 	type AssistantMessage,
@@ -46,13 +45,6 @@ import {
 } from "./messages.ts";
 import { runNavigation } from "./navigation.ts";
 import { type ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
-import {
-	type ChatTransport,
-	createOpenAICompatTransport,
-	OPENAI_COMPLETIONS_API,
-	type OpenAICompatConfig,
-	type TransportRequest,
-} from "./openai.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
 import { ALLOW_ALL_POLICY, type ApprovalRequest, type ToolPolicy } from "./policy.ts";
@@ -92,6 +84,7 @@ import {
 	type ToolResult,
 	type ToolUpdateStream,
 } from "./tools.ts";
+import type { ChatTransport, ModelInfo, RunRoute, RunRouter, TransportRequest } from "./transport.ts";
 import { type RecoveryState, recoverFromFailure } from "./turn-recovery.ts";
 import { pullResponse } from "./turn-stream.ts";
 import { uuidv7 } from "./uuid.ts";
@@ -117,16 +110,19 @@ export interface SetModelOptions {
 }
 
 export interface AgentOptions {
-	config: OpenAICompatConfig;
 	/**
-	 * Protocol transport for LLM requests (P16). Defaults to the OpenAI-compatible
-	 * client over `config`. When injected, the transport owns all protocol details
-	 * (baseUrl, apiKey, wire format); `config` remains the source of the
-	 * model/provider/api labels on partial messages, of contextWindow, and of the
-	 * default-transport fallback. Not hot-swappable mid-session by design —
-	 * switching protocols mid-conversation would break usage/cache semantics.
+	 * What the host knows about the model (P70): its id, the context window and output limit, and
+	 * optional overrides of the provider/api labels messages carry (default: the transport's).
+	 * Not the same shape as AgentSpawnOptions.model, which is a model id for a subagent.
 	 */
-	transport?: ChatTransport;
+	model: ModelInfo;
+	/**
+	 * The model channel (P16; P70: required — the kernel speaks no protocol itself). The
+	 * transport owns all protocol details (baseUrl, apiKey, wire format) and carries the
+	 * provider/api labels; @yophon/tau-providers has the OpenAI-compatible, Anthropic, OpenAI
+	 * Responses and Gemini ones. setModel switches it between requests.
+	 */
+	transport: ChatTransport;
 	/** Host platform. Defaults to WinterTC-style globals via defaultPlatform(). */
 	platform?: Platform;
 	systemPrompt?: string;
@@ -168,8 +164,13 @@ export interface AgentOptions {
 	 * no tool calls) is continued with a request to go on. 0 (the default, pi) ends the run there.
 	 */
 	continueAfterLength?: number;
-	/** P54c (yo-agent, Claude Code's --fallback-model): routes a run's requests fall back to (fallback.ts). */
-	fallback?: FallbackOptions;
+	/**
+	 * P54c (yo-agent, Claude Code's --fallback-model); P70: the router of each run. Called once when a
+	 * run starts with the run's primary route; the run's requests go to the router's transport, and
+	 * once retries on a failure are spent the agent asks the router to fall back. Subagents do not
+	 * inherit it. @yophon/tau-providers' createFallback makes one from a list of routes.
+	 */
+	fallback?: (primary: RunRoute) => RunRouter;
 	/** Auto-retry policy for failed LLM requests (pi defaults: enabled, 3 attempts, 2s base). Requires Platform.sleep. */
 	retry?: Partial<RetrySettings>;
 	/**
@@ -320,8 +321,8 @@ export class Agent {
 	private sessionMetadata: SessionMetadata | undefined;
 	private readonlySessionManager: ReadonlySessionManager | undefined;
 	private readonly platform: Platform;
-	/** Replaced, not mutated, when setModel switches provider (P28). */
-	private config: OpenAICompatConfig;
+	/** Replaced, not mutated, when setModel switches provider (P28; P70: AgentOptions.model). */
+	private modelInfo: ModelInfo;
 	private transport: ChatTransport;
 	private readonly systemPrompt: string | undefined;
 	private readonly baseTools: Tool[];
@@ -334,10 +335,10 @@ export class Agent {
 	private readonly session: SessionRecorder;
 	private readonly compactor: Compactor | undefined;
 	private readonly continueAfterLength: number;
-	private readonly fallback: FallbackOptions | undefined;
+	private readonly fallback: ((primary: RunRoute) => RunRouter) | undefined;
 	private readonly retrySettings: RetrySettings;
 	private readonly pricing: AgentOptions["pricing"];
-	/** Model of this agent's requests (Agent.setModel; starts as config.model). */
+	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
 	private readonly policy: ToolPolicy;
@@ -387,8 +388,15 @@ export class Agent {
 
 	constructor(options: AgentOptions) {
 		this.platform = options.platform ?? defaultPlatform();
-		this.config = options.config;
-		this.transport = options.transport ?? createOpenAICompatTransport(this.platform, this.config);
+		// The types require both; a JS caller that leaves the transport out gets a plain message (P70).
+		if (!options.transport) {
+			throw new TauError(
+				"invalid_options",
+				"AgentOptions.transport is required: the kernel speaks no protocol itself (use a transport from @yophon/tau-providers or your own)",
+			);
+		}
+		this.modelInfo = options.model;
+		this.transport = options.transport;
 		this.systemPrompt = options.systemPrompt;
 		this.baseTools = [...(options.tools ?? [])];
 		for (const tool of this.baseTools) assertToolSchema(tool);
@@ -422,10 +430,10 @@ export class Agent {
 		this.followUpQueue = new PendingMessageQueue(options.followUpMode ?? "one-at-a-time");
 		this.compactor = options.compactor;
 		this.continueAfterLength = Math.max(0, options.continueAfterLength ?? 0);
-		this.fallback = options.fallback && options.fallback.routes.length > 0 ? options.fallback : undefined;
+		this.fallback = options.fallback;
 		this.retrySettings = { ...DEFAULT_RETRY_SETTINGS, ...options.retry };
 		this.pricing = options.pricing;
-		this.currentModel = options.config.model;
+		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
 		this.policy = options.policy ?? ALLOW_ALL_POLICY;
 		this.onApproval = options.onApproval;
@@ -1037,7 +1045,15 @@ export class Agent {
 
 	/** The provider of that model, as assistant messages record it (P43: the shell tools' TAU_SESSION_PROVIDER). */
 	get provider(): string {
-		return this.config.provider ?? "openai-compat";
+		return this.labels().provider;
+	}
+
+	/** The provider and api labels messages carry (P70): AgentOptions.model's, else the transport's, else "unknown". */
+	private labels(): { provider: string; api: string } {
+		return {
+			provider: this.modelInfo.provider ?? this.transport.provider ?? "unknown",
+			api: this.modelInfo.api ?? this.transport.api ?? "unknown",
+		};
 	}
 
 	/**
@@ -1054,13 +1070,18 @@ export class Agent {
 	setModel(model: string, options: SetModelOptions = {}): void {
 		const switchesProvider =
 			options.transport !== undefined ||
-			(options.provider !== undefined && options.provider !== this.config.provider) ||
-			(options.api !== undefined && options.api !== this.config.api) ||
-			("contextWindow" in options && options.contextWindow !== this.config.contextWindow) ||
-			("maxOutputTokens" in options && options.maxOutputTokens !== this.config.maxOutputTokens);
+			(options.provider !== undefined && options.provider !== this.modelInfo.provider) ||
+			(options.api !== undefined && options.api !== this.modelInfo.api) ||
+			("contextWindow" in options && options.contextWindow !== this.modelInfo.contextWindow) ||
+			("maxOutputTokens" in options && options.maxOutputTokens !== this.modelInfo.maxOutputTokens);
 		if (model === this.currentModel && !switchesProvider) return;
 		if (switchesProvider) {
-			const next: OpenAICompatConfig = { ...this.config, model };
+			const next: ModelInfo = { ...this.modelInfo, id: model };
+			// P70: a new transport brings its own labels unless the options name them.
+			if (options.transport) {
+				delete next.provider;
+				delete next.api;
+			}
 			if (options.provider !== undefined) next.provider = options.provider;
 			if (options.api !== undefined) next.api = options.api;
 			if ("contextWindow" in options) {
@@ -1071,11 +1092,11 @@ export class Agent {
 				if (options.maxOutputTokens === undefined) delete next.maxOutputTokens;
 				else next.maxOutputTokens = options.maxOutputTokens;
 			}
-			this.config = next;
+			this.modelInfo = next;
 			if (options.transport) this.transport = options.transport;
 		}
 		this.currentModel = model;
-		const provider = this.config.provider ?? "openai-compat";
+		const { provider } = this.labels();
 		this.enqueueBackground(async () => {
 			await this.session.append({ type: "model_change", provider, modelId: model });
 			await this.refresh();
@@ -1149,8 +1170,7 @@ export class Agent {
 			);
 		}
 		const wanted = extensions.providerEventHandlers();
-		const provider = this.config.provider ?? "openai-compat";
-		const api = this.config.api ?? "openai-completions";
+		const { provider, api } = this.labels();
 		return {
 			...(wanted.request ? { onPayload: (payload: unknown) => extensions.runBeforeProviderRequest(payload, ctx) } : {}),
 			...(wanted.response
@@ -1206,7 +1226,7 @@ export class Agent {
 	 * allow_large reads what is left between them; P67: the compactor says how much).
 	 */
 	getContextUsage(): ContextUsage {
-		const window = this.config.contextWindow;
+		const window = this.modelInfo.contextWindow;
 		const reserveTokens = window !== undefined ? this.compactor?.reserveTokens?.(window) : undefined;
 		return {
 			...estimateProjectedContextTokens(this.activeProjection, this.activePath),
@@ -1711,14 +1731,14 @@ export class Agent {
 		let lengthStreak = 0;
 		/** P53c: replies cut off by the output cap continued in a row. */
 		let continuedReplies = 0;
-		// P54c: one fallback chain per run, starting from the run's model; the route that answers keeps the run.
-		const primary = {
+		// P54c; P70: the host's router for this run, starting from the run's model.
+		const primary: RunRoute = {
 			transport: this.transport,
 			model: this.currentModel,
 			label: `${this.provider}/${this.currentModel}`,
 		};
-		const fallback = this.fallback ? createFallbackChain(primary, this.fallback) : undefined;
-		const transport = fallback?.transport ?? this.transport;
+		const router = this.fallback?.(primary);
+		const transport = router?.transport ?? this.transport;
 		let explicitContinue = false;
 		// Check for steering at start: the user may have typed while the run was starting (pi).
 		let pending: (UserMessage | CustomMessage)[] = this.steeringQueue.drain();
@@ -1745,7 +1765,7 @@ export class Agent {
 					customInstructions = this.pendingCompaction === "" ? undefined : this.pendingCompaction;
 					this.pendingCompaction = null;
 				} else if (this.compactor?.shouldCompact?.(this.getContextUsage())) {
-					// P67: the compactor decides (pi's threshold needs config.contextWindow).
+					// P67: the compactor decides (pi's threshold needs AgentOptions.model.contextWindow).
 					compactionReason = "threshold";
 				}
 				if (compactionReason !== undefined) {
@@ -1800,8 +1820,8 @@ export class Agent {
 				const partial: AssistantMessage = {
 					role: "assistant",
 					content: [],
-					api: this.config.api ?? OPENAI_COMPLETIONS_API,
-					provider: this.config.provider ?? "openai-compat",
+					api: this.labels().api,
+					provider: this.labels().provider,
 					model: this.currentModel,
 					usage: emptyUsage(),
 					// A streaming partial is unfinished (pi 0.83.0); the final message lands a concrete reason.
@@ -1853,7 +1873,7 @@ export class Agent {
 						run: state,
 						signal,
 						ctx,
-						fallback,
+						router,
 						endRun: (attempt) => this.endRun(ctx, attempt, pending),
 					});
 					if (decision !== "again") return decision;
@@ -2071,9 +2091,6 @@ export class Agent {
 				return agent.compactor;
 			},
 			complete: (source, emit, signal) => agent.complete(source, emit, signal),
-			get config() {
-				return agent.config;
-			},
 			createAgent: (options) => new Agent(options),
 			get currentModel() {
 				return agent.currentModel;
@@ -2101,11 +2118,15 @@ export class Agent {
 			get isProjectTrusted() {
 				return agent.isProjectTrusted;
 			},
+			labels: () => agent.labels(),
 			get maxTurnsPerPrompt() {
 				return agent.maxTurnsPerPrompt;
 			},
 			get messages() {
 				return agent.messages;
+			},
+			get modelInfo() {
+				return agent.modelInfo;
 			},
 			get onApproval() {
 				return agent.onApproval;

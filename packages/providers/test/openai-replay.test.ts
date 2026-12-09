@@ -6,13 +6,14 @@
 // - usage.input 不含缓存命中部分；responseId / responseModel 记录。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent } from "../src/agent.ts";
-import { parseJsonWithRepair, repairJson } from "../src/json.ts";
-import type { AgentMessage, AssistantMessage } from "../src/messages.ts";
-import { streamChatCompletion } from "../src/openai.ts";
-import type { Tool } from "../src/tools.ts";
-import { transformMessages } from "../src/transform.ts";
-import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
+import { Agent } from "../../kernel/src/agent.ts";
+import { parseJsonWithRepair, repairJson } from "../../kernel/src/json.ts";
+import type { AgentMessage, AssistantMessage } from "../../kernel/src/messages.ts";
+import type { Tool } from "../../kernel/src/tools.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
+import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
+import { streamChatCompletion } from "../src/openai-compat.ts";
+import { transformMessages } from "../src/shared/transform.ts";
 
 const echo: Tool = {
 	name: "echo",
@@ -59,11 +60,13 @@ test("first non-empty reasoning field wins and its name is replayed with the sam
 			],
 		},
 	];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(turn1), makeSseResponse(textTurn("done"))], requests),
-		tools: [echo],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(turn1), makeSseResponse(textTurn("done"))], requests),
+			tools: [echo],
+		}),
+	);
 	for await (const _event of agent.prompt("go")) {
 		// drain
 	}

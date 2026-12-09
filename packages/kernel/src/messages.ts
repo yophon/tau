@@ -1,7 +1,7 @@
 /**
  * Message shapes mirror pi's message model exactly (D13): content-block
  * arrays preserving interleaving order, pi's Usage/StopReason, message-level
- * timestamps. Wire-format conversion lives in openai.ts, not here.
+ * timestamps. Wire-format conversion lives in the transports (@yophon/tau-providers, P70), not here.
  */
 
 /** JSON values (pi ai/types.ts): what tool arguments and details are limited to, so the log replays exactly. */

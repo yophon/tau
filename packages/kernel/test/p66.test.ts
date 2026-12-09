@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import type { ToolPolicy } from "../src/policy.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -43,15 +44,17 @@ describe("P66 the policy seam", () => {
 	it("without a policy every call runs, high risk included, and nothing asks", async () => {
 		const { tool, runs } = probe("bash", "high");
 		let asked = 0;
-		const agent = new Agent({
-			config,
-			platform: scripted(toolCallTurn("bash", { command: "rm -rf /" }), textTurn("done")),
-			tools: [tool],
-			onApproval: async () => {
-				asked++;
-				return false;
-			},
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				platform: scripted(toolCallTurn("bash", { command: "rm -rf /" }), textTurn("done")),
+				tools: [tool],
+				onApproval: async () => {
+					asked++;
+					return false;
+				},
+			}),
+		);
 		await drain(agent, "go");
 		assert.equal(runs.length, 1);
 		assert.equal(asked, 0);
@@ -59,12 +62,14 @@ describe("P66 the policy seam", () => {
 
 	it("denial texts use the decision's riskText, else the risk alone", async () => {
 		const run = async (policy: ToolPolicy) => {
-			const agent = new Agent({
-				config,
-				platform: scripted(toolCallTurn("t", {}), textTurn("done")),
-				tools: [probe("t").tool],
-				policy,
-			});
+			const agent = new Agent(
+				withCompat({
+					config,
+					platform: scripted(toolCallTurn("t", {}), textTurn("done")),
+					tools: [probe("t").tool],
+					policy,
+				}),
+			);
 			return results(await drain(agent, "go"))[0];
 		};
 		assert.equal(
@@ -83,19 +88,21 @@ describe("P66 the policy seam", () => {
 		const ask = probe("ask");
 		const ok = probe("ok");
 		let asked = 0;
-		const agent = new Agent({
-			config,
-			platform: scripted(toolCallTurn("ask", {}), toolCallTurn("ok", {}), textTurn("done")),
-			tools: [ask.tool, ok.tool],
-			policy: {
-				assess: (call) => ({ risk: "medium", action: call.toolName === "ask" ? "ask" : "allow" }),
-				deniesAsks: () => "nobody may be asked",
-			},
-			onApproval: async () => {
-				asked++;
-				return true;
-			},
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				platform: scripted(toolCallTurn("ask", {}), toolCallTurn("ok", {}), textTurn("done")),
+				tools: [ask.tool, ok.tool],
+				policy: {
+					assess: (call) => ({ risk: "medium", action: call.toolName === "ask" ? "ask" : "allow" }),
+					deniesAsks: () => "nobody may be asked",
+				},
+				onApproval: async () => {
+					asked++;
+					return true;
+				},
+			}),
+		);
 		const texts = results(await drain(agent, "go"));
 		assert.equal(asked, 0);
 		assert.equal(ask.runs.length, 0);
@@ -114,12 +121,14 @@ describe("P66 the policy seam", () => {
 		});
 		const spawnWith = async (policy: ToolPolicy, narrow?: (parent: ToolPolicy) => ToolPolicy) => {
 			seen.length = 0;
-			const agent = new Agent({
-				config,
-				platform: scripted(toolCallTurn("t", {}), textTurn("child done")),
-				tools: [probe("t").tool],
-				policy,
-			});
+			const agent = new Agent(
+				withCompat({
+					config,
+					platform: scripted(toolCallTurn("t", {}), textTurn("child done")),
+					tools: [probe("t").tool],
+					policy,
+				}),
+			);
 			const runSubagent = agent.extensionContext().runSubagent;
 			assert.ok(runSubagent);
 			await runSubagent("delegate", narrow ? { policy: narrow } : undefined);

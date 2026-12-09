@@ -11,10 +11,10 @@ import type {
 	ToolResultMessage,
 	Usage,
 } from "./messages.ts";
-import type { ChatStreamEvent } from "./openai.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { SessionEntry } from "./session.ts";
 import type { ToolResult } from "./tools.ts";
+import type { ChatStreamEvent } from "./transport.ts";
 
 /** Handler signature, as in pi: returning undefined/void means "no opinion". */
 // biome-ignore lint/suspicious/noConfusingVoidType: void keeps side-effect-only handlers assignable, matching pi's signature

@@ -4,9 +4,10 @@
 
 Runtime-agnostic coding agent kernel. The kernel is pure ECMAScript plus one
 injectable platform seam; every host capability (filesystem, shell, HTTP,
-UI, …) is provided by plugins. BYOK only. The kernel ships an OpenAI-compatible
-client; other protocols plug in through the `ChatTransport` seam — Anthropic
-Messages, OpenAI Responses and Gemini transports ship as extension packages.
+UI, …) is provided by plugins. BYOK only. The kernel speaks no wire protocol
+itself: models plug in through the `ChatTransport` seam, and
+`@yophon/tau-providers` ships the OpenAI-compatible, Anthropic Messages, OpenAI
+Responses and Gemini transports.
 
 Architecture and interface design are heavily inspired by
 [pi](https://github.com/earendil-works/pi) (MIT), pushed one step further:
@@ -74,7 +75,7 @@ its boundaries.
 
 | Package | Role | May touch the runtime? |
 |---------|------|------------------------|
-| `@yophon/tau-kernel` | Agent loop, OpenAI-compatible streaming client, the session entry format and in-memory store, branching, the tool interface and pipeline, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
 | `@yophon/tau-tools` | The coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the capability interfaces: `createCodingTools()` or one factory per tool | **No** — pure ES |
 | `@yophon/tau-sessions` | Session repositories over the `FileSystem` capability: pi v3 JSONL session files (`JsonlSessionRepo`) and an in-memory repo — listing, creating, opening, forking | **No** — pure ES |
 | `@yophon/tau-host-node` | Filesystem, bash and PowerShell, background commands, image resizing for Node.js | Yes |
@@ -87,9 +88,7 @@ its boundaries.
 | `@yophon/tau-ext-subagents` | The `subagent` tool and `send_message` over Markdown agent definitions | No direct runtime API |
 | `@yophon/tau-ext-mcp` | MCP for Node: the ext-mcp-http core plus stdio servers and OAuth sign-in | Yes — child processes |
 | `@yophon/tau-ext-mcp-http` | Pure-ES MCP client and extension core (Streamable HTTP), zero dependencies | **No** — pure `Platform` |
-| `@yophon/tau-ext-provider-anthropic` | Anthropic Messages `ChatTransport`: native thinking, prompt caching, images in tool results | **No** — pure `Platform` |
-| `@yophon/tau-ext-provider-openai-responses` | OpenAI Responses `ChatTransport`: reasoning effort, encrypted reasoning replayed statelessly | **No** — pure `Platform` |
-| `@yophon/tau-ext-provider-google` | Gemini API `ChatTransport`: thinking levels and budgets, thought signatures | **No** — pure `Platform` |
+| `@yophon/tau-providers` | The model protocols as `ChatTransport`s — OpenAI-compatible Chat Completions, Anthropic Messages (native thinking, prompt caching), OpenAI Responses (encrypted reasoning replayed statelessly), Gemini (thinking levels, thought signatures) — plus the shared wire toolkit, the fallback router and the prompt shim | **No** — pure `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch` (HTML to markdown) and BYOK `web_search` (Brave, Tavily, Exa, SearXNG) | **No** — pure `Platform` |
 | `@yophon/tau-ext-memory` | Long-term memory (`memory_write` / `memory_edit` / `memory_read`, `/remember`, `/memory`) over a host-provided async store | **No** — pure `Platform` |
 | `@yophon/tau-ext-compaction` | Context compaction and branch summaries as a compactor (`createCompactor()` for `AgentOptions.compactor`), pi's algorithm | **No** — pure ES |
@@ -353,7 +352,7 @@ Living docs under [docs/](docs/) — start here when picking up development:
 - [docs/architecture.md](docs/architecture.md) — current architecture by package and module, code maps, glossary
 - [docs/roadmap.md](docs/roadmap.md) — completed phases, current work, backlog, tech-debt register
 - [docs/specs/](docs/specs/) — per-phase specifications (written and confirmed before coding each phase)
-- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D69)
+- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D70)
 - [docs/settings.md](docs/settings.md) — every settings.json key, its default, and whether a project may set it
 - [docs/rpc.md](docs/rpc.md) — the JSON, RPC and ACP modes
 - [docs/protocol.md](docs/protocol.md) — `tau serve`, the resident server, remote devices and tau's client protocol (several clients on one session)

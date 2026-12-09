@@ -17,6 +17,7 @@ import {
 } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
 	createLspExtension,
@@ -639,13 +640,15 @@ test("extension: diagnostics after a write join the turn; late ones go with the 
 		makeSseResponse(textTurn("done")),
 	];
 	const platform = { ...fakePlatform(responses, requests), sleep: defaultPlatform().sleep };
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform,
-		extensions: registry,
-		tools: createCodingTools({ fs }),
-		capabilities: { fs },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform,
+			extensions: registry,
+			tools: createCodingTools({ fs }),
+			capabilities: { fs },
+		}),
+	);
 	try {
 		assert.ok(agent.getActiveTools().includes("lsp"));
 		await mkdir(join(cwd, "src"));
@@ -677,23 +680,27 @@ test("extension: diagnostics after a write join the turn; late ones go with the 
 		cwd,
 		diagnosticsTimeoutMs: 50,
 	});
-	const lateAgent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: {
-			...fakePlatform(
-				[
-					makeSseResponse(toolCallTurn("edit", { path: "src/a.ts", oldText: "const a = 1;", newText: "const a = 2;" })),
-					makeSseResponse(textTurn("edited")),
-					makeSseResponse(textTurn("ok")),
-				],
-				lateRequests,
-			),
-			sleep: defaultPlatform().sleep,
-		},
-		extensions: await ExtensionRegistry.load([late.extension]),
-		tools: createCodingTools({ fs }),
-		capabilities: { fs },
-	});
+	const lateAgent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: {
+				...fakePlatform(
+					[
+						makeSseResponse(
+							toolCallTurn("edit", { path: "src/a.ts", oldText: "const a = 1;", newText: "const a = 2;" }),
+						),
+						makeSseResponse(textTurn("edited")),
+						makeSseResponse(textTurn("ok")),
+					],
+					lateRequests,
+				),
+				sleep: defaultPlatform().sleep,
+			},
+			extensions: await ExtensionRegistry.load([late.extension]),
+			tools: createCodingTools({ fs }),
+			capabilities: { fs },
+		}),
+	);
 	try {
 		await drain(lateAgent.prompt("edit it"));
 		assert.doesNotMatch(lastUserText(lateRequests[1]), /new-diagnostics/);
@@ -718,19 +725,21 @@ test("extension: no servers means no tool; an unserved edit reaches onUnservedFi
 		describeExtras: () => ["Recommended: typescript-lsp"],
 	});
 	const registry = await ExtensionRegistry.load([handle.extension]);
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: {
-			...fakePlatform([
-				makeSseResponse(toolCallTurn("write", { path: "x.ts", content: "x" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			sleep: defaultPlatform().sleep,
-		},
-		extensions: registry,
-		tools: createCodingTools({ fs }),
-		capabilities: { fs },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: {
+				...fakePlatform([
+					makeSseResponse(toolCallTurn("write", { path: "x.ts", content: "x" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				sleep: defaultPlatform().sleep,
+			},
+			extensions: registry,
+			tools: createCodingTools({ fs }),
+			capabilities: { fs },
+		}),
+	);
 	try {
 		assert.equal(agent.getActiveTools().includes("lsp"), false);
 		await drain(agent.prompt("go"));

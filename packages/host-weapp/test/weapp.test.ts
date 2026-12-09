@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, TauError, type Tool } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { TestAbortController, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createWeappPlatform, type WeappApi, type WeappRequestOptions, type WeappRequestTask } from "../src/index.ts";
 
@@ -91,11 +92,13 @@ test("runs a two-turn agent loop over chunked wx.request with split multibyte te
 			return { content: [{ type: "text", text: "晴，25°C" }] };
 		},
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://api.example/v1", apiKey: "sk-test", model: "weapp-model" },
-		platform: createWeappPlatform(fakeWx, { requestTimeoutMs: 30_000 }),
-		tools: [weatherTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://api.example/v1", apiKey: "sk-test", model: "weapp-model" },
+			platform: createWeappPlatform(fakeWx, { requestTimeoutMs: 30_000 }),
+			tools: [weatherTool],
+		}),
+	);
 
 	let text = "";
 	for await (const event of agent.prompt("北京天气怎么样?")) {

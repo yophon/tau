@@ -136,5 +136,8 @@ export function withPromptToolShim(inner: ChatTransport): ChatTransport {
 		})();
 	transport.supportsHeaders = inner.supportsHeaders;
 	transport.supportsProviderEvents = inner.supportsProviderEvents;
+	// P70: the labels are the wrapped protocol's.
+	if (inner.provider !== undefined) transport.provider = inner.provider;
+	if (inner.api !== undefined) transport.api = inner.api;
 	return transport;
 }

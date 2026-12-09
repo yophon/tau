@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { createDefaultPolicy } from "@yophon/tau-permissions";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type HookConfig, HookRunner, loadHookConfig, matcherMatches, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
@@ -144,16 +145,18 @@ describe("hooks at the kernel's events", () => {
 		);
 		const { hooks } = runner({ PreToolUse: [group(block, {}, "bash")] }, dir);
 		const { tool, runs } = probe();
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			tools: [tool],
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-			policy: createDefaultPolicy({ mode: "bypass" }),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				tools: [tool],
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+				policy: createDefaultPolicy({ mode: "bypass" }),
+			}),
+		);
 		const events = await drain(agent, "push");
 		assert.equal(runs.length, 0);
 		assert.match(results(events)[0], /Tool call blocked: no force pushes/);
@@ -171,20 +174,22 @@ describe("hooks at the kernel's events", () => {
 		const run = async (mode: "supervised" | "read-only") => {
 			const { tool, runs } = probe();
 			let asked = 0;
-			const agent = new Agent({
-				config: { baseUrl: "https://fake.test/v1", model: "fake" },
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("bash", { command: "deploy" })),
-					makeSseResponse(textTurn("ok")),
-				]),
-				tools: [tool],
-				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-				policy: createDefaultPolicy({ mode: mode }),
-				onApproval: async () => {
-					asked++;
-					return false;
-				},
-			});
+			const agent = new Agent(
+				withCompat({
+					config: { baseUrl: "https://fake.test/v1", model: "fake" },
+					platform: fakePlatform([
+						makeSseResponse(toolCallTurn("bash", { command: "deploy" })),
+						makeSseResponse(textTurn("ok")),
+					]),
+					tools: [tool],
+					extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+					policy: createDefaultPolicy({ mode: mode }),
+					onApproval: async () => {
+						asked++;
+						return false;
+					},
+				}),
+			);
 			await drain(agent, "go");
 			return { runs, asked };
 		};
@@ -205,16 +210,18 @@ describe("hooks at the kernel's events", () => {
 		);
 		const { hooks } = runner({ PostToolUse: [group(tsc, {}, "bash"), group(note, {}, "edit|bash")] }, dir);
 		const { tool } = probe();
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("bash", { command: "x" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			tools: [tool],
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-			policy: createDefaultPolicy({ mode: "bypass" }),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("bash", { command: "x" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				tools: [tool],
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+				policy: createDefaultPolicy({ mode: "bypass" }),
+			}),
+		);
 		const text = results(await drain(agent, "go"))[0];
 		assert.match(text, /^ran x\nPostToolUse hook:\nsrc\/a\.ts\(1,1\): error TS2322\n\nsaw ran x$/);
 	});
@@ -229,11 +236,13 @@ describe("hooks at the kernel's events", () => {
 		const { hooks, logs } = runner({ UserPromptSubmit: [group(gate)] }, dir);
 		const requests: { messages: { role: string; content: unknown }[] }[] = [];
 		const registry = await ExtensionRegistry.load([createHooksExtension(hooks)]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-			extensions: registry,
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+				extensions: registry,
+			}),
+		);
 		const blocked = await registry.runInput("the secret is 42", agent.extensionContext(), { source: "interactive" });
 		assert.equal(blocked.handled, true);
 		assert.match(logs.join("\n"), /no secrets/);
@@ -254,11 +263,13 @@ describe("hooks at the kernel's events", () => {
 		);
 		const { hooks } = runner({ Stop: [group(stop)] }, dir);
 		const requests: unknown[] = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(textTurn("done")), makeSseResponse(textTurn("fixed"))], requests),
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("done")), makeSseResponse(textTurn("fixed"))], requests),
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+			}),
+		);
 		await drain(agent, "go");
 		assert.equal(requests.length, 2);
 		assert.match(JSON.stringify(requests[1]), /Stop hook: tests still fail/);
@@ -278,11 +289,13 @@ describe("hooks at the kernel's events", () => {
 			{ Stop: [group(slow, { async: true }), group(fail), group(hang, { timeout: 1 })] },
 			dir,
 		);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(textTurn("done"))]),
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("done"))]),
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+			}),
+		);
 		const started = Date.now();
 		await drain(agent, "go");
 		assert.ok(Date.now() - started < 10_000);

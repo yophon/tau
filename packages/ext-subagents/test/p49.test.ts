@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, messageText, type Platform, type Tool } from "@yophon/tau-kernel";
 import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createSubagentsExtension, parseAgentFile } from "../src/index.ts";
 
@@ -67,15 +68,17 @@ async function setup(answer: (request: WireRequest) => unknown[]) {
 	const registry = await ExtensionRegistry.load([
 		createSubagentsExtension({ directories: { user: [agentsDir()], project: [] }, persist: false }),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
-		platform,
-		extensions: registry,
-		tools: [probe("read"), probe("write")],
-		capabilities: { fs, platform },
-		// P67: compaction comes with a compactor; the child inherits the parent's.
-		compactor: createCompactor(),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m" },
+			platform,
+			extensions: registry,
+			tools: [probe("read"), probe("write")],
+			capabilities: { fs, platform },
+			// P67: compaction comes with a compactor; the child inherits the parent's.
+			compactor: createCompactor(),
+		}),
+	);
 	return { agent, requests };
 }
 

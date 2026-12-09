@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, type Tool } from "@yophon/tau-kernel";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { TestAbortController } from "../../kernel/test/helpers.ts";
 import { createRnPlatform, type RnFetchLike } from "../src/index.ts";
 
@@ -26,11 +27,13 @@ test("real-HTTP e2e: two-turn agent loop through native fetch (expo/fetch shape)
 				return { content: [{ type: "text", text: "晴，25°C" }] };
 			},
 		};
-		const agent = new Agent({
-			config: { baseUrl: mock.baseUrl, apiKey: "sk-e2e", model: "rn-model" },
-			platform: createRnPlatform({ fetch: globalThis.fetch as unknown as RnFetchLike }),
-			tools: [weatherTool],
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: mock.baseUrl, apiKey: "sk-e2e", model: "rn-model" },
+				platform: createRnPlatform({ fetch: globalThis.fetch as unknown as RnFetchLike }),
+				tools: [weatherTool],
+			}),
+		);
 
 		let text = "";
 		for await (const event of agent.prompt("北京天气怎么样?")) {
@@ -51,10 +54,12 @@ test("real-HTTP e2e: aborting a held stream yields an aborted assistant message 
 		() => ({ payloads: [{ choices: [{ delta: { content: "开始" } }] }], hold: true }),
 	]);
 	try {
-		const agent = new Agent({
-			config: { baseUrl: mock.baseUrl, model: "rn-model" },
-			platform: createRnPlatform({ fetch: globalThis.fetch as unknown as RnFetchLike }),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: mock.baseUrl, model: "rn-model" },
+				platform: createRnPlatform({ fetch: globalThis.fetch as unknown as RnFetchLike }),
+			}),
+		);
 		const controller = new TestAbortController();
 
 		let sawDelta = false;

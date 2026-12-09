@@ -10,6 +10,7 @@ import { Agent } from "../src/agent.ts";
 import type { FileSystem } from "../src/capabilities.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "./helpers.ts";
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -35,15 +36,17 @@ function markerTool(name: string, markers: string[], body?: (record: (marker: st
 }
 
 function twoToolAgent(tools: Tool[], options?: Partial<ConstructorParameters<typeof Agent>[0]>): Agent {
-	return new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(multiToolCallTurn(tools.map((tool) => ({ name: tool.name })))),
-			makeSseResponse(textTurn("done")),
-		]),
-		tools,
-		...options,
-	});
+	return new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(multiToolCallTurn(tools.map((tool) => ({ name: tool.name })))),
+				makeSseResponse(textTurn("done")),
+			]),
+			tools,
+			...options,
+		}),
+	);
 }
 
 test("parallel default: executions overlap (slow first tool finishes after fast second starts)", async () => {
@@ -114,15 +117,17 @@ test("event order: tool_start in source order, execution end in completion order
 		},
 	};
 	const events: string[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(multiToolCallTurn([{ name: "late" }, { name: "early" }])),
-			makeSseResponse(textTurn("done")),
-		]),
-		tools: [late, early],
-		extensions: await ExtensionRegistry.load([tracker]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(multiToolCallTurn([{ name: "late" }, { name: "early" }])),
+				makeSseResponse(textTurn("done")),
+			]),
+			tools: [late, early],
+			extensions: await ExtensionRegistry.load([tracker]),
+		}),
+	);
 	for await (const event of agent.prompt("go")) {
 		if (event.type === "tool_start") events.push(`start:${event.toolCall.name}`);
 		if (event.type === "tool_result") events.push(`result:${event.toolCall.name}`);
@@ -181,15 +186,17 @@ test("tool_call hook blocking one call leaves the rest executing", async () => {
 	const executed: string[] = [];
 	const blocked = markerTool("blocked", executed);
 	const allowed = markerTool("allowed", executed);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(multiToolCallTurn([{ name: "blocked" }, { name: "allowed" }])),
-			makeSseResponse(textTurn("done")),
-		]),
-		tools: [blocked, allowed],
-		extensions: await ExtensionRegistry.load([guard]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(multiToolCallTurn([{ name: "blocked" }, { name: "allowed" }])),
+				makeSseResponse(textTurn("done")),
+			]),
+			tools: [blocked, allowed],
+			extensions: await ExtensionRegistry.load([guard]),
+		}),
+	);
 	const results: { name: string; isError: boolean }[] = [];
 	for await (const event of agent.prompt("go")) {
 		if (event.type === "tool_result") {
@@ -207,30 +214,32 @@ test("tool_call hook blocking one call leaves the rest executing", async () => {
 
 test("abort during a parallel batch still yields a result for every tool call", async () => {
 	const abortHandle = new AbortController();
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(multiToolCallTurn([{ name: "t1" }, { name: "t2" }]))]),
-		tools: [
-			{
-				name: "t1",
-				description: "aborts the run mid-flight",
-				parameters: { type: "object", properties: {} },
-				execute: async () => {
-					abortHandle.abort();
-					return { content: [{ type: "text", text: "t1-done" }] };
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(multiToolCallTurn([{ name: "t1" }, { name: "t2" }]))]),
+			tools: [
+				{
+					name: "t1",
+					description: "aborts the run mid-flight",
+					parameters: { type: "object", properties: {} },
+					execute: async () => {
+						abortHandle.abort();
+						return { content: [{ type: "text", text: "t1-done" }] };
+					},
 				},
-			},
-			{
-				name: "t2",
-				description: "observes the signal",
-				parameters: { type: "object", properties: {} },
-				execute: async (_args, signal) => {
-					if (signal?.aborted) return { content: [{ type: "text", text: "aborted" }], isError: true };
-					return { content: [{ type: "text", text: "t2-done" }] };
+				{
+					name: "t2",
+					description: "observes the signal",
+					parameters: { type: "object", properties: {} },
+					execute: async (_args, signal) => {
+						if (signal?.aborted) return { content: [{ type: "text", text: "aborted" }], isError: true };
+						return { content: [{ type: "text", text: "t2-done" }] };
+					},
 				},
-			},
-		],
-	});
+			],
+		}),
+	);
 	for await (const _event of agent.prompt("go", abortHandle.signal)) {
 		// drain
 	}

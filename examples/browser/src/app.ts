@@ -7,6 +7,7 @@ import {
 	messageText,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 import { createCodingTools } from "@yophon/tau-tools";
 
 const cwd = "/workspace";
@@ -73,12 +74,17 @@ async function runPrompt(input: string): Promise<void> {
 		!baseUrl.startsWith("http://127.0.0.1") &&
 		!baseUrl.startsWith("http://localhost");
 	const agent = new Agent({
-		config: {
-			baseUrl: shouldProxy ? `${window.location.origin}/proxy` : baseUrl,
-			apiKey: apiKey === "" ? undefined : apiKey,
-			model,
-			headers: shouldProxy ? { "x-tau-target-base-url": baseUrl } : undefined,
-		},
+		model: { id: model },
+		// P70: the OpenAI-compatible client is a transport from @yophon/tau-providers.
+		transport: createOpenAICompatTransport(
+			{
+				baseUrl: shouldProxy ? `${window.location.origin}/proxy` : baseUrl,
+				apiKey: apiKey === "" ? undefined : apiKey,
+				model,
+				headers: shouldProxy ? { "x-tau-target-base-url": baseUrl } : undefined,
+			},
+			platform,
+		),
 		platform,
 		systemPrompt: [
 			"You are tau running in a browser demo.",

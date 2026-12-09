@@ -7,15 +7,10 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { createMemoryExtension, fileSystemMemoryStore } from "@yophon/tau-ext-memory";
 import { NodeFileSystem } from "@yophon/tau-host-node";
-import {
-	createOpenAICompatTransport,
-	defaultPlatform,
-	type Extension,
-	ExtensionRegistry,
-	SessionRecorder,
-} from "@yophon/tau-kernel";
+import { defaultPlatform, type Extension, ExtensionRegistry, SessionRecorder } from "@yophon/tau-kernel";
 import { JsonlSessionRepo } from "@yophon/tau-sessions";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { createOpenAICompatTransport } from "../../providers/src/index.ts";
 import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { todoExtension } from "../src/todo.ts";
 import { sessionHtml } from "../src/tui/export-html.ts";
@@ -348,11 +343,14 @@ describe("P28 /model with a model table", () => {
 								model: "model-b",
 								display: "other/model-b",
 								options: {
-									transport: createOpenAICompatTransport(otherPlatform, {
-										baseUrl: "https://other.test/v1",
-										model: "model-b",
-										provider: "other",
-									}),
+									transport: createOpenAICompatTransport(
+										{
+											baseUrl: "https://other.test/v1",
+											model: "model-b",
+											provider: "other",
+										},
+										otherPlatform,
+									),
 									provider: "other",
 									contextWindow: 200_000,
 								},

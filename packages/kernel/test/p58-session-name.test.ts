@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { type SessionEntry, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 async function collect(events: AsyncGenerator<AgentEvent>): Promise<AgentEvent[]> {
@@ -46,12 +47,14 @@ async function namedWhilePrompting(useAgent: boolean) {
 		},
 	});
 	const recorder = await SessionRecorder.open(slow);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
-		platform,
-		session: recorder,
-		retry: { enabled: false },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m" },
+			platform,
+			session: recorder,
+			retry: { enabled: false },
+		}),
+	);
 	name = () => (useAgent ? agent.setSessionName("named") : recorder.setName("named"));
 	await collect(agent.prompt("one"));
 	await collect(agent.prompt("two"));

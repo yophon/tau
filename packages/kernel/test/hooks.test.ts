@@ -4,6 +4,7 @@ import { Agent } from "../src/agent.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { messageText } from "../src/messages.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const streamingTool: Tool = {
@@ -30,11 +31,13 @@ test("context handlers chain and rewrite the request without touching stored mes
 		});
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-		extensions: await ExtensionRegistry.load([first, second]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+			extensions: await ExtensionRegistry.load([first, second]),
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -54,12 +57,14 @@ test("before_agent_start chains system prompt replacements", async () => {
 		api.on("before_agent_start", (event) => ({ systemPrompt: `${event.systemPrompt}+b` }));
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-		systemPrompt: "base",
-		extensions: await ExtensionRegistry.load([first, second]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+			systemPrompt: "base",
+			extensions: await ExtensionRegistry.load([first, second]),
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -99,12 +104,14 @@ test("full event order for a prompt with one streaming tool call", async () => {
 		api.on("agent_end", record("agent_end"));
 	};
 
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(toolCallTurn("streamy", {})), makeSseResponse(textTurn("done"))]),
-		tools: [streamingTool],
-		extensions: await ExtensionRegistry.load([recorder]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(toolCallTurn("streamy", {})), makeSseResponse(textTurn("done"))]),
+			tools: [streamingTool],
+			extensions: await ExtensionRegistry.load([recorder]),
+		}),
+	);
 	for await (const _event of agent.prompt("go")) {
 		// drain
 	}
@@ -150,11 +157,13 @@ test("message_end can replace the message but not its role", async () => {
 	const roleChanger: Extension = (api) => {
 		api.on("message_end", () => ({ message: { role: "user", content: "hijacked", timestamp: 0 } }));
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(textTurn("secret"))]),
-		extensions: await ExtensionRegistry.load([censor, roleChanger]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(textTurn("secret"))]),
+			extensions: await ExtensionRegistry.load([censor, roleChanger]),
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -205,11 +214,13 @@ test("project_trust: first decisive handler wins", async () => {
 });
 
 test("host receives tool_update events for streaming tools", async () => {
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(toolCallTurn("streamy", {})), makeSseResponse(textTurn("done"))]),
-		tools: [streamingTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(toolCallTurn("streamy", {})), makeSseResponse(textTurn("done"))]),
+			tools: [streamingTool],
+		}),
+	);
 	const updates: string[] = [];
 	for await (const event of agent.prompt("go")) {
 		if (event.type === "tool_update") updates.push(`${event.stream}:${event.partialOutput}`);
@@ -226,11 +237,13 @@ test("prompt() accepts text + image blocks: input hooks see the text, a rewrite 
 		});
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-		extensions: await ExtensionRegistry.load([rewrite]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+			extensions: await ExtensionRegistry.load([rewrite]),
+		}),
+	);
 	for await (const _event of agent.prompt([
 		{ type: "text", text: "what is this" },
 		{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },

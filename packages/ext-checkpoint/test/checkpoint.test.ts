@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, type FileInfo, type FileSystem, SessionRecorder } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { createCheckpointExtension, createFileBackupBackend, trackedPaths } from "../src/index.ts";
@@ -124,13 +125,15 @@ describe("P55c the extension in an agent", () => {
 			makeSseResponse(textTurn("done")),
 		]);
 		const repo = new InMemorySessionRepo(platform, "/w");
-		const agent = new Agent({
-			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-			platform,
-			session: await SessionRecorder.open(await repo.create()),
-			extensions: registry,
-			tools: createCodingTools({ fs: workspace }),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+				platform,
+				session: await SessionRecorder.open(await repo.create()),
+				extensions: registry,
+				tools: createCodingTools({ fs: workspace }),
+			}),
+		);
 		for await (const _ of agent.prompt("change a")) {
 			// drain
 		}

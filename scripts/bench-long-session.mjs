@@ -28,6 +28,15 @@ import {
 	SessionRecorder,
 } from "../packages/kernel/src/index.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "../packages/kernel/test/helpers.ts";
+import { createOpenAICompatTransport } from "../packages/providers/src/index.ts";
+
+/** P70: an agent's model and the OpenAI-compatible client the kernel used to default to. */
+const fakeModel = (platform) => ({
+	model: { id: "m" },
+	transport: createOpenAICompatTransport({ baseUrl: "https://fake.test/v1", model: "m" }, platform),
+	platform,
+});
+
 import { createMemoryTransportPair, TauClient } from "../packages/protocol/src/index.ts";
 import { JsonlSessionRepo } from "../packages/sessions/src/index.ts";
 
@@ -117,8 +126,7 @@ async function hubJoin(dir, id, socket = false) {
 			consumeReload: () => false,
 			buildAgent: (messages, session, registry) =>
 				new Agent({
-					config: { baseUrl: "https://fake.test/v1", model: "m" },
-					platform: fakePlatform([]),
+					...fakeModel(fakePlatform([])),
 					extensions: registry,
 					...(messages ? { initialMessages: messages } : {}),
 					...(session ? { session } : {}),
@@ -154,8 +162,7 @@ async function toolTurn(store, verifyTranscript) {
 	const restored = await restoreSession(store);
 	const calls = Array.from({ length: 10 }, (_, k) => ({ name: "read", args: { path: `x${k}` }, id: `t${k}` }));
 	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
-		platform: fakePlatform([makeSseResponse(multiToolCallTurn(calls)), makeSseResponse(textTurn("done"))]),
+		...fakeModel(fakePlatform([makeSseResponse(multiToolCallTurn(calls)), makeSseResponse(textTurn("done"))])),
 		session: await SessionRecorder.open(store),
 		initialMessages: restored.messages,
 		tools: [readTool],

@@ -1,9 +1,9 @@
 import { TauError } from "./errors.ts";
 import type { ExtensionToolContext } from "./extensions.ts";
 import type { ImageContent, JsonValue, TextContent, Usage } from "./messages.ts";
-import type { JsonSchema, ToolDefinition } from "./openai.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { RiskLevel } from "./policy.ts";
+import type { JsonSchema, ToolDefinition } from "./transport.ts";
 import { utf8CodePointLength } from "./utf8.ts";
 
 /**

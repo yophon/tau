@@ -16,6 +16,8 @@ pi 的订阅登录（Claude Pro / Codex OAuth / Copilot）依赖 node:http 本�
 
 > **P16 补记（2026-07-20，不推翻）**：预留口子已兑现——内核开 `ChatTransport` 注入缝（缺省实现仍是本决策的 OpenAI 兼容客户端，零行为变化），Anthropic Messages 以独立扩展包 `@yophon/tau-ext-provider-anthropic` 落地。内核内置协议仍然 OpenAI-compat only；协议适配的装配方式见 D21。
 
+> **部分推翻，见 D70**（2026-12-09）：内核不再内置任何协议；OpenAI 兼容客户端与另三种协议都在 `@yophon/tau-providers`，内核只留模型通道的接口。
+
 ## D4：内核目标 = "WinterTC 假设 + 注入缝隙"（档位 2+）
 
 三档位分析：(a) 严格 ES——一切注入，接口厚；(b) WinterTC 最小公共 API——假设 fetch/TextDecoder 等全局存在；(c) browser-safe（pi 现状）。tau 选 (b) 的体验 + (a) 的可移植性：内核**类型上**只依赖自定义结构化子集（`PlatformFetch`/`PlatformResponse`/`TauAbortSignal`），**运行时**经由单一 `Platform` 对象访问，`defaultPlatform()` 默认取 globalThis。效果：Node/浏览器/Deno/edge 零配置；小程序/RN 注入 `wx.request` 适配器即可，无需 polyfill 全局。
@@ -129,6 +131,8 @@ D3 预留的"扩展层协议适配"口子兑现为内核 `ChatTransport` 注入�
 > **P28 补记（2026-10-17，用户确认，放开热换）**：「不热换协议」一条撤销，见 D33。transport 仍由宿主装配注入，Agent 新增 `setModel(model, { transport, provider, api, contextWindow })` 在两轮之间替换；跨协议回放沿用两个 transport 已有的 transformMessages 转换。
 
 > **P23 补记（2026-10-16）**：`TransportRequest` 增加四个可选字段——`headers`（`before_provider_headers` 的结果，字符串增改、null 删除，大小写不敏感，排在 transport 自己的 headers 之后）、`cacheRetention: "none"`（摘要请求固定带，Anthropic transport 据此不打 cache_control）、`thinkingLevel`（协议中立下发：OpenAI 兼容写 `reasoning_effort`，Anthropic 映射 adaptive/effort 或 budget）、`model`（`Agent.setModel` 之后的请求模型，transport 缺省回落到自己的配置）。`ChatTransport` 可带 `supportsHeaders: true` 声明自己应用 headers；两个内置 transport 都声明。模型与思考等级从此由 Agent 持有并随请求下发，切换写 `model_change`/`thinking_level_change` 条目；宿主仍可改 config 以影响之后新建的 Agent。不热换协议这一条不变。
+
+> **部分推翻，见 D70**（2026-12-09）：注入缝照旧是 `AgentOptions.transport`，但它现在必传、内核没有缺省实现；`config: OpenAICompatConfig` 换成 `model: ModelInfo`。
 
 ## D22：并行工具执行照抄 pi 到默认值与分派语义，写冲突走内核版 mutation queue（2026-07-20，P18）
 
@@ -247,6 +251,19 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **鼠标上报滚轮和按键**：滚轮能翻 tau 的视图，代价是终端原生拖选要按住 Shift（三家都这样提示）。tau 自己的选中即复制不做。
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
+
+## D70：内核不认任何协议，四种协议与协议工具箱合成 `@yophon/tau-providers`；AgentOptions 收模型信息与必传的 transport（2026-12-09，P70，用户确认）
+
+用户：「不着急同步；其他按你建议来，开搞吧」（精简内核第二轮：OpenAI 兼容客户端搬出内核、四种协议合成一个包、`AgentOptions` 拆成模型信息加必传 transport、备用模型链搬出、SSE 与重试分类留内核）；「同意」（规格书的 9 个设计选择，包括备用模型链用每次运行的路由工厂）。
+
+- **为什么**：内核原来内置一种协议（`openai.ts` 834 行），`AgentOptions.config: OpenAICompatConfig` 必填，把模型信息（id、窗口、输出上限）和 OpenAI 的连接细节绑在一起：嵌入方注入了 Anthropic 的 transport 也得填一个 baseUrl。另三种协议是三个独立包，却都从内核引协议工具箱。内核只留机制（P66 起的原则），协议是实现。
+- **内核留下**：模型通道的接口（`transport.ts`：`ChatTransport`、`TransportRequest`、`ChatStreamEvent`，`ChatTransport` 加 `provider`、`api` 两个标签）、`ModelInfo`、`RunRoute`/`RunRouter`；SSE 解析（通用编解码，MCP 也用）；重试与错误分类（内核要靠溢出判断调压缩器，错误文字成了跨包约定，由 providers 的测试守住）。
+- **`AgentOptions`**：`model: ModelInfo`（`id`、可选的 `provider`/`api` 覆盖、`contextWindow`、`maxOutputTokens`）加必传的 `transport`；标签取 `ModelInfo` 的覆盖，否则 transport 自带的，否则 "unknown"；`setModel` 给了新 transport 而没给标签时跟着新 transport。`input`（能不能看图）归各协议的工厂配置，内核从不读它。
+- **一个包，单个 index**：四种协议（OpenAI 兼容从内核搬来，Anthropic、OpenAI Responses、Gemini 由三个旧包合并）加协议工具箱、备用模型链、提示词垫片；`sideEffects: false`，只引一种协议时其余三种被剔除（逐个实测）。不按协议拆子路径：剔除已经有效，gopan 的别名按包名指到 `index.js`。工厂一律 `(config, platform)`，并给 transport 填标签（OpenAI 兼容仍是 "openai-compat"/"openai-completions"，会话格式不变）。
+- **公开面按"属于哪一层"定，不按"现在有没有人用"**（用户 2026-12-09：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」）：起草稿要把三个旧包的线格式转换函数藏起来、把协议工具箱变成包内代码，理由是只有测试在用——作废。转换函数（请求体构造、消息转换、思考档位换算）与工具箱（折叠系统消息、请求头、断流看门狗、跨模型回放、摘要的线上包装）都是写自定义 transport、调试请求体时要用的，从 providers 公开导出；三个 `buildRequestBody` 在一个 index 里会重名，改名带协议。内核的公开面净少 22 个。
+- **备用模型链**：`AgentOptions.fallback` 是每次运行调一次的路由工厂 `(primary: RunRoute) => RunRouter`，重试用完后内核问 `router.fallBack(failure)`；链本身（原因分类、开始回答后不换、`onSwitch`）原样搬进 providers 的 `createFallback`。不做成 transport 包装：子代理会连带继承、`/model` 要重包、摘要请求也会穿过它。
+- **结果**：`packages/kernel/src` 11,547 → 10,588 行，公开导出 336 → 314；只引入 `Agent` 108.8 → 93.8 KB，`Agent` + Anthropic 119.8 → 108.7 KB，四种协议全引 136.4 → 135.4 KB。
+- **嵌入方**：所有建 Agent 的地方都要改成 `{ model, transport }`（gopan、tau-freehand 各一处，见 P70 规格书）。
 
 ## D69：会话的文件存储搬出内核成为独立包，内核只留条目格式与一个会话的存储（2026-12-09，P69，用户确认）
 
@@ -389,6 +406,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **降级**：`AgentOptions.fallback` 给后备路线（transport、模型、标签），agent 每次运行建一条链。失败先走现有重试，重试用完（或该失败不重试，例如鉴权）才换；这次运行只要有路线回答过就不再换（照 yo-agent：两个模型不解读同一批工具结果）；下次运行从自己的模型开始。触发原因可设（`fallback.on`，缺省全部五种，只写 `overloaded` 就是 Claude Code 的做法；`fallback.enabled: false` 关掉）。CLI 的后备模型是 models.json 里的模型（`--fallback-model` 可重复，或 `fallbackModels`），解析同 `/model`；换 key 就写同一供应商的另一个条目。换的提示是回调，不是 AgentEvent。第一版在 transport 层第一次失败就换，与确认的规格不符，已改。
 - **prompt shim 是 transport 包装**（`withPromptToolShim`），内核的循环不知道它的存在：照 yo-agent 的格式（fenced `tool_call` JSON 块），整段回复缓冲后解析，所以文字不逐字流出。CLI 按模型开（models.json `toolCalling: "prompt"`），临时端点用 `TAU_TOOL_SHIM=1`。
 - **CLI 端点的 `native` 联合**：原来专给 Anthropic 的字段改成 `{ kind, config }` 的联合，每加一种协议只加一个分支；`--provider` 增加 `openai-responses`（读 `OPENAI_*`）与 `google`（读 `GEMINI_API_KEY`），密钥环境变量仍只喂给自己的协议。
+
+> **部分推翻，见 D70**（2026-12-09）：三个协议不再各一个包，与 OpenAI 兼容客户端合成 `@yophon/tau-providers`；降级与垫片也搬了过去，降级改由内核每次运行调一次路由工厂（`AgentOptions.fallback`）。
 
 ## D55：复刻 yo-agent 的能力：接口照 pi / Claude Code，行为照 yo-agent（2026-10-23，P53，用户确认）
 

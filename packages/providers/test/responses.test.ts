@@ -14,8 +14,9 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
-	buildRequestBody,
+	buildResponsesRequestBody,
 	createOpenAIResponsesTransport,
 	OPENAI_RESPONSES_API,
 	type OpenAIResponsesTransportConfig,
@@ -225,7 +226,7 @@ test("the request: /responses with a bearer key, developer instructions, functio
 		{ role: "system", content: "be brief", toolsAdded: tools, timestamp: 0 } as AgentMessage,
 		{ role: "user", content: "hi", timestamp: 1 },
 	];
-	const body = buildRequestBody({ ...CONFIG, maxTokens: 4 }, { messages, thinkingLevel: "max" });
+	const body = buildResponsesRequestBody({ ...CONFIG, maxTokens: 4 }, { messages, thinkingLevel: "max" });
 	assert.equal(body.model, "gpt-test");
 	assert.equal(body.store, false);
 	assert.equal(body.stream, true);
@@ -240,10 +241,10 @@ test("the request: /responses with a bearer key, developer instructions, functio
 	assert.deepEqual(body.reasoning, { effort: "xhigh", summary: "auto" });
 	assert.deepEqual(body.include, ["reasoning.encrypted_content"]);
 
-	const off = buildRequestBody(CONFIG, { messages, thinkingLevel: "none" });
+	const off = buildResponsesRequestBody(CONFIG, { messages, thinkingLevel: "none" });
 	assert.deepEqual(off.reasoning, { effort: "none" });
 	assert.equal(off.include, undefined);
-	const plain = buildRequestBody(
+	const plain = buildResponsesRequestBody(
 		{ ...CONFIG, reasoning: false },
 		{ messages, thinkingLevel: "high", model: "gpt-4.1" },
 	);
@@ -285,7 +286,7 @@ test("replay: same model keeps reasoning, message ids and call ids; another mode
 			timestamp: 3,
 		},
 	];
-	const same = buildRequestBody(CONFIG, { messages: history("gpt-test") }).input as Record<string, unknown>[];
+	const same = buildResponsesRequestBody(CONFIG, { messages: history("gpt-test") }).input as Record<string, unknown>[];
 	assert.deepEqual(same.slice(1), [
 		reasoningItem,
 		{
@@ -300,7 +301,10 @@ test("replay: same model keeps reasoning, message ids and call ids; another mode
 		{ type: "function_call_output", call_id: "call_1", output: "A" },
 	]);
 
-	const other = buildRequestBody(CONFIG, { messages: history("gpt-older") }).input as Record<string, unknown>[];
+	const other = buildResponsesRequestBody(CONFIG, { messages: history("gpt-older") }).input as Record<
+		string,
+		unknown
+	>[];
 	assert.deepEqual(
 		other.slice(1).map((item) => item.type),
 		["message", "function_call", "function_call_output"],
@@ -309,7 +313,7 @@ test("replay: same model keeps reasoning, message ids and call ids; another mode
 	assert.equal(other[1]?.id, "msg_tau_1", "its message id too");
 	assert.equal(other[2]?.id, undefined, "and its item id");
 
-	const foreign = buildRequestBody(CONFIG, { messages: history("claude", "anthropic") }).input as Record<
+	const foreign = buildResponsesRequestBody(CONFIG, { messages: history("claude", "anthropic") }).input as Record<
 		string,
 		unknown
 	>[];
@@ -320,7 +324,7 @@ test("replay: same model keeps reasoning, message ids and call ids; another mode
 test("tool results: text stays a string, images make an input list, nothing says so", () => {
 	const call = assistant([{ type: "toolCall", id: "call_1|fc_1", name: "shot", arguments: {} }]);
 	const result = (content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>) =>
-		buildRequestBody(CONFIG, {
+		buildResponsesRequestBody(CONFIG, {
 			messages: [
 				{ role: "user", content: "go", timestamp: 1 },
 				call,
@@ -338,7 +342,7 @@ test("tool results: text stays a string, images make an input list, nothing says
 			{ type: "input_image", detail: "auto", image_url: "data:image/png;base64,AAA" },
 		],
 	);
-	const blind = buildRequestBody(
+	const blind = buildResponsesRequestBody(
 		{ ...CONFIG, input: ["text"] },
 		{ messages: [{ role: "user", content: [{ type: "image", data: "AAA", mimeType: "image/png" }], timestamp: 1 }] },
 	).input as Array<{ content: Array<{ type: string; text?: string }> }>;
@@ -453,20 +457,22 @@ test("Agent completes a two-turn tool loop over the Responses transport, replayi
 		],
 		requests,
 	);
-	const agent = new Agent({
-		config: { baseUrl: "https://unused.test", model: CONFIG.model, provider: "openai", api: OPENAI_RESPONSES_API },
-		transport: createOpenAIResponsesTransport(CONFIG, platform),
-		platform,
-		systemPrompt: "test agent",
-		tools: [
-			{
-				name: "echo_tool",
-				description: "echo",
-				parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-				execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
-			},
-		],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://unused.test", model: CONFIG.model, provider: "openai", api: OPENAI_RESPONSES_API },
+			transport: createOpenAIResponsesTransport(CONFIG, platform),
+			platform,
+			systemPrompt: "test agent",
+			tools: [
+				{
+					name: "echo_tool",
+					description: "echo",
+					parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+					execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
+				},
+			],
+		}),
+	);
 	let text = "";
 	for await (const event of agent.prompt("run it")) {
 		if (event.type === "text_delta") text += event.delta;

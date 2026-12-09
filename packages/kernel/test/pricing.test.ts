@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent } from "../src/agent.ts";
 import { computeUsageCost, emptyUsage, type Usage } from "../src/messages.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse } from "./helpers.ts";
 
 function usageWith(input: number, output: number, cacheRead = 0, cacheWrite = 0): Usage {
@@ -47,11 +48,13 @@ const usageTurn = [
 ];
 
 test("agent fills usage.cost from injected pricing", async () => {
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(usageTurn)]),
-		pricing: { inputPerMTok: 0.5, outputPerMTok: 2 },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(usageTurn)]),
+			pricing: { inputPerMTok: 0.5, outputPerMTok: 2 },
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -61,10 +64,12 @@ test("agent fills usage.cost from injected pricing", async () => {
 });
 
 test("agent without pricing keeps cost at zero (unknown)", async () => {
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(usageTurn)]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([makeSseResponse(usageTurn)]),
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}

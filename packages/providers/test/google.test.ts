@@ -12,8 +12,9 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
-	buildRequestBody,
+	buildGoogleRequestBody,
 	createGoogleTransport,
 	GOOGLE_GENERATIVE_AI_API,
 	type GoogleTransportConfig,
@@ -189,7 +190,7 @@ test("the request: streamGenerateContent with the key header, systemInstruction,
 		{ role: "system", content: "be brief", toolsAdded: tools, timestamp: 0 } as AgentMessage,
 		{ role: "user", content: "hi", timestamp: 1 },
 	];
-	const body = buildRequestBody({ ...CONFIG, maxTokens: 512 }, { messages, thinkingLevel: "high" });
+	const body = buildGoogleRequestBody({ ...CONFIG, maxTokens: 512 }, { messages, thinkingLevel: "high" });
 	assert.deepEqual(body.systemInstruction, { parts: [{ text: "be brief" }] });
 	assert.deepEqual(body.contents, [{ role: "user", parts: [{ text: "hi" }] }]);
 	assert.deepEqual(body.tools, [
@@ -201,9 +202,9 @@ test("the request: streamGenerateContent with the key header, systemInstruction,
 		maxOutputTokens: 512,
 		thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" },
 	});
-	const plain = buildRequestBody({ ...CONFIG, reasoning: false }, { messages, model: "gemini-2.0-flash" });
+	const plain = buildGoogleRequestBody({ ...CONFIG, reasoning: false }, { messages, model: "gemini-2.0-flash" });
 	assert.equal(plain.generationConfig, undefined);
-	const defaulted = buildRequestBody(CONFIG, { messages });
+	const defaulted = buildGoogleRequestBody(CONFIG, { messages });
 	assert.deepEqual(defaulted.generationConfig, { thinkingConfig: { includeThoughts: true } });
 });
 
@@ -251,7 +252,7 @@ test("replay: same model sends signatures back; results pair by id on Gemini 3 a
 		},
 		{ role: "toolResult", toolCallId: "c2", toolName: "read", content: [], isError: true, timestamp: 4 },
 	];
-	const contents = buildRequestBody(CONFIG, { messages: history }).contents as Array<{
+	const contents = buildGoogleRequestBody(CONFIG, { messages: history }).contents as Array<{
 		role: string;
 		parts: unknown[];
 	}>;
@@ -271,7 +272,7 @@ test("replay: same model sends signatures back; results pair by id on Gemini 3 a
 		],
 	});
 	// Gemini 2.x: no ids on the wire.
-	const older = buildRequestBody(CONFIG, { messages: history, model: "gemini-2.5-flash" }).contents as Array<{
+	const older = buildGoogleRequestBody(CONFIG, { messages: history, model: "gemini-2.5-flash" }).contents as Array<{
 		parts: Array<{ functionCall?: Record<string, unknown> }>;
 	}>;
 	assert.equal(requiresToolCallId("gemini-2.5-flash"), false);
@@ -280,7 +281,7 @@ test("replay: same model sends signatures back; results pair by id on Gemini 3 a
 });
 
 test("another provider's history: thinking dropped, ids cleaned for Gemini 3, no signatures", () => {
-	const contents = buildRequestBody(CONFIG, {
+	const contents = buildGoogleRequestBody(CONFIG, {
 		messages: [
 			{ role: "user", content: "go", timestamp: 1 },
 			assistant(
@@ -307,7 +308,7 @@ test("another provider's history: thinking dropped, ids cleaned for Gemini 3, no
 
 test("tool result images: nested in the response on Gemini 3, a separate user turn before", () => {
 	const history = (model: string) =>
-		buildRequestBody(CONFIG, {
+		buildGoogleRequestBody(CONFIG, {
 			model,
 			messages: [
 				{ role: "user", content: "shot", timestamp: 1 },
@@ -392,20 +393,27 @@ test("Agent completes a two-turn tool loop over the Gemini transport", async () 
 		],
 		requests,
 	);
-	const agent = new Agent({
-		config: { baseUrl: "https://unused.test", model: CONFIG.model, provider: "google", api: GOOGLE_GENERATIVE_AI_API },
-		transport: createGoogleTransport(CONFIG, platform),
-		platform,
-		systemPrompt: "test agent",
-		tools: [
-			{
-				name: "echo_tool",
-				description: "echo",
-				parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-				execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
+	const agent = new Agent(
+		withCompat({
+			config: {
+				baseUrl: "https://unused.test",
+				model: CONFIG.model,
+				provider: "google",
+				api: GOOGLE_GENERATIVE_AI_API,
 			},
-		],
-	});
+			transport: createGoogleTransport(CONFIG, platform),
+			platform,
+			systemPrompt: "test agent",
+			tools: [
+				{
+					name: "echo_tool",
+					description: "echo",
+					parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+					execute: async (args) => ({ content: [{ type: "text", text: `echo: ${String(args.text)}` }] }),
+				},
+			],
+		}),
+	);
 	let text = "";
 	for await (const event of agent.prompt("run it")) {
 		if (event.type === "text_delta") text += event.delta;

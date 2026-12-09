@@ -17,6 +17,7 @@ import {
 	type UiForm,
 	type UiFormField,
 } from "../src/index.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const field = (extra: Partial<UiFormField> & Pick<UiFormField, "type">): UiFormField => ({
@@ -143,21 +144,23 @@ test("subagent_start adds context to the child; subagent_stop keeps it going (Cl
 		},
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform(
-			[
-				makeSseResponse(toolCallTurn("task", { prompt: "look around" })),
-				makeSseResponse(textTurn("first look")),
-				makeSseResponse(textTurn("checked")),
-				makeSseResponse(textTurn("parent done")),
-			],
-			requests,
-		),
-		systemPrompt: "base",
-		tools: [taskTool],
-		extensions,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform(
+				[
+					makeSseResponse(toolCallTurn("task", { prompt: "look around" })),
+					makeSseResponse(textTurn("first look")),
+					makeSseResponse(textTurn("checked")),
+					makeSseResponse(textTurn("parent done")),
+				],
+				requests,
+			),
+			systemPrompt: "base",
+			tools: [taskTool],
+			extensions,
+		}),
+	);
 	for await (const _event of agent.prompt("go")) {
 		// drain
 	}

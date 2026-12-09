@@ -5,20 +5,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCompactor } from "../../ext-compaction/src/index.ts";
-import { Agent, type AgentEvent } from "../src/agent.ts";
-import { describeError, TauError } from "../src/errors.ts";
-import { type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
-import { type AgentMessage, type AssistantMessage, emptyUsage } from "../src/messages.ts";
-import {
-	type ChatStreamEvent,
-	type ChatTransport,
-	normalizeToolCallId,
-	sanitizeSurrogates,
-	streamChatCompletion,
-	type TransportRequest,
-} from "../src/openai.ts";
-import { isContextOverflowError, isRetryableAssistantError } from "../src/retry.ts";
-import { fakePlatform, makeSseResponse } from "./helpers.ts";
+import { Agent, type AgentEvent } from "../../kernel/src/agent.ts";
+import { describeError, TauError } from "../../kernel/src/errors.ts";
+import { type ExtensionAPI, ExtensionRegistry } from "../../kernel/src/extensions.ts";
+import { type AgentMessage, type AssistantMessage, emptyUsage } from "../../kernel/src/messages.ts";
+import { isContextOverflowError, isRetryableAssistantError } from "../../kernel/src/retry.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../../kernel/src/transport.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
+import { fakePlatform, makeSseResponse } from "../../kernel/test/helpers.ts";
+import { streamChatCompletion } from "../src/openai-compat.ts";
+import { normalizeToolCallId, sanitizeSurrogates } from "../src/shared/wire.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 
@@ -311,22 +307,24 @@ test("before_provider_headers runs per request, summaries included; a transport 
 		},
 	]);
 	const requests: TransportRequest[] = [];
-	const agent = new Agent({
-		config,
-		platform: fakePlatform([]),
-		transport: recording(requests),
-		extensions: registry,
-		initialMessages: [
-			{ role: "user", content: "old ".repeat(40), timestamp: 1 },
-			{
-				...errorMessage(""),
-				stopReason: "stop",
-				errorMessage: undefined,
-				content: [{ type: "text", text: "a ".repeat(40) }],
-			},
-		],
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([]),
+			transport: recording(requests),
+			extensions: registry,
+			initialMessages: [
+				{ role: "user", content: "old ".repeat(40), timestamp: 1 },
+				{
+					...errorMessage(""),
+					stopReason: "stop",
+					errorMessage: undefined,
+					content: [{ type: "text", text: "a ".repeat(40) }],
+				},
+			],
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	const events = await drain(agent.prompt("hi"));
 	assert.deepEqual(requests[0].headers, { "x-trace": "t1", authorization: null });
 	assert.ok(!events.some((event) => event.type === "text_delta" && event.delta === "AFTER-END"));
@@ -335,7 +333,9 @@ test("before_provider_headers runs per request, summaries included; a transport 
 	assert.equal(requests[1].cacheRetention, "none");
 	assert.deepEqual(requests[1].headers, { "x-trace": "t2", authorization: null });
 
-	const bare = new Agent({ config, platform: fakePlatform([]), transport: recording([], false), extensions: registry });
+	const bare = new Agent(
+		withCompat({ config, platform: fakePlatform([]), transport: recording([], false), extensions: registry }),
+	);
 	await assert.rejects(
 		drain(bare.prompt("hi")),
 		(error: unknown) => error instanceof TauError && error.code === "unsupported",
@@ -344,13 +344,15 @@ test("before_provider_headers runs per request, summaries included; a transport 
 
 test("thinking level and model ride on each request; switches are logged; prices follow the model", async () => {
 	const requests: TransportRequest[] = [];
-	const agent = new Agent({
-		config,
-		platform: fakePlatform([]),
-		transport: recording(requests),
-		thinkingLevel: "high",
-		pricing: (model) => (model === "fake" ? { inputPerMTok: 1, outputPerMTok: 1 } : undefined),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([]),
+			transport: recording(requests),
+			thinkingLevel: "high",
+			pricing: (model) => (model === "fake" ? { inputPerMTok: 1, outputPerMTok: 1 } : undefined),
+		}),
+	);
 	await drain(agent.prompt("one"));
 	assert.equal(requests[0].thinkingLevel, "high");
 	assert.equal(requests[0].model, "fake");
@@ -388,7 +390,9 @@ test("api.setModel runs model_select and can be cancelled; ctx.model and ctx.thi
 			);
 		},
 	]);
-	const agent = new Agent({ config, platform: fakePlatform([]), transport: recording([]), extensions: registry });
+	const agent = new Agent(
+		withCompat({ config, platform: fakePlatform([]), transport: recording([]), extensions: registry }),
+	);
 	assert.equal(await api.setModel("forbidden"), false);
 	assert.equal(agent.model, "fake");
 	assert.equal(await api.setModel("allowed"), true);

@@ -12,6 +12,7 @@ import { estimateContextTokens, estimateStringTokens, estimateTokens } from "../
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, emptyUsage, messageText, type Usage } from "../src/messages.ts";
 import { restoreSession, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 function usageOf(totalTokens: number): Usage {
@@ -95,11 +96,13 @@ test("agent auto-compacts between turns when the threshold is exceeded", async (
 		],
 		requests,
 	);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 50000 },
-		platform,
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 50000 },
+			platform,
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	for await (const _event of agent.prompt("first question")) {
 		// drain
 	}
@@ -137,11 +140,13 @@ test("auto-compaction triggers on CJK-weighted estimate where chars/4 would not"
 		makeSseResponse(textTurn("MOCK-RESPONSE-3")),
 		makeSseResponse(textTurn("MOCK-RESPONSE-4")),
 	];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 500 },
-		platform: fakePlatform(responses, requests),
-		compactor: createCompactor({ settings: { reserveTokens: 200, keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 500 },
+			platform: fakePlatform(responses, requests),
+			compactor: createCompactor({ settings: { reserveTokens: 200, keepRecentTokens: 1 } }),
+		}),
+	);
 	let compaction: { tokensBefore: number } | undefined;
 	for await (const event of agent.prompt("你".repeat(400))) {
 		if (event.type === "compaction") compaction ??= event.result;
@@ -163,12 +168,14 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		api.on("session_before_compact", () => ({ cancel: true }));
 	};
 	const platform = fakePlatform([makeSseResponse(textTurn("ok"))]);
-	const cancelAgent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform,
-		extensions: await ExtensionRegistry.load([cancelling]),
-		compactor: createCompactor(),
-	});
+	const cancelAgent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform,
+			extensions: await ExtensionRegistry.load([cancelling]),
+			compactor: createCompactor(),
+		}),
+	);
 	for await (const _event of cancelAgent.prompt("hi")) {
 		// drain
 	}
@@ -189,12 +196,14 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		});
 	};
 	const takeoverPlatform = fakePlatform([makeSseResponse(bigTextTurn())]);
-	const takeoverAgent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: takeoverPlatform,
-		extensions: await ExtensionRegistry.load([takeover]),
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const takeoverAgent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: takeoverPlatform,
+			extensions: await ExtensionRegistry.load([takeover]),
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	for await (const _event of takeoverAgent.prompt("hi")) {
 		// drain
 	}
@@ -216,12 +225,14 @@ test("compaction entry persists and --continue-style restore rebuilds summary + 
 	);
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = await repo.create();
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform,
-		session: await SessionRecorder.open(store),
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform,
+			session: await SessionRecorder.open(store),
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	for await (const _event of agent.prompt("question one")) {
 		// drain
 	}

@@ -9,6 +9,7 @@ import { ExtensionRegistry } from "../src/extensions.ts";
 import { type ToolResultMessage, userContentText } from "../src/messages.ts";
 import { SseParser } from "../src/sse.ts";
 import { normalizeToolResultImages } from "../src/tool-result-images.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const CONFIG = { baseUrl: "https://fake.test/v1", apiKey: "test-key", model: "fake-model", stallTimeoutMs: 0 };
@@ -86,13 +87,15 @@ test("the agent logs tool result images normalized, including ones a tool_result
 		execute: async () => ({ content: [{ type: "image" as const, data: big, mimeType: "image/png" }] }),
 	};
 	const run = async (imageProcessor?: ImageProcessor) => {
-		const agent = new Agent({
-			config: CONFIG,
-			platform: fakePlatform([makeSseResponse(toolCallTurn("shot", {})), makeSseResponse(textTurn("seen"))]),
-			tools: [shot],
-			extensions: registry,
-			...(imageProcessor ? { imageProcessor } : {}),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: CONFIG,
+				platform: fakePlatform([makeSseResponse(toolCallTurn("shot", {})), makeSseResponse(textTurn("seen"))]),
+				tools: [shot],
+				extensions: registry,
+				...(imageProcessor ? { imageProcessor } : {}),
+			}),
+		);
 		for await (const _event of agent.prompt("look")) {
 			// drain
 		}
@@ -128,16 +131,18 @@ test("sendUserMessage with expandPromptTemplates runs the extension command it n
 		},
 	]);
 	registry.attachHostActions({ submitPrompt: (content) => submitted.push(userContentText(content)) });
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([]),
-		extensions: registry,
-		ui: {
-			notify: (message: string) => {
-				notices.push(message);
-			},
-		} as never,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([]),
+			extensions: registry,
+			ui: {
+				notify: (message: string) => {
+					notices.push(message);
+				},
+			} as never,
+		}),
+	);
 	const send = registry.hostAction("sendUserMessage");
 	assert.ok(send && agent);
 	send("/review src/a.ts", { expandPromptTemplates: true });
@@ -178,12 +183,14 @@ test("sendUserMessage with expandPromptTemplates queues the command's prompt mid
 		},
 	};
 	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("ok"))], requests),
-		tools: [echo],
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("ok"))], requests),
+			tools: [echo],
+			extensions: registry,
+		}),
+	);
 	for await (const _event of agent.prompt("go")) {
 		// drain
 	}

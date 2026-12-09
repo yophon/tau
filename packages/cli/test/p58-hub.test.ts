@@ -17,6 +17,7 @@ import {
 } from "@yophon/tau-kernel";
 import { createMemoryTransportPair, type ServerNotification, TauClient } from "@yophon/tau-protocol";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	fakePlatform,
 	makeAbortableStreamResponse,
@@ -93,18 +94,20 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 					withMode(
 						"supervised",
 						(policy) =>
-							new Agent({
-								config: { baseUrl: "http://mock/v1", apiKey: "k", model: endpoint.model },
-								platform,
-								tools: [probe],
-								extensions: registry,
-								policy,
-								retry: { enabled: false },
-								...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-								...(spec.ui ? { ui: spec.ui } : {}),
-								...(messages ? { initialMessages: messages } : {}),
-								...(session ? { session } : {}),
-							}),
+							new Agent(
+								withCompat({
+									config: { baseUrl: "http://mock/v1", apiKey: "k", model: endpoint.model },
+									platform,
+									tools: [probe],
+									extensions: registry,
+									policy,
+									retry: { enabled: false },
+									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+									...(spec.ui ? { ui: spec.ui } : {}),
+									...(messages ? { initialMessages: messages } : {}),
+									...(session ? { session } : {}),
+								}),
+							),
 					),
 			};
 			return workspace as unknown as Workspace;

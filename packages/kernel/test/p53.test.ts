@@ -8,8 +8,9 @@ import { createDefaultPolicy, resolvePolicyAction, stricterMode } from "../../pe
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
 import type { Tool } from "../src/tools.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
 
 function assistantMessage(
@@ -50,13 +51,15 @@ async function drain(agent: Agent, prompt: string): Promise<void> {
 }
 
 const agentWith = (transport: ChatTransport, options: Partial<ConstructorParameters<typeof Agent>[0]> = {}) =>
-	new Agent({
-		config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
-		transport,
-		platform: fakePlatform([]),
-		retry: { enabled: false },
-		...options,
-	});
+	new Agent(
+		withCompat({
+			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
+			transport,
+			platform: fakePlatform([]),
+			retry: { enabled: false },
+			...options,
+		}),
+	);
 
 describe("P53c continuing a reply the output cap cut off", () => {
 	it("asks for the rest with a hidden message, then stops when the reply ends", async () => {

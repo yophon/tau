@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, type Platform, type Tool } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type BackgroundTask, createSubagentsExtension, SUBAGENT_TASK_CHANNEL } from "../src/index.ts";
 
@@ -73,13 +74,15 @@ describe("P53b subagent activity for /tasks", () => {
 			},
 		]);
 		const fs = new NodeFileSystem(tmpdir());
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform,
-			extensions: registry,
-			tools: [read],
-			capabilities: { fs, platform },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform,
+				extensions: registry,
+				tools: [read],
+				capabilities: { fs, platform },
+			}),
+		);
 		for await (const _event of agent.prompt("go")) {
 			// drain
 		}

@@ -16,6 +16,7 @@ import {
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy, type PermissionMode } from "@yophon/tau-permissions";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { builtinAgents, createSubagentsExtension, discoverAgents, parseAgentFile } from "../src/index.ts";
 
@@ -80,15 +81,17 @@ async function makeAgent(options: {
 		createSubagentsExtension({ directories: options.directories ?? { user: [], project: [] } }),
 		...(options.extensions ?? []),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "parent-model" },
-		platform: smart.platform,
-		extensions: registry,
-		tools: [probe("read"), probe("bash")],
-		capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
-		...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
-		...(options.onApproval ? { onApproval: options.onApproval } : {}),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "parent-model" },
+			platform: smart.platform,
+			extensions: registry,
+			tools: [probe("read"), probe("bash")],
+			capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
+			...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
+			...(options.onApproval ? { onApproval: options.onApproval } : {}),
+		}),
+	);
 	return { agent, ...smart };
 }
 

@@ -4,6 +4,7 @@ import { Agent } from "../src/agent.ts";
 import { type AssistantMessage, messageText } from "../src/messages.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const echoTool: Tool = {
@@ -40,12 +41,14 @@ test("agent loop executes tool calls and completes with a final message", async 
 	];
 
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", apiKey: "test-key", model: "fake-model" },
-		platform: fakePlatform([makeSseResponse(toolCallSplitTurn), makeSseResponse(finalTurn)], requests),
-		systemPrompt: "You are a test agent.",
-		tools: [echoTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", apiKey: "test-key", model: "fake-model" },
+			platform: fakePlatform([makeSseResponse(toolCallSplitTurn), makeSseResponse(finalTurn)], requests),
+			systemPrompt: "You are a test agent.",
+			tools: [echoTool],
+		}),
+	);
 
 	const events: string[] = [];
 	let text = "";
@@ -104,11 +107,13 @@ test("agent surfaces reasoning deltas and handles unknown tools gracefully", asy
 		},
 	];
 
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform([makeSseResponse(turn1), makeSseResponse(textTurn("recovered"))]),
-		tools: [echoTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform([makeSseResponse(turn1), makeSseResponse(textTurn("recovered"))]),
+			tools: [echoTool],
+		}),
+	);
 
 	let reasoning = "";
 	let sawToolError = false;
@@ -129,10 +134,12 @@ test("http errors carry status and body", async () => {
 		text: async () => '{"error":{"message":"bad key"}}',
 		body: null,
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform([errorResponse]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform([errorResponse]),
+		}),
+	);
 	// P11 语义(照抄 pi):HTTP 错误不再抛出,而是变成 stopReason error 的 assistant 消息。
 	const events: string[] = [];
 	for await (const event of agent.prompt("hi")) events.push(event.type);
@@ -146,18 +153,20 @@ test("http errors carry status and body", async () => {
 
 test("steering messages are consumed after the turn's tools, follow-ups when the prompt would end", async () => {
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform(
-			[
-				makeSseResponse(toolCallTurnFor("echo_tool")),
-				makeSseResponse(textTurn("first answer")),
-				makeSseResponse(textTurn("follow-up answer")),
-			],
-			requests,
-		),
-		tools: [echoTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform(
+				[
+					makeSseResponse(toolCallTurnFor("echo_tool")),
+					makeSseResponse(textTurn("first answer")),
+					makeSseResponse(textTurn("follow-up answer")),
+				],
+				requests,
+			),
+			tools: [echoTool],
+		}),
+	);
 
 	const eventTypes: string[] = [];
 	for await (const event of agent.prompt("start")) {
@@ -195,18 +204,20 @@ test("runSubagent facade completes a child run without polluting parent messages
 		},
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-		platform: fakePlatform(
-			[
-				makeSseResponse(toolCallTurnForArgs("task", { prompt: "child work" })),
-				makeSseResponse(textTurn("child answer")),
-				makeSseResponse(textTurn("parent final")),
-			],
-			requests,
-		),
-		tools: [taskTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+			platform: fakePlatform(
+				[
+					makeSseResponse(toolCallTurnForArgs("task", { prompt: "child work" })),
+					makeSseResponse(textTurn("child answer")),
+					makeSseResponse(textTurn("parent final")),
+				],
+				requests,
+			),
+			tools: [taskTool],
+		}),
+	);
 
 	for await (const _event of agent.prompt("parent work")) {
 		// drain

@@ -20,6 +20,7 @@ import {
 } from "@yophon/tau-permissions";
 import { createCodingTools } from "@yophon/tau-tools";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { summarizeToolArgs } from "../src/audit.ts";
 import { powershellAllowedBy, suggestRules } from "../src/permissions.ts";
@@ -278,16 +279,18 @@ describe("P40b: PowerShell and shell settings in the CLI", () => {
 				return { stdout: "", stderr: "", exitCode: 0 };
 			},
 		};
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("powershell", { command: "Get-Content ~/.tau/credentials.json" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			tools: createCodingTools({ shell, powershell: { shell } }),
-			extensions: await ExtensionRegistry.load([createSecretGuard({ home })]),
-			policy: createDefaultPolicy({ mode: "autonomous" }),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("powershell", { command: "Get-Content ~/.tau/credentials.json" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				tools: createCodingTools({ shell, powershell: { shell } }),
+				extensions: await ExtensionRegistry.load([createSecretGuard({ home })]),
+				policy: createDefaultPolicy({ mode: "autonomous" }),
+			}),
+		);
 		let result = "";
 		for await (const event of agent.prompt("read it")) {
 			if (event.type === "tool_result") result = toolResultText(event.result);

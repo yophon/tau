@@ -13,6 +13,7 @@
 //   TAU_DIALECT_OPENAI_COMPAT_BASE_URL / _KEY / _MODEL（通用槽位：任意 OpenAI 兼容端点）
 import { createCompactor } from "../packages/ext-compaction/src/index.ts";
 import { Agent, defaultPlatform } from "../packages/kernel/src/index.ts";
+import { createOpenAICompatTransport } from "../packages/providers/src/index.ts";
 
 const env = process.env;
 const dialects = [
@@ -73,16 +74,22 @@ function lastAssistant(agent) {
 async function runScenario(dialect) {
 	const failures = [];
 	let toolArg = null;
+	const platform = defaultPlatform();
 	const agent = new Agent({
-		config: {
-			baseUrl: dialect.baseUrl,
-			apiKey: dialect.apiKey,
-			model: dialect.model,
-			...(env.TAU_MAX_TOKENS_FIELD ? { maxTokensField: env.TAU_MAX_TOKENS_FIELD } : {}),
-		},
+		model: { id: dialect.model },
+		// P70: the dialect knobs are the OpenAI-compatible transport's config.
+		transport: createOpenAICompatTransport(
+			{
+				baseUrl: dialect.baseUrl,
+				apiKey: dialect.apiKey,
+				model: dialect.model,
+				...(env.TAU_MAX_TOKENS_FIELD ? { maxTokensField: env.TAU_MAX_TOKENS_FIELD } : {}),
+			},
+			platform,
+		),
 		// Keep almost nothing out of the summary so the two short turns have something to compact.
 		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		platform: defaultPlatform(),
+		platform,
 		tools: [
 			{
 				name: "add_numbers",

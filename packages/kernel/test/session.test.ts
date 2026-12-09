@@ -5,6 +5,7 @@ import { Agent } from "../src/agent.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { uuidv7 } from "../src/uuid.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "./helpers.ts";
 
 test("uuidv7: format, time-ordering, same-millisecond monotonicity", () => {
@@ -23,19 +24,21 @@ test("agent records the conversation; a second agent restores and continues it",
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = await repo.create();
 
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform,
-		tools: [
-			{
-				name: "noop",
-				description: "does nothing",
-				parameters: { type: "object", properties: {} },
-				execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
-			},
-		],
-		session: await SessionRecorder.open(store),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform,
+			tools: [
+				{
+					name: "noop",
+					description: "does nothing",
+					parameters: { type: "object", properties: {} },
+					execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
+				},
+			],
+			session: await SessionRecorder.open(store),
+		}),
+	);
 	for await (const _event of agent.prompt("persist me")) {
 		// drain
 	}
@@ -49,12 +52,14 @@ test("agent records the conversation; a second agent restores and continues it",
 	// Continue in a fresh agent seeded with the restored history.
 	const requests: unknown[] = [];
 	const continuePlatform = fakePlatform([makeSseResponse(textTurn("continued"))], requests);
-	const agent2 = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: continuePlatform,
-		initialMessages: restored.messages,
-		session: await SessionRecorder.open(store),
-	});
+	const agent2 = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: continuePlatform,
+			initialMessages: restored.messages,
+			session: await SessionRecorder.open(store),
+		}),
+	);
 	for await (const _event of agent2.prompt("and again")) {
 		// drain
 	}
@@ -93,12 +98,14 @@ test("extension actions: sendMessage enters context and session; appendEntry doe
 		});
 	};
 
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform,
-		extensions: await ExtensionRegistry.load([extension]),
-		session: await SessionRecorder.open(store),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform,
+			extensions: await ExtensionRegistry.load([extension]),
+			session: await SessionRecorder.open(store),
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}

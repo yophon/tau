@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type ToolResultMessage } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	fakePlatform,
 	makeSseResponse,
@@ -98,14 +99,16 @@ test("a script that gets no worker fails without starting, saying why", async ()
 			},
 		}),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform([
-			makeSseResponse(toolCallTurn("codemode", { code: "return 1;" })),
-			makeSseResponse(textTurn("done")),
-		]),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("codemode", { code: "return 1;" })),
+				makeSseResponse(textTurn("done")),
+			]),
+			extensions: registry,
+		}),
+	);
 	agent.setActiveTools([...agent.getActiveTools(), "codemode"]);
 	for await (const _event of agent.prompt("run") as AsyncGenerator<AgentEvent>) {
 		// drain

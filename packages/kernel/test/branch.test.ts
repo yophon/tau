@@ -7,9 +7,9 @@ import { SessionError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry, type SessionTreeEvent, type TreePreparation } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
 import { collectEntriesForBranchSummary } from "../src/navigation.ts";
-import { OPENAI_COMPLETIONS_API } from "../src/openai.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import { InMemorySessionStore, type SessionEntry, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn } from "./helpers.ts";
 
 const TS = "2026-01-01T00:00:00.000Z";
@@ -22,7 +22,7 @@ function assistantMessage(content: AssistantMessage["content"]): AgentMessage {
 	return {
 		role: "assistant",
 		content,
-		api: OPENAI_COMPLETIONS_API,
+		api: "openai-completions",
 		provider: "test",
 		model: "test",
 		usage: emptyUsage(),
@@ -96,14 +96,16 @@ async function twoTurnAgent(
 	);
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = (await repo.create()) as InMemorySessionStore;
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform,
-		session: await SessionRecorder.open(store),
-		extensions: extensionList.length > 0 ? await ExtensionRegistry.load(extensionList) : undefined,
-		// P67: branch summaries come from the compactor.
-		compactor: createCompactor(),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform,
+			session: await SessionRecorder.open(store),
+			extensions: extensionList.length > 0 ? await ExtensionRegistry.load(extensionList) : undefined,
+			// P67: branch summaries come from the compactor.
+			compactor: createCompactor(),
+		}),
+	);
 	await drain(agent.prompt("q1"));
 	await drain(agent.prompt("q2"));
 	return { agent, store, requests };
@@ -253,10 +255,12 @@ test("navigateTo: a user message goes back to the editor; the leaf moves to its 
 test("navigateTo: guards — unknown entry (also without a host session), current leaf no-op, busy agent", async () => {
 	// P22: an agent without a host session logs to a private in-memory store, so
 	// navigateTo works there too and only rejects entries that do not exist.
-	const noSession = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform([]),
-	});
+	const noSession = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform([]),
+		}),
+	);
 	await assert.rejects(
 		() => noSession.navigateTo("x"),
 		(error: unknown) => error instanceof SessionError && error.code === "not_found",

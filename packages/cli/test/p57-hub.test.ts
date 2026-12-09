@@ -26,6 +26,7 @@ import {
 	type ThreadState,
 } from "@yophon/tau-protocol";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
@@ -75,19 +76,21 @@ function testHost(options: {
 				withMode(
 					"supervised",
 					(policy) =>
-						new Agent({
-							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-							platform,
-							tools: [probe],
-							extensions: registry,
-							policy,
-							retry: { enabled: false },
-							compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-							...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-							...(spec.ui ? { ui: spec.ui } : {}),
-							...(messages ? { initialMessages: messages } : {}),
-							...(session ? { session } : {}),
-						}),
+						new Agent(
+							withCompat({
+								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+								platform,
+								tools: [probe],
+								extensions: registry,
+								policy,
+								retry: { enabled: false },
+								compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+								...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+								...(spec.ui ? { ui: spec.ui } : {}),
+								...(messages ? { initialMessages: messages } : {}),
+								...(session ? { session } : {}),
+							}),
+						),
 				);
 			const workspace = {
 				cwd: spec.cwd,

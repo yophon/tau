@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, type PlatformResponse, type TauAbortSignal, TauError, type Tool } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { makeAbortableStreamResponse, TestAbortController, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createRnPlatform } from "../src/index.ts";
 
@@ -49,11 +50,13 @@ test("runs a two-turn agent loop through an expo/fetch-shaped fetch with split m
 			return { content: [{ type: "text", text: "晴，25°C" }] };
 		},
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://api.example/v1", apiKey: "sk-test", model: "rn-model" },
-		platform,
-		tools: [weatherTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://api.example/v1", apiKey: "sk-test", model: "rn-model" },
+			platform,
+			tools: [weatherTool],
+		}),
+	);
 
 	let text = "";
 	for await (const event of agent.prompt("北京天气怎么样?")) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, textResult } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createLoopDetectionExtension, endsInLoop, LOOP_WARNING_TYPE, stableStringify } from "../src/index.ts";
 
@@ -18,14 +19,16 @@ async function run(turns: unknown[][], options?: Parameters<typeof createLoopDet
 	const executions: string[] = [];
 	const notices: string[] = [];
 	const registry = await ExtensionRegistry.load([createLoopDetectionExtension(options)]);
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform(turns.map((turn) => makeSseResponse(turn))),
-		extensions: registry,
-		tools: [probe(executions)],
-		ui: { notify: (message: string) => notices.push(message) } as never,
-		retry: { enabled: false },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform(turns.map((turn) => makeSseResponse(turn))),
+			extensions: registry,
+			tools: [probe(executions)],
+			ui: { notify: (message: string) => notices.push(message) } as never,
+			retry: { enabled: false },
+		}),
+	);
 	const events: AgentEvent[] = [];
 	for await (const event of agent.prompt("go")) events.push(event);
 	return { agent, executions, notices, events, registry };

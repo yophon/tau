@@ -1,6 +1,6 @@
 # tau
 
-运行时无关的 coding agent 内核（纯 ECMAScript + 注入式 Platform 缝隙），能力全部插件化。BYOK only；内核内置 OpenAI 兼容协议，其他协议经 ChatTransport 扩展层（D21）。早期设计大量借鉴 pi（MIT）；2026-12-09 起不再受 pi 限制，pi 好的做法照样拿来（D65）。
+运行时无关的 coding agent 内核（纯 ECMAScript + 注入式 Platform 缝隙），能力全部插件化。BYOK only；内核不认任何协议，只有 ChatTransport 注入缝，四种协议在 `@yophon/tau-providers`（D21、D70）。早期设计大量借鉴 pi（MIT）；2026-12-09 起不再受 pi 限制，pi 好的做法照样拿来（D65）。
 
 ## 新会话必读（按序）
 
@@ -8,7 +8,7 @@
 2. `docs/architecture.md` — 按包和模块写的当前架构、代码地图、术语表
 3. `docs/roadmap.md` — 第一个非 ✅ 阶段 = 当前工作（含阶段依赖图、技术债登记）
 4. `docs/specs/phase-<N>-*.md` — 当前阶段规格书（若无，先写它：模板 `docs/specs/TEMPLATE.md`，经用户确认再动码）
-5. `docs/decisions.md` — 决策理由（D1–D69），改设计前先查
+5. `docs/decisions.md` — 决策理由（D1–D70），改设计前先查
 
 ## 最重要的四条
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { NodeFileSystem } from "@yophon/tau-host-node";
 import { Agent, type Extension, ExtensionRegistry } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import {
 	createResourcesExtension,
@@ -94,12 +95,14 @@ test("resources extension consumes resources_discover skill paths", async () => 
 		};
 		const requests: unknown[] = [];
 		const registry = await ExtensionRegistry.load([provider, createResourcesExtension({ includeDefaults: false })]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-			extensions: registry,
-			capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+				extensions: registry,
+				capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
+			}),
+		);
 		await registry.notifySessionStart("startup", agent.extensionContext());
 		for await (const _event of agent.prompt("use discovered")) {
 			// drain
@@ -125,12 +128,14 @@ test("resources extension reloads prompt commands with resources_discover reload
 			});
 		};
 		const registry = await ExtensionRegistry.load([provider, createResourcesExtension({ includeDefaults: false })]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([]),
-			extensions: registry,
-			capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([]),
+				extensions: registry,
+				capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
+			}),
+		);
 
 		await registry.notifySessionStart("reload", agent.extensionContext());
 		const command = registry.commands.get("hello");
@@ -157,12 +162,14 @@ test("resources extension exposes loaded resource diagnostics", async () => {
 				promptPaths: [join(dir, "prompts")],
 			}),
 		]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([]),
-			extensions: registry,
-			capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([]),
+				extensions: registry,
+				capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
+			}),
+		);
 
 		await registry.notifySessionStart("startup", agent.extensionContext());
 		const diagnostic = await registry.diagnostics.get("resources")?.handler(agent.extensionContext());
@@ -182,13 +189,15 @@ test("project skills reach the prompt only from a trusted project (P23c)", async
 		const systemPromptFor = async (trusted: boolean): Promise<string> => {
 			const requests: unknown[] = [];
 			const registry = await ExtensionRegistry.load([createResourcesExtension()]);
-			const agent = new Agent({
-				config: { baseUrl: "https://fake.test/v1", model: "fake" },
-				platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-				extensions: registry,
-				capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir, projectTauDir } },
-				isProjectTrusted: () => trusted,
-			});
+			const agent = new Agent(
+				withCompat({
+					config: { baseUrl: "https://fake.test/v1", model: "fake" },
+					platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+					extensions: registry,
+					capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir, projectTauDir } },
+					isProjectTrusted: () => trusted,
+				}),
+			);
 			await registry.notifySessionStart("startup", agent.extensionContext());
 			for await (const _event of agent.prompt("hi")) {
 				// drain
@@ -241,12 +250,14 @@ test("/skills lists skills; /skill:<name> sends the skill block and the request 
 		const registry = await ExtensionRegistry.load([
 			createResourcesExtension({ includeDefaults: false, skillPaths: [skills] }),
 		]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([]),
-			extensions: registry,
-			capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([]),
+				extensions: registry,
+				capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir } },
+			}),
+		);
 		await registry.notifySessionStart("startup", agent.extensionContext());
 
 		const list = await registry.commands.get("skills")?.handler("", agent.extensionContext());

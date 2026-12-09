@@ -6,9 +6,10 @@ import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { estimateProjectedContextTokens } from "../src/context-usage.ts";
 import { type AgentMessage, emptyUsage, type Usage } from "../src/messages.ts";
-import type { ChatTransport } from "../src/openai.ts";
 import { buildSessionProjection } from "../src/projection.ts";
 import type { SessionEntry } from "../src/session.ts";
+import type { ChatTransport } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 function usage(total: number, cost = 0): Usage {
@@ -66,22 +67,24 @@ test("after /compact, stale usage in the kept tail no longer triggers a second c
 		{ choices: [{ delta: { content: text }, finish_reason: "stop" }] },
 		{ choices: [], usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion } },
 	];
-	const agent = new Agent({
-		// Threshold: 70000 - 16384 = 53616. Turn two reports 60010 and stays in the kept tail.
-		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 70000 },
-		pricing: { inputPerMTok: 1, outputPerMTok: 1 },
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		platform: fakePlatform(
-			[
-				makeSseResponse(withUsage("one", 100, 10)),
-				makeSseResponse(withUsage("two", 60000, 10)),
-				makeSseResponse(withUsage("## Goal\nsummary", 700, 50)), // history summary
-				makeSseResponse(withUsage("## Original Request\nprefix", 300, 20)), // split-turn prefix
-				makeSseResponse(textTurn("three")),
-			],
-			requests,
-		),
-	});
+	const agent = new Agent(
+		withCompat({
+			// Threshold: 70000 - 16384 = 53616. Turn two reports 60010 and stays in the kept tail.
+			config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 70000 },
+			pricing: { inputPerMTok: 1, outputPerMTok: 1 },
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+			platform: fakePlatform(
+				[
+					makeSseResponse(withUsage("one", 100, 10)),
+					makeSseResponse(withUsage("two", 60000, 10)),
+					makeSseResponse(withUsage("## Goal\nsummary", 700, 50)), // history summary
+					makeSseResponse(withUsage("## Original Request\nprefix", 300, 20)), // split-turn prefix
+					makeSseResponse(textTurn("three")),
+				],
+				requests,
+			),
+		}),
+	);
 	for await (const _event of agent.prompt("first")) {
 		// drain
 	}
@@ -119,22 +122,24 @@ test("a subagent's usage is billed to the parent session through the tool result
 			yield { type: "response_end", message: reply([{ type: "text", text: `r${calls}` }], 100, "stop") };
 		}
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([]),
-		transport,
-		tools: [
-			{
-				name: "delegate",
-				description: "Run a subagent",
-				parameters: { type: "object", properties: {} },
-				execute: async (_args, signal, _onUpdate, ctx) => {
-					const run = await ctx?.runSubagent?.("child work", {}, signal);
-					return { content: [{ type: "text", text: run?.text ?? "" }], usage: run?.usage };
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([]),
+			transport,
+			tools: [
+				{
+					name: "delegate",
+					description: "Run a subagent",
+					parameters: { type: "object", properties: {} },
+					execute: async (_args, signal, _onUpdate, ctx) => {
+						const run = await ctx?.runSubagent?.("child work", {}, signal);
+						return { content: [{ type: "text", text: run?.text ?? "" }], usage: run?.usage };
+					},
 				},
-			},
-		],
-	});
+			],
+		}),
+	);
 	for await (const _event of agent.prompt("parent work")) {
 		// drain
 	}

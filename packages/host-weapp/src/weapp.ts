@@ -38,7 +38,7 @@ export interface WeappRequestOptions {
 	header: Record<string, string>;
 	data?: string;
 	enableChunked: true;
-	/** wx.request network timeout (ms); distinct from the kernel's stall watchdog. */
+	/** wx.request network timeout (ms); distinct from the transports' stall watchdog. */
 	timeout?: number;
 	/** In chunked mode this fires when the whole transfer completes, after the chunks. */
 	success(res: { statusCode: number }): void;

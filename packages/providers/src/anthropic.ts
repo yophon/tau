@@ -15,13 +15,8 @@
 import {
 	type AgentMessage,
 	type AssistantMessage,
-	applyHeaderChanges,
-	BRANCH_SUMMARY_PREFIX,
-	BRANCH_SUMMARY_SUFFIX,
 	type ChatStreamEvent,
 	type ChatTransport,
-	COMPACTION_SUMMARY_PREFIX,
-	COMPACTION_SUMMARY_SUFFIX,
 	describeError,
 	emptyUsage,
 	estimateContextTokens,
@@ -31,8 +26,6 @@ import {
 	type Platform,
 	type PlatformResponse,
 	parseToolCallArguments,
-	resolveTranscript,
-	responseHeaders,
 	SseParser,
 	type StopReason,
 	type TauAbortSignal,
@@ -43,8 +36,16 @@ import {
 	type ToolDefinition,
 	type ToolResultMessage,
 	type TransportRequest,
-	withStallTimeout,
 } from "@yophon/tau-kernel";
+import { withStallTimeout } from "./shared/stall.ts";
+import {
+	BRANCH_SUMMARY_PREFIX,
+	BRANCH_SUMMARY_SUFFIX,
+	COMPACTION_SUMMARY_PREFIX,
+	COMPACTION_SUMMARY_SUFFIX,
+	resolveTranscript,
+} from "./shared/transcript.ts";
+import { applyHeaderChanges, responseHeaders } from "./shared/wire.ts";
 
 /** The `api` field recorded on assistant messages, as in pi. */
 export const ANTHROPIC_MESSAGES_API = "anthropic-messages";
@@ -497,7 +498,10 @@ function markLastUserMessage(wire: WireMessage[], cacheControl: WireCacheControl
 	if (lastBlock) lastBlock.cache_control = cacheControl;
 }
 
-export function buildRequestBody(config: AnthropicTransportConfig, request: TransportRequest): Record<string, unknown> {
+export function buildAnthropicRequestBody(
+	config: AnthropicTransportConfig,
+	request: TransportRequest,
+): Record<string, unknown> {
 	const provider = config.provider ?? "anthropic";
 	// The Messages API has no mid-conversation system role: the transcript's replayed
 	// prompt and tools fold into the top-level system and tools fields (P22).
@@ -659,7 +663,7 @@ export function createAnthropicTransport(config: AnthropicTransportConfig, platf
 			),
 			request.headers,
 		);
-		const body = buildRequestBody(config, request);
+		const body = buildAnthropicRequestBody(config, request);
 		// before_provider_request (P40d, pi) may replace the body.
 		const payload = request.onPayload ? await request.onPayload(body) : body;
 
@@ -901,5 +905,7 @@ export function createAnthropicTransport(config: AnthropicTransportConfig, platf
 	};
 	transport.supportsHeaders = true;
 	transport.supportsProviderEvents = true;
+	transport.provider = config.provider ?? "anthropic";
+	transport.api = ANTHROPIC_MESSAGES_API;
 	return transport;
 }

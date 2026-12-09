@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
+import { createOpenAICompatTransport } from "../../providers/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
-import {
-	type ChatStreamEvent,
-	type ChatTransport,
-	createOpenAICompatTransport,
-	type TransportRequest,
-} from "../src/openai.ts";
 import { getCurrentSystemPrompt, getCurrentTools } from "../src/projection.ts";
 import type { Tool } from "../src/tools.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const echoTool: Tool = {
@@ -61,15 +58,22 @@ test("injected transport drives a full two-turn tool loop; the agent never touch
 	];
 
 	const requests: TransportRequest[] = [];
-	const agent = new Agent({
-		// The config's protocol fields are never consulted when a transport is
-		// injected; fakePlatform([]) throws on any fetch, proving it.
-		config: { baseUrl: "https://unused.test/v1", model: "fake-model", provider: "fake-provider", api: "fake-protocol" },
-		transport: scriptedTransport([turn1, turn2], requests),
-		platform: fakePlatform([]),
-		systemPrompt: "You are a test agent.",
-		tools: [echoTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			// The config's protocol fields are never consulted when a transport is
+			// injected; fakePlatform([]) throws on any fetch, proving it.
+			config: {
+				baseUrl: "https://unused.test/v1",
+				model: "fake-model",
+				provider: "fake-provider",
+				api: "fake-protocol",
+			},
+			transport: scriptedTransport([turn1, turn2], requests),
+			platform: fakePlatform([]),
+			systemPrompt: "You are a test agent.",
+			tools: [echoTool],
+		}),
+	);
 
 	let text = "";
 	const events: string[] = [];
@@ -123,14 +127,16 @@ test("manual compaction issues its summarization request through the same transp
 	const summaryTurn: ChatStreamEvent[] = [
 		{ type: "response_end", message: assistantMessage([{ type: "text", text: "## Goal\nsummarized" }], "stop") },
 	];
-	const agent = new Agent({
-		config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
-		transport: scriptedTransport([chatTurn, summaryTurn], requests),
-		platform: fakePlatform([]),
-		// Keep almost nothing, so the single exchange has something to summarize: with
-		// everything inside the keep budget, compaction is a no-op (pi 0.86.0 guard).
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
+			transport: scriptedTransport([chatTurn, summaryTurn], requests),
+			platform: fakePlatform([]),
+			// Keep almost nothing, so the single exchange has something to summarize: with
+			// everything inside the keep budget, compaction is a no-op (pi 0.86.0 guard).
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		}),
+	);
 	for await (const _event of agent.prompt("hello")) {
 		// drain
 	}
@@ -150,12 +156,14 @@ test("a transport failure becomes a stopReason error message, as with the built-
 	const failing: ChatTransport = async function* () {
 		throw new TauError("network_error", "Network request failed: connection refused");
 	};
-	const agent = new Agent({
-		config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
-		transport: failing,
-		platform: fakePlatform([]),
-		retry: { enabled: false },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
+			transport: failing,
+			platform: fakePlatform([]),
+			retry: { enabled: false },
+		}),
+	);
 	const events: string[] = [];
 	for await (const event of agent.prompt("hello")) {
 		events.push(event.type);
@@ -168,10 +176,13 @@ test("a transport failure becomes a stopReason error message, as with the built-
 
 test("createOpenAICompatTransport forwards maxTokens into the wire body", async () => {
 	const requests: unknown[] = [];
-	const transport = createOpenAICompatTransport(fakePlatform([makeSseResponse(textTurn("ok"))], requests), {
-		baseUrl: "https://fake.test/v1",
-		model: "fake-model",
-	});
+	const transport = createOpenAICompatTransport(
+		{
+			baseUrl: "https://fake.test/v1",
+			model: "fake-model",
+		},
+		fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+	);
 	let final: AssistantMessage | undefined;
 	for await (const event of transport({
 		messages: [{ role: "user", content: "hi", timestamp: Date.now() }],
@@ -192,11 +203,13 @@ test("setModel with a transport switches provider between requests; model_change
 			message: { ...assistantMessage([{ type: "text", text }], "stop"), provider, model },
 		},
 	];
-	const agent = new Agent({
-		config: { baseUrl: "https://a.test/v1", model: "model-a", provider: "provider-a", contextWindow: 1000 },
-		transport: scriptedTransport([reply("from a", "provider-a", "model-a")], first),
-		platform: fakePlatform([]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://a.test/v1", model: "model-a", provider: "provider-a", contextWindow: 1000 },
+			transport: scriptedTransport([reply("from a", "provider-a", "model-a")], first),
+			platform: fakePlatform([]),
+		}),
+	);
 	for await (const _event of agent.prompt("one")) {
 		// drain
 	}
@@ -244,11 +257,14 @@ test("setModel with a transport switches provider between requests; model_change
 
 test("an OpenAI-compatible transport drops another provider's thinking and keeps tool pairs (P28, pi 1.3)", async () => {
 	const requests: unknown[] = [];
-	const transport = createOpenAICompatTransport(fakePlatform([makeSseResponse(textTurn("ok"))], requests), {
-		baseUrl: "https://fake.test/v1",
-		model: "deepseek-chat",
-		provider: "deepseek",
-	});
+	const transport = createOpenAICompatTransport(
+		{
+			baseUrl: "https://fake.test/v1",
+			model: "deepseek-chat",
+			provider: "deepseek",
+		},
+		fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+	);
 	const claudeTurn: AssistantMessage = {
 		...assistantMessage(
 			[

@@ -12,6 +12,7 @@ import {
 	type ToolResultMessage,
 	textResult,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type CodemodeMode, createNodeCodemodeExtension, joinAdjacentText } from "../src/node.ts";
 
@@ -67,11 +68,13 @@ async function codemodeAgent(
 		FILES,
 		...(options.extensions ?? []),
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform(responses, requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform(responses, requests),
+			extensions: registry,
+		}),
+	);
 	agent.setActiveTools([...agent.getActiveTools(), "codemode"]);
 	const results: string[] = [];
 	for (const _ of scripts) {

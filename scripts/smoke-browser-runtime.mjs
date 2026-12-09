@@ -40,6 +40,7 @@ try {
 		entry,
 		`
 import { Agent, messageText } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 import { createCodingTools } from "@yophon/tau-tools";
 import { OpfsFileSystem } from "@yophon/tau-host-browser";
 
@@ -109,7 +110,11 @@ try {
 		throw new Error("unexpected tools: " + tools.map((tool) => tool.name).join(","));
 	}
 	const agent = new Agent({
-		config: { baseUrl: "https://browser-smoke.invalid/v1", model: "browser-smoke" },
+		model: { id: "browser-smoke" },
+		transport: createOpenAICompatTransport(
+			{ baseUrl: "https://browser-smoke.invalid/v1", model: "browser-smoke" },
+			platform,
+		),
 		platform,
 		tools,
 		maxTurnsPerPrompt: 5,

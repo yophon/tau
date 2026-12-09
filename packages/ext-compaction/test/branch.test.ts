@@ -7,7 +7,6 @@ import {
 	type AssistantMessage,
 	emptyUsage,
 	messageText,
-	OPENAI_COMPLETIONS_API,
 	type SessionEntry,
 } from "@yophon/tau-kernel";
 import { computeFileLists, prepareBranchEntries } from "../src/index.ts";
@@ -22,7 +21,7 @@ function assistantMessage(content: AssistantMessage["content"]): AgentMessage {
 	return {
 		role: "assistant",
 		content,
-		api: OPENAI_COMPLETIONS_API,
+		api: "openai-completions",
 		provider: "test",
 		model: "test",
 		usage: emptyUsage(),

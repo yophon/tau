@@ -1,5 +1,6 @@
 // Pack smoke: prove the published artifact works for a real consumer. Packs
-// @yophon/tau-kernel, installs the tarball into a bare temp project, then (1)
+// @yophon/tau-kernel and @yophon/tau-providers (P70: the OpenAI-compatible client
+// left the kernel), installs the tarballs into a bare temp project, then (1)
 // runs a two-turn scripted agent loop through the built JS and (2) typechecks a
 // consumer TS file against the shipped d.ts. (3) P24e: packs ext-tool-search and
 // ext-codemode too and runs a codemode script from the installed layout, so the
@@ -44,6 +45,7 @@ function run(command, args, options = {}) {
 
 const CONSUMER_MJS = `
 import { Agent, createIncrementalUtf8Decoder } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 
 const encoder = new TextEncoder();
 function sse(payloads) {
@@ -76,7 +78,8 @@ const platform = {
 };
 let echoed;
 const agent = new Agent({
-	config: { baseUrl: "https://fake.test/v1", model: "m" },
+	model: { id: "m" },
+	transport: createOpenAICompatTransport({ baseUrl: "https://fake.test/v1", model: "m" }, platform),
 	platform,
 	tools: [{
 		name: "echo",
@@ -99,6 +102,7 @@ const CODEMODE_MJS = `
 import { Agent, createIncrementalUtf8Decoder } from "@yophon/tau-kernel";
 import { createNodeCodemodeExtension } from "@yophon/tau-ext-codemode/node";
 import { ExtensionRegistry } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 
 const encoder = new TextEncoder();
 const sse = (payloads) => {
@@ -116,9 +120,11 @@ const turns = [
 ];
 let call = 0;
 const registry = await ExtensionRegistry.load([createNodeCodemodeExtension()]);
+const platform = { fetch: async () => turns[call++], createUtf8Decoder: createIncrementalUtf8Decoder, randomBytes: (n) => new Uint8Array(n) };
 const agent = new Agent({
-	config: { baseUrl: "https://fake.test/v1", model: "m" },
-	platform: { fetch: async () => turns[call++], createUtf8Decoder: createIncrementalUtf8Decoder, randomBytes: (n) => new Uint8Array(n) },
+	model: { id: "m" },
+	transport: createOpenAICompatTransport({ baseUrl: "https://fake.test/v1", model: "m" }, platform),
+	platform,
 	extensions: registry,
 	tools: [{ name: "echo", description: "echo", parameters: { type: "object", properties: { text: { type: "string" } } },
 		execute: async (args) => ({ content: [{ type: "text", text: String(args.text) }] }) }],
@@ -183,6 +189,7 @@ console.log("pack smoke tui ok");
 
 const CONSUMER_TS = `
 import { Agent, type AgentEvent, type Platform, type Tool } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 
 const platform: Platform = {
 	fetch: async () => ({ ok: true, status: 200, text: async () => "", body: null }),
@@ -195,7 +202,12 @@ const tool: Tool = {
 	parameters: { type: "object" },
 	execute: async () => ({ content: [{ type: "text" as const, text: "" }] }),
 };
-const agent = new Agent({ config: { baseUrl: "https://x/v1", model: "m" }, platform, tools: [tool] });
+const agent = new Agent({
+	model: { id: "m" },
+	transport: createOpenAICompatTransport({ baseUrl: "https://x/v1", model: "m" }, platform),
+	platform,
+	tools: [tool],
+});
 const _events: AsyncGenerator<AgentEvent> = agent.prompt("hi");
 void _events;
 `;
@@ -208,10 +220,21 @@ try {
 		return join(workDir, name);
 	});
 
+	// P70: the OpenAI-compatible transport the consumers use is in @yophon/tau-providers.
+	const providersBefore = new Set(readdirSync(workDir));
+	await withPublishManifest(packageDir("providers"), "providers", async () => {
+		run("npm", ["pack", "--ignore-scripts", "--pack-destination", workDir], { cwd: packageDir("providers") });
+	});
+	const providersName = readdirSync(workDir).find((file) => file.endsWith(".tgz") && !providersBefore.has(file));
+	if (!providersName) throw new Error("npm pack produced no tarball for providers");
+	const providersTarball = join(workDir, providersName);
+
 	const consumerDir = join(workDir, "consumer");
 	mkdirSync(consumerDir);
 	writeFileSync(join(consumerDir, "package.json"), JSON.stringify({ name: "consumer", type: "module" }, null, "\t"));
-	run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball], { cwd: consumerDir });
+	run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball, providersTarball], {
+		cwd: consumerDir,
+	});
 
 	writeFileSync(join(consumerDir, "main.mjs"), CONSUMER_MJS);
 	const runtime = run("node", ["main.mjs"], { cwd: consumerDir });
@@ -231,8 +254,8 @@ try {
 		join(consumerDir, "consumer.ts"),
 	]);
 
-	// P24e: codemode from packed tarballs (kernel + ext-tool-search + ext-codemode).
-	const tarballs = [tarball];
+	// P24e: codemode from packed tarballs (kernel + ext-tool-search + ext-codemode; P70: + providers).
+	const tarballs = [tarball, providersTarball];
 	for (const [dir, name] of [
 		["ext-tool-search", "ext-tool-search"],
 		["ext-codemode", "ext-codemode"],

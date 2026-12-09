@@ -15,6 +15,7 @@ import {
 	type Tool,
 } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
 	createSubagentsExtension,
@@ -79,13 +80,15 @@ async function setup(answer: (request: WireRequest) => unknown[] | Promise<unkno
 			sessionManager: { getSessionFile: () => sessionFile } as unknown as ExtensionContext["sessionManager"],
 		} as ExtensionContext);
 	}
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
-		platform,
-		extensions: registry,
-		tools: [probe("read")],
-		capabilities: { fs, platform },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m" },
+			platform,
+			extensions: registry,
+			tools: [probe("read")],
+			capabilities: { fs, platform },
+		}),
+	);
 	return { agent, registry, requests };
 }
 
@@ -289,13 +292,15 @@ describe("P46c isolation: worktree", () => {
 		const registry = await ExtensionRegistry.load([
 			createSubagentsExtension({ directories: { user: [], project: [] }, isolate, persist: false }),
 		]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform,
-			extensions: registry,
-			tools: [probe("read")],
-			capabilities: { fs, platform },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform,
+				extensions: registry,
+				tools: [probe("read")],
+				capabilities: { fs, platform },
+			}),
+		);
 		await drain(agent, "go");
 		assert.deepEqual(finished, ["sub-1"]);
 		assert.equal(
@@ -334,13 +339,15 @@ describe("P46c isolation: worktree", () => {
 		const registry = await ExtensionRegistry.load([
 			createSubagentsExtension({ directories: { user: [], project: [] }, isolate, persist: false }),
 		]);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform,
-			extensions: registry,
-			tools: [probe("read"), probe("monitor")],
-			capabilities: { fs, platform },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform,
+				extensions: registry,
+				tools: [probe("read"), probe("monitor")],
+				capabilities: { fs, platform },
+			}),
+		);
 		await drain(agent, "go");
 		await until(() => customs(agent).length > 0);
 		assert.deepEqual(kept, [undefined, "/iso/sub-1"]);

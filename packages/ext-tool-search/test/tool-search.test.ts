@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, textResult } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { Bm25Ranker, createToolSearchDocument, createToolSearchExtension, tokenize } from "../src/index.ts";
 
@@ -75,19 +76,21 @@ test("tool_search loads deferred tools for the next request; it registers inacti
 			api.registerTool(tool("plain", "A direct tool."));
 		},
 	]);
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform(
-			[
-				makeSseResponse(textTurn("no search yet")),
-				makeSseResponse(toolCallTurn("tool_search", { query: "issues" })),
-				makeSseResponse(toolCallTurn("tool_search", { query: "kubernetes" })),
-				makeSseResponse(textTurn("done")),
-			],
-			requests,
-		),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform(
+				[
+					makeSseResponse(textTurn("no search yet")),
+					makeSseResponse(toolCallTurn("tool_search", { query: "issues" })),
+					makeSseResponse(toolCallTurn("tool_search", { query: "kubernetes" })),
+					makeSseResponse(textTurn("done")),
+				],
+				requests,
+			),
+			extensions: registry,
+		}),
+	);
 	const names = (index: number) =>
 		((requests[index] as { tools?: { function: { name: string } }[] }).tools ?? []).map((entry) => entry.function.name);
 	await drain(agent.prompt("first"));
@@ -153,11 +156,13 @@ test("tool_search loads a deferred tool for a Chinese query", async () => {
 		},
 	]);
 	// The agent is the host that activates the matches.
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform: fakePlatform([]),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform([]),
+			extensions: registry,
+		}),
+	);
 	const search = registry.tools.get("tool_search");
 	assert.ok(search);
 	const result = await search.execute({ query: "查找聊天记录", limit: 1 });

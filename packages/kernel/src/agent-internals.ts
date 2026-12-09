@@ -12,7 +12,6 @@ import type {
 	UiCapability,
 } from "./extensions.ts";
 import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
-import type { ChatTransport, OpenAICompatConfig, TransportRequest } from "./openai.ts";
 import type { QueueMode } from "./pending-queue.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { ApprovalRequest, ToolPolicy } from "./policy.ts";
@@ -20,6 +19,7 @@ import type { RetrySettings } from "./retry.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
 import type { PreflightLock } from "./tool-batch.ts";
 import type { Tool, ToolExecutionMode } from "./tools.ts";
+import type { ChatTransport, ModelInfo, TransportRequest } from "./transport.ts";
 
 /** Agent state and methods the split-out modules use, read live. */
 export interface AgentInternals {
@@ -39,7 +39,6 @@ export interface AgentInternals {
 		emit: ((event: AgentEvent) => void) | undefined,
 		signal: TauAbortSignal | undefined,
 	): Complete;
-	readonly config: OpenAICompatConfig;
 	createAgent(options: AgentOptions): Agent;
 	readonly currentModel: string;
 	readonly currentThinkingLevel: ThinkingLevel | undefined;
@@ -54,8 +53,12 @@ export interface AgentInternals {
 	readonly hiddenDeclarations: ReadonlySet<string>;
 	readonly imageProcessor: ImageProcessor | undefined;
 	readonly isProjectTrusted: (() => boolean) | undefined;
+	/** The provider and api labels messages carry (P70: AgentOptions.model, else the transport, else "unknown"). */
+	labels(): { provider: string; api: string };
 	readonly maxTurnsPerPrompt: number;
 	readonly messages: readonly AgentMessage[];
+	/** What the host told the agent about its model (P70, AgentOptions.model; setModel replaces it). */
+	readonly modelInfo: ModelInfo;
 	readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
 	readonly platform: Platform;
 	/** For whole-tool deny rules (P37a). */

@@ -9,6 +9,7 @@ import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -139,7 +140,9 @@ test("an invalidated registry refuses its old api and the agent's ctx actions", 
 		},
 	]);
 	// P67: ctx.compact exists only with a compactor.
-	const agent = new Agent({ config, platform: fakePlatform([]), extensions: registry, compactor: createCompactor() });
+	const agent = new Agent(
+		withCompat({ config, platform: fakePlatform([]), extensions: registry, compactor: createCompactor() }),
+	);
 	const oldCtx = agent.extensionContext();
 	registry.invalidate();
 	assert.throws(() => api.sendMessage({ customType: "x", content: "y" }), isStale);
@@ -197,7 +200,7 @@ test("getCommands and getSessionName mirror pi", async () => {
 			},
 		},
 	]);
-	const agent = new Agent({ config, platform: fakePlatform([]), extensions: registry });
+	const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
 	api.setSessionName("named");
 	await agent.flush();
 	assert.deepEqual(api.getCommands(), [{ name: "hello", description: "say hi", source: "cmds.ts" }]);
@@ -205,17 +208,19 @@ test("getCommands and getSessionName mirror pi", async () => {
 });
 
 test("ctx.isProjectTrusted is true only on an explicit host decision, and subagents inherit it", async () => {
-	const untrusted = new Agent({ config, platform: fakePlatform([]) });
+	const untrusted = new Agent(withCompat({ config, platform: fakePlatform([]) }));
 	assert.equal(untrusted.extensionContext().isProjectTrusted?.(), false);
-	const trusted = new Agent({
-		config,
-		platform: fakePlatform([]),
-		isProjectTrusted: () => true,
-		capabilities: { paths: { cwd: "/repo" } },
-	});
+	const trusted = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([]),
+			isProjectTrusted: () => true,
+			capabilities: { paths: { cwd: "/repo" } },
+		}),
+	);
 	const trustedCtx = trusted.extensionContext();
 	assert.equal(trustedCtx.isProjectTrusted?.(), true);
 	assert.equal(trustedCtx.cwd, "/repo");
-	const notBoolean = new Agent({ config, platform: fakePlatform([]), isProjectTrusted: () => 1 as never });
+	const notBoolean = new Agent(withCompat({ config, platform: fakePlatform([]), isProjectTrusted: () => 1 as never }));
 	assert.equal(notBoolean.extensionContext().isProjectTrusted?.(), false);
 });

@@ -2,33 +2,25 @@
 // (models.json, then flags and environment variables scoped to one wire protocol), each
 // endpoint's config and native transport config (Anthropic, OpenAI Responses, Gemini), /model's switch
 // across providers (D21 addendum, D33), and the prices that apply.
+import type { ChatTransport, ModelInfo, ModelPricing, Platform, SetModelOptions } from "@yophon/tau-kernel";
 import {
 	ANTHROPIC_DEFAULT_BASE_URL,
 	ANTHROPIC_MESSAGES_API,
 	type AnthropicTransportConfig,
 	createAnthropicTransport,
-	defaultMaxTokens,
-} from "@yophon/tau-ext-provider-anthropic";
-import {
 	createGoogleTransport,
+	createOpenAICompatTransport,
+	createOpenAIResponsesTransport,
+	defaultMaxTokens,
 	GOOGLE_DEFAULT_BASE_URL,
 	GOOGLE_GENERATIVE_AI_API,
 	type GoogleTransportConfig,
-} from "@yophon/tau-ext-provider-google";
-import {
-	createOpenAIResponsesTransport,
 	OPENAI_DEFAULT_BASE_URL,
 	OPENAI_RESPONSES_API,
-	type OpenAIResponsesTransportConfig,
-} from "@yophon/tau-ext-provider-openai-responses";
-import {
-	type ChatTransport,
-	createOpenAICompatTransport,
-	type ModelPricing,
 	type OpenAICompatConfig,
-	type Platform,
-	type SetModelOptions,
-} from "@yophon/tau-kernel";
+	type OpenAIResponsesTransportConfig,
+	withPromptToolShim,
+} from "@yophon/tau-providers";
 import {
 	type CliOptions,
 	envInt,
@@ -52,10 +44,9 @@ import {
 	resolveHeaders,
 	type ValueResolver,
 } from "./models.ts";
-import { withPromptToolShim } from "./prompt-shim.ts";
 import type { TauSettings } from "./settings.ts";
 
-/** A protocol the kernel does not speak itself, with its transport's config (read per request). */
+/** A protocol other than Chat Completions, with its transport's config (read per request). */
 export type NativeTransportConfig =
 	| { kind: "anthropic"; config: AnthropicTransportConfig }
 	| { kind: "openai-responses"; config: OpenAIResponsesTransportConfig }
@@ -65,10 +56,26 @@ export type NativeTransportConfig =
 export interface ActiveEndpoint {
 	/** The table entry; undefined on the ad-hoc / env path. */
 	activeModel: ConfiguredModel | undefined;
+	/**
+	 * The Chat Completions config; for the other protocols it still carries the message labels
+	 * (provider/api), the model id, the context window and the output limit (endpointModelInfo).
+	 */
 	config: OpenAICompatConfig;
-	/** Undefined for Chat Completions, the kernel's own protocol. */
+	/** Undefined for Chat Completions. */
 	native: NativeTransportConfig | undefined;
-	transport: ChatTransport | undefined;
+	/** P70: always a transport — the kernel has no default protocol. */
+	transport: ChatTransport;
+}
+
+/** What an agent on this endpoint is told about its model (P70: AgentOptions.model). */
+export function endpointModelInfo(config: OpenAICompatConfig): ModelInfo {
+	return {
+		id: config.model,
+		...(config.provider !== undefined ? { provider: config.provider } : {}),
+		...(config.api !== undefined ? { api: config.api } : {}),
+		...(config.contextWindow !== undefined ? { contextWindow: config.contextWindow } : {}),
+		...(config.maxOutputTokens !== undefined ? { maxOutputTokens: config.maxOutputTokens } : {}),
+	};
 }
 
 /** The --provider kind of a models.json api. */
@@ -249,16 +256,16 @@ export function resolveStartupEndpoint(input: {
 }
 
 /**
- * The transport for a built endpoint: its native protocol's, else undefined (the agent's
- * OpenAI-compatible default). A model without native tool calling gets the prompt shim around it
- * (P54d): models.json `toolCalling: "prompt"`, or TAU_TOOL_SHIM=1 for an endpoint from flags or
- * the environment.
+ * The transport for a built endpoint: its native protocol's, else the OpenAI-compatible client
+ * (P70: built here, the kernel has no default). A model without native tool calling gets the prompt
+ * shim around it (P54d): models.json `toolCalling: "prompt"`, or TAU_TOOL_SHIM=1 for an endpoint
+ * from flags or the environment.
  */
 export function endpointTransport(
 	platform: Platform,
 	built: { config: OpenAICompatConfig; native: NativeTransportConfig | undefined },
 	model: ConfiguredModel | undefined,
-): ChatTransport | undefined {
+): ChatTransport {
 	const native = built.native;
 	const base =
 		native?.kind === "anthropic"
@@ -267,9 +274,9 @@ export function endpointTransport(
 				? createOpenAIResponsesTransport(native.config, platform)
 				: native?.kind === "google"
 					? createGoogleTransport(native.config, platform)
-					: undefined;
+					: createOpenAICompatTransport(built.config, platform);
 	const shim = model ? model.toolCalling === "prompt" : process.env.TAU_TOOL_SHIM === "1";
-	return shim ? withPromptToolShim(base ?? createOpenAICompatTransport(platform, built.config)) : base;
+	return shim ? withPromptToolShim(base) : base;
 }
 
 export function buildEndpoint(
@@ -450,7 +457,7 @@ export function createModelSwitch(input: {
 			model: found.id,
 			display: modelRef(found),
 			options: {
-				transport: nextTransport ?? createOpenAICompatTransport(platform, next.config),
+				transport: nextTransport,
 				provider: next.config.provider ?? "openai-compat",
 				api: next.config.api ?? "openai-completions",
 				contextWindow: window,

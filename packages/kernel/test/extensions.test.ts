@@ -5,6 +5,7 @@ import type { FileInfo, FileSystem } from "../src/capabilities.ts";
 import { type Extension, type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
 import { emptyUsage, messageText } from "../src/messages.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 test("extensions register tools, transform input, and observe lifecycle events", async () => {
@@ -33,14 +34,16 @@ test("extensions register tools, transform input, and observe lifecycle events",
 
 	const requests: unknown[] = [];
 	const registry = await ExtensionRegistry.load([extension]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform(
-			[makeSseResponse(toolCallTurn("greet", { name: "tau" })), makeSseResponse(textTurn("done"))],
-			requests,
-		),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform(
+				[makeSseResponse(toolCallTurn("greet", { name: "tau" })), makeSseResponse(textTurn("done"))],
+				requests,
+			),
+			extensions: registry,
+		}),
+	);
 
 	for await (const _event of agent.prompt("hi")) {
 		// drain
@@ -59,11 +62,13 @@ test("input handlers can mark input as handled, skipping the model entirely", as
 		api.on("input", (event) => (event.text.startsWith("!") ? { action: "handled" } : { action: "continue" }));
 	};
 	const registry = await ExtensionRegistry.load([extension]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([]), // any fetch would throw
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([]), // any fetch would throw
+			extensions: registry,
+		}),
+	);
 
 	const events: string[] = [];
 	for await (const event of agent.prompt("!local command")) {
@@ -106,16 +111,18 @@ test("tool_call can block or mutate input in place; tool_result can override fie
 	};
 
 	const registry = await ExtensionRegistry.load([guard]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(toolCallTurn("danger", {})),
-			makeSseResponse(toolCallTurn("echo", { text: "original" })),
-			makeSseResponse(textTurn("ok")),
-		]),
-		tools: [dangerTool, echoTool],
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("danger", {})),
+				makeSseResponse(toolCallTurn("echo", { text: "original" })),
+				makeSseResponse(textTurn("ok")),
+			]),
+			tools: [dangerTool, echoTool],
+			extensions: registry,
+		}),
+	);
 
 	const toolResults: { name: string; content: string; isError: boolean }[] = [];
 	for await (const event of agent.prompt("go")) {
@@ -384,15 +391,17 @@ test("extension tools receive context capabilities", async () => {
 		});
 	};
 	const registry = await ExtensionRegistry.load([extension]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([
-			makeSseResponse(toolCallTurn("ctx_read", { path: "note.txt" })),
-			makeSseResponse(textTurn("done")),
-		]),
-		extensions: registry,
-		capabilities: { fs },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("ctx_read", { path: "note.txt" })),
+				makeSseResponse(textTurn("done")),
+			]),
+			extensions: registry,
+			capabilities: { fs },
+		}),
+	);
 
 	for await (const _event of agent.prompt("read")) {
 		// drain
@@ -433,12 +442,14 @@ test("extension context exposes discoverResources facade", async () => {
 		}));
 	};
 	const registry = await ExtensionRegistry.load([extension]);
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([]),
-		extensions: registry,
-		capabilities: { paths: { cwd: "/repo" } },
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([]),
+			extensions: registry,
+			capabilities: { paths: { cwd: "/repo" } },
+		}),
+	);
 
 	assert.deepEqual(await agent.extensionContext().discoverResources?.("startup"), {
 		skillPaths: ["/repo/skills"],
@@ -454,14 +465,16 @@ test("tools registered after agent construction are visible to later turns", asy
 	};
 	const registry = await ExtensionRegistry.load([extension]);
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform(
-			[makeSseResponse(toolCallTurn("late_tool", {})), makeSseResponse(textTurn("done"))],
-			requests,
-		),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform(
+				[makeSseResponse(toolCallTurn("late_tool", {})), makeSseResponse(textTurn("done"))],
+				requests,
+			),
+			extensions: registry,
+		}),
+	);
 	capturedApi?.registerTool({
 		name: "late_tool",
 		description: "Registered after construction",

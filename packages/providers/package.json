@@ -1,14 +1,15 @@
 {
-	"name": "@yophon/tau-ext-provider-anthropic",
+	"name": "@yophon/tau-providers",
 	"version": "0.2.0",
-	"description": "Pure-Platform Anthropic Messages API transport for tau (zero dependencies beyond the kernel)",
+	"description": "tau's model protocols as ChatTransports — OpenAI-compatible Chat Completions, Anthropic Messages, OpenAI Responses, Gemini — with the shared wire toolkit and the fallback router, pure ES over the kernel's Platform",
 	"type": "module",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/yophon/tau.git",
-		"directory": "packages/ext-provider-anthropic"
+		"directory": "packages/providers"
 	},
+	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
 		"./package.json": "./package.json"

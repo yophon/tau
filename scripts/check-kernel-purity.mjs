@@ -1,7 +1,7 @@
 // Kernel purity gate: @yophon/tau-kernel must bundle for a neutral platform with no
 // external imports, and its sources must not reference host globals. Anything
 // beyond ECMAScript must flow through the Platform seam.
-// Pure-Platform extension packages (ext-mcp-http, the ext-provider-* transports) run
+// Pure-Platform packages (ext-mcp-http, the providers, tools, …) run
 // under the same gate: identical source scan, neutral bundle with only the
 // kernel left external.
 import { readdirSync, readFileSync } from "node:fs";
@@ -19,9 +19,7 @@ const PURE_PACKAGES = [
 	// P69: session repositories and JSONL files over the FileSystem capability.
 	{ dir: "sessions", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-mcp-http", external: ["@yophon/tau-kernel"] },
-	{ dir: "ext-provider-anthropic", external: ["@yophon/tau-kernel"] },
-	{ dir: "ext-provider-openai-responses", external: ["@yophon/tau-kernel"] },
-	{ dir: "ext-provider-google", external: ["@yophon/tau-kernel"] },
+	{ dir: "providers", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-tool-search", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-loop-detection", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-checkpoint", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },

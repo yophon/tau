@@ -12,6 +12,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const entry = `
 import { createWeappPlatform } from "@yophon/tau-host-weapp";
 import { AbortHandle, Agent, ExtensionRegistry } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
 
 export { AbortHandle };
 
@@ -25,9 +26,14 @@ const clock = (api) => {
 };
 
 export async function createChatAgent(wx, config) {
+	const platform = createWeappPlatform(wx);
 	return new Agent({
-		config: { baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.model },
-		platform: createWeappPlatform(wx),
+		model: { id: config.model },
+		transport: createOpenAICompatTransport(
+			{ baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.model },
+			platform,
+		),
+		platform,
 		extensions: await ExtensionRegistry.load([clock]),
 	});
 }

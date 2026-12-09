@@ -27,6 +27,7 @@ import {
 	type UiCapability,
 } from "../src/index.ts";
 import type { PlatformResponse } from "../src/platform.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const tick = String.fromCharCode(96);
@@ -201,11 +202,13 @@ describe("P40d: provider events (pi)", () => {
 				streamed.push({ provider: event.provider, api: event.api, model: event.model, data: event.data });
 			});
 		};
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-			platform: fakePlatform([withHeaders(makeSseResponse(textTurn("hello")), { "x-request-id": "r1" })], requests),
-			extensions: await ExtensionRegistry.load([extension]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+				platform: fakePlatform([withHeaders(makeSseResponse(textTurn("hello")), { "x-request-id": "r1" })], requests),
+				extensions: await ExtensionRegistry.load([extension]),
+			}),
+		);
 		await drain(agent, "hi");
 		assert.equal((requests[0] as Record<string, unknown>).custom_field, "set");
 		assert.equal((requests[0] as Record<string, unknown>).second, "set");
@@ -222,15 +225,17 @@ describe("P40d: provider events (pi)", () => {
 		const transport: ChatTransport = async function* () {
 			yield* [];
 		};
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			transport,
-			extensions: await ExtensionRegistry.load([
-				(api) => {
-					api.on("provider_stream_event", () => undefined);
-				},
-			]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				transport,
+				extensions: await ExtensionRegistry.load([
+					(api) => {
+						api.on("provider_stream_event", () => undefined);
+					},
+				]),
+			}),
+		);
 		await assert.rejects(drain(agent, "hi"), /supportsProviderEvents/);
 	});
 });
@@ -267,7 +272,9 @@ describe("P40d: ui_prompt_start / ui_prompt_end (pi)", () => {
 				});
 			},
 		]);
-		const agent = new Agent({ config: { baseUrl: "https://fake.test/v1", model: "m" }, extensions: registry, ui });
+		const agent = new Agent(
+			withCompat({ config: { baseUrl: "https://fake.test/v1", model: "m" }, extensions: registry, ui }),
+		);
 		const result = await registry.commands.get("ask")?.handler("", agent.extensionContext());
 		assert.equal(result, "true a,b");
 		assert.deepEqual(seen, [
@@ -306,24 +313,26 @@ describe("P40d: overflow recovery (pi)", () => {
 	it("compacts with reason overflow and runs the turn again", async () => {
 		const compactions: Array<{ reason: string; willRetry: boolean }> = [];
 		const requests: unknown[] = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform: routed(
-				[makeSseResponse(textTurn("first answer")), overflowResponse(), makeSseResponse(textTurn("second answer"))],
-				requests,
-			),
-			...settings,
-			extensions: await ExtensionRegistry.load([
-				(api) => {
-					api.on("session_before_compact", (event) => {
-						compactions.push({ reason: event.reason, willRetry: event.willRetry });
-					});
-					api.on("session_compact", (event) => {
-						compactions.push({ reason: `done:${event.reason}`, willRetry: event.willRetry });
-					});
-				},
-			]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: routed(
+					[makeSseResponse(textTurn("first answer")), overflowResponse(), makeSseResponse(textTurn("second answer"))],
+					requests,
+				),
+				...settings,
+				extensions: await ExtensionRegistry.load([
+					(api) => {
+						api.on("session_before_compact", (event) => {
+							compactions.push({ reason: event.reason, willRetry: event.willRetry });
+						});
+						api.on("session_compact", (event) => {
+							compactions.push({ reason: `done:${event.reason}`, willRetry: event.willRetry });
+						});
+					},
+				]),
+			}),
+		);
 		await drain(agent, "first question");
 		const events = await drain(agent, "second question");
 		assert.deepEqual(compactions, [
@@ -344,22 +353,24 @@ describe("P40d: overflow recovery (pi)", () => {
 
 	it("a second overflow in a row ends with pi's message instead of trying again", async () => {
 		const failures: Array<{ reason: string; errorMessage?: string; willRetry: boolean }> = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform: routed([makeSseResponse(textTurn("first answer")), overflowResponse(), overflowResponse()]),
-			...settings,
-			extensions: await ExtensionRegistry.load([
-				(api) => {
-					api.on("session_compact_failed", (event) => {
-						failures.push({
-							reason: event.reason,
-							willRetry: event.willRetry,
-							...(event.errorMessage ? { errorMessage: event.errorMessage } : {}),
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: routed([makeSseResponse(textTurn("first answer")), overflowResponse(), overflowResponse()]),
+				...settings,
+				extensions: await ExtensionRegistry.load([
+					(api) => {
+						api.on("session_compact_failed", (event) => {
+							failures.push({
+								reason: event.reason,
+								willRetry: event.willRetry,
+								...(event.errorMessage ? { errorMessage: event.errorMessage } : {}),
+							});
 						});
-					});
-				},
-			]),
-		});
+					},
+				]),
+			}),
+		);
 		await drain(agent, "first question");
 		const events = await drain(agent, "second question");
 		assert.deepEqual(failures, [
@@ -388,14 +399,16 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 		const repo = new JsonlSessionRepo(new NodeFileSystem("/"), defaultPlatform(), dir, dir);
 		const store = await repo.create();
 		const requests: unknown[] = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform: fakePlatform(responses, requests),
-			session: await SessionRecorder.open(store),
-			extensions: await ExtensionRegistry.load(extensions),
-			// P67: branch summaries come from the compactor.
-			compactor: createCompactor(),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: fakePlatform(responses, requests),
+				session: await SessionRecorder.open(store),
+				extensions: await ExtensionRegistry.load(extensions),
+				// P67: branch summaries come from the compactor.
+				compactor: createCompactor(),
+			}),
+		);
 		await drain(agent, "first question");
 		await drain(agent, "second question");
 		const entries = await store.getEntries();

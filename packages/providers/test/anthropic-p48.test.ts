@@ -7,7 +7,7 @@ import {
 	type AnthropicTransportConfig,
 	acceptsDisabledThinking,
 	anthropicThinkingForLevel,
-	buildRequestBody,
+	buildAnthropicRequestBody,
 	messagesToWire,
 } from "../src/index.ts";
 
@@ -18,14 +18,17 @@ test('thinking "none" sends {type: "disabled"} on Opus 5 and Haiku 5.5 only (pi 
 		assert.equal(acceptsDisabledThinking(model), true, model);
 		assert.deepEqual(anthropicThinkingForLevel("none", "adaptive", model), { thinking: "disabled", effort: undefined });
 		const config: AnthropicTransportConfig = { apiKey: "sk-test", model };
-		const body = buildRequestBody(config, { messages: [user("hi")], thinkingLevel: "none" });
+		const body = buildAnthropicRequestBody(config, { messages: [user("hi")], thinkingLevel: "none" });
 		assert.deepEqual(body.thinking, { type: "disabled" }, model);
 		assert.equal(JSON.stringify(body).includes("effort"), false, model);
 	}
 	for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"]) {
 		assert.equal(acceptsDisabledThinking(model), false, model);
 		assert.deepEqual(anthropicThinkingForLevel("none", "adaptive", model), { thinking: undefined, effort: "low" });
-		const body = buildRequestBody({ apiKey: "sk-test", model }, { messages: [user("hi")], thinkingLevel: "none" });
+		const body = buildAnthropicRequestBody(
+			{ apiKey: "sk-test", model },
+			{ messages: [user("hi")], thinkingLevel: "none" },
+		);
 		assert.equal(JSON.stringify(body).includes('"disabled"'), false, model);
 	}
 	// Other levels are unchanged on the models that can turn thinking off.

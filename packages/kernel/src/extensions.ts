@@ -69,9 +69,9 @@ import type {
 	RegisteredWidget,
 } from "./extension-types.ts";
 import type { AgentMessage, AssistantMessage, ImageContent, UserContent } from "./messages.ts";
-import type { ChatStreamEvent } from "./openai.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
 import { assertToolSchema, type Tool, type ToolInfo } from "./tools.ts";
+import type { ChatStreamEvent } from "./transport.ts";
 
 export * from "./extension-events.ts";
 export * from "./extension-types.ts";

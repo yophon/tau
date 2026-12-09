@@ -27,6 +27,7 @@ import { createMemoryTransportPair, type MessageTransport, TauClient } from "@yo
 import { InMemorySessionRepo, JsonlSessionRepo } from "@yophon/tau-sessions";
 import { render } from "ink-testing-library";
 import React from "react";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
 import { connectTo, socketTransport } from "../src/daemon.ts";
 import { type AlwaysOption, openAlwaysOptions, suggestRules } from "../src/permissions.ts";
@@ -200,26 +201,28 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				withMode(
 					permissionMode,
 					(policy) =>
-						new Agent({
-							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
-							platform,
-							tools: options.tools ?? [],
-							extensions: registry,
-							policy,
-							...(spec.ui ? { ui: spec.ui } : {}),
-							...(messages !== undefined ? { initialMessages: messages } : {}),
-							...(session !== undefined ? { session } : {}),
-							onApproval: async (request) => {
-								if (!onApproval) return false;
-								const always = alwaysOption(request);
-								if (always) openAlwaysOptions.set(request.toolCallId, always);
-								try {
-									return await onApproval(request);
-								} finally {
-									openAlwaysOptions.delete(request.toolCallId);
-								}
-							},
-						}),
+						new Agent(
+							withCompat({
+								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
+								platform,
+								tools: options.tools ?? [],
+								extensions: registry,
+								policy,
+								...(spec.ui ? { ui: spec.ui } : {}),
+								...(messages !== undefined ? { initialMessages: messages } : {}),
+								...(session !== undefined ? { session } : {}),
+								onApproval: async (request) => {
+									if (!onApproval) return false;
+									const always = alwaysOption(request);
+									if (always) openAlwaysOptions.set(request.toolCallId, always);
+									try {
+										return await onApproval(request);
+									} finally {
+										openAlwaysOptions.delete(request.toolCallId);
+									}
+								},
+							}),
+						),
 				);
 			const workspace = {
 				// P58: a session opened in another directory works there.

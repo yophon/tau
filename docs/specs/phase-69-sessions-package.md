@@ -1,6 +1,6 @@
 # Phase 69：会话的文件存储搬出内核，成为独立包 `@yophon/tau-sessions` 规格书
 
-> 状态：已完成（2026-12-09），已确认（2026-12-09）。用户：「不着急同步；其他按你建议来，开搞吧」（对象是精简内核第二轮的方案：先会话 P69、后模型协议 P70；会话格式不改；gopan 不着急同步）。
+> 状态：已完成（2026-12-09），已提交 `416ebfe`，push 后 CI 全绿。已确认（2026-12-09）。用户：「不着急同步；其他按你建议来，开搞吧」（对象是精简内核第二轮的方案：先会话 P69、后模型协议 P70；会话格式不改；gopan 不着急同步）。
 > 对应 roadmap 阶段：Phase 69。精简内核第二轮的第一步（第一轮搬家是 P66–P68）。
 
 ## 目标
@@ -88,7 +88,7 @@ export class JsonlSessionRepo implements SessionRepo {
 - [x] 旧文件能读：内核 `session-pi` 测试的 pi 1.2.0 夹具、一份用 P68 的代码（`f8fa376`）写出的 tau 会话文件，都能被新包打开并恢复出同样的消息。
 - [x] CLI e2e（mock 模型、临时 HOME）：新建会话写出文件；`--continue` 接着同一个文件跑；`-r` / `/resume` 列得出；`/fork`、`/handoff` 的新文件带 `parentSession`。
 - [x] `smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web`、`smoke:browser:runtime`（OPFS 会话）通过。
-- [ ] DoD 通用项（见 development.md）：除「push 后 CI 全绿」外都已满足（见实施记录），CI 结果待补。
+- [x] DoD 通用项（见 development.md）：都已满足（见实施记录）；push 后 CI run 48297373274 全绿。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -114,3 +114,4 @@ export class JsonlSessionRepo implements SessionRepo {
   - 验收第一条的 grep 在内核里只剩 `capabilities.ts` 的 `FileSystem` 接口定义（`readTextFile`、`appendFile`、`listDir` 三个方法名），这是能力接口本身，不是会话文件读写。
   - `/handoff` 只在 TUI 里有（REPL 没有这个命令），e2e 没走；它写新会话用的是 `SessionRepo.create({ parentSession })`，由搬过去的 `create({ parentSession })` 用例与 `tui-p37` 测试覆盖。`-r` 是交互式选择器，列表由 e2e 里的 `/sessions` 和测试覆盖。
   - `smoke:browser:runtime` 不碰会话仓库；浏览器宿主的会话由 `host-browser` 的单测（`createBrowserSessionRepo` 在内存文件系统上往返）覆盖。
+- **提交与 CI**：提交 `416ebfe`（用户：「不着急同步；其他按你建议来，开搞吧」，硬规则 6）已推送；push 后 CI run 48297373274 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。

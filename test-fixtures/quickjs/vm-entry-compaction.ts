@@ -52,7 +52,8 @@ const platform: Platform = {
 };
 
 const agent = new Agent({
-	config: { baseUrl: "https://fake.example/v1", model: "fake-model" },
+	// P70: the fake transport carries no labels; these are the ones the kernel used to default to.
+	model: { id: "fake-model", provider: "openai-compat", api: "openai-completions" },
 	platform,
 	transport,
 	compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),

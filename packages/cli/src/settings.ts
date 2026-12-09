@@ -5,13 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { CompactorOptions } from "@yophon/tau-ext-compaction";
-import {
-	type AgentOptions,
-	FALLBACK_REASONS,
-	type FallbackReason,
-	type RetrySettings,
-	type ThinkingLevel,
-} from "@yophon/tau-kernel";
+import type { AgentOptions, RetrySettings, ThinkingLevel } from "@yophon/tau-kernel";
+import { FALLBACK_REASONS, type FallbackReason } from "@yophon/tau-providers";
 import { expandHome } from "./util.ts";
 
 export interface WebSearchSettings {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { NodeFileSystem } from "@yophon/tau-host-node";
 import { Agent, ExtensionRegistry } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { createResourcesExtension, loadPromptTemplates, loadSkills } from "../src/index.ts";
 
@@ -88,12 +89,14 @@ describe("P41a: the host's directories, flags and command lists", () => {
 			...(extra ? [createResourcesExtension()] : []),
 		]);
 		const requests: unknown[] = [];
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-			extensions: registry,
-			capabilities: { fs: new NodeFileSystem(cwd), paths: { cwd } },
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+				extensions: registry,
+				capabilities: { fs: new NodeFileSystem(cwd), paths: { cwd } },
+			}),
+		);
 		await registry.notifySessionStart("startup", agent.extensionContext());
 		for await (const _event of agent.prompt("hi")) {
 			// drained

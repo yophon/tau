@@ -4,6 +4,32 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P70: the model protocols out of the kernel) — breaking for embedders
+- New package `@yophon/tau-providers` (pure ES, `"sideEffects": false`): the OpenAI-compatible client that was
+  the kernel's built-in protocol, and the Anthropic Messages, OpenAI Responses and Gemini transports of the former
+  `@yophon/tau-ext-provider-anthropic`, `-openai-responses` and `-google` packages (removed). A bundle keeps only
+  the protocols it imports.
+- `AgentOptions`: `config: OpenAICompatConfig` is gone. Pass `model: { id, provider?, api?, contextWindow?,
+  maxOutputTokens? }` and a `transport`, which is now required:
+  `new Agent({ model: { id }, transport: createOpenAICompatTransport({ baseUrl, apiKey, model: id }, platform), platform })`.
+  A JS caller without a transport gets `TauError("invalid_options")`.
+- Transports carry `provider` and `api` labels (each factory fills them; the OpenAI-compatible ones are still
+  "openai-compat" / "openai-completions", so sessions read and write as before). Messages take
+  `AgentOptions.model`'s labels when given, else the transport's, else "unknown"; `setModel` with a new transport
+  and no labels follows the new transport.
+- `createOpenAICompatTransport` takes `(config, platform)`, like the other three.
+- The wire toolkit moved with it and stays public, now from `@yophon/tau-providers`: `resolveTranscript`,
+  `applyHeaderChanges`, `responseHeaders`, `withStallTimeout`, `sanitizeSurrogates`, `normalizeToolCallId`,
+  `shortHash`, `transformMessages`/`TransformTarget`, `streamChatCompletion`, the summary framing constants and
+  `TOOL_RESULT_IMAGES_TEXT`. Each protocol's conversion functions are exported too; the three request-body builders
+  are `buildAnthropicRequestBody`, `buildResponsesRequestBody` and `buildGoogleRequestBody`.
+- Model fallback: `AgentOptions.fallback` is a per-run router factory `(primary: RunRoute) => RunRouter`; the chain
+  (`createFallback`, `createFallbackChain`, `fallbackReasonOf`, `FALLBACK_REASONS`, …) is in
+  `@yophon/tau-providers` with the same behavior. The prompt shim (`withPromptToolShim`) moved there from the CLI.
+- The kernel keeps the channel: `ChatTransport`, `TransportRequest`, `ChatStreamEvent`, and adds `ModelInfo`,
+  `RunRoute`, `RunRouter`, `throwIfAborted`. SSE parsing and retry/overflow classification stay in the kernel.
+- CLI: unchanged for users (same endpoints, `/model`, `--fallback-model`, dialect variables, prompt shim).
+
 ### Changed (P69: session files out of the kernel) — breaking for embedders
 - New package `@yophon/tau-sessions` (pure ES): `SessionRepo`, `CreateSessionOptions`, `ForkOptions`,
   `getEntriesToFork`, `InMemorySessionRepo`, `JsonlSessionRepo`, `SessionHeader` and `sessionDirSlug` moved

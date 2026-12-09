@@ -11,6 +11,7 @@ import {
 	type PlatformResponse,
 	type Tool,
 } from "../../packages/kernel/src/index.ts";
+import { createOpenAICompatTransport } from "../../packages/providers/src/index.ts";
 
 // ---- UTF-8 编码手写；解码用内核共享 createIncrementalUtf8Decoder（P10：host-weapp/host-rn 同款）----
 function utf8Encode(text: string): Uint8Array {
@@ -108,8 +109,11 @@ const weatherTool: Tool = {
 	},
 };
 
+// P70: the kernel speaks no protocol; the OpenAI-compatible client comes from @yophon/tau-providers.
+const LLM = { baseUrl: "https://fake.example/v1", apiKey: "sk-fake", model: "fake-model" };
 const agent = new Agent({
-	config: { baseUrl: "https://fake.example/v1", apiKey: "sk-fake", model: "fake-model" },
+	model: { id: LLM.model },
+	transport: createOpenAICompatTransport(LLM, platform),
 	platform,
 	tools: [weatherTool],
 });
@@ -147,17 +151,19 @@ async function runMemory() {
 	];
 	const memoryRequests: unknown[] = [];
 	let memoryCall = 0;
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.example/v1", apiKey: "sk-fake", model: "fake-model" },
-		platform: {
-			...platform,
-			fetch: async (_url, init) => {
-				memoryRequests.push(JSON.parse(init?.body ?? "{}"));
-				const response = memoryTurns[memoryCall++];
-				if (!response) throw new Error("memory responses exhausted");
-				return response;
-			},
+	const memoryPlatform: Platform = {
+		...platform,
+		fetch: async (_url, init) => {
+			memoryRequests.push(JSON.parse(init?.body ?? "{}"));
+			const response = memoryTurns[memoryCall++];
+			if (!response) throw new Error("memory responses exhausted");
+			return response;
 		},
+	};
+	const agent = new Agent({
+		model: { id: LLM.model },
+		transport: createOpenAICompatTransport(LLM, memoryPlatform),
+		platform: memoryPlatform,
 		systemPrompt: "base",
 		extensions: await ExtensionRegistry.load([
 			createMemoryExtension({ store, getScope: () => ({ userFile: "USER.md" }) }),

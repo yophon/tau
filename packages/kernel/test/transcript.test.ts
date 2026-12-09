@@ -9,6 +9,7 @@ import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
 import type { AgentMessage, SystemMessage } from "../src/messages.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -35,16 +36,18 @@ type WireBody = { messages: Record<string, unknown>[]; tools?: unknown[] };
 test("prompt and tools are declared once; unchanged turns append nothing; a new tool appends only toolsAdded", async () => {
 	const requests: unknown[] = [];
 	const registry = await ExtensionRegistry.load([]);
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		tools: [echo],
-		extensions: registry,
-		platform: fakePlatform(
-			[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two")), makeSseResponse(textTurn("three"))],
-			requests,
-		),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			tools: [echo],
+			extensions: registry,
+			platform: fakePlatform(
+				[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two")), makeSseResponse(textTurn("three"))],
+				requests,
+			),
+		}),
+	);
 	await drain(agent.prompt("first"));
 	await drain(agent.prompt("second"));
 	assert.equal(systemMessages(agent).length, 1, "same prompt and tools: no second system message");
@@ -75,12 +78,14 @@ test("prompt and tools are declared once; unchanged turns append nothing; a new 
 
 test("folding keeps the OpenAI wire format byte-identical to a plain system prompt + tools request", async () => {
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config,
-		systemPrompt: "You are terse.",
-		tools: [echo],
-		platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "You are terse.",
+			tools: [echo],
+			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+		}),
+	);
 	await drain(agent.prompt("hi"));
 	const body = requests[0] as WireBody & Record<string, unknown>;
 	const expected = {
@@ -113,15 +118,17 @@ test("before_agent_start rewrites are logged as prompt patches only when they ch
 		},
 	]);
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		extensions: registry,
-		platform: fakePlatform(
-			[makeSseResponse(textTurn("1")), makeSseResponse(textTurn("2")), makeSseResponse(textTurn("3"))],
-			requests,
-		),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			extensions: registry,
+			platform: fakePlatform(
+				[makeSseResponse(textTurn("1")), makeSseResponse(textTurn("2")), makeSseResponse(textTurn("3"))],
+				requests,
+			),
+		}),
+	);
 	await drain(agent.prompt("one"));
 	await drain(agent.prompt("two"));
 	suffix = "B";
@@ -141,11 +148,13 @@ test("midConversationSystemMessages sends later system messages in place, framed
 		},
 	]);
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: { ...config, midConversationSystemMessages: true },
-		extensions: registry,
-		platform: fakePlatform([makeSseResponse(textTurn("1")), makeSseResponse(textTurn("2"))], requests),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { ...config, midConversationSystemMessages: true },
+			extensions: registry,
+			platform: fakePlatform([makeSseResponse(textTurn("1")), makeSseResponse(textTurn("2"))], requests),
+		}),
+	);
 	await drain(agent.prompt("one"));
 	prompt = "P2";
 	await drain(agent.prompt("two"));
@@ -171,12 +180,14 @@ test("verifyTranscript: a projection that diverges from the log is a kernel bug 
 				});
 			},
 		]);
-		agent = new Agent({
-			config,
-			verifyTranscript,
-			extensions: registry,
-			platform: fakePlatform([makeSseResponse(textTurn("1"))]),
-		});
+		agent = new Agent(
+			withCompat({
+				config,
+				verifyTranscript,
+				extensions: registry,
+				platform: fakePlatform([makeSseResponse(textTurn("1"))]),
+			}),
+		);
 		return agent;
 	};
 	const checked = await build(true);
@@ -202,11 +213,13 @@ test("logged messages are frozen: an in-place edit of ctx.messages throws instea
 			});
 		},
 	]);
-	const agent = new Agent({
-		config,
-		extensions: registry,
-		platform: fakePlatform([makeSseResponse(textTurn("1"))]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			extensions: registry,
+			platform: fakePlatform([makeSseResponse(textTurn("1"))]),
+		}),
+	);
 	await drain(agent.prompt("original"));
 	assert.ok(caught instanceof TypeError);
 	assert.equal(agent.messages.find((message) => message.role === "user")?.content, "original");
@@ -227,12 +240,14 @@ test("context handlers see no system messages and their in-place edits never rea
 		},
 	]);
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		extensions: registry,
-		platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			extensions: registry,
+			platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
+		}),
+	);
 	await drain(agent.prompt("hello"));
 	assert.deepEqual(seen.context, ["user"]);
 	assert.deepEqual(seen.withSystem, ["system", "user"]);
@@ -246,23 +261,25 @@ test("context handlers see no system messages and their in-place edits never rea
 
 test("compaction checkpoints the prompt and tools; the next request needs no new system message", async () => {
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		tools: [echo],
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		platform: fakePlatform(
-			[
-				makeSseResponse(textTurn("one")),
-				makeSseResponse(textTurn("two")),
-				// keepRecentTokens: 1 cuts mid-turn: history summary + turn-prefix summary.
-				makeSseResponse(textTurn("## Goal\nsummary")),
-				makeSseResponse(textTurn("## Original Request\nprefix")),
-				makeSseResponse(textTurn("three")),
-			],
-			requests,
-		),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			tools: [echo],
+			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+			platform: fakePlatform(
+				[
+					makeSseResponse(textTurn("one")),
+					makeSseResponse(textTurn("two")),
+					// keepRecentTokens: 1 cuts mid-turn: history summary + turn-prefix summary.
+					makeSseResponse(textTurn("## Goal\nsummary")),
+					makeSseResponse(textTurn("## Original Request\nprefix")),
+					makeSseResponse(textTurn("three")),
+				],
+				requests,
+			),
+		}),
+	);
 	await drain(agent.prompt("first"));
 	await drain(agent.prompt("second"));
 	const result = await agent.compact();
@@ -292,12 +309,14 @@ test("extension surface: ctx.sessionManager reads the log, getSystemPrompt repla
 			});
 		},
 	]);
-	const agent = new Agent({
-		config,
-		systemPrompt: "BASE",
-		extensions: registry,
-		platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			systemPrompt: "BASE",
+			extensions: registry,
+			platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))]),
+		}),
+	);
 	await drain(agent.prompt("first"));
 	assert.ok(ctxSeen?.sessionManager && ctxSeen.getSystemPrompt);
 	const sessionManager = ctxSeen.sessionManager;
@@ -329,7 +348,7 @@ test("an idle extension sendMessage lands in messages once the host awaits agent
 			send = (text) => api.sendMessage({ customType: "note", content: text, display: true });
 		},
 	]);
-	const agent = new Agent({ config, extensions: registry, platform: fakePlatform([]) });
+	const agent = new Agent(withCompat({ config, extensions: registry, platform: fakePlatform([]) }));
 	send?.("from a command");
 	await agent.flush();
 	assert.deepEqual(

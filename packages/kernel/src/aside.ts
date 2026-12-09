@@ -13,7 +13,6 @@ import {
 	type ToolResultMessage,
 	toolCallsOf,
 } from "./messages.ts";
-import { OPENAI_COMPLETIONS_API } from "./openai.ts";
 import type { TauAbortSignal } from "./platform.ts";
 
 import { withoutHiddenDeclarations } from "./tool-state.ts";
@@ -21,13 +20,13 @@ import { withoutHiddenDeclarations } from "./tool-state.ts";
 /** What a side question reads from the agent (live: getters and forwarding methods). */
 export type AsideHost = Pick<
 	AgentInternals,
-	| "config"
 	| "currentModel"
 	| "currentThinkingLevel"
 	| "enqueueBackground"
 	| "extensionContext"
 	| "extensions"
 	| "hiddenDeclarations"
+	| "labels"
 	| "messages"
 	| "pricingFor"
 	| "providerEventHooks"
@@ -78,8 +77,7 @@ export async function askAside(
 			timestamp: now,
 		} satisfies ToolResultMessage);
 	}
-	const api = host.config.api ?? OPENAI_COMPLETIONS_API;
-	const provider = host.config.provider ?? "openai-compat";
+	const { api, provider } = host.labels();
 	for (const exchange of (options.exchanges ?? []).slice(-20)) {
 		request.push(
 			{ role: "user", content: sideQuestion(exchange.question), timestamp: now },

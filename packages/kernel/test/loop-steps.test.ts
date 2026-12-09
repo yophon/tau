@@ -11,8 +11,9 @@ import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type Extension, type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
 import { type AssistantMessage, emptyUsage, type StopReason, type ToolCall } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
 import type { Tool } from "../src/tools.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -89,7 +90,7 @@ function makeAgent(
 	registry?: ExtensionRegistry,
 	extra: Partial<ConstructorParameters<typeof Agent>[0]> = {},
 ): Agent {
-	return new Agent({ config, transport, platform: fakePlatform([]), extensions: registry, ...extra });
+	return new Agent(withCompat({ config, transport, platform: fakePlatform([]), extensions: registry, ...extra }));
 }
 
 test("compaction runs before turn_start, and steering lands after turn_end, after the next turn_start", async () => {

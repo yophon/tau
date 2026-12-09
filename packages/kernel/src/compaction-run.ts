@@ -20,12 +20,12 @@ export type CompactionRunHost = Pick<
 	AgentInternals,
 	| "compactor"
 	| "complete"
-	| "config"
 	| "enqueueWrite"
 	| "extensionContext"
 	| "extensions"
 	| "flushWrites"
 	| "messages"
+	| "modelInfo"
 	| "priced"
 	| "refresh"
 	| "session"
@@ -56,7 +56,7 @@ export async function runCompactionOperation(
 	try {
 		await host.flushWrites();
 		const pathEntries = await host.session.store.getPathToRoot(host.session.currentLeafId);
-		const preparation = compactor.prepare(pathEntries, { contextWindow: host.config.contextWindow });
+		const preparation = compactor.prepare(pathEntries, { contextWindow: host.modelInfo.contextWindow });
 		if (preparation === undefined) return { kind: "none" };
 		throwIfAborted(signal);
 
@@ -79,8 +79,8 @@ export async function runCompactionOperation(
 				customInstructions,
 				signal,
 				complete: host.complete({ source: "compaction", reason }, onEvent, signal),
-				contextWindow: host.config.contextWindow,
-				maxOutputTokens: host.config.maxOutputTokens,
+				contextWindow: host.modelInfo.contextWindow,
+				maxOutputTokens: host.modelInfo.maxOutputTokens,
 			}));
 		throwIfAborted(signal);
 		// P67: the result comes from outside the kernel (a compactor or a handler); a kept entry off

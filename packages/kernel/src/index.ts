@@ -1,4 +1,4 @@
-export { AbortHandle } from "./abort.ts";
+export { AbortHandle, throwIfAborted } from "./abort.ts";
 export {
 	Agent,
 	type AgentEvent,
@@ -175,16 +175,6 @@ export {
 	type UserBashEventResult,
 	type WidgetPlacement,
 } from "./extensions.ts";
-export {
-	createFallbackChain,
-	FALLBACK_REASONS,
-	type FallbackChain,
-	type FallbackOptions,
-	type FallbackReason,
-	type FallbackRoute,
-	type FallbackSwitch,
-	fallbackReasonOf,
-} from "./fallback.ts";
 export { parseJsonWithRepair, parseToolCallArguments, repairJson } from "./json.ts";
 export type { UserContent } from "./messages.ts";
 export {
@@ -225,29 +215,6 @@ export {
 	type NestedCallSummary,
 	type ToolCallOutcome,
 } from "./nested-calls.ts";
-export {
-	applyHeaderChanges,
-	BRANCH_SUMMARY_PREFIX,
-	BRANCH_SUMMARY_SUFFIX,
-	type ChatStreamEvent,
-	type ChatTransport,
-	COMPACTION_SUMMARY_PREFIX,
-	COMPACTION_SUMMARY_SUFFIX,
-	createOpenAICompatTransport,
-	type JsonSchema,
-	normalizeToolCallId,
-	OPENAI_COMPLETIONS_API,
-	type OpenAICompatConfig,
-	resolveTranscript,
-	responseHeaders,
-	sanitizeSurrogates,
-	shortHash,
-	streamChatCompletion,
-	TOOL_RESULT_IMAGES_TEXT,
-	type ToolDefinition,
-	type TransportRequest,
-	withStallTimeout,
-} from "./openai.ts";
 export type { QueueMode } from "./pending-queue.ts";
 export {
 	defaultPlatform,
@@ -341,7 +308,16 @@ export {
 	truncateMiddle,
 	validateToolArgs,
 } from "./tools.ts";
-export { type TransformTarget, transformMessages } from "./transform.ts";
+export type {
+	ChatStreamEvent,
+	ChatTransport,
+	JsonSchema,
+	ModelInfo,
+	RunRoute,
+	RunRouter,
+	ToolDefinition,
+	TransportRequest,
+} from "./transport.ts";
 export {
 	askFormStepByStep,
 	formErrors,

@@ -1,6 +1,6 @@
 // OpenAI Responses API transport over the kernel's Platform seam (P54a) — the protocol is
 // hand-written against the streaming Responses API instead of using the openai SDK, which
-// assumes Node/browser globals; same route as ../../ext-provider-anthropic.
+// assumes Node/browser globals; same route as anthropic.ts (P70: one package, @yophon/tau-providers).
 //
 // Message, event, stop-reason and usage mapping mirror pi's packages/ai/src/api/openai-responses.ts
 // and openai-responses-shared.ts (v1.4.0). Deviations, each deliberate:
@@ -13,13 +13,8 @@
 import {
 	type AgentMessage,
 	type AssistantMessage,
-	applyHeaderChanges,
-	BRANCH_SUMMARY_PREFIX,
-	BRANCH_SUMMARY_SUFFIX,
 	type ChatStreamEvent,
 	type ChatTransport,
-	COMPACTION_SUMMARY_PREFIX,
-	COMPACTION_SUMMARY_SUFFIX,
 	describeError,
 	emptyUsage,
 	HttpError,
@@ -28,12 +23,8 @@ import {
 	type Platform,
 	type PlatformResponse,
 	parseToolCallArguments,
-	resolveTranscript,
-	responseHeaders,
 	SseParser,
 	type StopReason,
-	sanitizeSurrogates,
-	shortHash,
 	type TauAbortSignal,
 	TauError,
 	type TextContent,
@@ -42,10 +33,18 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 	type TransportRequest,
-	transformMessages,
 	type Usage,
-	withStallTimeout,
 } from "@yophon/tau-kernel";
+import { withStallTimeout } from "./shared/stall.ts";
+import {
+	BRANCH_SUMMARY_PREFIX,
+	BRANCH_SUMMARY_SUFFIX,
+	COMPACTION_SUMMARY_PREFIX,
+	COMPACTION_SUMMARY_SUFFIX,
+	resolveTranscript,
+} from "./shared/transcript.ts";
+import { transformMessages } from "./shared/transform.ts";
+import { applyHeaderChanges, responseHeaders, sanitizeSurrogates, shortHash } from "./shared/wire.ts";
 
 /** The `api` field recorded on assistant messages, as in pi. */
 export const OPENAI_RESPONSES_API = "openai-responses";
@@ -259,7 +258,7 @@ function toolsToWire(tools: ToolDefinition[]): WireItem[] {
 	}));
 }
 
-export function buildRequestBody(config: OpenAIResponsesTransportConfig, request: TransportRequest): WireItem {
+export function buildResponsesRequestBody(config: OpenAIResponsesTransportConfig, request: TransportRequest): WireItem {
 	const provider = config.provider ?? "openai";
 	const model = request.model ?? config.model;
 	const reasoning = config.reasoning !== false;
@@ -415,7 +414,7 @@ export function createOpenAIResponsesTransport(
 			),
 			request.headers,
 		);
-		const body = buildRequestBody(config, request);
+		const body = buildResponsesRequestBody(config, request);
 		const payload = request.onPayload ? await request.onPayload(body) : body;
 
 		let response: PlatformResponse;
@@ -676,5 +675,7 @@ export function createOpenAIResponsesTransport(
 	};
 	transport.supportsHeaders = true;
 	transport.supportsProviderEvents = true;
+	transport.provider = config.provider ?? "openai";
+	transport.api = OPENAI_RESPONSES_API;
 	return transport;
 }

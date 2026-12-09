@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, SessionRecorder } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
@@ -51,13 +52,15 @@ async function agentWith(store: MemoryStore, responses: unknown[][], scopeOf: Me
 		requests as unknown[],
 	);
 	const repo = new InMemorySessionRepo(platform, "/w");
-	const agent = new Agent({
-		config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-		platform,
-		session: await SessionRecorder.open(await repo.create()),
-		extensions: registry,
-		systemPrompt: "base",
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform,
+			session: await SessionRecorder.open(await repo.create()),
+			extensions: registry,
+			systemPrompt: "base",
+		}),
+	);
 	const run = async (input: string) => {
 		for await (const _ of agent.prompt(input)) {
 			// drain

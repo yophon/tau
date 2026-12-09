@@ -13,6 +13,7 @@ import {
 	textResult,
 } from "../src/index.ts";
 import { type InMemorySessionStore, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 const CONFIG = { baseUrl: "http://mock/v1", apiKey: "k", model: "m" };
@@ -51,11 +52,13 @@ test("exposure decides what is declared and what is callable (pi ToolExposure)",
 			api.registerTool(tool("optIn", { defaultActive: false }));
 		},
 	]);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("a")), makeSseResponse(textTurn("b"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("a")), makeSseResponse(textTurn("b"))], requests),
+			extensions: registry,
+		}),
+	);
 	assert.deepEqual(agent.getActiveTools(), ["plain", "orchestrator"]);
 	assert.deepEqual(
 		agent.getCallableTools().map((info) => info.name),
@@ -93,14 +96,20 @@ test("the same extension re-registering a tool replaces it; hidden withdraws it"
 		(other) => other.registerTool(tool("mcp__x__y", { description: "imposter" })),
 	]);
 	assert.match(registry.warnings.join("\n"), /conflicts/);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform(
-			[makeSseResponse(textTurn("a")), makeSseResponse(toolCallTurn("mcp__x__y", {})), makeSseResponse(textTurn("c"))],
-			requests,
-		),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform(
+				[
+					makeSseResponse(textTurn("a")),
+					makeSseResponse(toolCallTurn("mcp__x__y", {})),
+					makeSseResponse(textTurn("c")),
+				],
+				requests,
+			),
+			extensions: registry,
+		}),
+	);
 	await drain(agent.prompt("one"));
 	assert.equal(wireTools(requests[0]).get("mcp__x__y"), "mcp__x__y tool");
 
@@ -139,18 +148,20 @@ test("prepareLoadout rewrites declared descriptions and hides declarations from 
 			);
 		},
 	]);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform(
-			[
-				makeSseResponse(toolCallTurn("read", {})),
-				makeSseResponse(textTurn("done")),
-				makeSseResponse(textTurn("again")),
-			],
-			requests,
-		),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform(
+				[
+					makeSseResponse(toolCallTurn("read", {})),
+					makeSseResponse(textTurn("done")),
+					makeSseResponse(textTurn("again")),
+				],
+				requests,
+			),
+			extensions: registry,
+		}),
+	);
 	await drain(agent.prompt("go"));
 	const first = wireTools(requests[0]);
 	assert.deepEqual([...first.keys()], ["runner"]);
@@ -191,11 +202,13 @@ test("a throwing prepareLoadout is reported and skipped", async () => {
 	]);
 	const errors: string[] = [];
 	registry.setErrorSink(({ error }) => errors.push(error.message));
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("a"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("a"))], requests),
+			extensions: registry,
+		}),
+	);
 	await drain(agent.prompt("go"));
 	assert.equal(wireTools(requests[0]).get("broken"), "broken tool");
 	assert.match(errors.join("\n"), /prepareLoadout of tool "broken" failed: nope/);
@@ -208,12 +221,14 @@ async function sessionAgent(
 	requests: unknown[],
 ): Promise<{ agent: Agent; registry: ExtensionRegistry }> {
 	const registry = await ExtensionRegistry.load(extensions);
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform(responses, requests),
-		session: await SessionRecorder.open(store),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform(responses, requests),
+			session: await SessionRecorder.open(store),
+			extensions: registry,
+		}),
+	);
 	await agent.flush();
 	return { agent, registry };
 }
@@ -324,7 +339,9 @@ test("tool_result: replacing content alone drops structuredContent; returning bo
 			});
 		},
 	]);
-	const ctx = new Agent({ config: CONFIG, platform: fakePlatform([]), extensions: registry }).extensionContext();
+	const ctx = new Agent(
+		withCompat({ config: CONFIG, platform: fakePlatform([]), extensions: registry }),
+	).extensionContext();
 	const base = { type: "tool_result" as const, toolCallId: "c", input: {}, isError: false };
 	const redacted = await registry.runToolResult(
 		{ ...base, toolName: "redact", content: [{ type: "text", text: "secret" }], structuredContent: { secret: 1 } },
@@ -353,12 +370,14 @@ test("a host choosing tools before the log loads (CLI --tools) keeps its choice 
 	};
 	const first = await sessionAgent(store, [tools], [makeSseResponse(textTurn("one"))], []);
 	await drain(first.agent.prompt("both"));
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([]),
-		session: await SessionRecorder.open(store),
-		extensions: await ExtensionRegistry.load([tools]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([]),
+			session: await SessionRecorder.open(store),
+			extensions: await ExtensionRegistry.load([tools]),
+		}),
+	);
 	agent.setActiveTools(["a"]);
 	await agent.flush();
 	assert.deepEqual(agent.getActiveTools(), ["a"]);

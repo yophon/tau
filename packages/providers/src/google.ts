@@ -1,6 +1,6 @@
 // Gemini API (Google Generative AI) transport over the kernel's Platform seam (P54b) — the
 // protocol is hand-written against the REST streamGenerateContent endpoint instead of using
-// @google/genai, which assumes Node/browser globals; same route as ../../ext-provider-anthropic.
+// @google/genai, which assumes Node/browser globals; same route as anthropic.ts (P70: one package, @yophon/tau-providers).
 //
 // Message, part, stop-reason and usage mapping mirror pi's packages/ai/src/api/google-generative-ai.ts
 // and google-shared.ts (v1.4.0). Deviations, each deliberate:
@@ -11,13 +11,8 @@
 import {
 	type AgentMessage,
 	type AssistantMessage,
-	applyHeaderChanges,
-	BRANCH_SUMMARY_PREFIX,
-	BRANCH_SUMMARY_SUFFIX,
 	type ChatStreamEvent,
 	type ChatTransport,
-	COMPACTION_SUMMARY_PREFIX,
-	COMPACTION_SUMMARY_SUFFIX,
 	describeError,
 	emptyUsage,
 	HttpError,
@@ -25,11 +20,8 @@ import {
 	type JsonObject,
 	type Platform,
 	type PlatformResponse,
-	resolveTranscript,
-	responseHeaders,
 	SseParser,
 	type StopReason,
-	sanitizeSurrogates,
 	type TauAbortSignal,
 	TauError,
 	type TextContent,
@@ -38,9 +30,17 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 	type TransportRequest,
-	transformMessages,
-	withStallTimeout,
 } from "@yophon/tau-kernel";
+import { withStallTimeout } from "./shared/stall.ts";
+import {
+	BRANCH_SUMMARY_PREFIX,
+	BRANCH_SUMMARY_SUFFIX,
+	COMPACTION_SUMMARY_PREFIX,
+	COMPACTION_SUMMARY_SUFFIX,
+	resolveTranscript,
+} from "./shared/transcript.ts";
+import { transformMessages } from "./shared/transform.ts";
+import { applyHeaderChanges, responseHeaders, sanitizeSurrogates } from "./shared/wire.ts";
 
 /** The `api` field recorded on assistant messages, as in pi. */
 export const GOOGLE_GENERATIVE_AI_API = "google-generative-ai";
@@ -264,7 +264,10 @@ function normalizeToolCallId(model: string): ((id: string) => string) | undefine
 	return requiresToolCallId(model) ? (id) => id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) : undefined;
 }
 
-export function buildRequestBody(config: GoogleTransportConfig, request: TransportRequest): Record<string, unknown> {
+export function buildGoogleRequestBody(
+	config: GoogleTransportConfig,
+	request: TransportRequest,
+): Record<string, unknown> {
 	const provider = config.provider ?? "google";
 	const model = request.model ?? config.model;
 	// Gemini has no mid-conversation system messages: the prompt goes in systemInstruction.
@@ -353,7 +356,7 @@ export function createGoogleTransport(config: GoogleTransportConfig, platform: P
 			),
 			request.headers,
 		);
-		const body = buildRequestBody(config, request);
+		const body = buildGoogleRequestBody(config, request);
 		const payload = request.onPayload ? await request.onPayload(body) : body;
 
 		let response: PlatformResponse;
@@ -512,5 +515,7 @@ export function createGoogleTransport(config: GoogleTransportConfig, platform: P
 	};
 	transport.supportsHeaders = true;
 	transport.supportsProviderEvents = true;
+	transport.provider = config.provider ?? "google";
+	transport.api = GOOGLE_GENERATIVE_AI_API;
 	return transport;
 }

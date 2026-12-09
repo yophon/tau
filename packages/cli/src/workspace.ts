@@ -13,7 +13,7 @@ import {
 	NodeImageProcessor,
 	NodeShell,
 } from "@yophon/tau-host-node";
-import type { FallbackOptions, FallbackRoute, ToolExecutionMode } from "@yophon/tau-kernel";
+import type { AgentOptions, ToolExecutionMode } from "@yophon/tau-kernel";
 import {
 	Agent,
 	type AgentMessage,
@@ -27,6 +27,7 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import { createFallback, type FallbackRoute } from "@yophon/tau-providers";
 import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
 import { createCodingTools } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
@@ -45,7 +46,7 @@ import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from 
 import { attachPromptAgent, setSubagentIsolation } from "./builtins.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
-import type { ActiveEndpoint } from "./endpoint.ts";
+import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
 import {
 	type ClientMcpServer,
 	defaultSystemPrompt,
@@ -536,7 +537,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			];
 		}
 		const built = new Agent({
-			config: endpoint.config,
+			model: endpointModelInfo(endpoint.config),
 			transport: endpoint.transport,
 			platform,
 			systemPrompt: [
@@ -757,7 +758,7 @@ function summaryModelOption(context: WorkspaceContext, ref: string | undefined):
 
 /** --fallback-model (wins) or settings' fallbackModels, with fallback.on and fallback.enabled (P54c). */
 const reportedFallbackModels = new Set<string>();
-function fallbackOption(context: WorkspaceContext, settings: TauSettings): { fallback?: FallbackOptions } {
+function fallbackOption(context: WorkspaceContext, settings: TauSettings): { fallback?: AgentOptions["fallback"] } {
 	if (settings.fallback?.enabled === false || !context.resolveModel) return {};
 	const refs = context.options.fallbackModels ?? settings.fallbackModels ?? [];
 	const routes: FallbackRoute[] = [];
@@ -774,13 +775,13 @@ function fallbackOption(context: WorkspaceContext, settings: TauSettings): { fal
 	}
 	if (routes.length === 0) return {};
 	return {
-		fallback: {
+		fallback: createFallback({
 			routes,
 			...(settings.fallback?.on ? { on: settings.fallback.on } : {}),
 			onSwitch: (event) =>
 				console.error(
 					dim(`Model fallback: ${event.from} → ${event.to} (${event.reason}): ${firstLine(event.message, 120)}`),
 				),
-		},
+		}),
 	};
 }

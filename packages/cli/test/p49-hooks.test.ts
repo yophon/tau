@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { createDefaultPolicy } from "@yophon/tau-permissions";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type HookConfig, HookRunner, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
@@ -75,13 +76,18 @@ async function preToolUse(
 ): Promise<{ ran: boolean; result: string; logs: string[] }> {
 	const { hooks, logs } = runner({ PreToolUse: [group(handler, "bash")] }, dir);
 	const state = probe();
-	const agent = new Agent({
-		config: { baseUrl: "https://fake.test/v1", model: "fake" },
-		platform: fakePlatform([makeSseResponse(toolCallTurn("bash", { command: "ls" })), makeSseResponse(textTurn("ok"))]),
-		tools: [state.tool],
-		extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-		policy: createDefaultPolicy({ mode: "bypass" }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("bash", { command: "ls" })),
+				makeSseResponse(textTurn("ok")),
+			]),
+			tools: [state.tool],
+			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+			policy: createDefaultPolicy({ mode: "bypass" }),
+		}),
+	);
 	const events: AgentEvent[] = [];
 	for await (const event of agent.prompt("go")) events.push(event);
 	const result = events.find((event) => event.type === "tool_result");
@@ -198,11 +204,13 @@ describe("P49c command hooks", () => {
 		assert.equal(await approve?.({ toolCallId: "c", toolName: "bash", args: {}, risk: "medium" }), false);
 
 		const { hooks } = runner({ Stop: [group(broken)] }, dir);
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(textTurn("done"))]),
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-		});
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("done"))]),
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+			}),
+		);
 		for await (const _event of agent.prompt("hi")) {
 			// One turn: a failed Stop hook does not send the agent back to work.
 		}

@@ -10,6 +10,7 @@ import { type AssistantMessage, userContentText } from "../src/messages.ts";
 import type { Platform } from "../src/platform.ts";
 import { isContextOverflowError, isRetryableAssistantError } from "../src/retry.ts";
 import { restoreSession, SessionRecorder } from "../src/session.ts";
+import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, TestAbortController, textTurn, toolCallTurn } from "./helpers.ts";
 
 // stallTimeoutMs 0:重试/动作测试里关掉停滞钟,免得它的 sleep 混进退避断言。
@@ -67,7 +68,7 @@ test("a retryable failure backs off exponentially, retries, and resets on succes
 	};
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = await repo.create();
-	const agent = new Agent({ config: CONFIG, platform, session: await SessionRecorder.open(store) });
+	const agent = new Agent(withCompat({ config: CONFIG, platform, session: await SessionRecorder.open(store) }));
 
 	const events: AgentEventShape[] = [];
 	type AgentEventShape = { type: string; attempt?: number; delayMs?: number; success?: boolean };
@@ -120,7 +121,7 @@ test("retries exhaust into a final error message and a failure auto_retry_end", 
 		...fakePlatform([failing, failing, failing, failing]),
 		sleep: recordingSleep(sleeps),
 	};
-	const agent = new Agent({ config: CONFIG, platform, retry: { maxRetries: 3 } });
+	const agent = new Agent(withCompat({ config: CONFIG, platform, retry: { maxRetries: 3 } }));
 	const events: { type: string; success?: boolean; finalError?: string }[] = [];
 	for await (const event of agent.prompt("hi")) events.push(event);
 
@@ -145,7 +146,7 @@ test("aborting during backoff cancels the retry and ends the prompt", async () =
 				signal?.addEventListener("abort", () => reject(new TauError("aborted", "Sleep aborted")), { once: true });
 			}),
 	};
-	const agent = new Agent({ config: CONFIG, platform });
+	const agent = new Agent(withCompat({ config: CONFIG, platform }));
 	const events: { type: string; finalError?: string }[] = [];
 	for await (const event of agent.prompt("hi", controller.signal)) {
 		events.push(event);
@@ -158,10 +159,12 @@ test("aborting during backoff cancels the retry and ends the prompt", async () =
 
 test("without Platform.sleep the retry machinery is disabled", async () => {
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([{ ok: false, status: 503, text: async () => "overloaded", body: null }], requests),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([{ ok: false, status: 503, text: async () => "overloaded", body: null }], requests),
+		}),
+	);
 	const events: string[] = [];
 	for await (const event of agent.prompt("hi")) events.push(event.type);
 	assert.equal(requests.length, 1, "no retry without a sleep seam");
@@ -174,7 +177,7 @@ test("non-retryable failures are final even with sleep available", async () => {
 		...fakePlatform([{ ok: false, status: 402, text: async () => "insufficient_quota", body: null }]),
 		sleep: recordingSleep(sleeps),
 	};
-	const agent = new Agent({ config: CONFIG, platform });
+	const agent = new Agent(withCompat({ config: CONFIG, platform }));
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -200,7 +203,9 @@ test("a stalled stream times out via Platform.sleep and becomes a timeout error 
 		// The stall clock fires immediately; retry is disabled to isolate the timeout path.
 		sleep: () => Promise.resolve(),
 	};
-	const agent = new Agent({ config: { ...CONFIG, stallTimeoutMs: 50 }, platform, retry: { enabled: false } });
+	const agent = new Agent(
+		withCompat({ config: { ...CONFIG, stallTimeoutMs: 50 }, platform, retry: { enabled: false } }),
+	);
 	const events: string[] = [];
 	for await (const event of agent.prompt("hi")) events.push(event.type);
 	assert.equal(events.at(-2), "agent_end");
@@ -218,11 +223,13 @@ test("ctx.abort() from an extension aborts the running prompt", async () => {
 		},
 	]);
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("never"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("never"))], requests),
+			extensions: registry,
+		}),
+	);
 	const events: string[] = [];
 	for await (const event of agent.prompt("hi")) events.push(event.type);
 	assert.equal(events.at(-2), "agent_end");
@@ -248,15 +255,17 @@ test("sendMessage deliverAs steer/followUp/nextTurn queue as in pi", async () =>
 		execute: async () => ({ content: [{ type: "text" as const, text: "done" }] }),
 	};
 	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform(
-			[makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("mid")), makeSseResponse(textTurn("end"))],
-			requests,
-		),
-		tools: [echoTool],
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform(
+				[makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("mid")), makeSseResponse(textTurn("end"))],
+				requests,
+			),
+			tools: [echoTool],
+			extensions: registry,
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -270,11 +279,13 @@ test("sendMessage deliverAs steer/followUp/nextTurn queue as in pi", async () =>
 test("sendMessage nextTurn enters the following prompt's context", async () => {
 	const registry = await ExtensionRegistry.load([]);
 	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))], requests),
+			extensions: registry,
+		}),
+	);
 	for await (const _event of agent.prompt("first")) {
 		// drain
 	}
@@ -305,12 +316,14 @@ test("sendUserMessage steers while running and submits via the host while idle",
 		execute: async () => ({ content: [{ type: "text" as const, text: "done" }] }),
 	};
 	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("done"))], requests),
-		tools: [echoTool],
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("done"))], requests),
+			tools: [echoTool],
+			extensions: registry,
+		}),
+	);
 	for await (const _event of agent.prompt("hi")) {
 		// drain
 	}
@@ -332,7 +345,7 @@ test("session_before_switch: first cancel wins, no handlers means proceed", asyn
 			});
 		},
 	]);
-	const agent = new Agent({ config: CONFIG, platform: fakePlatform([]), extensions: registry });
+	const agent = new Agent(withCompat({ config: CONFIG, platform: fakePlatform([]), extensions: registry }));
 	const ctx = agent.extensionContext();
 	const allowed = await registry.runSessionBeforeSwitch({ reason: "resume", targetSessionFile: "/ok.jsonl" }, ctx);
 	assert.equal(allowed.cancelled, false);
@@ -344,11 +357,13 @@ test("session_before_switch: first cancel wins, no handlers means proceed", asyn
 test("resume() runs a turn without new user input (triggerTurn backing)", async () => {
 	const registry = await ExtensionRegistry.load([]);
 	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("resumed"))], requests),
-		extensions: registry,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("resumed"))], requests),
+			extensions: registry,
+		}),
+	);
 	for await (const _event of agent.prompt("first")) {
 		// drain
 	}

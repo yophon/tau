@@ -9,6 +9,7 @@ import {
 	type UiCapability,
 	type UserContent,
 } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
 	type AskUserHost,
@@ -100,17 +101,19 @@ describe("ask_user questions", () => {
 function agentWith(host: AskUserHost, ui: UiCapability, extraTurns: unknown[][] = []) {
 	const requests: unknown[] = [];
 	return ExtensionRegistry.load([createAskUserExtension(host)]).then((registry) => {
-		const agent = new Agent({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform(
-				[toolCallTurn("ask_user", { questions: QUESTIONS.slice(0, 1) }), textTurn("ok"), ...extraTurns].map((turn) =>
-					makeSseResponse(turn),
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform(
+					[toolCallTurn("ask_user", { questions: QUESTIONS.slice(0, 1) }), textTurn("ok"), ...extraTurns].map((turn) =>
+						makeSseResponse(turn),
+					),
+					requests,
 				),
-				requests,
-			),
-			extensions: registry,
-			ui,
-		});
+				extensions: registry,
+				ui,
+			}),
+		);
 		return { agent, registry, requests };
 	});
 }

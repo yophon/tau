@@ -11,6 +11,7 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
+import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	fakePlatform,
 	makeSseResponse,
@@ -71,16 +72,18 @@ function fakeUi(confirmResult: boolean, log: { title: string; message?: string }
 test("supervised: approved medium tool executes; the request reaches onApproval", async () => {
 	const { tool, executions } = probeTool("bash");
 	const requests: ApprovalRequest[] = [];
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async (request) => {
-			requests.push(request);
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async (request) => {
+				requests.push(request);
+				return true;
+			},
+		}),
+	);
 	const events = await drain(agent, "run tests");
 	assert.equal(executions.length, 1);
 	assert.deepEqual(toolResultOutputs(events), ["executed"]);
@@ -91,13 +94,15 @@ test("supervised: approved medium tool executes; the request reaches onApproval"
 
 test("supervised: declined approval denies without executing; the loop continues", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("understood")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async () => false,
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("understood")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async () => false,
+		}),
+	);
 	const events = await drain(agent, "run tests");
 	assert.equal(executions.length, 0);
 	const outputs = toolResultOutputs(events);
@@ -111,12 +116,14 @@ test("supervised: declined approval denies without executing; the loop continues
 
 test("supervised headless: no UI and no onApproval degrades ask to deny (D10)", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("ok")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("ok")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+		}),
+	);
 	const events = await drain(agent, "run tests");
 	assert.equal(executions.length, 0);
 	assert.match(toolResultOutputs(events)[0], /^Denied by policy: approval required .*no approval handler/);
@@ -124,17 +131,19 @@ test("supervised headless: no UI and no onApproval degrades ask to deny (D10)", 
 
 test("autonomous: medium runs without approval, high still asks", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent({
-		config,
-		platform: scripted(
-			toolCallTurn("bash", { command: "npm test" }),
-			toolCallTurn("bash", { command: "rm -rf /tmp/x" }),
-			textTurn("done"),
-		),
-		tools: [tool],
-		// P66: the kernel's default allows everything; this was its old default stance.
-		policy: createDefaultPolicy({ mode: "autonomous" }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(
+				toolCallTurn("bash", { command: "npm test" }),
+				toolCallTurn("bash", { command: "rm -rf /tmp/x" }),
+				textTurn("done"),
+			),
+			tools: [tool],
+			// P66: the kernel's default allows everything; this was its old default stance.
+			policy: createDefaultPolicy({ mode: "autonomous" }),
+		}),
+	);
 	const events = await drain(agent, "go");
 	assert.equal(executions.length, 1); // only the medium command ran
 	const outputs = toolResultOutputs(events);
@@ -145,12 +154,14 @@ test("autonomous: medium runs without approval, high still asks", async () => {
 
 test("read-only: mutating tools are denied by the matrix even when registered", async () => {
 	const { tool, executions } = probeTool("write");
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("write", { path: "x.ts", content: "hi" }), textTurn("ok")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "read-only" }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("write", { path: "x.ts", content: "hi" }), textTurn("ok")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "read-only" }),
+		}),
+	);
 	const events = await drain(agent, "write it");
 	assert.equal(executions.length, 0);
 	assert.match(toolResultOutputs(events)[0], /^Denied by policy: /);
@@ -181,12 +192,14 @@ test("createCodingTools read-only mode registers only the reading tools", () => 
 
 test("invalid arguments fail before the policy and the tool", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { timeoutSeconds: "soon" }), textTurn("ok")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "bypass" }),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { timeoutSeconds: "soon" }), textTurn("ok")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "bypass" }),
+		}),
+	);
 	const events = await drain(agent, "go");
 	assert.equal(executions.length, 0);
 	const output = toolResultOutputs(events)[0];
@@ -203,13 +216,15 @@ test("registerTool risk declaration: low skips supervised approval, high forces 
 			api.registerTool(high.tool, { risk: "high" });
 		},
 	]);
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("mcp_search", {}), toolCallTurn("deploy", {}), textTurn("done")),
-		extensions: registry,
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		// No approval handler: low must still run, high must be denied.
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("mcp_search", {}), toolCallTurn("deploy", {}), textTurn("done")),
+			extensions: registry,
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			// No approval handler: low must still run, high must be denied.
+		}),
+	);
 	const events = await drain(agent, "go");
 	assert.equal(low.executions.length, 1);
 	assert.equal(high.executions.length, 0);
@@ -221,13 +236,15 @@ test("registerTool risk declaration: low skips supervised approval, high forces 
 test("default approval handler is ui.confirm; title carries the tool and risk", async () => {
 	const { tool, executions } = probeTool("bash");
 	const confirms: { title: string; message?: string }[] = [];
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		ui: fakeUi(true, confirms),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			ui: fakeUi(true, confirms),
+		}),
+	);
 	await drain(agent, "go");
 	assert.equal(executions.length, 1);
 	assert.equal(confirms.length, 1);
@@ -237,16 +254,18 @@ test("default approval handler is ui.confirm; title carries the tool and risk", 
 test("abort while waiting for approval counts as a rejection and ends the run", async () => {
 	const { tool, executions } = probeTool("bash");
 	const controller = new TestAbortController();
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" })),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: () =>
-			new Promise<boolean>(() => {
-				controller.abort(); // never resolves; abort fires instead
-			}),
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" })),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: () =>
+				new Promise<boolean>(() => {
+					controller.abort(); // never resolves; abort fires instead
+				}),
+		}),
+	);
 	const events = await drain(agent, "go", controller.signal);
 	assert.equal(executions.length, 0);
 	assert.match(toolResultOutputs(events)[0], /^Denied by policy: approval declined/);
@@ -255,13 +274,15 @@ test("abort while waiting for approval counts as a rejection and ends the run", 
 
 test("subagents inherit the policy's mode and onApproval", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("child done")),
-		tools: [tool],
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async () => false,
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("child done")),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async () => false,
+		}),
+	);
 	const runSubagent = agent.extensionContext().runSubagent;
 	assert.ok(runSubagent);
 	const result = await runSubagent("delegate");
@@ -276,21 +297,23 @@ test("setMode applies to the next tool call (P25; P66: on the policy)", async ()
 	const { tool, executions } = probeTool("bash");
 	const requests: ApprovalRequest[] = [];
 	const policy = createDefaultPolicy({ mode: "supervised" });
-	const agent = new Agent({
-		config,
-		platform: scripted(
-			toolCallTurn("bash", { command: "npm test" }),
-			textTurn("first"),
-			toolCallTurn("bash", { command: "npm test" }),
-			textTurn("second"),
-		),
-		tools: [tool],
-		policy,
-		onApproval: async (request) => {
-			requests.push(request);
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(
+				toolCallTurn("bash", { command: "npm test" }),
+				textTurn("first"),
+				toolCallTurn("bash", { command: "npm test" }),
+				textTurn("second"),
+			),
+			tools: [tool],
+			policy,
+			onApproval: async (request) => {
+				requests.push(request);
+				return true;
+			},
+		}),
+	);
 	await drain(agent, "run tests");
 	assert.equal(requests.length, 1);
 	policy.setMode("autonomous");
@@ -310,17 +333,19 @@ test("accept-edits: an edit inside the working directory runs without approval; 
 		toolCallTurn("bash", { command: "npm test" }),
 		textTurn("done"),
 	);
-	const agent = new Agent({
-		config,
-		platform,
-		tools: [write.tool, bash.tool],
-		policy: createDefaultPolicy({ mode: "accept-edits" }),
-		capabilities: { platform, fs: { cwd: "/work/proj" } as never },
-		onApproval: async (request) => {
-			requests.push(request);
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform,
+			tools: [write.tool, bash.tool],
+			policy: createDefaultPolicy({ mode: "accept-edits" }),
+			capabilities: { platform, fs: { cwd: "/work/proj" } as never },
+			onApproval: async (request) => {
+				requests.push(request);
+				return true;
+			},
+		}),
+	);
 	await drain(agent, "edit then test");
 	assert.equal(write.executions.length, 1);
 	assert.equal(bash.executions.length, 1);
@@ -339,17 +364,19 @@ test("tool_call permission (P35): allow skips the approval, ask forces it, read-
 				api.on("tool_call", () => ({ permission }));
 			},
 		]);
-		const agent = new Agent({
-			config,
-			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
-			tools: [tool],
-			extensions: registry,
-			policy: createDefaultPolicy({ mode: mode }),
-			onApproval: async (request) => {
-				requests.push(request);
-				return false;
-			},
-		});
+		const agent = new Agent(
+			withCompat({
+				config,
+				platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
+				tools: [tool],
+				extensions: registry,
+				policy: createDefaultPolicy({ mode: mode }),
+				onApproval: async (request) => {
+					requests.push(request);
+					return false;
+				},
+			}),
+		);
 		const events = await drain(agent, "go");
 		return { executions: executions.length, asked: requests.length, output: toolResultOutputs(events)[0] };
 	};
@@ -371,17 +398,19 @@ test("tool_call permission (P35): ask from one handler beats allow from another"
 			api.on("tool_call", () => ({ permission: "ask" }));
 		},
 	]);
-	const agent = new Agent({
-		config,
-		platform: scripted(toolCallTurn("bash", { command: "ls" }), textTurn("done")),
-		tools: [tool],
-		extensions: registry,
-		policy: createDefaultPolicy({ mode: "supervised" }),
-		onApproval: async () => {
-			asked++;
-			return true;
-		},
-	});
+	const agent = new Agent(
+		withCompat({
+			config,
+			platform: scripted(toolCallTurn("bash", { command: "ls" }), textTurn("done")),
+			tools: [tool],
+			extensions: registry,
+			policy: createDefaultPolicy({ mode: "supervised" }),
+			onApproval: async () => {
+				asked++;
+				return true;
+			},
+		}),
+	);
 	await drain(agent, "go");
 	assert.equal(asked, 1);
 	assert.equal(executions.length, 1);

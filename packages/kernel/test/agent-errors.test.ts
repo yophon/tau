@@ -10,6 +10,7 @@ import type { AssistantMessage } from "../src/messages.ts";
 import { restoreSession, SessionRecorder } from "../src/session.ts";
 import { SseParser } from "../src/sse.ts";
 import type { Tool } from "../src/tools.ts";
+import { withCompat } from "./compat.ts";
 import {
 	fakePlatform,
 	makeAbortableStreamResponse,
@@ -50,26 +51,30 @@ function assertErrorOutcome(events: { type: string }[], agent: Agent, contains: 
 }
 
 test("fetch rejection becomes a network_error message, not a throw", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			() => {
-				throw new Error("socket hang up");
-			},
-		]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				() => {
+					throw new Error("socket hang up");
+				},
+			]),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	const message = assertErrorOutcome(events, agent, "Network request failed: socket hang up");
 	assert.equal(message.content.length, 0);
 });
 
 test("reader failure mid-stream keeps the partial text and becomes an error message", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			makeBrokenStreamResponse([{ choices: [{ delta: { content: "part" } }] }], new Error("connection reset")),
-		]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				makeBrokenStreamResponse([{ choices: [{ delta: { content: "part" } }] }], new Error("connection reset")),
+			]),
+		}),
+	);
 	const { events, text } = await collect(agent, "hi");
 	const message = assertErrorOutcome(events, agent, "Stream read failed: connection reset");
 	assert.equal(text, "part");
@@ -80,65 +85,75 @@ test("malformed JSON chunk becomes an invalid_response error message", async () 
 	const encoder = new TextEncoder();
 	const chunk = encoder.encode("data: {not json}\n\n");
 	let sent = false;
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			{
-				ok: true,
-				status: 200,
-				text: async () => "",
-				body: {
-					getReader: () => ({
-						read: async () => {
-							if (sent) return { done: true };
-							sent = true;
-							return { done: false, value: chunk };
-						},
-						cancel: () => undefined,
-					}),
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				{
+					ok: true,
+					status: 200,
+					text: async () => "",
+					body: {
+						getReader: () => ({
+							read: async () => {
+								if (sent) return { done: true };
+								sent = true;
+								return { done: false, value: chunk };
+							},
+							cancel: () => undefined,
+						}),
+					},
 				},
-			},
-		]),
-	});
+			]),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	assertErrorOutcome(events, agent, "Failed to parse stream chunk");
 });
 
 test("provider error object in the stream becomes a stream_error message", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse([{ error: { message: "model overloaded" } }])]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse([{ error: { message: "model overloaded" } }])]),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	assertErrorOutcome(events, agent, "model overloaded");
 });
 
 test("missing response body becomes a stream_error message", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([{ ok: true, status: 200, text: async () => "", body: null }]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([{ ok: true, status: 200, text: async () => "", body: null }]),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	assertErrorOutcome(events, agent, "Response has no body stream");
 });
 
 test("HTTP 500 becomes an error message carrying status and body", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([{ ok: false, status: 500, text: async () => "internal", body: null }]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([{ ok: false, status: 500, text: async () => "internal", body: null }]),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	assertErrorOutcome(events, agent, "HTTP 500: internal");
 });
 
 test("abort during streaming yields an aborted message with the partial content", async () => {
 	const controller = new TestAbortController();
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			(init) => makeAbortableStreamResponse([{ choices: [{ delta: { content: "halfway" } }] }], init?.signal),
-		]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				(init) => makeAbortableStreamResponse([{ choices: [{ delta: { content: "halfway" } }] }], init?.signal),
+			]),
+		}),
+	);
 	const events: string[] = [];
 	for await (const event of agent.prompt("hi", controller.signal)) {
 		events.push(event.type);
@@ -162,11 +177,13 @@ test("abort during tool execution ends the prompt before the next LLM call", asy
 		},
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("aborting_tool", {}))], requests),
-		tools: [abortingTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("aborting_tool", {}))], requests),
+			tools: [abortingTool],
+		}),
+	);
 	const { events } = await collect(agent, "hi", controller.signal);
 	assert.equal(events.at(-2)?.type, "agent_end");
 	assert.equal(requests.length, 1, "no second LLM request after an abort observed between turns");
@@ -182,14 +199,16 @@ test("a tool that throws becomes an isError tool result and the loop continues",
 			throw new Error("tool exploded");
 		},
 	};
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			makeSseResponse(toolCallTurn("throwing_tool", {})),
-			makeSseResponse(textTurn("recovered")),
-		]),
-		tools: [throwingTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("throwing_tool", {})),
+				makeSseResponse(textTurn("recovered")),
+			]),
+			tools: [throwingTool],
+		}),
+	);
 	const { events, text } = await collect(agent, "hi");
 	assert.equal(text, "recovered");
 	const toolResult = events.find((event) => event.type === "tool_result") as
@@ -207,12 +226,14 @@ test("exceeding maxTurnsPerPrompt throws max_turns", async () => {
 		parameters: { type: "object", properties: {} },
 		execute: async () => ({ content: [{ type: "text", text: "again" }] }),
 	};
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(toolCallTurn("loop_tool", {}))]),
-		tools: [loopTool],
-		maxTurnsPerPrompt: 1,
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("loop_tool", {}))]),
+			tools: [loopTool],
+			maxTurnsPerPrompt: 1,
+		}),
+	);
 	await assert.rejects(collect(agent, "hi"), (error: unknown) => {
 		assert.ok(error instanceof TauError);
 		assert.equal(error.code, "max_turns");
@@ -228,11 +249,13 @@ test("without maxTurnsPerPrompt a prompt runs as many turns as it needs", async 
 		execute: async () => ({ content: [{ type: "text", text: "again" }] }),
 	};
 	const responses = Array.from({ length: 60 }, () => makeSseResponse(toolCallTurn("loop_tool", {})));
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([...responses, makeSseResponse(textTurn("finished"))]),
-		tools: [loopTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([...responses, makeSseResponse(textTurn("finished"))]),
+			tools: [loopTool],
+		}),
+	);
 	await collect(agent, "hi");
 	const last = agent.messages.at(-1);
 	assert.equal(last?.role, "assistant");
@@ -245,18 +268,20 @@ test("re-entering prompt() while running throws busy", async () => {
 	const entered = new Promise<void>((resolve) => {
 		fetchEntered = resolve;
 	});
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([
-			async () => {
-				fetchEntered?.();
-				await new Promise<void>((resolve) => {
-					releaseFetch = resolve;
-				});
-				return makeSseResponse(textTurn("late"));
-			},
-		]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([
+				async () => {
+					fetchEntered?.();
+					await new Promise<void>((resolve) => {
+						releaseFetch = resolve;
+					});
+					return makeSseResponse(textTurn("late"));
+				},
+			]),
+		}),
+	);
 	const first = agent.prompt("hi");
 	const firstStarted = first.next();
 	// Deterministic: resolves exactly when the first prompt reaches the scripted fetch.
@@ -296,11 +321,13 @@ test("malformed tool-call arguments fail validation with the text the model sent
 			],
 		},
 	];
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(badArgsTurn), makeSseResponse(textTurn("ok"))]),
-		tools: [captureTool],
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(badArgsTurn), makeSseResponse(textTurn("ok"))]),
+			tools: [captureTool],
+		}),
+	);
 	const { text } = await collect(agent, "hi");
 	assert.equal(text, "ok");
 	// The tool never ran on a partial parse; the model saw why and what it sent.
@@ -312,10 +339,12 @@ test("malformed tool-call arguments fail validation with the text the model sent
 });
 
 test("a stream without the [DONE] sentinel still completes normally", async () => {
-	const agent = new Agent({
-		config: CONFIG,
-		platform: fakePlatform([makeSseResponse(textTurn("no sentinel"), { done: false })]),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform: fakePlatform([makeSseResponse(textTurn("no sentinel"), { done: false })]),
+		}),
+	);
 	const { events, text } = await collect(agent, "hi");
 	assert.equal(text, "no sentinel");
 	assert.equal(events.at(-2)?.type, "agent_end");
@@ -346,11 +375,13 @@ test("error messages are recorded to the session and survive restore", async () 
 	]);
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = await repo.create();
-	const agent = new Agent({
-		config: CONFIG,
-		platform,
-		session: await SessionRecorder.open(store),
-	});
+	const agent = new Agent(
+		withCompat({
+			config: CONFIG,
+			platform,
+			session: await SessionRecorder.open(store),
+		}),
+	);
 	const { events } = await collect(agent, "hi");
 	assertErrorOutcome(events, agent, "flaky network");
 	const restored = await restoreSession(store);

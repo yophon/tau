@@ -11,6 +11,7 @@ import type { ActivityOutcome, ExtensionContext } from "./extensions.ts";
 import type { AssistantMessage } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { isContextOverflowError, isRetryableAssistantError, retryDelayMs } from "./retry.ts";
+import type { RunRouter } from "./transport.ts";
 
 /** One run's retry bookkeeping. */
 export interface RecoveryState {
@@ -37,7 +38,8 @@ export async function* recoverFromFailure(
 		run: { turnIndex: number };
 		signal: TauAbortSignal | undefined;
 		ctx: ExtensionContext;
-		fallback: { fallBack(error: TauError): boolean } | undefined;
+		/** The run's router (P70, AgentOptions.fallback), when the host gave one. */
+		router: RunRouter | undefined;
 		/** End the run early (the agent's endRun: queued input goes back, a retry cycle closes as cancelled). */
 		endRun: (retryAttempt: number) => AsyncGenerator<AgentEvent>;
 	},
@@ -122,8 +124,8 @@ export async function* recoverFromFailure(
 		yield { type: "auto_retry_end", ...endEvent };
 		recovery.retryAttempt = 0;
 	}
-	// P54c: retries spent (or none apply); a run nothing has answered yet moves to the next route.
-	if (input.fallback?.fallBack(input.failure)) {
+	// P54c: retries spent (or none apply); the host's router (P70) may move a run nothing has answered yet to another route.
+	if (input.router?.fallBack(input.failure)) {
 		await omitFailed();
 		return "again";
 	}

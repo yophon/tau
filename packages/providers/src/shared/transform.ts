@@ -1,3 +1,4 @@
+// Cross-model replay (pi transform-messages.ts; P70: moved out of the kernel with the protocols that use it).
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -5,7 +6,7 @@ import type {
 	TextContent,
 	ToolCall,
 	ToolResultMessage,
-} from "./messages.ts";
+} from "@yophon/tau-kernel";
 
 /** Which model a request is going to; assistant turns from any other lineage are "foreign". */
 export interface TransformTarget {
