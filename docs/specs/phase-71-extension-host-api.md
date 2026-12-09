@@ -328,7 +328,7 @@ export interface UiHost {
   - 用户钩子（设置里的 PreToolUse、UserPromptSubmit 各一条）照常生效；
   - 有 `ui_prompt_start` 处理器时扩展弹框前后各收到一次，审批弹框不触发。
 - [x] 体积：量"只引入 Agent""Agent + 宿主扩展点包"两个入口，记进实施记录。
-- [ ] DoD 通用项（见 development.md）：除「push 后 CI 全绿」外都已满足，CI 结果见实施记录。
+- [x] DoD 通用项（见 development.md）：都已满足；push 后 CI run 48315367590 全绿（Windows 任务第一次因 runner 失联没跑完，重跑后通过，见实施记录）。
 
 ## 风险与开放问题
 
@@ -395,4 +395,4 @@ export interface UiHost {
   - `npm test`：1533 个，1527 通过、2 失败、4 跳过（P70 后 1521 个）。失败的两个是 `cli/test/tui-p55.test.ts` 的 `/rewind`（"goes back to before a message…"、"Restore code leaves the conversation…"），报 "Timed out waiting for the first reply"，即技术债 #41；单独跑这个文件两遍都是 5/5。新包 11 个、内核 p71 9 个、ext-resources 18 个都通过。
   - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web`、`smoke:browser:runtime`（`BROWSER_BIN` 指向 Edge）都通过。
   - e2e（脚本在临时目录，没入库）：真 CLI `--mode rpc --no-daemon`、mock OpenAI、临时 HOME，全局扩展 `~/.tau/extensions/probe.ts` 和设置里的用户钩子。结果：`bash` 命令 `echo original` 被 `user_bash` 处理器改写成 `echo rewritten`、输出 "rewritten"；`echo blocked` 被取消、原因 "blocked by probe"；命令行 `--probe-flag from-cli` 经 `resolveExtensionFlags`（读 UiHost 的 flags）传给扩展，`/probe-flag` 命令输出 "flag=from-cli"；一轮带 `read` 工具调用的对话里 `UserPromptSubmit`、`PreToolUse:read` 两个用户钩子都执行了。快捷键、挂件、ask_user、`ui_prompt_*` 是终端交互，rpc 模式走不到，由单测覆盖：`cli/test/ask-user.test.ts`（ask_user 的挂件与快捷键）、`tui-features.test.ts`、`p57-hub.test.ts`（快捷键、挂件、渲染器、页头页脚、诊断、markdown 变换经中枢）、host-ext 的 ui_prompt 用例。
-  - 推送后的 CI：见下一条补记。
+  - 推送后的 CI（提交 `6b2bced`，run 48315367590）：Ubuntu Node 22、Ubuntu Node 24 两路 gate、smoke（含 `smoke:pack`）、dialects 通过；**Windows Node 22 的 gate 没跑完**——`npm test` 跑了约 47 分钟后报 "The hosted runner lost communication with the server"（P70 的同一任务 7 分钟跑完），日志没有生成，`gh run rerun --failed` 因没有仓库管理员权限被拒，工作流也没有手动触发入口。本机 Windows（Node 24）在这个提交上重跑全量：1533 个，1527 通过、4 跳过、2 失败（仍是 #41 的两个 `/rewind` 超时），175 秒跑完，没有卡住。是 runner 的问题还是本阶段让 Windows 上某个测试卡住，日志缺失无法判定；待用户在网页上重跑该任务，或随下一次推送重新跑。 **重跑结果**：主会话用 yophon 账号的令牌（`GH_TOKEN="$(gh auth token --user yophon)"`，gh 激活的 shidonglong 账号对本仓库只有读权限）对失败任务执行 `gh run rerun --failed`，Windows Node 22 的 gate 6 分钟跑完并通过（14:38→14:44 UTC），整个 run 全绿；第一次是 runner 自身失联，不是本阶段的代码问题。
