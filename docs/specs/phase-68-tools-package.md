@@ -167,7 +167,7 @@ ext-lsp ──────────┘
   | gopan 那样：`Agent`、`createCodingTools`、`InMemorySessionStore`、`defaultPlatform`、`restoreSession`、`ExtensionRegistry` | 143.4 KB | 143.4 KB |
   | 同上加 `createCompactor` | 156.1 KB | 156.2 KB |
   | gopan 同步后的形态：同上但用 `createReadTool`、`createWriteTool`、`createEditTool` 代替 `createCodingTools`，加 `createCompactor` | — | **136.9 KB**（比上一行少 19.3 KB：grep/find/ls/bash/powershell/task_stop/apply_patch 与补丁解析不再打进来） |
-- [ ] DoD 通用项（见 development.md）。
+- [x] DoD 通用项（见 development.md）：都已满足（见实施记录），push 后 CI 全绿（run 48285567639）。
 
 ## gopan 要怎么改（说明，本阶段不改 gopan）
 
@@ -208,5 +208,5 @@ D68：编码工具独立成包 `@yophon/tau-tools`（用户「2独立拆包」�
 - **DoD**：`npm run check` 通过（biome 整理了 12 个文件的 import 顺序；`kernel/test/tools.test.ts` 删掉一个不再用的 `toolResultText` 引入）；`npm test` 同上；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`（这次退出码 0）、`smoke:web`、`smoke:browser`（309,496 字节）、`smoke:browser:runtime`（本机要 `BROWSER_BIN` 指向 Edge：脚本的候选路径里没有 `Program Files (x86)` 下的 Edge，`smoke-web.mjs` 有，本阶段没改脚本）通过。
 - **e2e**（脚本放临时目录，没入库）：真 CLI + `test-fixtures/mock-openai.ts`，临时 HOME。一次 `-p`（bypass）：read 读到文件、edit 改了文件、bash 跑了 `echo`，目录里的 AGENTS.md 出现在第一次请求的系统提示里（context-files 在 CLI 里），缺省声明的工具里没有 apply_patch；`--tools +apply_patch` 时声明了它，补丁新建了文件；read-only 档不声明 write/edit/bash，模型硬调 write 得到 `Unknown tool: write`，文件没写出。
 - **和规格书的出入**：无设计上的出入。规格书目标里估的"约 11,900 行"实为 12,038。
-- **push 后的 CI**：见提交后补记。
+- **提交与 CI**：提交 `3520b9e`（用户：「push，以后直接push即可」，硬规则 6）已推送。push 后 CI run 48285567639 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。（fork 等 CI 的后台命令因本机内存不足被停掉，CI 结果由主会话另行等到后补记。）
 
