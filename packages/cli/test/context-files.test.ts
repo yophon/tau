@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { FileInfo, FileSystem } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
-import type { FileInfo, FileSystem } from "../src/capabilities.ts";
 import { loadProjectContextFiles, renderProjectContext } from "../src/context-files.ts";
 
 test("discovers the global file first, then one file per directory from the root down to cwd", async () => {

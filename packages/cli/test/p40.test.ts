@@ -10,14 +10,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPowerShell } from "@yophon/tau-host-node";
-import {
-	Agent,
-	type ApprovalRequest,
-	createCodingTools,
-	ExtensionRegistry,
-	type Shell,
-	toolResultText,
-} from "@yophon/tau-kernel";
+import { Agent, type ApprovalRequest, ExtensionRegistry, type Shell, toolResultText } from "@yophon/tau-kernel";
 import {
 	createDefaultPolicy,
 	EMPTY_PERMISSION_RULES,
@@ -25,6 +18,7 @@ import {
 	type PermissionRules,
 	parsePermissionRule,
 } from "@yophon/tau-permissions";
+import { createCodingTools } from "@yophon/tau-tools";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { summarizeToolArgs } from "../src/audit.ts";

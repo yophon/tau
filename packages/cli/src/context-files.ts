@@ -1,4 +1,4 @@
-import type { FileSystem } from "./capabilities.ts";
+import type { FileSystem } from "@yophon/tau-kernel";
 
 // Project context files (AGENTS.md / CLAUDE.md), after pi v1.2.0
 // core/resource-loader.ts loadProjectContextFiles + core/system-prompt.ts

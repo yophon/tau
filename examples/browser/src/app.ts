@@ -1,13 +1,13 @@
 import { BrowserMemoryFileSystem, hasOpfsSupport, OpfsFileSystem } from "@yophon/tau-host-browser";
 import {
 	Agent,
-	createCodingTools,
 	defaultPlatform,
 	type FileInfo,
 	type FileSystem,
 	messageText,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 
 const cwd = "/workspace";
 const platform = defaultPlatform();

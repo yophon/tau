@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { createCheckpointExtension, createFileBackupBackend } from "@yophon/tau-ext-checkpoint";
 import { NodeFileSystem } from "@yophon/tau-host-node";
-import { createCodingTools } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 import { makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { DOWN, ENTER, ESC, type Harness, harness } from "./tui-harness.ts";
 

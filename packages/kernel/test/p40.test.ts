@@ -1,4 +1,5 @@
-// P40 in the kernel: the PowerShell tool and its permission rules (40b); the rest of pi's
+// P40 in the kernel: the PowerShell tool's risk and permission rules (40b; the tool itself moved to
+// packages/tools/test/p40.test.ts, P68); the rest of pi's
 // extension surface (40d): provider events, UI prompt events, markdown transformers, overflow
 // recovery, and the tree preparation's summary choice and label.
 
@@ -17,14 +18,11 @@ import {
 import {
 	Agent,
 	type AgentEvent,
-	type BackgroundShell,
 	type ChatTransport,
-	createCodingTools,
 	type Extension,
 	ExtensionRegistry,
 	JsonlSessionRepo,
 	SessionRecorder,
-	type Shell,
 	type TreePreparation,
 	type UiCapability,
 } from "../src/index.ts";
@@ -135,59 +133,7 @@ describe("P40b: PowerShell permission rules (Claude Code)", () => {
 	});
 });
 
-describe("P40b: the powershell tool", () => {
-	const shell = (seen: string[]): Shell => ({
-		exec: async (command) => {
-			seen.push(command);
-			return { stdout: "ok", stderr: "", exitCode: 0 };
-		},
-	});
-
-	it("comes with the shell when the host gives one, with pi's snippet and Claude Code's primary-shell guideline", () => {
-		const tools = createCodingTools({ shell: shell([]), powershell: { shell: shell([]) } });
-		const powershell = tools.find((tool) => tool.name === "powershell");
-		assert.ok(powershell);
-		assert.equal(powershell.promptSnippet, "Execute PowerShell commands");
-		assert.match(powershell.promptGuidelines?.join("\n") ?? "", /primary shell/);
-		assert.match(powershell.description ?? "", /^Run a PowerShell command/);
-		assert.ok(!createCodingTools({ shell: shell([]) }).some((tool) => tool.name === "powershell"));
-		assert.ok(
-			!createCodingTools({ shell: shell([]), powershell: { shell: shell([]) } }, { readOnly: true }).some(
-				(tool) => tool.name === "powershell",
-			),
-		);
-	});
-
-	it("runs through its own shell; Start-Sleep stops at its timeout, other commands move to the background", async () => {
-		const bashSeen: string[] = [];
-		const psSeen: string[] = [];
-		const runs: Array<{ command: string; onTimeout?: string }> = [];
-		const background: BackgroundShell = {
-			start: async () => ({ id: "b1", command: "", outputPath: "/t/b1", status: "running", startedAt: 0 }),
-			stop: async () => ({ id: "b1", command: "", outputPath: "/t/b1", status: "killed", startedAt: 0 }),
-			list: () => [],
-			run: async (command, options) => {
-				runs.push({ command, ...(options?.onTimeout ? { onTimeout: options.onTimeout } : {}) });
-				return { kind: "exited", result: { stdout: "done", stderr: "", exitCode: 0 } };
-			},
-		};
-		const tools = createCodingTools({
-			shell: shell(bashSeen),
-			background,
-			powershell: { shell: shell(psSeen), background },
-		});
-		const powershell = tools.find((tool) => tool.name === "powershell");
-		assert.ok(powershell);
-		await powershell.execute({ command: "Start-Sleep 5" }, undefined);
-		await powershell.execute({ command: "npm run build" }, undefined);
-		assert.deepEqual(runs, [
-			{ command: "Start-Sleep 5", onTimeout: "stop" },
-			{ command: "npm run build", onTimeout: "background" },
-		]);
-		assert.deepEqual(bashSeen, []);
-		assert.match(tools.find((tool) => tool.name === "task_stop")?.description ?? "", /bash or powershell/);
-	});
-
+describe("P40b: the powershell tool's risk", () => {
 	it("risk is bash's: medium, high for a dangerous command", () => {
 		const policy = createDefaultPolicy();
 		assert.equal(policy.assess({ toolName: "powershell", args: { command: "Get-Date" } }, "supervised").risk, "medium");

@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
 	Agent,
-	createCodingTools,
 	ExtensionRegistry,
 	type FileInfo,
 	type FileSystem,
 	InMemorySessionRepo,
 	SessionRecorder,
 } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createCheckpointExtension, createFileBackupBackend, trackedPaths } from "../src/index.ts";
 

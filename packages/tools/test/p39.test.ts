@@ -5,13 +5,13 @@ import { describe, it } from "node:test";
 import {
 	type BackgroundShell,
 	type BackgroundTaskInfo,
-	createCodingTools,
 	type ForegroundOutcome,
 	type Shell,
 	ShellError,
 	type Tool,
 	toolResultText,
-} from "../src/index.ts";
+} from "@yophon/tau-kernel";
+import { createCodingTools } from "../src/index.ts";
 
 const shell: Shell = { exec: async () => ({ stdout: "exec ran", stderr: "", exitCode: 0 }) };
 

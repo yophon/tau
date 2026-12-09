@@ -14,24 +14,26 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 // dir (under packages/), entry, and externals allowed in the neutral bundle.
 const PURE_PACKAGES = [
 	{ dir: "kernel", external: [] },
+	// P68: the coding tools over the capability interfaces.
+	{ dir: "tools", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-mcp-http", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-provider-anthropic", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-provider-openai-responses", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-provider-google", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-tool-search", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-loop-detection", external: ["@yophon/tau-kernel"] },
-	{ dir: "ext-checkpoint", external: ["@yophon/tau-kernel"] },
+	{ dir: "ext-checkpoint", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },
 	{ dir: "protocol", external: [] },
 	{ dir: "ext-web", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-memory", external: ["@yophon/tau-kernel"] },
 	// P67: compaction and branch summaries as a compactor.
-	{ dir: "ext-compaction", external: ["@yophon/tau-kernel"] },
+	{ dir: "ext-compaction", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },
 	// P66: modes, the default policy and the permission rules.
-	{ dir: "permissions", external: ["@yophon/tau-kernel"] },
+	{ dir: "permissions", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },
 	// The pure entry only; ./node wires the worker-thread sandbox (D30).
 	{ dir: "ext-codemode", external: ["@yophon/tau-kernel", "@yophon/tau-ext-tool-search"], skip: ["node.ts"] },
 	// The pure entry only; ./node starts the server processes (P45).
-	{ dir: "ext-lsp", external: ["@yophon/tau-kernel"], skip: ["node.ts", "cross-spawn.d.ts"] },
+	{ dir: "ext-lsp", external: ["@yophon/tau-kernel", "@yophon/tau-tools"], skip: ["node.ts", "cross-spawn.d.ts"] },
 ];
 
 const BANNED_PATTERNS = [

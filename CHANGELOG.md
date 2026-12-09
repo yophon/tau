@@ -4,6 +4,23 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P68: the coding tools out of the kernel) — breaking for embedders
+- New package `@yophon/tau-tools` (pure ES): the coding tools — read, write, edit, apply_patch, grep, find, ls,
+  bash, powershell, task_stop — with `createCodingTools`, the patch functions (`parsePatch`, `applyPatch`,
+  `patchTargets`, …), `editDiff`, `mutationQueueKey`, `cleanReadPath`, `imageMimeType`, `parseGitignore`,
+  `globToRegExp` and the rest moved from `@yophon/tau-kernel` under the same names. Import them from
+  `@yophon/tau-tools`.
+- New: one factory per tool — `createReadTool(fs, { images?, supportsImages? })`, `createWriteTool`,
+  `createEditTool`, `createApplyPatchTool`, `createBashTool`, `createPowerShellTool`,
+  `createTaskStopTool(background, { powershell? })` (grep/find/ls already had theirs). Tools built one by one and
+  by `createCodingTools` share the per-file write queue.
+- Removed from the kernel without a replacement there: `loadProjectContextFiles`, `renderProjectContext`,
+  `CONTEXT_FILE_NAMES`, `ContextFile` (AGENTS.md loading) and `withPromptToolShim`, `parseToolCallBlocks`,
+  `toolsAsPrompt` (the prompt shim) are now internal to the CLI.
+- `@yophon/tau-permissions`, `@yophon/tau-ext-compaction`, `@yophon/tau-ext-checkpoint` and
+  `@yophon/tau-ext-lsp` depend on `@yophon/tau-tools`. The kernel knows no tool by name.
+- CLI: unchanged for users.
+
 ### Changed (P67: compaction as a compactor) — breaking for embedders
 - New package `@yophon/tau-ext-compaction` (pure ES): pi's compaction and branch summaries as a compactor.
   `createCompactor({ settings, branchSummary, summaryModel })` goes in the new `AgentOptions.compactor`; the

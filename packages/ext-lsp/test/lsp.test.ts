@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 import {
 	Agent,
 	type AgentEvent,
-	createCodingTools,
 	defaultPlatform,
 	type ExtensionContext,
 	ExtensionRegistry,
 	type ToolResult,
 } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {

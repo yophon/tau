@@ -4,9 +4,10 @@
 // 全部用确定性信号（deferred promise 标记）而非真实计时，防 flaky。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+// P68: the coding tools live in the tools package (test-only import).
+import { createCodingTools } from "../../tools/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import type { FileSystem } from "../src/capabilities.ts";
-import { createCodingTools } from "../src/coding-tools.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "./helpers.ts";

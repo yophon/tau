@@ -9,13 +9,13 @@ import { NodeBackgroundShell, NodeImageProcessor, NodeShell } from "@yophon/tau-
 import {
 	Agent,
 	type AgentEvent,
-	createCodingTools,
 	type ExtensionContext,
 	ExtensionRegistry,
 	messageText,
 	toolResultText,
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy } from "@yophon/tau-permissions";
+import { createCodingTools } from "@yophon/tau-tools";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { backgroundTasksText, createBackgroundExtension, readTail, taskEndMessage } from "../src/background.ts";
 import { initialContent, processFileArguments } from "../src/file-args.ts";

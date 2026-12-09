@@ -18,13 +18,10 @@ import {
 	Agent,
 	type AgentMessage,
 	type ApprovalRequest,
-	createCodingTools,
 	type ExtensionRegistry,
 	JsonlSessionRepo,
-	loadProjectContextFiles,
 	type ModelPricing,
 	type Platform,
-	renderProjectContext,
 	type SessionRecorder,
 	sessionDirSlug,
 	type ThinkingLevel,
@@ -32,6 +29,7 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import { createCodingTools } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";
 import { createAskUserExtension } from "./ask-user.ts";
@@ -46,6 +44,7 @@ import {
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
 import { attachPromptAgent, setSubagentIsolation } from "./builtins.ts";
+import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
 import type { ActiveEndpoint } from "./endpoint.ts";
 import {

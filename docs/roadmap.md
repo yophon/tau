@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-09（P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
+> 最后更新：2026-12-09（P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -81,17 +81,30 @@
 | [P65](specs/phase-65-tool-search-ranking.md) | tool_search 的排序：工具名、描述、服务说明分字段打分，名字命中按 IDF 的 3 倍、服务说明 0.5 倍，只有描述做长度归一（服务的长说明不再拉低分数）；本地名整个在查询里时加分；查询正好是名字时排第一；先比覆盖的查询词数再比分数（中文查询按共享的二元组数受益）；平分显式按文档顺序。借鉴 pi 1.5.0（#11331），按 tau 的写法；新老 QuickJS 冒烟加排序检查 | 2026-12-09 | |
 | [P66](specs/phase-66-permissions-package.md) | 权限搬出内核（精简内核的搬家第一步）：新包 `@yophon/tau-permissions`（纯 ES）装档位、档位×风险的表、权限规则、bash/PowerShell 分词、保护路径、危险命令、ci、子 agent 取更严，`createDefaultPolicy` 返回自己记着档位的 `PermissionPolicy`（`mode`/`setMode`/`forChild`/`deniesAsks`/`onDecision`）；内核只留 `ToolPolicy`（加 `deniesAsks`、`forChild`、`riskText`）与审批通道，不传策略全部放行，`Agent` 去掉档位，`AgentSpawnOptions.policy` 替代 `permissionMode`；`createCodingTools` 的 `mode` 换成 `readOnly`；CLI 每个 Agent 一个策略（`agent-permissions.ts`），审计改走 `onDecision`；ext-subagents 用 `childPolicy`。同阶段 D65：不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档、`check-pi-parity.mjs` 删除。只引入 Agent 的打包 143.4 → 124.4 KB | 2026-12-09 | D65、D66 |
 | [P67](specs/phase-67-compaction-extension.md) | 压缩做成注入的压缩器（精简内核的搬家第二步）：新包 `@yophon/tau-ext-compaction`（纯 ES）装 pi 的压缩与分支摘要（阈值、切点、摘要提示词、迭代更新、拆分轮次、读写过的文件、摘要模型），`createCompactor()` 交给新的 `AgentOptions.compactor`（子代理继承）；内核留时机（轮前、手动、溢出后重跑）、运行槽、事件（顺序不变）、摘要请求的通道 `Complete`、写入前查 `firstKeptEntryId` 与投影，token 估算拆进 `context-usage.ts`；不装压缩器就不压缩（溢出直接报错、`compact()` 报 `unsupported`、切分支不写摘要）；`AgentOptions` 去掉 `compaction`、`branchSummary`、`summaryModel`；嵌套调用的 `path` 不再按工具名留；CLI 每个 Agent 装一个压缩器。只引入 Agent 的打包 124.4 → 108.9 KB | 2026-12-09 | D67 |
+| [P68](specs/phase-68-tools-package.md) | 编码工具搬出内核（精简内核的搬家第三步，搬家完成）：新包 `@yophon/tau-tools`（纯 ES）装 `coding-tools.ts`、`search-tools.ts`、`edit-diff.ts`、`apply-patch.ts`，名字不变，另导出单个工具的工厂（`createReadTool`、`createWriteTool`、`createEditTool`、`createApplyPatchTool`、`createBashTool`、`createPowerShellTool`、`createTaskStopTool`），与 `createCodingTools` 共用写入队列；`context-files.ts`、`prompt-shim.ts` 进 CLI；权限包、压缩包、ext-checkpoint、ext-lsp 改从工具包引；内核里不再有工具名、补丁格式和档位（16,776 → 12,038 行，公开导出 427 → 344，P66 前起算） | 2026-12-09 | D68 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
-## 精简内核：搬家（P66–P68）🚧
+## 精简内核：搬家（P66–P68）✅
 
 2026-12-09 用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」，顺序「可以，按你建议来，直接开干」。原则：内核只留机制（数据格式、管线、钩子、通道），策略与具体实现做成包。顺序是先搬要懂工具的（权限、压缩），最后搬工具，内核就不再需要认工具名和补丁格式。
 
 - ✅ P66 权限 → `@yophon/tau-permissions`（见上表）。
 - ✅ P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction`（见上表；用户说的"按扩展的方式"做成和 transport、policy 同一种注入缝，D67）。之后再做"模型能调用的改上下文工具"，建在同一套条目与写入路径上。
-- ⬜ P68 编码工具 → `@yophon/tau-tools`，导出单个工具的工厂：[phase-68-tools-package.md](specs/phase-68-tools-package.md)（写于重排前，实施前按 P66、P67 落地后的代码重写；`mode` → `readOnly` 已在 P66 做掉）。权限包与压缩扩展届时改从工具包引 `patchTargets`。
+- ✅ P68 编码工具 → `@yophon/tau-tools`，导出单个工具的工厂（见上表）；context-files、prompt-shim 进 CLI；权限包与压缩包改从工具包引 `patchTargets`。
 - 以后：fallback、aside 开接口后搬出（拆 `Agent` 时）。
+
+搬家前后（P66 前是 `d3618f8`，各列按同一方法在对应提交上重量，和 P66、P67 规格书里的行数可能差 1；体积用 esbuild `platform: "neutral"`、minify、`target: es2022` 量，未 gzip）：
+
+| | P66 前 | P66 后 | P67 后 | P68 后 |
+|---|---|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 16,776 | 15,139 | 14,338 | 12,038 |
+| 内核公开导出 | 427 | 402 | 380 | 344 |
+| 只引入 `Agent` | 143.4 KB | 124.4 KB | 108.9 KB | 108.8 KB |
+| gopan 现在的引法（`Agent` + `createCodingTools` 等；P67 起压缩器另装，斜杠后是加上压缩器的数） | 174.2 KB | 155.3 KB | 143.4 / 156.1 KB | 143.4 / 156.2 KB |
+| gopan 同步后的引法（`Agent` + read/write/edit 三个工厂 + 压缩器） | — | — | — | 136.9 KB |
+
+内核里已没有工具名、补丁格式和档位（`grep` 守住，见 P68 规格书验收）。gopan 的运行时从 174.2 KB（P63 的内核，压缩在内）到同步后的 136.9 KB（同样有压缩），少 37.3 KB。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 
@@ -167,7 +180,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 定位：内核为主，附带一个产品也可以，还在考虑中（见 F 组 B）。下面各项都没立项，触发条件写在每条末尾。
 
 - **体积与内存门禁**：仿照 `check:structure` 的 `LIMITS`，给两个入口设体积预算。当日实测（esbuild `platform: "neutral"`、minify）：全量 `index.ts` 198KB（gzip 66KB），最小入口 `test-fixtures/quickjs/vm-entry.ts` 150KB，其中字符串字面量 26KB。内存门禁用 quickjs-emscripten 的 `setMemoryLimit` 跑长会话。触发：要对外承诺能嵌进小环境时先做，作为基线。
-- **拆 `Agent`：nano 核心加功能层**（2026-12-09 起按「搬家」做，见上面 P66–P68；权限已于 P66、压缩已于 P67 搬出，只引入 Agent 的打包 143.4 → 124.4 → 108.9 KB）：tree-shaking 只省 48KB，是因为 `Agent` 这个类静态 import 了全部功能。最小入口里被强制带上的有：权限规则引擎约 18KB（`agent.ts` → `createDefaultPolicy` → `permission-rules.ts` 及两个分词器）、压缩约 14KB、子 agent／旁路／导航／分支／回退约 11KB；`extensions.ts`（18KB）的内部构成还没看。做法照「能力可选」：核心写成函数，功能注入，先拆权限策略。估计最小入口能到 90KB 上下，**没验证**。会动公开 API，`pi-parity` 的对照口径要跟着调。
+- **拆 `Agent`：nano 核心加功能层**（2026-12-09 起按「搬家」做，见上面 P66–P68；权限已于 P66、压缩已于 P67、编码工具已于 P68 搬出，只引入 Agent 的打包 143.4 → 124.4 → 108.9 → 108.8 KB；P68 没让它变小，因为 Agent 本来就不引工具）：tree-shaking 只省 48KB，是因为 `Agent` 这个类静态 import 了全部功能。最小入口里被强制带上的有：权限规则引擎约 18KB（`agent.ts` → `createDefaultPolicy` → `permission-rules.ts` 及两个分词器）、压缩约 14KB、子 agent／旁路／导航／分支／回退约 11KB；`extensions.ts`（18KB）的内部构成还没看。做法照「能力可选」：核心写成函数，功能注入，先拆权限策略。估计最小入口能到 90KB 上下，**没验证**。会动公开 API，`pi-parity` 的对照口径要跟着调。
 - **构建期裁剪**：报错文案换成错误码（开发版保留全文）、`define` 掉 `__TAU_DEV__` 校验、`--mangle-props=^_` 只混淆内部字段（必须配 QuickJS smoke）、给嵌入方发各预设的预构建单文件。语法底线不降到 ES5，具体定多少要在 QuickJS、XS、Hermes 上实测。
 - **有状态传输（可选能力）**：会话句柄、只追加、fork、快照，宿主或后端不提供就退回现在的无状态重放（同 `Platform.sleep?` 的做法）。可对接 OpenAI Responses 的 `previous_response_id`、rwkv_lightning 的 `/state/*`、本地芯片直接管的 KV。`PlatformRequestInit.body` 只能是 `string`、每轮把整段上下文拼成一个大字符串，这个流式化也放在这里一起考虑。触发：先只设计接口，等有一个真实后端测通再实现。
 - **兑现可嵌入的承诺**：Hermes smoke；一篇《写一个 Platform 适配》（4 个方法的契约、signal 双向桥接、流式读取语义）；0.4.0 与 C 组的推迟是什么关系要重新看。触发：出现外部嵌入方，或决定对外宣传内核定位时。

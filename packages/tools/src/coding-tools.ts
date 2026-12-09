@@ -1,12 +1,22 @@
+import {
+	type BackgroundShell,
+	encodeBase64,
+	errorResult,
+	estimateStringTokens,
+	type FileSystem,
+	type ImageProcessor,
+	optionalNumber,
+	requireString,
+	type Shell,
+	ShellError,
+	type Tool,
+	type ToolResult,
+	textResult,
+	utf8CodePointLength,
+} from "@yophon/tau-kernel";
 import { applyPatch, PatchApplyError, patchTargets } from "./apply-patch.ts";
-import { encodeBase64 } from "./base64.ts";
-import type { BackgroundShell, FileSystem, ImageProcessor, Shell } from "./capabilities.ts";
-import { estimateStringTokens } from "./context-usage.ts";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
-import { ShellError } from "./errors.ts";
 import { createFindTool, createGrepTool, createLsTool } from "./search-tools.ts";
-import { errorResult, optionalNumber, requireString, type Tool, type ToolResult, textResult } from "./tools.ts";
-import { utf8CodePointLength } from "./utf8.ts";
 
 const MAX_READ_LINES = 2000;
 const MAX_OUTPUT_CHARS = 50_000;
@@ -93,7 +103,7 @@ function wrapExecute(execute: Tool["execute"]): Tool["execute"] {
 // ---- Per-file mutation queue (P18, mirrors pi coding-agent file-mutation-queue.ts) ----
 // Serializes write/edit targeting the same file while different files run in
 // parallel — pi's answer to concurrent tool batches instead of marking the
-// tools sequential. Deviation from pi: no host realpath in the kernel, so the
+// tools sequential. Deviation from pi: no host realpath in pure ES, so the
 // key is a lexically normalized path — symlink aliases of the same file are
 // not deduplicated (documented in the P18 spec).
 const fileMutationQueues = new Map<string, Promise<void>>();
@@ -212,7 +222,8 @@ function isBmp(bytes: Uint8Array): boolean {
 	return colorPlanes === 1 && [1, 4, 8, 16, 24, 32].includes(bitsPerPixel);
 }
 
-interface ImageOptions {
+/** read's image options (P36d). */
+export interface ReadToolOptions {
 	/** P36d: converts and shrinks images; without it images over 5 MB and BMP files are refused. */
 	images?: ImageProcessor;
 	/** False when the current model takes no images (read then says so, pi). */
@@ -223,7 +234,7 @@ interface ImageOptions {
  * An image file as an image block (pi read): converted and resized by the host's
  * image processor when there is one. Without it, files over 5 MB are refused.
  */
-async function readImage(fs: FileSystem, path: string, expected: string, options: ImageOptions) {
+async function readImage(fs: FileSystem, path: string, expected: string, options: ReadToolOptions) {
 	if (!fs.readBinaryFile) {
 		return errorResult(`Cannot read image ${path}: this host does not provide binary file reads.`);
 	}
@@ -276,7 +287,8 @@ function largeReadBudget(
 	return { tokens: Math.max(0, usage.contextWindow - usage.tokens - (usage.reserveTokens ?? FALLBACK_RESERVE_TOKENS)) };
 }
 
-function createReadTool(fs: FileSystem, imageOptions: ImageOptions = {}): Tool {
+/** The read tool (P68: exported on its own, D68). */
+export function createReadTool(fs: FileSystem, imageOptions: ReadToolOptions = {}): Tool {
 	return {
 		name: "read",
 		promptSnippet: "Read file contents",
@@ -360,7 +372,8 @@ function readLarge(
 	return textResult(out.join("\n") + note);
 }
 
-function createWriteTool(fs: FileSystem): Tool {
+/** The write tool (P68: exported on its own). */
+export function createWriteTool(fs: FileSystem): Tool {
 	return {
 		name: "write",
 		promptSnippet: "Create or overwrite files",
@@ -448,7 +461,8 @@ function applyLocated(content: string, located: readonly LocatedEdit[]): string 
 	return result;
 }
 
-function createEditTool(fs: FileSystem): Tool {
+/** The edit tool (P68: exported on its own). */
+export function createEditTool(fs: FileSystem): Tool {
 	return {
 		name: "edit",
 		promptSnippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
@@ -539,7 +553,8 @@ It is important to remember:
  * P55a: Codex's apply_patch (apply-patch.ts). Not active by default: `--tools +apply_patch`,
  * settings' defaultTools or setActiveTools turn it on.
  */
-function createApplyPatchTool(fs: FileSystem): Tool {
+/** The apply_patch tool, not active by default (P55a; P68: exported on its own). */
+export function createApplyPatchTool(fs: FileSystem): Tool {
 	return {
 		name: "apply_patch",
 		promptSnippet: "Edit, add, delete or rename several files in one patch (Codex's format)",
@@ -616,7 +631,17 @@ const POWERSHELL_VARIANT: ShellToolVariant = {
 	],
 };
 
-function createBashTool(shell: Shell, background?: BackgroundShell, variant: ShellToolVariant = BASH_VARIANT): Tool {
+/** The bash tool (P68: exported on its own). */
+export function createBashTool(shell: Shell, background?: BackgroundShell): Tool {
+	return createShellTool(shell, background, BASH_VARIANT);
+}
+
+/** pi's powershell tool (P40b; P68: exported on its own). */
+export function createPowerShellTool(shell: Shell, background?: BackgroundShell): Tool {
+	return createShellTool(shell, background, POWERSHELL_VARIANT);
+}
+
+function createShellTool(shell: Shell, background: BackgroundShell | undefined, variant: ShellToolVariant): Tool {
 	return {
 		name: variant.name,
 		...(variant.promptSnippet ? { promptSnippet: variant.promptSnippet } : {}),
@@ -742,8 +767,12 @@ function createBashTool(shell: Shell, background?: BackgroundShell, variant: She
 	};
 }
 
-/** Stop a background command (P36a, Claude Code TaskStop). */
-function createTaskStopTool(background: BackgroundShell, powershell: boolean): Tool {
+/**
+ * Stop a background command (P36a, Claude Code TaskStop). With powershell the description
+ * names both shells (P68: exported on its own).
+ */
+export function createTaskStopTool(background: BackgroundShell, options?: { powershell?: boolean }): Tool {
+	const powershell = options?.powershell === true;
 	return {
 		name: "task_stop",
 		description: `Stop a background command started with ${powershell ? "bash or powershell" : "bash"} run_in_background, by its task ID.`,
@@ -766,7 +795,7 @@ function createTaskStopTool(background: BackgroundShell, powershell: boolean): T
 
 /**
  * Build the default coding tool set from whatever capabilities the host
- * provides. Missing capabilities simply mean fewer tools — the kernel never
+ * provides. Missing capabilities simply mean fewer tools — tau never
  * assumes a filesystem or shell exists. With readOnly (a read-only mode) the mutating
  * tools (write/edit/bash) are not registered at all, so they never reach the
  * request wire; the Agent's policy gate stays as the backstop for tools
@@ -807,8 +836,8 @@ export function createCodingTools(
 		const background = capabilities.background;
 		const powershell = capabilities.powershell;
 		tools.push(createBashTool(capabilities.shell, background));
-		if (powershell) tools.push(createBashTool(powershell.shell, powershell.background, POWERSHELL_VARIANT));
-		if (background) tools.push(createTaskStopTool(background, powershell !== undefined));
+		if (powershell) tools.push(createPowerShellTool(powershell.shell, powershell.background));
+		if (background) tools.push(createTaskStopTool(background, { powershell: powershell !== undefined }));
 	}
 	return tools;
 }

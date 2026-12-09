@@ -74,7 +74,8 @@ its boundaries.
 
 | Package | Role | May touch the runtime? |
 |---------|------|------------------------|
-| `@yophon/tau-kernel` | Agent loop, OpenAI-compatible streaming client, sessions, branching, tools, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-kernel` | Agent loop, OpenAI-compatible streaming client, sessions, branching, the tool interface and pipeline, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-tools` | The coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the capability interfaces: `createCodingTools()` or one factory per tool | **No** — pure ES |
 | `@yophon/tau-host-node` | Filesystem, bash and PowerShell, background commands, image resizing for Node.js | Yes |
 | `@yophon/tau-host-browser` | OPFS and in-memory filesystems, browser session repo | Yes |
 | `@yophon/tau-host-weapp` | WeChat mini-program `Platform` adapter (`wx.request` chunked streaming) | Yes |
@@ -109,7 +110,7 @@ apps: [archive/README.md](archive/README.md) says what they were and how to get 
    globals (`process`, `Buffer`, `fetch`, timers, `TextDecoder`, `crypto`,
    dynamic import). Only `platform.ts` — the seam itself — may reference
    WinterTC globals.
-2. **Capabilities are optional.** `createCodingTools({ fs, shell })` registers
+2. **Capabilities are optional.** `createCodingTools({ fs, shell })` (from `@yophon/tau-tools`) registers
    only the tools whose capabilities exist; the agent still runs without them.
 3. **The kernel defines structural types, not lib types.** `PlatformFetch`,
    `PlatformResponse`, `TauAbortSignal` are minimal structural subsets; adapters
@@ -296,7 +297,8 @@ ws://127.0.0.1:7700` so only the tunnel reaches it).
 ## Embedding the kernel
 
 ```ts
-import { Agent, createCodingTools } from "@yophon/tau-kernel";
+import { Agent } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 
 const agent = new Agent({
 	config: { baseUrl, apiKey, model },
@@ -350,7 +352,7 @@ Living docs under [docs/](docs/) — start here when picking up development:
 - [docs/architecture.md](docs/architecture.md) — current architecture by package and module, code maps, glossary
 - [docs/roadmap.md](docs/roadmap.md) — completed phases, current work, backlog, tech-debt register
 - [docs/specs/](docs/specs/) — per-phase specifications (written and confirmed before coding each phase)
-- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D67)
+- [docs/decisions.md](docs/decisions.md) — design decision records (D1–D68)
 - [docs/settings.md](docs/settings.md) — every settings.json key, its default, and whether a project may set it
 - [docs/rpc.md](docs/rpc.md) — the JSON, RPC and ACP modes
 - [docs/protocol.md](docs/protocol.md) — `tau serve`, the resident server, remote devices and tau's client protocol (several clients on one session)

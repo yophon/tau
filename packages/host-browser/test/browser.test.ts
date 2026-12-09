@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	Agent,
-	createCodingTools,
-	messageText,
-	restoreSession,
-	SessionRecorder,
-	toolResultText,
-} from "@yophon/tau-kernel";
+import { Agent, messageText, restoreSession, SessionRecorder, toolResultText } from "@yophon/tau-kernel";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { createCodingTools } from "../../tools/src/index.ts";
 import {
 	BrowserMemoryFileSystem,
 	type BrowserStorageLike,

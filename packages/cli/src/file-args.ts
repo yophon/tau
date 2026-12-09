@@ -5,13 +5,8 @@
 // Code's CLAUDE_CODE_DISABLE_FILE_MENTIONS).
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import {
-	cleanReadPath,
-	type ImageContent,
-	type ImageProcessor,
-	imageMimeType,
-	type UserContent,
-} from "@yophon/tau-kernel";
+import type { ImageContent, ImageProcessor, UserContent } from "@yophon/tau-kernel";
+import { cleanReadPath, imageMimeType } from "@yophon/tau-tools";
 import { expandHome } from "./util.ts";
 
 export interface ProcessedFiles {

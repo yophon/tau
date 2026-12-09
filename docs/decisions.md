@@ -248,6 +248,17 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D68：编码工具搬出内核成为独立包，导出单个工具的工厂（2026-12-09，P68，用户确认）
+
+用户：「2独立拆包」「4可以拆工厂」；顺序「可以，按你建议来，直接开干」；「push，以后直接push即可；按你建议来」。
+
+- **为什么**：read/write/edit/apply_patch/grep/find/ls/bash/powershell/task_stop 是工具，不是循环；内核自己从不调用它们（搬之前这几个文件在内核里只被 `index.ts` 引用）。嵌入方只要其中几个（gopan 只用 read/write/edit），却要把整套连同 apply_patch 的补丁解析一起打包。
+- **独立包 `@yophon/tau-tools`，不用 kernel 的子路径入口**：kernel 的 `exports` 只开放 `.`，新包只能用内核的公开导出，边界由机制守住，内核包本身也真的变小。
+- **导出单个工厂**：`createReadTool`、`createWriteTool`、`createEditTool`、`createApplyPatchTool`、`createBashTool`、`createPowerShellTool`、`createTaskStopTool`（grep/find/ls 的本来就公开），`createCodingTools` 保留作便利入口。同一文件的写入队列是模块级的，单个工厂与整套共用。
+- **补丁解析整个随 apply_patch 走**：先搬权限（P66）和压缩（P67）之后，内核里已没有用 `patchTargets` 或按工具名认文件的地方；权限包、压缩包、ext-checkpoint 改从工具包引。依赖方向：permissions、ext-compaction、ext-checkpoint、ext-lsp、cli → tools → kernel。初稿里"补丁解析留在内核"（方案 A）与"工具自己声明碰了哪些文件"（方案 B，Backlog N 组）都不需要了。
+- **context-files、prompt-shim 进 CLI**：只有 CLI 用；以后有纯 ES 宿主要用再挪出。
+- **结果**：内核里没有工具名、补丁格式和档位。P66 前 → P68 后：`packages/kernel/src` 16,776 → 12,038 行，公开导出 427 → 344。
+
 ## D67：压缩做成注入的压缩器，内核只留时机、事件、写入与投影（2026-12-09，P67，用户确认）
 
 用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」；整套顺序「可以，按你建议来，直接开干」；设计选择「按你建议来」。

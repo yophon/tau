@@ -2,7 +2,8 @@
 // workspace-symbol results (it asks `git check-ignore`). The pure core reads the
 // .gitignore files from the working directory down to each path with the kernel's
 // parser instead; paths outside the working directory are kept.
-import { type FileSystem, parseGitignore } from "@yophon/tau-kernel";
+import type { FileSystem } from "@yophon/tau-kernel";
+import { parseGitignore } from "@yophon/tau-tools";
 import { displayPath, isAbsolutePath } from "./paths.ts";
 
 type Rules = ReturnType<typeof parseGitignore>;

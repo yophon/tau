@@ -4,16 +4,18 @@
 // written out as text. The reply is buffered — a call's JSON must never show as text — then fenced
 // `tool_call` blocks become tool calls; a block that does not parse is dropped, and one cut off at
 // the end is stripped rather than shown.
-import type {
-	AgentMessage,
-	AssistantMessage,
-	JsonObject,
-	SystemMessage,
-	ToolCall,
-	ToolDefinition,
-} from "./messages.ts";
-import type { ChatTransport } from "./openai.ts";
-import { collapseSystemMessages, getCurrentTools, getSystemMessageText } from "./projection.ts";
+import {
+	type AgentMessage,
+	type AssistantMessage,
+	type ChatTransport,
+	collapseSystemMessages,
+	getCurrentTools,
+	getSystemMessageText,
+	type JsonObject,
+	type SystemMessage,
+	type ToolCall,
+	type ToolDefinition,
+} from "@yophon/tau-kernel";
 
 const TOOL_CALL_BLOCK = /```tool_call\s*\n([\s\S]*?)```/g;
 const UNCLOSED_TOOL_CALL = /```tool_call\s*\n[\s\S]*$/;

@@ -39,7 +39,8 @@ try {
 	await writeFile(
 		entry,
 		`
-import { Agent, createCodingTools, messageText } from "@yophon/tau-kernel";
+import { Agent, messageText } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 import { OpfsFileSystem } from "@yophon/tau-host-browser";
 
 function makeSseResponse(payloads) {

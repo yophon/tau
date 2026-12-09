@@ -4,11 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { encodeBase64, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
-import { encodeBase64 } from "../src/base64.ts";
 import { applyEdits, createCodingTools } from "../src/coding-tools.ts";
 import { globMatcher, globToRegExp, parseGitignore } from "../src/search-tools.ts";
-import { type Tool, toolResultText } from "../src/tools.ts";
 
 function project(files: Record<string, string | Uint8Array>): string {
 	const dir = mkdtempSync(join(tmpdir(), "tau-search-"));

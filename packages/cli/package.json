@@ -44,6 +44,7 @@
 		"@yophon/tau-kernel": "^0.2.0",
 		"@yophon/tau-permissions": "^0.2.0",
 		"@yophon/tau-protocol": "^0.2.0",
+		"@yophon/tau-tools": "^0.2.0",
 		"@yophon/tau-web": "^0.2.0",
 		"highlight.js": "10.7.3",
 		"ink": "8.0.0",

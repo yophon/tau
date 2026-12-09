@@ -4,13 +4,13 @@ import {
 	Agent,
 	type AgentEvent,
 	type ApprovalRequest,
-	createCodingTools,
 	ExtensionRegistry,
 	type RiskLevel,
 	type Tool,
 	toolResultText,
 	type UiCapability,
 } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 import {
 	fakePlatform,
 	makeSseResponse,

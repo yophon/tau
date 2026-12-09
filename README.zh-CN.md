@@ -57,7 +57,8 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 
 | 包 | 职责 | 可碰运行时？ |
 |----|------|--------------|
-| `@yophon/tau-kernel` | Agent 循环、OpenAI 兼容流式客户端、会话、分支、工具、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
+| `@yophon/tau-kernel` | Agent 循环、OpenAI 兼容流式客户端、会话、分支、工具接口与执行管线、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
+| `@yophon/tau-tools` | 编码工具（read、write、edit、apply_patch、grep、find、ls、bash、powershell、task_stop），建在能力接口上：`createCodingTools()` 一次建整套，或每个工具一个工厂 | **不可**——纯 ES |
 | `@yophon/tau-host-node` | Node.js 的文件系统、bash 与 PowerShell、后台命令、图片缩放 | 可 |
 | `@yophon/tau-host-browser` | OPFS 与内存文件系统、浏览器会话库 | 可 |
 | `@yophon/tau-host-weapp` | 微信小程序 `Platform` 适配器（`wx.request` 分块流式） | 可 |
@@ -90,7 +91,7 @@ Flutter 三个示例应用一起：是什么、怎么找回，见 [archive/READM
    `platform: "neutral"` 打包内核并扫描禁用全局（`process`、`Buffer`、`fetch`、
    timers、`TextDecoder`、`crypto`、动态 import）。只有缝隙本身 `platform.ts`
    允许引用 WinterTC 全局。
-2. **能力可选。** `createCodingTools({ fs, shell })` 只注册能力存在的工具；没有这些
+2. **能力可选。** `createCodingTools({ fs, shell })`（在 `@yophon/tau-tools`）只注册能力存在的工具；没有这些
    能力 agent 照常运行。
 3. **内核定义结构化类型，不是 lib 类型。** `PlatformFetch`、`PlatformResponse`、
    `TauAbortSignal` 都是最小结构子集；适配器双向桥接信号（`docs/development.md`
@@ -254,7 +255,8 @@ tau serve devices              # 已配对的设备；tau serve revoke <名字> 
 ## 嵌入内核
 
 ```ts
-import { Agent, createCodingTools } from "@yophon/tau-kernel";
+import { Agent } from "@yophon/tau-kernel";
+import { createCodingTools } from "@yophon/tau-tools";
 
 const agent = new Agent({
 	config: { baseUrl, apiKey, model },
@@ -304,7 +306,7 @@ export default guard;
 - [docs/architecture.md](docs/architecture.md)——按包和模块写的当前架构、代码地图、术语表
 - [docs/roadmap.md](docs/roadmap.md)——已完成阶段、当前工作、Backlog、技术债登记
 - [docs/specs/](docs/specs/)——各阶段规格书（动码前撰写并经确认）
-- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D67）
+- [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D68）
 - [docs/settings.md](docs/settings.md)——settings.json 的每个键、缺省值、项目能否设置
 - [docs/rpc.md](docs/rpc.md)——JSON、RPC、ACP 三种模式
 - [docs/protocol.md](docs/protocol.md)——`tau serve`、常驻服务、远程设备与 tau 的客户端协议（几个客户端接同一个会话）

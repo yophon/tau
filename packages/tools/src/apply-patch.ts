@@ -4,7 +4,7 @@
 // wrapper), chunk location with decreasing strictness, line endings kept per line, files
 // applied in order with earlier changes left in place when a later one fails (Codex
 // scenario 015). Deviation: the failure result also names the files already changed.
-import type { FileSystem } from "./capabilities.ts";
+import type { FileSystem } from "@yophon/tau-kernel";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
 
 const BEGIN_PATCH = "*** Begin Patch";

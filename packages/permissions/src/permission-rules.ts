@@ -9,7 +9,7 @@
  * Pure ES: hosts read and write the settings files, this package only matches.
  */
 
-import { patchTargets } from "@yophon/tau-kernel";
+import { patchTargets } from "@yophon/tau-tools";
 import { canonicalPowerShellPattern, parsePowerShellCommand } from "./powershell-command.ts";
 import { tokenize, type Word } from "./shell-tokens.ts";
 

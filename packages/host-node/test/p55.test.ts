@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodingTools } from "@yophon/tau-kernel";
+import { createCodingTools } from "../../tools/src/index.ts";
 import { NodeFileSystem } from "../src/index.ts";
 
 const SCENARIOS = fileURLToPath(new URL("../../../test-fixtures/codex-apply-patch/scenarios", import.meta.url));

@@ -288,7 +288,7 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
 - [x] `npm run check`、`npm test` 全绿；`smoke:quickjs`、`smoke:quickjs:legacy`（含新的压缩入口）、`smoke:quickjs:mcp`、`smoke:web` 通过。
 - [x] 真 CLI e2e（mock 模型、临时 HOME）：小 `--context-window` 的长会话触发自动压缩、TUI 或 REPL 显示 `[compacted: …]`；mock 先返回上下文溢出再返回正常，溢出恢复压一次并重跑成功；`/compact` 出摘要；`/tree` 切分支写出分支摘要（`summarize` 开）。
 - [x] 体积：只引入 `Agent` 的入口、"gopan 那样"的入口各量一次（P66 后的数由 P66 记），P67 后再量；新包单独打包量一次。估算：压缩与分支摘要现在约占 16.7 KB（compaction 12.2、compaction-run 1.5、branch 3.0），留在内核的 token 估算、摘要通道与编排约 4–5 KB，预计只引入 `Agent` 的入口降 11–13 KB（估算，没实测）。
-- [ ] DoD 通用项（见 development.md）：文档逐条对代码、decisions.md 记 D67、roadmap 阶段行与依赖、push 后 CI 全绿（提交由用户决定）。
+- [x] DoD 通用项（见 development.md）：文档逐条对代码、decisions.md 记 D67、roadmap 阶段行；提交 `0dde848`，push 后 CI run 48280453174 全绿：三路 gate、smoke（含 `smoke:pack`）、dialects。
 
 ## 风险与开放问题
 
@@ -330,7 +330,7 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
   - 新增：内核 `p67.test.ts` 13 个（不装压缩器 4 个：不按阈值压、溢出结束运行且失败的那次留在上下文、`compact()` 报 `unsupported` 不占槽且没有 `ctx.compact`、切分支不写摘要不发请求；契约 8 个：没东西可压不发事件、`session_before_compact` 拿到的就是 `prepare` 的返回值、扩展给的结果跳过 `compact`、`firstKeptEntryId` 不在分支上则失败且日志不动、保留量来自压缩器、`complete` 走自己的摘要路径或 `route`（思考档位、`cacheRetention`、请求头钩子）、重试事件带 `source`、子代理拿到同一个压缩器且阈值检查看到子代理更小的窗口；切分支问 `summarizeBranch` 1 个）；新包 `compactor.test.ts` 5 个。
 - **冒烟**：新入口 `test-fixtures/quickjs/vm-entry-compaction.ts`（老引擎经 `vm-entry-compaction-legacy.ts` 先加 polyfills）：两轮对话、一次手动压缩（拆分轮次，两次摘要请求）、一次切分支的分支摘要；`smoke:quickjs`、`smoke:quickjs:legacy` 各跑一遍，期望 `checkCompaction` 两边相同。
 - **e2e**（真 CLI `--repl`，mock 模型与临时 HOME，脚本放临时目录不入库）：`-w 2000` 时第二轮前按阈值压缩（`[compacted: ~1915 tokens summarized]`）；设置文件 `compaction.keepRecentTokens: 100`、`-w 100000` 时 mock 先回一次上下文溢出，压缩（两次摘要请求）后重跑这一轮拿到回答；`--continue` 后 `/compact` 出 `Compacted: ~1910 tokens summarized.`；`/tree <q3>` 回到 q3 之前，mock 收到分支摘要请求，会话文件末尾是 `branch_summary`。
-- **DoD**：`npm run check` 通过（biome 格式化 27 个文件，shrinkwrap 重生成）；`npm test` 1503 个，1499 通过、4 跳过、0 失败（P66 后 1485 个）；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web` 通过；`smoke:quickjs:mcp` 两次断言都通过，第二次退出时报技术债 #40 的 libuv 断言（退出码 127）。`smoke:pack` 在 Windows 跑不了（#37），看 push 后的 CI。
+- **DoD**：`npm run check` 通过（biome 格式化 27 个文件，shrinkwrap 重生成）；`npm test` 1503 个，1499 通过、4 跳过、0 失败（P66 后 1485 个）；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web` 通过；`smoke:quickjs:mcp` 两次断言都通过，第二次退出时报技术债 #40 的 libuv 断言（退出码 127）。`smoke:pack` 在 Windows 跑不了（#37），由 push 后 CI 的 smoke 补上，已通过。
 - **数字**：`packages/kernel/src` 15,138 → 14,337 行；内核公开导出 402 → 380 个；新包源码 1,006 行、29 个导出。打包体积（esbuild `platform: "neutral"`、minify、`target: es2022`）：
 
   | 入口 | P66 后 | P67 后 |
@@ -341,3 +341,4 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`，3.
   | gopan 那样 + `createCompactor`（gopan 同步后实际的形态） | — | 156.1 KB |
 
   只引入 `Agent` 的入口降了 15.5 KB，比规格书估的 11–13 KB 多：`apply-patch.ts` 的解析部分随压缩一起不再被带上（P66 后只剩压缩在用 `patchTargets`）。
+- **提交与 CI**：`0dde848`（用户：「push，以后直接push即可」）；push 后 CI run 48280453174 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。

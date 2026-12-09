@@ -6,19 +6,6 @@ export {
 	type AgentOptions,
 	type SetModelOptions,
 } from "./agent.ts";
-export {
-	type AppliedFile,
-	applyChunks,
-	applyPatch,
-	PatchApplyError,
-	type PatchChunk,
-	type PatchHunk,
-	PatchParseError,
-	type PatchResult,
-	parsePatch,
-	patchTargets,
-	seekSequence,
-} from "./apply-patch.ts";
 export { decodeBase64, encodeBase64 } from "./base64.ts";
 export type {
 	BackgroundShell,
@@ -32,18 +19,6 @@ export type {
 	Shell,
 	ShellExecResult,
 } from "./capabilities.ts";
-export {
-	applyEdits,
-	BASH_STRUCTURED_OUTPUT_MAX_BYTES,
-	backgroundMovedText,
-	backgroundStartedText,
-	cleanReadPath,
-	createCodingTools,
-	imageMimeType,
-	limitOutputBytes,
-	mutationQueueKey,
-	NON_VISION_IMAGE_NOTE,
-} from "./coding-tools.ts";
 export type {
 	BranchSummaryRequest,
 	CompactionResult,
@@ -54,12 +29,6 @@ export type {
 } from "./compactor.ts";
 export { completeOver } from "./completion.ts";
 export {
-	CONTEXT_FILE_NAMES,
-	type ContextFile,
-	loadProjectContextFiles,
-	renderProjectContext,
-} from "./context-files.ts";
-export {
 	type ContextUsage,
 	type ContextUsageEstimate,
 	calculateContextTokens,
@@ -68,7 +37,6 @@ export {
 	estimateStringTokens,
 	estimateTokens,
 } from "./context-usage.ts";
-export { editDiff, type LocatedEdit } from "./edit-diff.ts";
 export {
 	describeError,
 	FileError,
@@ -321,7 +289,6 @@ export {
 	type ToolStateChanges,
 	toToolDeclaration,
 } from "./projection.ts";
-export { parseToolCallBlocks, toolsAsPrompt, withPromptToolShim } from "./prompt-shim.ts";
 export {
 	DEFAULT_MAX_AGENT_RETRY_DELAY_MS,
 	DEFAULT_RETRY_SETTINGS,
@@ -332,14 +299,6 @@ export {
 	retryAssistantCall,
 	retryDelayMs,
 } from "./retry.ts";
-export {
-	createFindTool,
-	createGrepTool,
-	createLsTool,
-	globMatcher,
-	globToRegExp,
-	parseGitignore,
-} from "./search-tools.ts";
 export {
 	type ContextEditableContent,
 	type CreateSessionOptions,

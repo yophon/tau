@@ -10,7 +10,8 @@ import {
 } from "../../ext-compaction/src/index.ts";
 // P66: modes and the default policy live in the permissions package (test-only import).
 import { createDefaultPolicy } from "../../permissions/src/index.ts";
-import { createCodingTools, limitOutputBytes } from "../src/coding-tools.ts";
+// P68: the coding tools live in the tools package (test-only import).
+import { createCodingTools, limitOutputBytes } from "../../tools/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,

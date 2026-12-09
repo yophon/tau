@@ -8,11 +8,11 @@ import {
 	estimateTokens,
 	messageText,
 	type ProjectedEntry,
-	patchTargets,
 	type SessionEntry,
 	sessionEntryToContextMessages,
 	type Usage,
 } from "@yophon/tau-kernel";
+import { patchTargets } from "@yophon/tau-tools";
 
 /**
  * Context compaction, ported from pi 1.2.0, with pi 1.4's summary output limit (P48)

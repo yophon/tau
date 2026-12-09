@@ -7,9 +7,16 @@
  * honor `.gitignore` files (common syntax: wildcards, `**`, anchoring, `dir/`,
  * `!` negation); `node_modules` is always skipped.
  */
-import type { FileInfo, FileSystem } from "./capabilities.ts";
-import type { TauAbortSignal } from "./platform.ts";
-import { errorResult, optionalNumber, requireString, type Tool, textResult } from "./tools.ts";
+import {
+	errorResult,
+	type FileInfo,
+	type FileSystem,
+	optionalNumber,
+	requireString,
+	type TauAbortSignal,
+	type Tool,
+	textResult,
+} from "@yophon/tau-kernel";
 
 const GREP_DEFAULT_LIMIT = 100;
 const FIND_DEFAULT_LIMIT = 1000;

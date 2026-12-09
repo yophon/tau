@@ -1,0 +1,25 @@
+{
+	"name": "@yophon/tau-tools",
+	"version": "0.2.0",
+	"description": "tau's coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the kernel's capability interfaces, pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/tools"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-kernel": "^0.2.0"
+	}
+}

@@ -77,5 +77,5 @@
 
 - biome 管格式（tab 缩进、120 列），`npm run check` 自动修
 - 错误：内核用类型化错误类（TauError/FileError/ShellError，稳定 code 字段）；工具执行失败返回 `errorResult(message)`（即 `{ content: [文本块], isError: true }`，P23b）而不是抛出
-- 事件命名 snake_case；能力接口 PascalCase 名词；包名 `@yophon/tau-<role>`（kernel / host-* / ext-* / cli）
+- 事件命名 snake_case；能力接口 PascalCase 名词；包名 `@yophon/tau-<role>`（kernel / tools / permissions / host-* / ext-* / cli）
 - 注释只写代码本身表达不了的约束；借鉴外部实现处在文件头注明来源；有意偏离来源处注明原因

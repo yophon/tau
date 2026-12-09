@@ -10,14 +10,8 @@
  * pattern exhaustiveness.
  */
 
-import {
-	type PolicyAction,
-	type PolicyDecision,
-	patchTargets,
-	type RiskLevel,
-	type ToolPolicy,
-	type ToolPolicyCall,
-} from "@yophon/tau-kernel";
+import type { PolicyAction, PolicyDecision, RiskLevel, ToolPolicy, ToolPolicyCall } from "@yophon/tau-kernel";
+import { patchTargets } from "@yophon/tau-tools";
 import { canonicalPath, deniesWholeTool, matchPermissionRules, type PermissionRules } from "./permission-rules.ts";
 
 /** How much the host trusts the agent. createDefaultPolicy starts in supervised. */

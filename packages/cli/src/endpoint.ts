@@ -28,7 +28,6 @@ import {
 	type OpenAICompatConfig,
 	type Platform,
 	type SetModelOptions,
-	withPromptToolShim,
 } from "@yophon/tau-kernel";
 import {
 	type CliOptions,
@@ -53,6 +52,7 @@ import {
 	resolveHeaders,
 	type ValueResolver,
 } from "./models.ts";
+import { withPromptToolShim } from "./prompt-shim.ts";
 import type { TauSettings } from "./settings.ts";
 
 /** A protocol the kernel does not speak itself, with its transport's config (read per request). */

@@ -4,7 +4,8 @@
 // was before that prompt. Like Claude Code, only the file tools are tracked: changes made through
 // bash or outside tau are not. Storage goes through a CheckpointBackend so another one (yo-agent's
 // shadow git, which also catches bash changes) can be offered later (the user's ask).
-import { type Extension, type FileSystem, mutationQueueKey, patchTargets, userContentText } from "@yophon/tau-kernel";
+import { type Extension, type FileSystem, userContentText } from "@yophon/tau-kernel";
+import { mutationQueueKey, patchTargets } from "@yophon/tau-tools";
 
 export interface CheckpointFile {
 	/** Absolute, normalised path (forward slashes). */

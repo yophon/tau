@@ -41,8 +41,6 @@ const INTERNAL = new Set([
 	"nested-calls.ts:NestedToolCallRunner",
 	// Each event's handlers, kept by the registry (P62: with the events in extension-events.ts).
 	"extension-events.ts:HandlerLists",
-	// A regexp helper of search-tools (P62; P66: the permissions package keeps its own copy).
-	"search-tools.ts:escapeRegExp",
 	// The kernel's abort check (P62); hosts pass signals.
 	"abort.ts:throwIfAborted",
 	// Pieces of the agent loop (P62 split); hosts call agent.prompt / agent.compact.
