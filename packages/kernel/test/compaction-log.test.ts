@@ -9,6 +9,7 @@ import { type AgentMessage, emptyUsage, type Usage } from "../src/messages.ts";
 import { buildSessionProjection } from "../src/projection.ts";
 import type { SessionEntry } from "../src/session.ts";
 import type { ChatTransport } from "../src/transport.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
@@ -133,7 +134,7 @@ test("a subagent's usage is billed to the parent session through the tool result
 					description: "Run a subagent",
 					parameters: { type: "object", properties: {} },
 					execute: async (_args, signal, _onUpdate, ctx) => {
-						const run = await ctx?.runSubagent?.("child work", {}, signal);
+						const run = ctx ? await runSubagent(ctx, "child work", {}, signal) : undefined;
 						return { content: [{ type: "text", text: run?.text ?? "" }], usage: run?.usage };
 					},
 				},

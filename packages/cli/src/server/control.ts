@@ -6,6 +6,7 @@ import { TauError, type ThinkingLevel, type ToolCall, type UserContent, userCont
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
+import { askAside } from "../aside.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
 import { uiOf } from "../ui-host.ts";
@@ -154,7 +155,7 @@ export async function aside(
 	params: ClientRequests["thread/aside"]["params"],
 	onText: (delta: string) => void,
 ): Promise<Result<"thread/aside">> {
-	const result = await thread.session.agent.askAside(params.question, {
+	const result = await askAside(thread.session.agent, params.question, {
 		...(params.exchanges ? { exchanges: params.exchanges } : {}),
 		onText,
 	});

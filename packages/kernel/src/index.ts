@@ -55,9 +55,7 @@ export {
 	type AfterProviderResponseEvent,
 	type AgentBeforeSettleEvent,
 	type AgentEndEvent,
-	type AgentRunResult,
 	type AgentSettledEvent,
-	type AgentSpawnOptions,
 	type AgentStartEvent,
 	type AutoRetryEndEvent,
 	type AutoRetryStartEvent,
@@ -132,11 +130,6 @@ export {
 	type SessionShutdownEvent,
 	type SessionStartEvent,
 	type SessionTreeEvent,
-	type SubagentHandle,
-	type SubagentStartEvent,
-	type SubagentStartEventResult,
-	type SubagentStopEvent,
-	type SubagentStopEventResult,
 	type ThinkingLevel,
 	type ThinkingLevelSelectEvent,
 	type ThinkingLevelSelectEventResult,
@@ -257,6 +250,8 @@ export {
 	SessionRecorder,
 	type SessionStore,
 } from "./session.ts";
+export type { SideRequestOptions, SideRequestResult } from "./side-request.ts";
+export type { SpawnAgentOptions } from "./spawn-agent.ts";
 export { type SseEvent, SseParser, type SseParserOptions } from "./sse.ts";
 export { PreflightLock } from "./tool-batch.ts";
 export { normalizeToolResultImages } from "./tool-result-images.ts";

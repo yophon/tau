@@ -1,6 +1,5 @@
 import { AbortHandle } from "./abort.ts";
 import type { AgentInternals } from "./agent-internals.ts";
-import { askAside } from "./aside.ts";
 import type { ImageProcessor } from "./capabilities.ts";
 import { compactWithEvents, runCompactionOperation } from "./compaction-run.ts";
 import type { CompactionReason, CompactionResult, Compactor, Complete, CompleteRequest } from "./compactor.ts";
@@ -9,8 +8,6 @@ import { type ContextUsage, estimateProjectedContextTokens } from "./context-usa
 import { SessionError, TauError, toError } from "./errors.ts";
 import {
 	type ActivityOutcome,
-	type AgentRunResult,
-	type AgentSpawnOptions,
 	type BoundaryDraft,
 	commandPromptContent,
 	type ExtensionCapabilities,
@@ -64,7 +61,8 @@ import {
 } from "./projection.ts";
 import { DEFAULT_RETRY_SETTINGS, type RetrySettings } from "./retry.ts";
 import { InMemorySessionStore, type SessionEntry, type SessionMetadata, SessionRecorder } from "./session.ts";
-import { runSubagent } from "./subagent-spawn.ts";
+import { type SideRequestOptions, type SideRequestResult, sideRequest } from "./side-request.ts";
+import { type SpawnAgentOptions, spawnAgent } from "./spawn-agent.ts";
 import {
 	normalizeToolOutcome,
 	PreflightLock,
@@ -112,7 +110,7 @@ export interface AgentOptions {
 	/**
 	 * What the host knows about the model (P70): its id, the context window and output limit, and
 	 * optional overrides of the provider/api labels messages carry (default: the transport's).
-	 * Not the same shape as AgentSpawnOptions.model, which is a model id for a subagent.
+	 * Not the same shape as SpawnAgentOptions.model, which is a model id for a child.
 	 */
 	model: ModelInfo;
 	/**
@@ -914,7 +912,9 @@ export class Agent {
 						},
 					}
 				: {}),
-			runSubagent: (prompt, options, signal) => this.runSubagent(prompt, options, signal),
+			// P72: the two mechanisms extensions build subagents and side questions on.
+			spawnAgent: (options) => this.spawnAgent(options),
+			sideRequest: (options) => this.sideRequest(options),
 			abort: () => {
 				this.extensions?.assertActive();
 				const hostAbort = this.extensions?.hostAction("abort");
@@ -947,12 +947,15 @@ export class Agent {
 		this.ui = ui;
 	}
 
-	private runSubagent(
-		prompt: string,
-		options: AgentSpawnOptions = {},
-		signal?: TauAbortSignal,
-	): Promise<AgentRunResult> {
-		return runSubagent(this.internals, prompt, options, signal);
+	/**
+	 * A child Agent from this one's configuration (P72): it inherits the transport, compactor,
+	 * pricing, platform, capabilities, preflight lock, retry settings and queue modes; its policy
+	 * may only be stricter; its approvals go through this agent's handler marked with the child;
+	 * this agent's extension rules guard its tool calls; its window may only narrow. What a
+	 * subagent is (prompt, lifecycle events, result) is @yophon/tau-ext-subagents' runSubagent.
+	 */
+	spawnAgent(options: SpawnAgentOptions = {}): Promise<Agent> {
+		return spawnAgent(this.internals, options);
 	}
 
 	/** A usage with its cost filled from the host pricing, when there is one (D19-3). */
@@ -1302,23 +1305,13 @@ export class Agent {
 	}
 
 	/**
-	 * A side question (P39c, Claude Code's /btw): the conversation as the next request would
-	 * send it (same prefix, so a warm prompt cache serves it), the newest 20 earlier side
-	 * exchanges, then the question. Nothing joins the conversation and no tool runs; the
-	 * request still declares the tools (a changed prefix would miss the cache), so tool
-	 * calls the model makes anyway are only counted. Works while a run is in flight: it sees
-	 * the committed messages, not the reply being written. Its usage is logged as a `usage`
-	 * entry so session totals stay honest.
+	 * One request over the conversation as the next request would send it (P72; was askAside):
+	 * the same prefix (so a warm prompt cache serves it), plus what `extend` appends, through the
+	 * same channel. Nothing joins the conversation and no tool runs; the usage is logged as a
+	 * `usage` entry. The CLI's /btw is built on it (packages/cli/src/aside.ts).
 	 */
-	askAside(
-		question: string,
-		options: {
-			exchanges?: ReadonlyArray<{ question: string; answer: string }>;
-			signal?: TauAbortSignal;
-			onText?: (delta: string) => void;
-		} = {},
-	): Promise<{ text: string; toolCalls: number; stopReason: AssistantMessage["stopReason"] }> {
-		return askAside(this.internals, question, options);
+	sideRequest(options: SideRequestOptions = {}): Promise<SideRequestResult> {
+		return sideRequest(this.internals, options);
 	}
 
 	/**

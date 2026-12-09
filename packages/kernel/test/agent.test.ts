@@ -4,6 +4,7 @@ import { Agent } from "../src/agent.ts";
 import { type AssistantMessage, messageText } from "../src/messages.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import type { Tool } from "../src/tools.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
@@ -199,7 +200,7 @@ test("runSubagent facade completes a child run without polluting parent messages
 		description: "Delegate to a child agent",
 		parameters: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
 		execute: async (args, signal, _onUpdate, ctx) => {
-			const result = await ctx?.runSubagent?.(String(args.prompt), { maxTurnsPerPrompt: 3 }, signal);
+			const result = ctx ? await runSubagent(ctx, String(args.prompt), { maxTurnsPerPrompt: 3 }, signal) : undefined;
 			return { content: [{ type: "text", text: result?.text ?? "missing subagent" }], isError: result === undefined };
 		},
 	};

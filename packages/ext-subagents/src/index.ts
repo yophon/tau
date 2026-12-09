@@ -14,21 +14,20 @@
  * subagent's messages are saved next to the session (`<session>/subagents/`), so
  * a resumed session can still continue them.
  *
- * Deviation from pi: children run in-process through ctx.runSubagent rather
- * than as separate pi processes, so every host can run them and their
- * approvals use the parent's prompt.
+ * Deviation from pi: children run in-process through runSubagent (run.ts, on the
+ * kernel's ctx.spawnAgent, P72) rather than as separate pi processes, so every host
+ * can run them and their approvals use the parent's prompt. P72: this package owns
+ * subagent_start and subagent_stop (they were kernel events).
  */
 import type {
 	AgentEvent,
 	AgentMessage,
-	AgentRunResult,
 	Extension,
 	ExtensionAPI,
 	ExtensionCapabilities,
 	ExtensionContext,
 	FileSystem,
 	JsonObject,
-	SubagentHandle,
 	TauAbortSignal,
 	ThinkingLevel,
 	Tool,
@@ -45,6 +44,7 @@ import {
 	DEFAULT_AGENT,
 	discoverAgents,
 } from "./agents.ts";
+import { type AgentRunResult, defineSubagentEvents, runSubagent, type SubagentHandle } from "./run.ts";
 
 export {
 	AGENT_EFFORTS,
@@ -56,6 +56,22 @@ export {
 	discoverAgents,
 	parseAgentFile,
 } from "./agents.ts";
+export {
+	type AgentRunResult,
+	type AgentSpawnOptions,
+	defineSubagentEvents,
+	runSubagent,
+	runSubagentStart,
+	runSubagentStop,
+	type SubagentHandle,
+	type SubagentLifecycle,
+	type SubagentStartEvent,
+	type SubagentStartEventResult,
+	type SubagentStopEvent,
+	type SubagentStopEventResult,
+	subagentEvents,
+	subagentLifecycle,
+} from "./run.ts";
 
 export const MAX_PARALLEL_TASKS = 8;
 export const MAX_CONCURRENCY = 4;
@@ -367,6 +383,8 @@ function storeDirectory(ctx: ExtensionContext): string | undefined {
 export function createSubagentsExtension(options: SubagentsOptions = {}): Extension {
 	const toolName = options.toolName ?? "subagent";
 	return (api: ExtensionAPI) => {
+		// P72: this package owns the lifecycle events (P71's non-kernel events); its runs fire them.
+		const lifecycle = defineSubagentEvents(api);
 		const records = new Map<string, SubagentRecord>();
 		/** Names in the order they were taken: the newest owner first. */
 		const names = new Map<string, string[]>();
@@ -495,8 +513,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			onUpdate: ((line: string) => void) | undefined,
 			prefix: string,
 		): Promise<AgentRunResult> => {
-			const runSubagent = ctx.runSubagent;
-			if (!runSubagent) throw new Error("Subagents are not available in this host.");
+			if (!ctx.spawnAgent) throw new Error("Subagents are not available in this host.");
 			record.status = "running";
 			record.stoppedBy = undefined;
 			delete record.endedAt;
@@ -509,8 +526,10 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					isolated = await options.isolate(record.id, record.worktree);
 				}
 				const result = await runSubagent(
+					ctx,
 					prompt,
 					{
+						lifecycle,
 						appendSystemPrompt: isolated
 							? `${record.systemPrompt}\n\nYou work in a git worktree of your own at ${isolated.cwd}; your file tools and commands run there.`
 							: record.systemPrompt,
@@ -663,7 +682,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					promptSnippet: "Delegate focused or parallel work to subagents with their own context",
 					parameters: PARAMETERS,
 					execute: async (args, signal, onUpdate, ctx) => {
-						if (!ctx?.runSubagent) {
+						if (!ctx?.spawnAgent) {
 							return { content: [{ type: "text", text: "Subagents are not available in this host." }], isError: true };
 						}
 						try {
@@ -810,7 +829,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					parameters: SEND_MESSAGE_PARAMETERS,
 					execute: async (args, _signal, _onUpdate, ctx) => {
 						const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
-						if (!ctx?.runSubagent) return fail("Subagents are not available in this host.");
+						if (!ctx?.spawnAgent) return fail("Subagents are not available in this host.");
 						const to = typeof args.to === "string" ? args.to : "";
 						const message = typeof args.message === "string" ? args.message : "";
 						if (to.trim() === "" || message.trim() === "")

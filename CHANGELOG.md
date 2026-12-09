@@ -4,6 +4,26 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P72: subagents and /btw leave the kernel) — breaking for callers of `ctx.runSubagent` and `Agent.askAside`
+- Kernel: two mechanisms instead of the two features. `Agent.sideRequest` / `ctx.sideRequest` sends one request over
+  the context the next request would send (committed messages, the `context` hook, hidden declarations filtered),
+  plus what `extend` appends, through the same transport, headers and provider hooks; nothing joins the conversation;
+  the usage is priced and logged (`usage` entry, kind `side_request` unless given). `Agent.spawnAgent` /
+  `ctx.spawnAgent` creates a child Agent from the parent's configuration: inherited transport, compactor, pricing,
+  platform, capabilities, preflight lock, retry settings and queue modes; the parent's system prompt (or a function
+  of it); tools by name from everything the parent registered, with overrides by name; a window that may only narrow;
+  a policy that may only be stricter (`forChild()` by default); approvals through the parent's handler marked with
+  the child; the parent's extension rules on the child's tool calls.
+- `@yophon/tau-ext-subagents`: `runSubagent(ctx, prompt, options, signal)` (was `ctx.runSubagent`, same options and
+  result) builds a subagent on `ctx.spawnAgent`; `subagent_start` and `subagent_stop` are this package's events
+  (`api.defineEvent`; `subagentEvents()`, `subagentLifecycle(api.events)`, `runSubagentStart`/`runSubagentStop`).
+  `AgentSpawnOptions`, `AgentRunResult`, `SubagentHandle` and the event types moved here from the kernel. Pass
+  `lifecycle` to fire the events; the package's own tools pass theirs, so the CLI's SubagentStart/Stop hooks fire as
+  before.
+- CLI: `/btw` is `askAside(agent, …)` in `packages/cli/src/aside.ts` (was `Agent.askAside`); the session still logs
+  a `side_question` usage entry.
+- Kernel `packages/kernel/src` 10,172 → 10,004 lines, public exports 292 → 288, the Agent-only bundle 91.0 → 88.7 KB.
+
 ### Changed (P71: the extension system split by layer) — breaking for extension authors' type imports
 - New package `@yophon/tau-host-ext` (pure ES): the extension points of a host with a user interface, moved out of
   the kernel's `ExtensionRegistry` as they were — `registerShortcut`, the message, entry and tool renderers,

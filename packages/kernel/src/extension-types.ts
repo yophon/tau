@@ -1,6 +1,6 @@
 // The extension API, the context handlers get, and what extensions register (P62: split out of
 // extensions.ts; pi coding-agent core/extensions/types.ts). The events are in extension-events.ts.
-import type { AgentEvent } from "./agent.ts";
+import type { Agent } from "./agent.ts";
 import type { FileSystem, Shell } from "./capabilities.ts";
 import type { ContextUsage } from "./context-usage.ts";
 import type {
@@ -13,12 +13,14 @@ import type {
 	ResultOf,
 	ThinkingLevel,
 } from "./extension-events.ts";
-import type { AgentMessage, ImageContent, Usage, UserContent } from "./messages.ts";
+import type { AgentMessage, ImageContent, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
-import type { RiskLevel, ToolPolicy } from "./policy.ts";
+import type { RiskLevel } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
 import type { SessionEntry } from "./session.ts";
+import type { SideRequestOptions, SideRequestResult } from "./side-request.ts";
+import type { SpawnAgentOptions } from "./spawn-agent.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
 import type { UiForm, UiFormResult } from "./ui-form.ts";
 
@@ -66,66 +68,6 @@ export interface ExtensionCapabilities {
 	paths?: ExtensionPaths;
 }
 
-export interface AgentSpawnOptions {
-	systemPrompt?: string;
-	/** Appended to the child's system prompt (the parent's unless systemPrompt replaces it), after a blank line. */
-	appendSystemPrompt?: string;
-	tools?: Tool[];
-	/**
-	 * Pick the child's tools by name from every tool the parent has registered (base,
-	 * extension and MCP tools), in this order; unknown names are skipped. `tools` wins.
-	 */
-	toolNames?: string[];
-	initialMessages?: AgentMessage[];
-	maxTurnsPerPrompt?: number;
-	/**
-	 * P49 (a subagent's autoCompactWindow, Claude Code): the window the child compacts against.
-	 * It applies when it is smaller than the parent's, or when the parent has none.
-	 */
-	contextWindow?: number;
-	/** Another model for the child (P26b). */
-	model?: string;
-	thinkingLevel?: ThinkingLevel;
-	/**
-	 * The child's policy from the parent's (P66: was permissionMode); it may only make it
-	 * stricter — a child can never be more permissive (P26b). Absent: the parent's
-	 * policy's forChild(), else the parent's policy itself.
-	 */
-	policy?: (parent: ToolPolicy) => ToolPolicy;
-	/** Names the child in approval requests (ApprovalRequest.subagent). */
-	label?: string;
-	/**
-	 * The child outlives the parent's current run (a background subagent): its
-	 * approval requests say so (ApprovalRequest.detached), so a host does not
-	 * close them when the parent's turn ends.
-	 */
-	detached?: boolean;
-	/** Every event the child emits, for progress display. */
-	onEvent?: (event: AgentEvent) => void;
-	/**
-	 * Called once the child exists (P46, Claude Code's SendMessage): `steer` queues a message
-	 * into its current run, `messages` is its conversation so far (also after an abort).
-	 */
-	onSpawn?: (handle: SubagentHandle) => void;
-	/** P46: the child's file system, shell and paths (a subagent in its own worktree); the parent's otherwise. */
-	capabilities?: Partial<Omit<ExtensionCapabilities, "platform">>;
-	/** P46: tools that replace the picked ones of the same name (file and shell tools bound to a worktree). */
-	toolOverrides?: Tool[];
-}
-
-/** What {@link AgentSpawnOptions.onSpawn} hands over. */
-export interface SubagentHandle {
-	steer(content: string): void;
-	messages(): AgentMessage[];
-}
-
-export interface AgentRunResult {
-	text: string;
-	messages: AgentMessage[];
-	/** Summed usage of the child's LLM calls; a tool can return it as its result's usage (pi 0.81.0). */
-	usage: Usage;
-}
-
 /** Context passed to every extension handler. */
 export interface ExtensionContext {
 	ui?: UiCapability;
@@ -135,8 +77,18 @@ export interface ExtensionContext {
 	getContextUsage?: () => ContextUsage;
 	/** Request a compaction before the next LLM call (present when the agent has a compactor, P67). */
 	compact?: (customInstructions?: string) => void;
-	/** Run a child agent with a facade that does not expose the parent Agent internals. */
-	runSubagent?: (prompt: string, options?: AgentSpawnOptions, signal?: TauAbortSignal) => Promise<AgentRunResult>;
+	/**
+	 * A child Agent from the agent's configuration (P72): inherited transport, compactor and
+	 * pricing, a policy that may only be stricter, approvals through the parent's handler marked
+	 * with the child, the parent's extension rules on its tool calls. @yophon/tau-ext-subagents'
+	 * runSubagent (which was ctx.runSubagent) builds a subagent on it.
+	 */
+	spawnAgent?: (options?: SpawnAgentOptions) => Promise<Agent>;
+	/**
+	 * One request over the conversation as the next request would send it, plus what `extend`
+	 * appends; nothing joins the conversation, the usage is logged (P72; the CLI's /btw uses it).
+	 */
+	sideRequest?: (options?: SideRequestOptions) => Promise<SideRequestResult>;
 	/**
 	 * Abort the current agent operation — a run with its retry backoff, a
 	 * compaction or a branch summary (pi AgentSession.abort). No-op when idle.

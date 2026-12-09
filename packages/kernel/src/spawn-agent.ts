@@ -1,18 +1,20 @@
-// Spawning a subagent (P50: split out of agent.ts): a child Agent with the parent's endpoint,
-// policy and approvals (never more permissive, P26b), the parent's extension rules on its tool
-// calls, SubagentStart / SubagentStop (P44), and the child's text, messages and usage.
+// Spawning a child Agent (P72, D72; was subagent-spawn.ts, P50): the child's configuration derived
+// from the parent's — what it inherits, a policy that may only be stricter (P26b, P66), approvals
+// through the parent's handler marked with the child, the parent's extension rules on its tool
+// calls, a window that may only narrow (P49). What a subagent is — its prompt, lifecycle events,
+// stop-hook loop and result — is @yophon/tau-ext-subagents' (runSubagent).
 
+import type { Agent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
-
-import { type AgentRunResult, type AgentSpawnOptions, ExtensionRegistry } from "./extensions.ts";
-import { messageText } from "./messages.ts";
-
-import type { TauAbortSignal } from "./platform.ts";
-
+import type { ThinkingLevel } from "./extension-events.ts";
+import type { ExtensionCapabilities } from "./extension-types.ts";
+import { ExtensionRegistry } from "./extensions.ts";
+import type { AgentMessage } from "./messages.ts";
+import type { ToolPolicy } from "./policy.ts";
 import type { Tool } from "./tools.ts";
 
 /** What a spawn reads from the parent agent (live: the agent passes getters). */
-export type SubagentHost = Pick<
+export type SpawnHost = Pick<
 	AgentInternals,
 	| "baseTools"
 	| "capabilities"
@@ -20,7 +22,6 @@ export type SubagentHost = Pick<
 	| "createAgent"
 	| "currentThinkingLevel"
 	| "currentTools"
-	| "extensionContext"
 	| "extensions"
 	| "followUpMode"
 	| "imageProcessor"
@@ -40,13 +41,49 @@ export type SubagentHost = Pick<
 	| "ui"
 >;
 
-/** Run a prompt in a child agent (ctx.runSubagent). */
-export async function runSubagent(
-	host: SubagentHost,
-	prompt: string,
-	options: AgentSpawnOptions = {},
-	signal?: TauAbortSignal,
-): Promise<AgentRunResult> {
+/** How a child differs from its parent (P72: the mechanism part of what was AgentSpawnOptions). */
+export interface SpawnAgentOptions {
+	/** The child's system prompt; a function gets the parent's (AgentOptions.systemPrompt). Default: the parent's. */
+	systemPrompt?: string | ((parent: string | undefined) => string | undefined);
+	tools?: Tool[];
+	/**
+	 * Pick the child's tools by name from every tool the parent has registered (base,
+	 * extension and MCP tools), in this order; unknown names are skipped. `tools` wins.
+	 * Neither: the tools the parent was created with.
+	 */
+	toolNames?: string[];
+	/** Tools that replace the picked ones of the same name (P46: file and shell tools bound to a worktree). */
+	toolOverrides?: Tool[];
+	initialMessages?: AgentMessage[];
+	maxTurnsPerPrompt?: number;
+	/**
+	 * P49 (a subagent's autoCompactWindow, Claude Code): the window the child compacts against.
+	 * It applies when it is smaller than the parent's, or when the parent has none.
+	 */
+	contextWindow?: number;
+	/** Another model for the child (P26b). */
+	model?: string;
+	thinkingLevel?: ThinkingLevel;
+	/**
+	 * The child's policy from the parent's (P66); it may only make it stricter — a child can
+	 * never be more permissive (P26b). Absent: the parent's policy's forChild(), else the
+	 * parent's policy itself.
+	 */
+	policy?: (parent: ToolPolicy) => ToolPolicy;
+	/** Names the child in approval requests (ApprovalRequest.subagent). */
+	label?: string;
+	/**
+	 * The child outlives the parent's current run (a background subagent): its approval
+	 * requests say so (ApprovalRequest.detached), so a host does not close them when the
+	 * parent's turn ends.
+	 */
+	detached?: boolean;
+	/** P46: the child's file system, shell and paths (a child in its own worktree); the parent's otherwise. */
+	capabilities?: Partial<Omit<ExtensionCapabilities, "platform">>;
+}
+
+/** Create a child Agent from the parent's configuration (ctx.spawnAgent, Agent.spawnAgent). */
+export async function spawnAgent(host: SpawnHost, options: SpawnAgentOptions = {}): Promise<Agent> {
 	// The parent's extension rules guard the child's tools too — only the tool hooks;
 	// replaying agent/turn/context/message events would reset host state or leak the
 	// parent's context into the child.
@@ -69,33 +106,17 @@ export async function runSubagent(
 		(options.toolNames
 			? options.toolNames.map((name) => registered.get(name)).filter((tool): tool is Tool => tool !== undefined)
 			: host.baseTools);
-	// P46: a child in its own worktree gets file and shell tools bound there.
 	const overrides = new Map((options.toolOverrides ?? []).map((tool) => [tool.name, tool]));
 	const tools = overrides.size > 0 ? picked.map((tool) => overrides.get(tool.name) ?? tool) : picked;
-	// P44: the parent's extensions hear the child start (Claude Code's SubagentStart) and may add context.
-	const agentId = `agent-${Math.random().toString(16).slice(2, 10)}`;
-	const parentCtx = host.extensionContext();
-	const startContext = parent
-		? await parent.runSubagentStart(
-				{ agentId, ...(options.label !== undefined ? { agentType: options.label } : {}), prompt },
-				parentCtx,
-			)
-		: [];
-	const basePrompt = options.systemPrompt ?? host.systemPrompt;
-	const systemPrompt = [
-		basePrompt,
-		...(options.appendSystemPrompt === undefined ? [] : [options.appendSystemPrompt]),
-		...startContext,
-	]
-		.filter((part) => part !== undefined && part !== "")
-		.join("\n\n");
+	const systemPrompt =
+		typeof options.systemPrompt === "function"
+			? options.systemPrompt(host.systemPrompt)
+			: (options.systemPrompt ?? host.systemPrompt);
 	const parentApproval = host.onApproval;
-	const label = options.label;
 	const marks = {
-		...(label !== undefined ? { subagent: label } : {}),
+		...(options.label !== undefined ? { subagent: options.label } : {}),
 		...(options.detached ? { detached: true } : {}),
 	};
-	// P49: a smaller window (or one where the parent has none) makes the child compact earlier.
 	const window = options.contextWindow;
 	const narrower =
 		window !== undefined && (host.modelInfo.contextWindow === undefined || window < host.modelInfo.contextWindow);
@@ -106,7 +127,7 @@ export async function runSubagent(
 		model: narrower ? { ...host.modelInfo, contextWindow: window } : host.modelInfo,
 		transport: host.transport,
 		platform: host.platform,
-		systemPrompt,
+		...(systemPrompt !== undefined ? { systemPrompt } : {}),
 		tools,
 		ui: host.ui,
 		capabilities: options.capabilities ? { ...host.capabilities, ...options.capabilities } : host.capabilities,
@@ -116,8 +137,8 @@ export async function runSubagent(
 		followUpMode: host.followUpMode,
 		// P67: the parent's compactor (its settings and summary model); P49's narrower window above.
 		...(host.compactor ? { compactor: host.compactor } : {}),
-		// Subagents inherit the permission stance — spawning a child must not
-		// be a policy escape hatch; a spawn may only make it stricter (P26b, P66).
+		// Children inherit the permission stance — spawning one must not be a policy escape
+		// hatch; a spawn may only make it stricter (P26b, P66).
 		policy: options.policy ? options.policy(host.policy) : (host.policy.forChild?.() ?? host.policy),
 		onApproval:
 			parentApproval && Object.keys(marks).length > 0
@@ -131,41 +152,5 @@ export async function runSubagent(
 		...(host.imageProcessor ? { imageProcessor: host.imageProcessor } : {}),
 	});
 	if (options.model !== undefined) child.setModel(options.model);
-	options.onSpawn?.({
-		steer: (content) => {
-			void child.steer(content);
-		},
-		messages: () => [...child.messages],
-	});
-	let text = "";
-	let lastAssistantText = "";
-	let next: string | undefined = prompt;
-	let stopHookActive = false;
-	while (next !== undefined) {
-		text = "";
-		for await (const event of child.prompt(next, signal)) {
-			options.onEvent?.(event);
-			if (event.type === "text_delta") text += event.delta;
-			if (event.type === "assistant_message") lastAssistantText = messageText(event.message);
-		}
-		next = undefined;
-		// P44: Claude Code's SubagentStop — a handler may keep the child going with its next instruction.
-		if (parent && !signal?.aborted) {
-			next = await parent.runSubagentStop(
-				{
-					agentId,
-					...(options.label !== undefined ? { agentType: options.label } : {}),
-					lastAssistantMessage: text === "" ? lastAssistantText : text,
-					stopHookActive,
-				},
-				parentCtx,
-			);
-			stopHookActive = next !== undefined;
-		}
-	}
-	return {
-		text: text === "" ? lastAssistantText : text,
-		messages: [...child.messages],
-		usage: child.getSessionUsage(),
-	};
+	return child;
 }

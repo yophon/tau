@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import type { ToolPolicy } from "../src/policy.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
@@ -129,9 +130,9 @@ describe("P66 the policy seam", () => {
 					policy,
 				}),
 			);
-			const runSubagent = agent.extensionContext().runSubagent;
-			assert.ok(runSubagent);
-			await runSubagent("delegate", narrow ? { policy: narrow } : undefined);
+			const ctx = agent.extensionContext();
+			assert.ok(ctx.spawnAgent);
+			await runSubagent(ctx, "delegate", narrow ? { policy: narrow } : undefined);
 			return [...seen];
 		};
 		assert.deepEqual(await spawnWith(named("parent")), ["parent"], "no forChild: the child shares the parent's");

@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { runSubagentStart, runSubagentStop, subagentEvents } from "@yophon/tau-ext-subagents";
 import {
 	type AssistantMessage,
 	type ExtensionContext,
@@ -74,7 +75,7 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 		...options,
 	});
 	runner.configure({ config, diagnostics: [] });
-	const registry = await ExtensionRegistry.load([createHooksExtension(runner)]);
+	const registry = await ExtensionRegistry.load([subagentEvents(), createHooksExtension(runner)]);
 	const notes: string[] = [];
 	const confirmations: string[] = [];
 	let confirmAnswer = true;
@@ -261,19 +262,33 @@ process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "User
 			{ SubagentStart: [group(start.command, "scout")], SubagentStop: [group(stop.command, "scout")] },
 			{ backgroundTasks: () => [{ id: "b1" }], sessionCrons: () => [] },
 		);
-		assert.deepEqual(await h.registry.runSubagentStart({ agentId: "a1", agentType: "scout", prompt: "x" }, h.ctx), [
-			"only read",
-		]);
-		assert.deepEqual(await h.registry.runSubagentStart({ agentId: "a2", agentType: "worker", prompt: "x" }, h.ctx), []);
+		assert.deepEqual(
+			await runSubagentStart(
+				h.registry.channel("subagent_start"),
+				{ agentId: "a1", agentType: "scout", prompt: "x" },
+				h.ctx,
+			),
+			["only read"],
+		);
+		assert.deepEqual(
+			await runSubagentStart(
+				h.registry.channel("subagent_start"),
+				{ agentId: "a2", agentType: "worker", prompt: "x" },
+				h.ctx,
+			),
+			[],
+		);
 		assert.equal(
-			await h.registry.runSubagentStop(
+			await runSubagentStop(
+				h.registry.channel("subagent_stop"),
 				{ agentId: "a1", agentType: "scout", lastAssistantMessage: "done", stopHookActive: false },
 				h.ctx,
 			),
 			"check again",
 		);
 		assert.equal(
-			await h.registry.runSubagentStop(
+			await runSubagentStop(
+				h.registry.channel("subagent_stop"),
 				{ agentId: "a1", agentType: "scout", lastAssistantMessage: "done", stopHookActive: true },
 				h.ctx,
 			),

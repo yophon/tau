@@ -13,6 +13,7 @@ import { type Extension, type ExtensionAPI, ExtensionRegistry } from "../src/ext
 import { type AssistantMessage, emptyUsage, type StopReason, type ToolCall } from "../src/messages.ts";
 import type { Tool } from "../src/tools.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
 
@@ -646,7 +647,7 @@ test("a subagent's tool calls pass the parent's tool_call guards, and no agent e
 		description: "run a child",
 		parameters: { type: "object", properties: {} },
 		execute: async (_args, signal, _onUpdate, ctx) => {
-			const run = await ctx?.runSubagent?.("child", {}, signal);
+			const run = ctx ? await runSubagent(ctx, "child", {}, signal) : undefined;
 			childResult = JSON.stringify(run?.messages);
 			return { content: [{ type: "text", text: run?.text ?? "" }] };
 		},

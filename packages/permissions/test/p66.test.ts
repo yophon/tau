@@ -10,6 +10,7 @@ import {
 	type ToolPolicyCall,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { childPolicy, createDefaultPolicy, isPermissionPolicy } from "../src/index.ts";
@@ -110,9 +111,9 @@ describe("P66 a subagent's mode through AgentSpawnOptions.policy", () => {
 				},
 			}),
 		);
-		const runSubagent = agent.extensionContext().runSubagent;
-		assert.ok(runSubagent);
-		const result = await runSubagent("delegate", { policy: (parent) => childPolicy(parent, definition) });
+		const ctx = agent.extensionContext();
+		assert.ok(ctx.spawnAgent);
+		const result = await runSubagent(ctx, "delegate", { policy: (parent) => childPolicy(parent, definition) });
 		const toolResult = result.messages.find((message) => message.role === "toolResult");
 		const text = toolResult && toolResult.role === "toolResult" ? toolResultText(toolResult) : "";
 		return { runs: runs.length, asked, text };

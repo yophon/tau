@@ -10,6 +10,7 @@ import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason }
 import type { PlatformResponse } from "../src/platform.ts";
 import type { SessionEntry } from "../src/session.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
@@ -381,7 +382,7 @@ describe("P67: the compactor contract", () => {
 				compactor,
 			}),
 		);
-		await agent.extensionContext().runSubagent?.("child work", { contextWindow: 5000 });
+		await runSubagent(agent.extensionContext(), "child work", { contextWindow: 5000 });
 		assert.deepEqual(
 			seen.usages.map((usage) => (usage as { contextWindow?: number }).contextWindow),
 			[5000],

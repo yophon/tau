@@ -28,6 +28,7 @@ import {
 	textResult,
 } from "../src/index.ts";
 import type { SessionEntry } from "../src/session.ts";
+import { runSubagent } from "./child.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "./helpers.ts";
 
@@ -271,7 +272,7 @@ test("parallel subagents share the parent's preflight lock: their approvals neve
 		api.registerTool(
 			tool("spawn", {
 				execute: async (_args, signal, _onUpdate, ctx) => {
-					const run = await ctx?.runSubagent?.("child task", {}, signal);
+					const run = ctx ? await runSubagent(ctx, "child task", {}, signal) : undefined;
 					return textResult(run?.text ?? "");
 				},
 			}),

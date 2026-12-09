@@ -11,6 +11,7 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
+import { runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	fakePlatform,
@@ -283,9 +284,9 @@ test("subagents inherit the policy's mode and onApproval", async () => {
 			onApproval: async () => false,
 		}),
 	);
-	const runSubagent = agent.extensionContext().runSubagent;
-	assert.ok(runSubagent);
-	const result = await runSubagent("delegate");
+	const ctx = agent.extensionContext();
+	assert.ok(ctx.spawnAgent);
+	const result = await runSubagent(ctx, "delegate");
 	assert.equal(executions.length, 0); // denied inside the child too
 	assert.equal(result.text, "child done");
 	const childToolResult = result.messages.find((m) => m.role === "toolResult");

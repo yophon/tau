@@ -252,6 +252,17 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D72：内核只留"旁路请求"和"派生子 Agent"两个通用接口，`/btw` 归 CLI，子代理与生命周期事件归 ext-subagents（2026-12-09，P72，用户确认）
+
+用户：「同意」（子代理和 `/btw` 按层拆：`/btw` 的做法放进 CLI、内核留"以当前上下文为前缀发一次不进对话的请求"；子代理的做法放进 ext-subagents、内核留"派生子 Agent 的配置"、权限只能更严的保证留内核；`subagent_start`/`subagent_stop` 跟着去 ext-subagents）。约束同 D71：不删任何能力。
+
+- **为什么**：`aside.ts` 和 `subagent-spawn.ts` 是两样"功能"：`/btw` 的提示词、最近 20 条问答、给还在跑的工具补"仍在运行"；子代理的系统提示拼法、生命周期事件、停止钩子循环、结果收集。它们读 Agent 的内部状态，所以不能整块搬走；拆法是内核换成机制，做法搬出去。
+- **内核留下**：`sideRequest`（`side-request.ts`）——以下一次请求会发的上下文为前缀（已提交的消息、`context` 钩子、过滤隐藏声明，前缀一致所以 prompt cache 能命中），接上调用方 `extend` 追加的消息，经同一个 transport、请求头和 provider 回调发一次，不进对话，按计价补 cost，记一条 `usage` 条目（kind 缺省 `side_request`）；`spawnAgent`（`spawn-agent.ts`）——按父的配置造子 Agent：继承什么、系统提示缺省取父的（函数形式拿到父的）、按名挑工具与按名替换、窗口只收窄、策略只能更严（缺省 `forChild()`）、审批经父并标上子代理、父扩展的工具钩子管子 Agent。两者都在 `Agent` 和 `ExtensionContext` 上。"子代理不能借此提升权限"的保证在 `spawnAgent` 里。
+- **搬出去的**：CLI 的 `aside.ts`（`askAside(agent, …)`，会话里仍记 `side_question`）；ext-subagents 的 `run.ts`（`runSubagent(ctx, …)`，原 `ctx.runSubagent`，选项与结果形状不变）以及 `subagent_start`/`subagent_stop`（本包用 `api.defineEvent` 定义，D71 的非内核事件）和原内核的 `AgentSpawnOptions`、`AgentRunResult`、`SubagentHandle`、事件类型（原名改由本包导出）。
+- **生命周期事件要显式给**：`runSubagent` 的 `lifecycle` 选项决定事件发到哪；本包自己的工具传自己定义的通道，别的扩展用 `subagentLifecycle(api.events)` 取。内核不提供"按名取事件通道"，保住 D71 的所有权（谁定义谁派发）。
+- **结果**：`packages/kernel/src` 10,172 → 10,004 行，公开导出 292 → 288（搬走 7 个类型，新增 `SpawnAgentOptions`、`SideRequestOptions`、`SideRequestResult`），只引入 `Agent` 91.0 → 88.7 KB。
+- **嵌入方**：gopan、tau-freehand 不用这两样，不受影响；第三方扩展 `ctx.runSubagent(p, o, s)` 改成 ext-subagents 的 `runSubagent(ctx, p, o, s)`（要生命周期事件就传 `lifecycle`），`agent.askAside(q, o)` 在 CLI 外改用 `agent.sideRequest`。
+
 ## D71：扩展系统按层拆分：内核只留运行机制，界面扩展点与宿主事件归宿主，事件机制通用化（2026-12-09，P71，用户确认）
 
 用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」（否掉按"没人订阅、没人调用"删事件和接口的提议）；「同意」（按层拆、不删任何能力的方案）；「同意，新包就叫 tau-host-ext，gopan不去管他」（规格书的 8 个设计选择）。

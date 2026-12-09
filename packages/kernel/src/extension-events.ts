@@ -140,35 +140,6 @@ export interface AgentSettledEvent {
 }
 
 /**
- * Fired on the parent's extensions when runSubagent starts a child (P44, tau; Claude
- * Code's SubagentStart hook). Results' `context` joins the child's system prompt.
- */
-export interface SubagentStartEvent {
-	type: "subagent_start";
-	agentId: string;
-	/** The spawn's label (ext-subagents: the agent's name). */
-	agentType?: string;
-	prompt: string;
-}
-
-export type SubagentStartEventResult = { context?: string } | undefined;
-
-/**
- * Fired on the parent's extensions when a child's prompt settles (P44, tau; Claude
- * Code's SubagentStop hook). A result with `continue` keeps the child running with
- * that text as its next prompt; `stopHookActive` says this stop follows such a continuation.
- */
-export interface SubagentStopEvent {
-	type: "subagent_stop";
-	agentId: string;
-	agentType?: string;
-	lastAssistantMessage: string;
-	stopHookActive: boolean;
-}
-
-export type SubagentStopEventResult = { continue?: string } | undefined;
-
-/**
  * Fired by hosts before a command the user typed sends the prompt it expands to (P44,
  * tau; Claude Code's UserPromptExpansion hook): skills, prompt templates, MCP prompts.
  * A result with `cancel` drops the prompt; `reason` says why.
@@ -572,15 +543,13 @@ export type ThinkingLevelSelectEventResult = { cancel?: boolean; reason?: string
  * merging — `declare module "@yophon/tau-kernel" { interface ExtensionEventMap { … } }` — and own
  * them at run time (`HostExtensionPoints.events`, `api.defineEvent`): @yophon/tau-host-ext adds
  * user_bash, ui_prompt_start, ui_prompt_end and project_trust; @yophon/tau-ext-resources adds
- * resources_discover.
+ * resources_discover; @yophon/tau-ext-subagents adds subagent_start and subagent_stop (P72).
  */
 export interface ExtensionEventMap {
 	agent_start: { event: AgentStartEvent; result: undefined };
 	agent_end: { event: AgentEndEvent; result: undefined };
 	agent_before_settle: { event: AgentBeforeSettleEvent; result: BoundaryResult };
 	agent_settled: { event: AgentSettledEvent; result: undefined };
-	subagent_start: { event: SubagentStartEvent; result: SubagentStartEventResult };
-	subagent_stop: { event: SubagentStopEvent; result: SubagentStopEventResult };
 	command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
 	before_provider_headers: { event: BeforeProviderHeadersEvent; result: undefined };
 	before_provider_request: { event: BeforeProviderRequestEvent; result: BeforeProviderRequestEventResult };

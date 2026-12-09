@@ -33,8 +33,6 @@ import type {
 	SessionShutdownEvent,
 	SessionStartEvent,
 	SessionTreeEvent,
-	SubagentStartEvent,
-	SubagentStopEvent,
 	ThinkingLevel,
 	ThinkingLevelSelectEvent,
 	ThinkingLevelSelectEventResult,
@@ -97,8 +95,6 @@ const KERNEL_EVENTS = [
 	"agent_end",
 	"agent_before_settle",
 	"agent_settled",
-	"subagent_start",
-	"subagent_stop",
 	"command_prompt",
 	"before_provider_headers",
 	"before_provider_request",
@@ -1007,25 +1003,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {
 		await this.dispatch(this.handlers.agent_settled, { type: "agent_settled", aborted }, ctx);
-	}
-
-	/** subagent_start (P44): every handler's context, in order. */
-	async runSubagentStart(event: Omit<SubagentStartEvent, "type">, ctx: ExtensionContext): Promise<string[]> {
-		const contexts: string[] = [];
-		for (const handler of [...this.handlers.subagent_start]) {
-			const result = await this.guarded("subagent_start", () => handler({ type: "subagent_start", ...event }, ctx));
-			if (typeof result?.context === "string" && result.context.trim() !== "") contexts.push(result.context.trim());
-		}
-		return contexts;
-	}
-
-	/** subagent_stop (P44): the first handler asking the child to go on wins. */
-	async runSubagentStop(event: Omit<SubagentStopEvent, "type">, ctx: ExtensionContext): Promise<string | undefined> {
-		for (const handler of [...this.handlers.subagent_stop]) {
-			const result = await this.guarded("subagent_stop", () => handler({ type: "subagent_stop", ...event }, ctx));
-			if (typeof result?.continue === "string" && result.continue.trim() !== "") return result.continue;
-		}
-		return undefined;
 	}
 
 	/** command_prompt (P44): a cancel from any handler drops the prompt. */
