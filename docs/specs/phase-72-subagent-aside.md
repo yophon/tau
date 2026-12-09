@@ -1,6 +1,6 @@
 # Phase 72：子代理和旁路提问（/btw）的具体做法搬出内核 规格书
 
-> 状态：已完成（2026-12-09）。已确认（2026-12-09）。用户对方向和两个决定都说了「同意」：`/btw` 的具体做法搬进 CLI，内核留"以当前上下文为前缀发一次不进对话的请求"的通用接口；子代理的具体做法搬进 ext-subagents，内核留"派生子 Agent 的配置"，"子代理不能借此提升权限"这条保证留在内核；`subagent_start`、`subagent_stop` 经 P71 的通用事件机制原名交给 ext-subagents，CLI 用户钩子一行不改。约束：不删任何能力（用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」），现有入口要么保留，要么给等价的新入口并写清迁移。
+> 状态：已完成（2026-12-09），已提交 `d2f1c90`，push 后 CI 全绿。已确认（2026-12-09）。用户对方向和两个决定都说了「同意」：`/btw` 的具体做法搬进 CLI，内核留"以当前上下文为前缀发一次不进对话的请求"的通用接口；子代理的具体做法搬进 ext-subagents，内核留"派生子 Agent 的配置"，"子代理不能借此提升权限"这条保证留在内核；`subagent_start`、`subagent_stop` 经 P71 的通用事件机制原名交给 ext-subagents，CLI 用户钩子一行不改。约束：不删任何能力（用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」），现有入口要么保留，要么给等价的新入口并写清迁移。
 > 对应 roadmap 阶段：Phase 72。精简内核第三轮（P71 扩展系统按层拆）之后的一步。
 
 ## 目标
@@ -167,7 +167,7 @@ export function askAside(
 - [x] 改了调用处的内核与权限测试（`agent`、`compaction-log`、`loop-steps`、`nested-calls`、`p66`、`p67`、permissions 的 `p66`、`permissions`）断言一字不改；CLI `p44-hooks`、`tui-p39`（`/btw`）通过。
 - [x] e2e（真 CLI，mock 模型）：`/btw` 走一次（rpc 或 headless 能到的入口）并在会话里记 `side_question` 用量；子代理工具前台跑一次并触发 SubagentStart/SubagentStop 用户钩子。
 - [x] 数字：内核行数、公开导出、"只引入 Agent"的打包记入实施记录。
-- [ ] DoD 通用项（见 development.md）：除「push 后 CI 全绿」外都已满足（见实施记录）；CI 见实施记录。
+- [x] DoD 通用项（见 development.md）：都已满足（见实施记录）；push 后 CI run 48332151999 全绿。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -194,3 +194,4 @@ export function askAside(
 - **DoD**：`npm run check` 通过。`npm test` 1540 个，1535 通过、4 跳过、1 失败——失败的是 `tui-p55` 的 `/rewind`（技术债 #41，本机负载下等第一条回复超时），单独重跑这个文件两遍都是 5/5。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web` 通过。
 - **e2e**（真 `tau serve --listen stdio`，mock 模型，临时 HOME，脚本不入库）：主 agent 调 `subagent` 工具（scout，前台）→ 用户钩子 SubagentStart 跑一次（agent_type scout），它给的 context 进了子 agent 的系统提示；SubagentStop 跑两次（第一次 exit 2 让子 agent 接着跑、第二次 `stop_hook_active: true`），子 agent 的第二次请求带着钩子的理由，工具结果是子 agent 的最后回答；随后 `thread/aside`（`/btw`）答出 mock 的回答，请求以 `<side-question>` 结尾，会话文件里记了 `side_question` 的用量条目，问题没进对话。9 项全部通过。
 - **和规格书的出入**：内核测试没有按规格书写的"经 ext-subagents 的 runSubagent（相对路径）"，改用 `test/child.ts`（原因见上：类型检查里的声明合并）。
+- **提交与 CI**：提交 `d2f1c90`（硬规则 6）已推送；push 后 CI run 48332151999 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。
