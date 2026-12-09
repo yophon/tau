@@ -2,7 +2,10 @@
 // `@` lists resources next to files (an autocomplete provider stacked on the
 // host's, pi ui.addAutocompleteProvider), and `@server:uri` in a message is read
 // and attached when it is sent. Pure ES.
-import type { AutocompleteItem, AutocompleteProvider, TauAbortSignal } from "@yophon/tau-kernel";
+
+// P71: input completion is a host extension point (@yophon/tau-host-ext); only its types are used.
+import type { AutocompleteItem, AutocompleteProvider } from "@yophon/tau-host-ext";
+import type { TauAbortSignal } from "@yophon/tau-kernel";
 import type { McpResource } from "./client.ts";
 import { isMcpAppResource } from "./resources.ts";
 

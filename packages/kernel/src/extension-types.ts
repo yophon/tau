@@ -4,83 +4,22 @@ import type { AgentEvent } from "./agent.ts";
 import type { FileSystem, Shell } from "./capabilities.ts";
 import type { ContextUsage } from "./context-usage.ts";
 import type {
-	AfterProviderResponseEvent,
-	AgentBeforeSettleEvent,
-	AgentEndEvent,
-	AgentSettledEvent,
-	AgentStartEvent,
-	AutoRetryEndEvent,
-	AutoRetryStartEvent,
-	BeforeAgentStartEvent,
-	BeforeAgentStartEventResult,
-	BeforeProviderHeadersEvent,
-	BeforeProviderRequestEvent,
-	BeforeProviderRequestEventResult,
-	BoundaryResult,
-	CommandPromptEvent,
-	CommandPromptEventResult,
-	ContextEvent,
-	ContextEventResult,
-	ContextWithSystemEvent,
 	CustomMessageInput,
 	EventBus,
+	EventChannel,
+	EventName,
+	EventOf,
 	ExtensionHandler,
-	InputEvent,
-	InputEventResult,
-	MarkdownTransformer,
-	MessageEndEvent,
-	MessageEndEventResult,
-	MessageStartEvent,
-	MessageUpdateEvent,
-	ModelSelectEvent,
-	ModelSelectEventResult,
-	ProjectTrustEvent,
-	ProjectTrustEventResult,
-	ProviderStreamEvent,
-	ResourcesDiscoverEvent,
-	ResourcesDiscoverResult,
-	SessionBeforeCompactEvent,
-	SessionBeforeCompactResult,
-	SessionBeforeForkEvent,
-	SessionBeforeForkResult,
-	SessionBeforeSwitchEvent,
-	SessionBeforeSwitchResult,
-	SessionBeforeTreeEvent,
-	SessionBeforeTreeResult,
-	SessionCompactEvent,
-	SessionCompactFailedEvent,
-	SessionInfoChangedEvent,
-	SessionShutdownEvent,
-	SessionStartEvent,
-	SessionTreeEvent,
-	SubagentStartEvent,
-	SubagentStartEventResult,
-	SubagentStopEvent,
-	SubagentStopEventResult,
+	ResultOf,
 	ThinkingLevel,
-	ThinkingLevelSelectEvent,
-	ThinkingLevelSelectEventResult,
-	ToolCallEvent,
-	ToolCallEventResult,
-	ToolExecutionEndEvent,
-	ToolExecutionStartEvent,
-	ToolExecutionUpdateEvent,
-	ToolResultEvent,
-	ToolResultEventResult,
-	TurnEndEvent,
-	TurnStartEvent,
-	UIPromptEndEvent,
-	UIPromptStartEvent,
-	UserBashEvent,
-	UserBashEventResult,
 } from "./extension-events.ts";
-import type { AgentMessage, ImageContent, ToolCall, Usage, UserContent } from "./messages.ts";
+import type { AgentMessage, ImageContent, Usage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { RiskLevel, ToolPolicy } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
 import type { SessionEntry } from "./session.ts";
-import type { Tool, ToolInfo, ToolResult } from "./tools.ts";
+import type { Tool, ToolInfo } from "./tools.ts";
 import type { UiForm, UiFormResult } from "./ui-form.ts";
 
 /**
@@ -109,45 +48,8 @@ export interface UiCapability {
 	 * also when `signal` aborts. Hosts without one omit it: askFormStepByStep asks field by field.
 	 */
 	form?(form: UiForm, options?: { signal?: TauAbortSignal }): Promise<UiFormResult | undefined>;
-	/** Stack more autocomplete behavior on top of the host's (pi ui.addAutocompleteProvider). Hosts without input completion omit it. */
-	addAutocompleteProvider?(factory: AutocompleteProviderFactory): void;
+	// P71: input completion (addAutocompleteProvider) is a host extension point: @yophon/tau-host-ext HostUi.
 }
-
-/** One completion (pi AutocompleteItem): `value` replaces the matched prefix. */
-export interface AutocompleteItem {
-	value: string;
-	label: string;
-	description?: string;
-}
-
-/** pi AutocompleteSuggestions: the items and the text before the cursor they match. */
-export interface AutocompleteSuggestions {
-	items: AutocompleteItem[];
-	prefix: string;
-}
-
-/** pi AutocompleteProvider, over the input's lines and cursor. */
-export interface AutocompleteProvider {
-	/** Characters that should naturally trigger this provider at token boundaries. */
-	triggerCharacters?: string[];
-	getSuggestions(
-		lines: string[],
-		cursorLine: number,
-		cursorCol: number,
-		options: { signal: TauAbortSignal; force?: boolean },
-	): Promise<AutocompleteSuggestions | null>;
-	applyCompletion(
-		lines: string[],
-		cursorLine: number,
-		cursorCol: number,
-		item: AutocompleteItem,
-		prefix: string,
-	): { lines: string[]; cursorLine: number; cursorCol: number };
-	shouldTriggerFileCompletion?(lines: string[], cursorLine: number, cursorCol: number): boolean;
-}
-
-/** Wraps the current provider with more behavior (pi). */
-export type AutocompleteProviderFactory = (current: AutocompleteProvider) => AutocompleteProvider;
 
 /** Host capabilities exposed to extensions through a facade. Every host capability is optional. */
 export interface ExtensionPaths {
@@ -235,8 +137,6 @@ export interface ExtensionContext {
 	compact?: (customInstructions?: string) => void;
 	/** Run a child agent with a facade that does not expose the parent Agent internals. */
 	runSubagent?: (prompt: string, options?: AgentSpawnOptions, signal?: TauAbortSignal) => Promise<AgentRunResult>;
-	/** Collect resource paths contributed by extensions. */
-	discoverResources?: (reason: ResourcesDiscoverEvent["reason"]) => Promise<Required<ResourcesDiscoverResult>>;
 	/**
 	 * Abort the current agent operation — a run with its retry backoff, a
 	 * compaction or a branch summary (pi AgentSession.abort). No-op when idle.
@@ -353,207 +253,28 @@ export interface RegisteredCommand {
 	getArgumentCompletions?: (argumentPrefix: string) => CommandCompletion[] | null | Promise<CommandCompletion[] | null>;
 }
 
-export interface RegisteredShortcut {
-	name: string;
-	key: string;
-	description: string;
-	handler: (ctx: ExtensionContext) => Promise<RegisteredCommandResult> | RegisteredCommandResult;
-}
-
-export interface ExtensionRenderComponent {
-	render(width: number): string[];
-	handleInput?(data: string): void;
-	wantsKeyRelease?: boolean;
-	invalidate(): void;
-}
-
-export type RegisteredMessageRenderResult =
-	| string
-	| { text: string; format?: "text" | "markdown" }
-	| ExtensionRenderComponent
-	| undefined;
-
-export interface RegisteredMessageRenderer {
-	name: string;
-	description?: string;
-	roles?: AgentMessage["role"][];
-	customTypes?: string[];
-	handler: (
-		message: AgentMessage,
-		ctx: ExtensionContext,
-	) => Promise<RegisteredMessageRenderResult> | RegisteredMessageRenderResult;
-}
-
-export type RegisteredEntryRenderResult =
-	| string
-	| { label: string; description?: string }
-	| ExtensionRenderComponent
-	| undefined;
-
 /**
- * Deviation from pi 1.2 (D9/D10): tau had entry and tool renderers before pi
- * (P8), with its own shape — a name plus entry/custom types or tool names and
- * phases, and a handler returning a string, `{ text, format }` or an
- * ExtensionRenderComponent. pi's registerEntryRenderer/registerToolRenderer take
- * a Theme and return pi-tui Components, which would tie the kernel to one TUI.
- * Same names, different shape; porting a pi renderer means rewriting its output.
+ * The kernel part of what an extension's setup receives (P71, D71): subscribing to events,
+ * tools, commands, and the actions that write the conversation or change the agent's state.
+ * A host may add its own members (HostExtensionPoints): see ExtensionAPI.
  */
-export interface RegisteredEntryRenderer {
-	name: string;
-	description?: string;
-	entryTypes?: SessionEntry["type"][];
-	customTypes?: string[];
-	handler: (
-		entry: SessionEntry,
-		ctx: ExtensionContext,
-	) => Promise<RegisteredEntryRenderResult> | RegisteredEntryRenderResult;
-}
+export interface KernelExtensionAPI {
+	/**
+	 * Subscribe to an event: a kernel event, or one a host or extension package declared
+	 * (ExtensionEventMap). Handlers run in subscription order with the owner's semantics;
+	 * the returned function unsubscribes this handler. Subscribing to a name nobody defines
+	 * is not an error (the extension may run under a host without that event); the registry
+	 * lists such names in undefinedEvents().
+	 */
+	on<K extends EventName>(event: K, handler: NoInfer<ExtensionHandler<EventOf<K>, ResultOf<K>>>): () => void;
 
-export type ToolRenderPhase = "start" | "update" | "result";
-
-/** What a tool renderer gets. `durationMs` is how long tool.execute took, on the result phase (pi 1.1.0). */
-export interface RegisteredToolRenderEvent {
-	phase: ToolRenderPhase;
-	toolCall: ToolCall;
-	partialOutput?: string;
-	stream?: "stdout" | "stderr";
-	result?: ToolResult;
-	liveOutput?: string;
-	durationMs?: number;
-}
-
-export type RegisteredToolRenderResult =
-	| string
-	| { text: string; format?: "text" | "markdown" }
-	| ExtensionRenderComponent
-	| undefined;
-
-export interface RegisteredToolRenderer {
-	name: string;
-	description?: string;
-	toolNames?: string[];
-	phases?: ToolRenderPhase[];
-	handler: (
-		event: RegisteredToolRenderEvent,
-		ctx: ExtensionContext,
-	) => Promise<RegisteredToolRenderResult> | RegisteredToolRenderResult;
-}
-
-export type WidgetPlacement = "above-editor" | "below-editor";
-
-export type RegisteredWidgetRenderResult =
-	| string
-	| { text: string; format?: "text" | "markdown" }
-	| ExtensionRenderComponent
-	| undefined;
-
-export interface RegisteredWidget {
-	name: string;
-	description?: string;
-	placement?: WidgetPlacement;
-	handler: (ctx: ExtensionContext) => Promise<RegisteredWidgetRenderResult> | RegisteredWidgetRenderResult;
-	/** A click on the widget (tau, P35: full-screen TUI); hosts without a pointer never call it. */
-	onClick?: (ctx: ExtensionContext) => void | Promise<void>;
-}
-
-export type RegisteredStatusItemResult = string | undefined;
-
-export interface RegisteredStatusItem {
-	name: string;
-	description?: string;
-	handler: (ctx: ExtensionContext) => Promise<RegisteredStatusItemResult> | RegisteredStatusItemResult;
-}
-
-export type RegisteredDiagnosticResult =
-	| string
-	| string[]
-	| { label: string; value?: string | number | boolean; details?: string | string[] }
-	| undefined;
-
-export interface RegisteredDiagnostic {
-	name: string;
-	description?: string;
-	handler: (ctx: ExtensionContext) => Promise<RegisteredDiagnosticResult> | RegisteredDiagnosticResult;
-}
-
-/** CLI flag declared by an extension; values are supplied by the host via setFlagValues. */
-export interface RegisteredFlag {
-	name: string;
-	description?: string;
-	type: "boolean" | "string";
-	default?: boolean | string;
-}
-
-/** Registration surface handed to an extension's setup function. */
-export interface ExtensionAPI {
-	on(event: "agent_start", handler: ExtensionHandler<AgentStartEvent>): () => void;
-	on(event: "agent_end", handler: ExtensionHandler<AgentEndEvent>): () => void;
-	on(event: "agent_before_settle", handler: ExtensionHandler<AgentBeforeSettleEvent, BoundaryResult>): () => void;
-	on(event: "agent_settled", handler: ExtensionHandler<AgentSettledEvent>): () => void;
-	on(event: "subagent_start", handler: ExtensionHandler<SubagentStartEvent, SubagentStartEventResult>): () => void;
-	on(event: "subagent_stop", handler: ExtensionHandler<SubagentStopEvent, SubagentStopEventResult>): () => void;
-	on(event: "command_prompt", handler: ExtensionHandler<CommandPromptEvent, CommandPromptEventResult>): () => void;
-	on(event: "before_provider_headers", handler: ExtensionHandler<BeforeProviderHeadersEvent>): () => void;
-	on(
-		event: "before_provider_request",
-		handler: ExtensionHandler<BeforeProviderRequestEvent, BeforeProviderRequestEventResult>,
-	): () => void;
-	on(event: "after_provider_response", handler: ExtensionHandler<AfterProviderResponseEvent>): () => void;
-	on(event: "provider_stream_event", handler: ExtensionHandler<ProviderStreamEvent>): () => void;
-	on(event: "ui_prompt_start", handler: ExtensionHandler<UIPromptStartEvent>): () => void;
-	on(event: "ui_prompt_end", handler: ExtensionHandler<UIPromptEndEvent>): () => void;
-	on(event: "turn_start", handler: ExtensionHandler<TurnStartEvent>): () => void;
-	on(event: "turn_end", handler: ExtensionHandler<TurnEndEvent, BoundaryResult>): () => void;
-	on(event: "input", handler: ExtensionHandler<InputEvent, InputEventResult>): () => void;
-	on(event: "context", handler: ExtensionHandler<ContextEvent, ContextEventResult>): () => void;
-	on(event: "context_with_system", handler: ExtensionHandler<ContextWithSystemEvent, ContextEventResult>): () => void;
-	on(
-		event: "before_agent_start",
-		handler: ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>,
-	): () => void;
-	on(event: "message_start", handler: ExtensionHandler<MessageStartEvent>): () => void;
-	on(event: "message_update", handler: ExtensionHandler<MessageUpdateEvent>): () => void;
-	on(event: "message_end", handler: ExtensionHandler<MessageEndEvent, MessageEndEventResult>): () => void;
-	on(event: "tool_call", handler: ExtensionHandler<ToolCallEvent, ToolCallEventResult>): () => void;
-	on(event: "tool_execution_start", handler: ExtensionHandler<ToolExecutionStartEvent>): () => void;
-	on(event: "tool_execution_update", handler: ExtensionHandler<ToolExecutionUpdateEvent>): () => void;
-	on(event: "tool_execution_end", handler: ExtensionHandler<ToolExecutionEndEvent>): () => void;
-	on(event: "tool_result", handler: ExtensionHandler<ToolResultEvent, ToolResultEventResult>): () => void;
-	on(event: "user_bash", handler: ExtensionHandler<UserBashEvent, UserBashEventResult>): () => void;
-	on(event: "model_select", handler: ExtensionHandler<ModelSelectEvent, ModelSelectEventResult>): () => void;
-	on(
-		event: "thinking_level_select",
-		handler: ExtensionHandler<ThinkingLevelSelectEvent, ThinkingLevelSelectEventResult>,
-	): () => void;
-	on(event: "project_trust", handler: ExtensionHandler<ProjectTrustEvent, ProjectTrustEventResult>): () => void;
-	on(
-		event: "resources_discover",
-		handler: ExtensionHandler<ResourcesDiscoverEvent, ResourcesDiscoverResult>,
-	): () => void;
-	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): () => void;
-	on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): () => void;
-	on(event: "session_info_changed", handler: ExtensionHandler<SessionInfoChangedEvent>): () => void;
-	on(
-		event: "session_before_compact",
-		handler: ExtensionHandler<SessionBeforeCompactEvent, SessionBeforeCompactResult>,
-	): () => void;
-	on(event: "session_compact", handler: ExtensionHandler<SessionCompactEvent>): () => void;
-	on(event: "session_compact_failed", handler: ExtensionHandler<SessionCompactFailedEvent>): () => void;
-	on(
-		event: "session_before_fork",
-		handler: ExtensionHandler<SessionBeforeForkEvent, SessionBeforeForkResult>,
-	): () => void;
-	on(
-		event: "session_before_tree",
-		handler: ExtensionHandler<SessionBeforeTreeEvent, SessionBeforeTreeResult>,
-	): () => void;
-	on(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): () => void;
-	on(
-		event: "session_before_switch",
-		handler: ExtensionHandler<SessionBeforeSwitchEvent, SessionBeforeSwitchResult>,
-	): () => void;
-	on(event: "auto_retry_start", handler: ExtensionHandler<AutoRetryStartEvent>): () => void;
-	on(event: "auto_retry_end", handler: ExtensionHandler<AutoRetryEndEvent>): () => void;
+	/**
+	 * Define an event this extension owns and dispatches (P71): other extensions subscribe with
+	 * on(), the returned channel runs their handlers. The first definition of a name wins; a
+	 * kernel event or a name another owner defined gives a warning and undefined. Declare its
+	 * types by merging into ExtensionEventMap.
+	 */
+	defineEvent<K extends EventName>(event: K): EventChannel<K> | undefined;
 
 	/**
 	 * Inject a custom message into the conversation (enters LLM context as a
@@ -625,43 +346,17 @@ export interface ExtensionAPI {
 
 	/** Register a custom command. */
 	registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "invocationName">): void;
-
-	/** Register a TUI keyboard shortcut. Hosts that do not support shortcuts may ignore it. */
-	registerShortcut(name: string, options: Omit<RegisteredShortcut, "name">): void;
-
-	/** Register a custom TUI message renderer. Hosts that do not support renderers may ignore it. */
-	registerMessageRenderer(name: string, options: Omit<RegisteredMessageRenderer, "name">): void;
-
-	/**
-	 * Change message markdown before a host renders it (P40d, pi): one per extension (a later call
-	 * replaces it), applied in extension load order. Display only; the conversation is unchanged.
-	 */
-	registerMarkdownTransformer(transformer: MarkdownTransformer): void;
-
-	/** Register a custom TUI session-entry renderer. Hosts that do not support renderers may ignore it. */
-	registerEntryRenderer(name: string, options: Omit<RegisteredEntryRenderer, "name">): void;
-
-	/** Register a custom TUI tool renderer. Hosts that do not support renderers may ignore it. */
-	registerToolRenderer(name: string, options: Omit<RegisteredToolRenderer, "name">): void;
-
-	/** Register a TUI widget. Hosts that do not support widgets may ignore it. */
-	registerWidget(name: string, options: Omit<RegisteredWidget, "name">): void;
-
-	/** Register a compact TUI header status segment. Hosts that do not support it may ignore it. */
-	registerHeaderItem(name: string, options: Omit<RegisteredStatusItem, "name">): void;
-
-	/** Register a compact TUI footer status segment. Hosts that do not support it may ignore it. */
-	registerFooterItem(name: string, options: Omit<RegisteredStatusItem, "name">): void;
-
-	/** Register a read-only diagnostic section. Hosts may surface it in startup diagnostics or help views. */
-	registerDiagnostic(name: string, options: Omit<RegisteredDiagnostic, "name">): void;
-
-	/** Declare a CLI flag. The host parses argv and supplies values via ExtensionRegistry.setFlagValues. */
-	registerFlag(name: string, options: Omit<RegisteredFlag, "name">): void;
-
-	/** Read a flag value (host-supplied, falling back to the declared default). */
-	getFlag(name: string): boolean | string | undefined;
 }
+
+/**
+ * What an extension's setup receives: the kernel part plus the members the host adds (P71).
+ * A host without extension points adds nothing (`H` = {}); the CLI adds @yophon/tau-host-ext's
+ * UiHostApi (shortcuts, renderers, widgets, header and footer items, diagnostics, flags).
+ */
+/** The host part of the api when a host adds nothing (P71). */
+export type NoHostApi = Record<never, never>;
+
+export type ExtensionAPI<H extends object = NoHostApi> = KernelExtensionAPI & H;
 
 /**
  * An extension is a plain setup function — a static value, not a module to be
@@ -669,21 +364,60 @@ export interface ExtensionAPI {
  * files; hosts that cannot (mini-programs, React Native) import them
  * statically and pass them in. The kernel never loads code.
  */
-export type Extension = (api: ExtensionAPI) => void | Promise<void>;
+export type Extension<H extends object = NoHostApi> = (api: ExtensionAPI<H>) => void | Promise<void>;
 
 /**
  * A factory with a name (pi InlineExtension's `name`; still a static value, D8).
  * The name attributes load errors and conflicts; host-node uses the file path.
  */
-export interface InlineExtension {
+export interface InlineExtension<H extends object = NoHostApi> {
 	name: string;
-	factory: Extension;
+	factory: Extension<H>;
 }
 
 /** One extension that failed to load; its registrations were rolled back (pi LoadExtensionsResult.errors). */
 export interface ExtensionLoadError {
 	extension: string;
 	error: Error;
+}
+
+/**
+ * What a host hands an extension's setup besides its api (P71): a place to register what the
+ * host undoes when the setup throws, and warnings for conflicts the host resolved.
+ */
+export interface HostStaging {
+	/** Undo one registration if this extension's setup throws (after the kernel's own rollback). */
+	onRollback(undo: () => void): void;
+	/** Report a conflict the host resolved (first registration kept); joins the registry's warnings. */
+	warn(message: string): void;
+}
+
+/**
+ * A host's extension points (P71, D71), given to ExtensionRegistry.load. The kernel keeps only
+ * what running an agent needs; a host with a user interface (the CLI, through
+ * @yophon/tau-host-ext) adds its own registrations and events here.
+ */
+export interface HostExtensionPoints<H extends object> {
+	/**
+	 * Called once per extension setup; the members returned are added to that extension's api
+	 * (a member named like a kernel member fails the extension's load). Registrations go through
+	 * `staging` so a failing setup is rolled back.
+	 */
+	api(extension: string, staging: HostStaging): H;
+	/** The host's own events, defined before any extension loads; the host dispatches them (registry.channel). */
+	events?: readonly EventName[];
+	/** Called once with the registry these points serve (to dispatch the host's events later). */
+	attach?(registry: ExtensionRegistryHandle): void;
+	/**
+	 * Wrap the ctx.ui extensions get (not the one approvals use). `ctx` builds the current
+	 * extension context lazily.
+	 */
+	decorateUi?(ui: UiCapability, ctx: () => ExtensionContext): UiCapability;
+}
+
+/** The registry as its host's extension points see it. */
+export interface ExtensionRegistryHandle {
+	channel<K extends EventName>(event: K): EventChannel<K> | undefined;
 }
 
 /** Options for the sendMessage extension action (pi shape). */

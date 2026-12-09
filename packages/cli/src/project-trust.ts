@@ -8,6 +8,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { digestDirectory, listExtensionFiles } from "@yophon/tau-host-node";
 import type { ExtensionRegistry, UiCapability } from "@yophon/tau-kernel";
 import { localSettingsIsRepoFile } from "./permissions.ts";
+import { uiOf } from "./ui-host.ts";
 import { dim, userHome } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -128,7 +129,7 @@ export async function isProjectTrusted(
 	}
 
 	// Global (always-trusted) extensions may decide via the project_trust event.
-	const decision = await registry.runProjectTrust(cwd, { ui, messages: [] });
+	const decision = await uiOf(registry).runProjectTrust(cwd, { ui, messages: [] });
 	if (decision.trusted !== "undecided") {
 		const trusted = decision.trusted === "yes";
 		if (decision.remember) {

@@ -76,6 +76,10 @@ import {
 } from "./workspace.ts";
 import { followMainTrust, openWorktree, removeWorktree, type WorktreeSession, worktreeState } from "./worktree.ts";
 
+// P71: types for extensions written for the CLI (its user interface extension points).
+export type * from "@yophon/tau-host-ext";
+export type { CliExtension, CliExtensionAPI, CliInlineExtension } from "./ui-host.ts";
+
 /** All of stdin as text (--mode json takes its prompt there). */
 async function readAllStdin(): Promise<string> {
 	const chunks: Buffer[] = [];

@@ -9,6 +9,7 @@ export const PUBLISHABLE_PACKAGES = [
 	"kernel",
 	"tools",
 	"sessions",
+	"host-ext",
 	"providers",
 	"permissions",
 	"protocol",

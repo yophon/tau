@@ -8,6 +8,7 @@ import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from
 import { isPermissionMode } from "../args.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
+import { uiOf } from "../ui-host.ts";
 import { errorText, formatShellOutput } from "../util.ts";
 import { toWireEntries } from "../wire.ts";
 import type { HubThread } from "./thread.ts";
@@ -170,7 +171,7 @@ export async function bash(
 	params: ClientRequests["thread/bash"]["params"],
 ): Promise<Result<"thread/bash">> {
 	const { session } = thread;
-	const decision = await session.extensions.runUserBash(
+	const decision = await uiOf(session.extensions).runUserBash(
 		{ command: params.command, recordInContext: params.record, cwd: thread.cwd },
 		session.agent.extensionContext(),
 	);

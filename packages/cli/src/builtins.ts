@@ -23,6 +23,7 @@ import { createSecretGuard } from "./secret-guard.ts";
 import { createSessionSearchExtension, type SessionRoot } from "./session-search.ts";
 import { loadSettings, readSettings } from "./settings.ts";
 import { todoExtension } from "./todo.ts";
+import type { CliExtension } from "./ui-host.ts";
 
 /** The `codemode` section of settings.json, with pi's key names. */
 interface CodemodeSettings {
@@ -345,7 +346,7 @@ export function setSubagentIsolation(isolate: SubagentsOptions["isolate"]): void
 }
 
 /** The built-ins for one workspace. */
-export function builtinExtensions(): Extension[] {
+export function builtinExtensions(): CliExtension[] {
 	return [
 		// P32b: first, so a blocked read never reaches another extension and results are masked early.
 		createSecretGuard({ home: state.home, envAllow: state.envAllow }),

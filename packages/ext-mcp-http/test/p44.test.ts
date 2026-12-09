@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-	type AutocompleteProvider,
 	createIncrementalUtf8Decoder,
 	type ExtensionContext,
 	ExtensionRegistry,
@@ -11,6 +10,7 @@ import {
 	type UiCapability,
 	type UiForm,
 } from "@yophon/tau-kernel";
+import type { AutocompleteProvider, HostUi } from "../../host-ext/src/index.ts";
 import {
 	createMcpServers,
 	createMentionProvider,
@@ -491,7 +491,7 @@ test("@server:uri in a message is read and attached; MCP App resources are not o
 	]);
 	const { ui, notes } = scriptedUi([]);
 	let provider: AutocompleteProvider | undefined;
-	const uiWithCompletion: UiCapability = {
+	const uiWithCompletion: HostUi = {
 		...ui,
 		addAutocompleteProvider: (factory) => {
 			provider = factory({

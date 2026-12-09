@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-09（P70 模型协议搬出内核成为 `@yophon/tau-providers` 完成，内核不认任何协议，`AgentOptions` 收模型信息与必传的 transport，精简内核第二轮（P69–P70）完成；P69 会话的文件存储搬出内核成为 `@yophon/tau-sessions` 完成，内核只留条目格式与一个会话的存储，格式不变；P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
+> 最后更新：2026-12-09（P71 扩展系统按层拆分完成：界面扩展点与宿主事件搬进 `@yophon/tau-host-ext`，内核留运行机制与宿主插口，事件机制通用化（宿主和扩展包都能定义事件），`resources_discover` 归 ext-resources，不删任何能力；P70 模型协议搬出内核成为 `@yophon/tau-providers` 完成，内核不认任何协议，`AgentOptions` 收模型信息与必传的 transport，精简内核第二轮（P69–P70）完成；P69 会话的文件存储搬出内核成为 `@yophon/tau-sessions` 完成，内核只留条目格式与一个会话的存储，格式不变；P68 编码工具搬出内核成为 `@yophon/tau-tools` 完成，导出单个工具的工厂，内核里不再有工具名、补丁格式和档位，精简内核的搬家（P66–P68）完成；P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction` 完成，不装压缩器的 Agent 不压缩；P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -84,6 +84,7 @@
 | [P68](specs/phase-68-tools-package.md) | 编码工具搬出内核（精简内核的搬家第三步，搬家完成）：新包 `@yophon/tau-tools`（纯 ES）装 `coding-tools.ts`、`search-tools.ts`、`edit-diff.ts`、`apply-patch.ts`，名字不变，另导出单个工具的工厂（`createReadTool`、`createWriteTool`、`createEditTool`、`createApplyPatchTool`、`createBashTool`、`createPowerShellTool`、`createTaskStopTool`），与 `createCodingTools` 共用写入队列；`context-files.ts`、`prompt-shim.ts` 进 CLI；权限包、压缩包、ext-checkpoint、ext-lsp 改从工具包引；内核里不再有工具名、补丁格式和档位（16,776 → 12,038 行，公开导出 427 → 344，P66 前起算） | 2026-12-09 | D68 |
 | [P69](specs/phase-69-sessions-package.md) | 会话的文件存储搬出内核（精简内核第二轮第一步）：新包 `@yophon/tau-sessions`（纯 ES）装 `SessionRepo`、`CreateSessionOptions`、`ForkOptions`、`getEntriesToFork`、`InMemorySessionRepo`、`JsonlSessionRepo`（JSONL 读写、列表、`importFile`）、`SessionHeader`、`sessionDirSlug`，名字与行为不变；`JsonlSessionStore` 包一层内核的 `InMemorySessionStore`；内核只留条目格式、`SessionStore`、`SessionMetadata`、内存存储、记录与恢复；会话格式不变（P68 写出的文件作测试夹具）；CLI 与 host-browser 改从新包引（12,038 → 11,547 行，公开导出 344 → 336） | 2026-12-09 | D69 |
 | [P70](specs/phase-70-providers-package.md) | 模型协议搬出内核（精简内核第二轮第二步）：内核的 OpenAI 兼容客户端与三个 `ext-provider-*` 包合成 `@yophon/tau-providers`（纯 ES、`sideEffects: false`，只引一种协议时其余被剔除），协议工具箱（`resolveTranscript`、`withStallTimeout`、`transformMessages` 等）、备用模型链、提示词垫片一起搬进去，转换函数与工具箱都公开导出（三个请求体构造函数改名带协议）；内核只留模型通道的接口（`transport.ts`，`ChatTransport` 加 `provider`/`api` 标签）；`AgentOptions` 收 `model: ModelInfo` 与必传的 `transport`，标签取覆盖 → transport → "unknown"；`fallback` 成每次运行的路由工厂（`createFallback`）；工厂一律 `(config, platform)`；SSE 与重试分类留内核。内核 11,547 → 10,588 行、导出 336 → 314，只引入 `Agent` 108.8 → 93.8 KB | 2026-12-09 | D70 |
+| [P71](specs/phase-71-extension-host-api.md) | 扩展系统按层拆分（精简内核第三轮第一步）：内核的扩展 API 只留运行机制（事件、工具、命令、动作、上下文），界面扩展点（快捷键、三种渲染器、Markdown 变换、挂件、页头页脚、诊断、flag、输入补全）与宿主事件（`user_bash`、`ui_prompt_*`、`project_trust`）连同存储、校验、冲突规则、派发原样搬进新包 `@yophon/tau-host-ext`；内核加宿主插口（`load(extensions, { host })`：宿主成员平铺并入每个扩展的 api、随 setup 失败回滚、随注册表失效，`decorateUi`）与通用的非内核事件（`ExtensionEventMap` 声明合并、`defineEvent`/`channel`、订阅没人定义的名字只记下）；`resources_discover` 由 ext-resources 定义与派发；CLI 经 `uiOf(registry)` 读，写扩展用 `CliExtension`。不删任何能力。内核 10,588 → 10,172 行，公开导出 314 → 292，只引入 `Agent` 93.8 → 91.0 KB | 2026-12-09 | D71 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -124,6 +125,22 @@
 | `Agent` + 四种协议 | 136.6 KB | 136.4 KB | 135.4 KB |
 
 gopan 四种协议都用，P70 对它几乎没有体积变化；同步到 P70 时建 Agent 的写法要改成 `{ model, transport }`（见 P70 规格书）。
+
+## 精简内核：第三轮（P71–P72）
+
+2026-12-09 用户：「正好也考虑下扩展系统吧」，否掉按"现在没人用"删接口的提议后（「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」），同意按"属于哪一层"拆、不删任何能力（「同意」「同意，新包就叫 tau-host-ext，gopan不去管他」）；随后同意把子代理与 `/btw` 也拆出（「同意」）。
+
+- ✅ P71 扩展系统按层拆分 → `@yophon/tau-host-ext`（见上表）。
+- ⬜ P72 子代理与 `/btw`：`/btw` 的做法搬进 CLI，内核留"以当前上下文为前缀发一次不进对话的请求"的通用接口；子代理的做法搬进 ext-subagents，内核留"派生子 Agent 的配置"（权限只能更严的保证留内核）；`subagent_start`/`subagent_stop` 经 P71 的非内核事件原名移交给 ext-subagents，CLI 用户钩子不改。规格书未写。
+
+| | P70 后 | P71 后 |
+|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 10,588 | 10,172 |
+| 内核公开导出 | 314 | 292 |
+| 只引入 `Agent` | 93.8 KB | 91.0 KB |
+| `Agent` + 宿主扩展点包 | — | 94.4 KB |
+
+gopan 不用界面扩展点，同步时不用为 P71 加包（ext-mcp-http 只对 host-ext 有类型依赖；gopan 的类型检查若要解析它，别名加一条）。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 

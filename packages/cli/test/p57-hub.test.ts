@@ -5,10 +5,10 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { createCompactor } from "@yophon/tau-ext-compaction";
+import type { HostUi } from "@yophon/tau-host-ext";
 import {
 	Agent,
 	type AgentMessage,
-	type Extension,
 	ExtensionRegistry,
 	type Platform,
 	type SessionRecorder,
@@ -30,6 +30,7 @@ import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
+import { type CliExtension, createUiHost } from "../src/ui-host.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
 import { withMode } from "./agent-mode.ts";
 
@@ -45,7 +46,7 @@ interface TestShell {
 /** A host whose workspaces share one scripted model and one in-memory session store. */
 function testHost(options: {
 	responses?: Scripted[];
-	extensions?: Extension[];
+	extensions?: CliExtension[];
 	shell?: TestShell;
 	modelChoices?: string[];
 	/** /reload throws instead of loading. */
@@ -67,7 +68,7 @@ function testHost(options: {
 		modelChoices: options.modelChoices ?? ["mock-model"],
 		openWorkspace: async (spec: WorkspaceSpec) => {
 			if (spec.ui) counts.workspaces++;
-			const extensions = await ExtensionRegistry.load(options.extensions ?? []);
+			const extensions = await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
 			const buildAgent = (
 				messages: AgentMessage[] | undefined,
 				session: SessionRecorder | undefined,
@@ -102,7 +103,7 @@ function testHost(options: {
 				reloadExtensions: async () => {
 					counts.reloads++;
 					if (options.reloadFails) throw new Error("bad extension");
-					return ExtensionRegistry.load(options.extensions ?? []);
+					return ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
 				},
 				consumeReload: () => false,
 			};
@@ -217,7 +218,7 @@ describe("P57 session hub: native data", () => {
 	});
 
 	it("the client opening a session sees what its extensions say at start; their errors are notices", async () => {
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("session_start", (_event, ctx) => {
 				ctx.ui?.notify("hello from start", "warning");
 			});
@@ -241,7 +242,7 @@ describe("P57 session hub: native data", () => {
 describe("P57 session hub: control and jobs", () => {
 	it("model and reasoning switches go through their hooks; mode, name, tools, labels", async () => {
 		const seen: string[] = [];
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("model_select", (event) => {
 				if (event.phase !== "before") {
 					seen.push(`selected ${event.selectedModel}`);
@@ -314,7 +315,7 @@ describe("P57 session hub: control and jobs", () => {
 					);
 				}),
 		};
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("user_bash", (event) => (event.command === "rm -rf /" ? { cancel: true, reason: "no" } : undefined));
 		};
 		const { host } = testHost({
@@ -395,7 +396,7 @@ describe("P57 session hub: control and jobs", () => {
 
 describe("P57 session hub: what rpc and the TUI rely on", () => {
 	it("pi's JSON-mode records go to clients that ask; a failed job says why; ctx.shutdown closes the session", async () => {
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.registerCommand("bye", {
 				description: "Quit",
 				handler: (_args, ctx) => {
@@ -444,7 +445,7 @@ describe("P57 session hub: moving between sessions", () => {
 	it("/new and /resume hand the extensions over; session_before_switch may refuse; a shared session is left", async () => {
 		const starts: string[] = [];
 		let veto = false;
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("session_start", (event) => {
 				starts.push(event.reason);
 			});
@@ -495,7 +496,7 @@ describe("P57 session hub: moving between sessions", () => {
 
 	it("/fork copies the session up to an entry; session_before_fork may refuse", async () => {
 		let veto = false;
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("session_before_fork", () => (veto ? { cancel: true } : undefined));
 		};
 		const { host } = testHost({
@@ -531,7 +532,7 @@ describe("P57 session hub: moving between sessions", () => {
 describe("P57 session hub: the extensions' side of the screen", () => {
 	it("commands, shortcuts, argument completion and autocomplete providers run in the session", async () => {
 		let escapes = 0;
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.events.on("tau:idle-escape", () => {
 				escapes++;
 			});
@@ -546,7 +547,7 @@ describe("P57 session hub: the extensions' side of the screen", () => {
 			});
 			api.registerShortcut("k", { key: "ctrl+k", description: "Kick", handler: () => "kicked" });
 			api.on("session_start", (_event, ctx) => {
-				ctx.ui?.addAutocompleteProvider?.((current) => ({
+				(ctx.ui as HostUi | undefined)?.addAutocompleteProvider?.((current) => ({
 					getSuggestions: async (lines, line, col, options) =>
 						(lines[line] ?? "").slice(0, col).endsWith("#")
 							? { items: [{ value: "#42", label: "#42", description: "issue" }], prefix: "#" }
@@ -638,7 +639,7 @@ describe("P57 session hub: the extensions' side of the screen", () => {
 
 	it("renderers, status items, widgets, diagnostics and markdown transformers answer with data", async () => {
 		let clicks = 0;
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.registerToolRenderer("probe-view", {
 				toolNames: ["probe"],
 				handler: () => ({ render: (width: number) => [`probe at ${width}`], invalidate: () => undefined }),
@@ -751,7 +752,7 @@ describe("P57 session hub: the extensions' side of the screen", () => {
 
 	it("dialogs: forms, a select that times out, sign-in pages; /reload; /btw goes to the asker only", async () => {
 		const starts: string[] = [];
-		const extension: Extension = (api) => {
+		const extension: CliExtension = (api) => {
 			api.on("session_start", (event) => {
 				starts.push(event.reason);
 			});

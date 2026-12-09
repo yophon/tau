@@ -1,0 +1,25 @@
+{
+	"name": "@yophon/tau-host-ext",
+	"version": "0.2.0",
+	"description": "Extension points of a tau host with a user interface: shortcuts, renderers, widgets, header and footer items, diagnostics, flags, input completion and the host events (user_bash, ui_prompt_*, project_trust), pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/host-ext"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-kernel": "^0.2.0"
+	}
+}

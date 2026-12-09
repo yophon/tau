@@ -24,7 +24,6 @@ import {
 	ExtensionRegistry,
 	SessionRecorder,
 	type TreePreparation,
-	type UiCapability,
 } from "../src/index.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import { withCompat } from "./compat.ts";
@@ -237,73 +236,6 @@ describe("P40d: provider events (pi)", () => {
 			}),
 		);
 		await assert.rejects(drain(agent, "hi"), /supportsProviderEvents/);
-	});
-});
-
-describe("P40d: ui_prompt_start / ui_prompt_end (pi)", () => {
-	it("an extension's prompt is bracketed by the two events; notify and approvals are not", async () => {
-		const seen: string[] = [];
-		const ui: UiCapability = {
-			confirm: async () => {
-				seen.push("confirm shown");
-				return true;
-			},
-			input: async () => "typed",
-			select: async (_title, options) => options[0],
-			notify: () => seen.push("notified"),
-			selectMany: async (_title, options) => options,
-		};
-		const registry = await ExtensionRegistry.load([
-			(api) => {
-				api.on("ui_prompt_start", (event) => {
-					seen.push(`start ${event.kind} ${event.title} ${event.reason}`);
-				});
-				api.on("ui_prompt_end", (event) => {
-					seen.push(`end ${event.kind} ${event.title}`);
-				});
-				api.registerCommand("ask", {
-					description: "ask",
-					handler: async (_args, ctx) => {
-						ctx.ui?.notify("hello");
-						const sure = await ctx.ui?.confirm("Sure?");
-						const many = await ctx.ui?.selectMany?.("Pick", ["a", "b"]);
-						return `${sure} ${many?.join(",")}`;
-					},
-				});
-			},
-		]);
-		const agent = new Agent(
-			withCompat({ config: { baseUrl: "https://fake.test/v1", model: "m" }, extensions: registry, ui }),
-		);
-		const result = await registry.commands.get("ask")?.handler("", agent.extensionContext());
-		assert.equal(result, "true a,b");
-		assert.deepEqual(seen, [
-			"notified",
-			"start confirm Sure? ui_prompt",
-			"confirm shown",
-			"end confirm Sure?",
-			"start select Pick ui_prompt",
-			"end select Pick",
-		]);
-	});
-});
-
-describe("P40d: registerMarkdownTransformer (pi)", () => {
-	it("one per extension, a later call replaces it, in load order", async () => {
-		const registry = await ExtensionRegistry.load([
-			(api) => {
-				api.registerMarkdownTransformer((text) => `${text} first`);
-				api.registerMarkdownTransformer((text) => `${text} A`);
-			},
-			(api) => api.registerMarkdownTransformer((text, context) => `${text} B:${context.messageType}`),
-		]);
-		const transformers = registry.markdownTransformers();
-		assert.equal(transformers.length, 2);
-		const context = { messageType: "assistant" as const, isStreaming: false, availableWidth: 80 };
-		assert.equal(
-			transformers.reduce((text, transform) => transform(text, context), "x"),
-			"x A B:assistant",
-		);
 	});
 });
 

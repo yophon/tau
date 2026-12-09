@@ -421,7 +421,7 @@ export interface ClientRequests {
 	"render/tool": {
 		params: {
 			threadId: string;
-			/** The kernel's RegisteredToolRenderEvent: phase, toolCall, partialOutput, liveOutput, result, durationMs. */
+			/** @yophon/tau-host-ext's RegisteredToolRenderEvent (P71: was the kernel's): phase, toolCall, partialOutput, liveOutput, result, durationMs. */
 			event: { phase: "start" | "update" | "result" } & Record<string, unknown>;
 			width: number;
 		};
@@ -472,7 +472,7 @@ export interface ClientRequests {
 			counts: ExtensionCounts;
 			resources?: { skillPaths: number; promptPaths: number };
 			resourcesError?: string;
-			/** Each diagnostic's result (the kernel's RegisteredDiagnosticResult), or why it failed. */
+			/** Each diagnostic's result (@yophon/tau-host-ext's RegisteredDiagnosticResult; P71: was the kernel's), or why it failed. */
 			items: Array<{ name: string; result?: unknown; error?: string }>;
 		};
 	};

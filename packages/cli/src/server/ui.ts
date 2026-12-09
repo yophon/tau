@@ -2,21 +2,19 @@
 // ui/request; what their renderers, widgets and status items draw is worked out here and sent as data
 // (text, markdown, or the lines a component drew at the client's width); their commands, shortcuts,
 // argument completion and autocomplete providers run here. A client only ever sees results.
-import {
-	type AgentMessage,
-	type AutocompleteProvider,
-	type AutocompleteProviderFactory,
-	type AutocompleteSuggestions,
-	commandPromptContent,
-	type ExtensionRenderComponent,
-	type RegisteredEntryRenderer,
-	type RegisteredMessageRenderer,
-	type RegisteredToolRenderEvent,
-	type RegisteredToolRenderer,
-	type SessionEntry,
-	type UiCapability,
-	type UiForm,
-} from "@yophon/tau-kernel";
+import { runResourcesDiscover } from "@yophon/tau-ext-resources";
+import type {
+	AutocompleteProvider,
+	AutocompleteProviderFactory,
+	AutocompleteSuggestions,
+	ExtensionRenderComponent,
+	HostUi,
+	RegisteredEntryRenderer,
+	RegisteredMessageRenderer,
+	RegisteredToolRenderEvent,
+	RegisteredToolRenderer,
+} from "@yophon/tau-host-ext";
+import { type AgentMessage, commandPromptContent, type SessionEntry, type UiForm } from "@yophon/tau-kernel";
 import {
 	type ClientRequests,
 	type CommandInfo,
@@ -28,6 +26,7 @@ import {
 	type ServerRequests,
 	type ShortcutInfo,
 } from "@yophon/tau-protocol";
+import { uiOf } from "../ui-host.ts";
 import { errorText } from "../util.ts";
 import { fromWireFormResult, toWireObject } from "../wire.ts";
 import { extensionCounts } from "./native.ts";
@@ -61,8 +60,8 @@ function askUi(
 const text = (result: UiResult | undefined): string | undefined =>
 	typeof result?.value === "string" ? result.value : undefined;
 
-/** The UiCapability of a hub session: every dialog is a ui/request to its clients (P56, form and timeouts P57). */
-export function threadUi(route: UiRoute): UiCapability & { expectSignIn(): void } {
+/** The ui of a hub session (P71: HostUi, with input completion): every dialog is a ui/request to its clients (P56, form and timeouts P57). */
+export function threadUi(route: UiRoute): HostUi & { expectSignIn(): void } {
 	return {
 		confirm: async (title, message) =>
 			(await askUi(route, { kind: "confirm", title, ...(message ? { message } : {}) })).confirmed === true,
@@ -152,7 +151,7 @@ export async function renderTool(
 	event: RegisteredToolRenderEvent,
 	width: number,
 ): Promise<RenderAnswer> {
-	for (const renderer of thread.session.extensions.toolRenderers.values()) {
+	for (const renderer of uiOf(thread.session.extensions).toolRenderers.values()) {
 		if (!toolRendererMatches(renderer, event)) continue;
 		try {
 			const rendered = toRendered(await renderer.handler(event, thread.session.agent.extensionContext()), width);
@@ -165,7 +164,7 @@ export async function renderTool(
 }
 
 export async function renderMessage(thread: HubThread, message: AgentMessage, width: number): Promise<RenderAnswer> {
-	for (const renderer of thread.session.extensions.messageRenderers.values()) {
+	for (const renderer of uiOf(thread.session.extensions).messageRenderers.values()) {
 		if (!messageRendererMatches(renderer, message)) continue;
 		try {
 			const rendered = toRendered(await renderer.handler(message, thread.session.agent.extensionContext()), width);
@@ -183,7 +182,7 @@ export async function renderEntry(
 	entry: SessionEntry,
 	width: number,
 ): Promise<ClientRequests["render/entry"]["result"]> {
-	for (const renderer of thread.session.extensions.entryRenderers.values()) {
+	for (const renderer of uiOf(thread.session.extensions).entryRenderers.values()) {
 		if (!entryRendererMatches(renderer, entry)) continue;
 		try {
 			const result = await renderer.handler(entry, thread.session.agent.extensionContext());
@@ -212,7 +211,7 @@ export function transformMarkdown(
 	thread: HubThread,
 	items: ClientRequests["markdown/transform"]["params"]["items"],
 ): string[] {
-	const transformers = thread.session.extensions.markdownTransformers();
+	const transformers = uiOf(thread.session.extensions).markdownTransformers();
 	return items.map(({ text: markdown, ...context }) => {
 		let out = markdown;
 		for (const transformer of transformers) {
@@ -238,7 +237,7 @@ export async function readSurfaces(
 	const context = thread.session.agent.extensionContext();
 	const status: string[] = [];
 	if (parts.includes("status")) {
-		for (const item of [...registry.headerItems.values(), ...registry.footerItems.values()]) {
+		for (const item of [...uiOf(registry).headerItems.values(), ...uiOf(registry).footerItems.values()]) {
 			try {
 				const result = await item.handler(context);
 				if (result) status.push(result);
@@ -249,7 +248,7 @@ export async function readSurfaces(
 	}
 	const widgets: ClientRequests["surfaces/read"]["result"]["widgets"] = [];
 	if (!parts.includes("widgets")) return { status, widgets };
-	for (const widget of registry.widgets.values()) {
+	for (const widget of uiOf(registry).widgets.values()) {
 		const placement = widget.placement === "below-editor" ? "below-editor" : "above-editor";
 		const clickable = widget.onClick !== undefined;
 		try {
@@ -263,7 +262,7 @@ export async function readSurfaces(
 }
 
 export async function clickWidget(thread: HubThread, name: string): Promise<void> {
-	const widget = thread.session.extensions.widgets.get(name);
+	const widget = uiOf(thread.session.extensions).widgets.get(name);
 	if (!widget?.onClick) return;
 	await widget.onClick(thread.session.agent.extensionContext());
 }
@@ -277,14 +276,20 @@ export async function readDiagnostics(thread: HubThread): Promise<ClientRequests
 		items: [],
 	};
 	try {
-		const discovered = await context.discoverResources?.(thread.lastSessionStart === "reload" ? "reload" : "startup");
+		// P71: resources_discover belongs to ext-resources; the counts come from its channel.
+		const discovered = await runResourcesDiscover(
+			registry.channel("resources_discover"),
+			context.cwd ?? "",
+			thread.lastSessionStart === "reload" ? "reload" : "startup",
+			context,
+		);
 		if (discovered) {
 			result.resources = { skillPaths: discovered.skillPaths.length, promptPaths: discovered.promptPaths.length };
 		}
 	} catch (error) {
 		result.resourcesError = errorText(error);
 	}
-	for (const diagnostic of registry.diagnostics.values()) {
+	for (const diagnostic of uiOf(registry).diagnostics.values()) {
 		try {
 			result.items.push({ name: diagnostic.name, result: await diagnostic.handler(context) });
 		} catch (error) {
@@ -306,7 +311,7 @@ export function listCommands(thread: HubThread): { commands: CommandInfo[]; shor
 			...(command.hidden ? { hidden: true } : {}),
 			...(command.getArgumentCompletions ? { completes: true } : {}),
 		})),
-		shortcuts: [...registry.shortcuts.values()].map((shortcut) => ({
+		shortcuts: [...uiOf(registry).shortcuts.values()].map((shortcut) => ({
 			name: shortcut.name,
 			key: shortcut.key,
 			description: shortcut.description ?? shortcut.name,
@@ -337,7 +342,7 @@ export async function runCommand(thread: HubThread, name: string, args: string):
 }
 
 export async function runShortcut(thread: HubThread, name: string): Promise<CommandOutcome> {
-	const shortcut = thread.session.extensions.shortcuts.get(name);
+	const shortcut = uiOf(thread.session.extensions).shortcuts.get(name);
 	if (!shortcut) return { unknown: true };
 	const { agent } = thread.session;
 	await agent.flush();

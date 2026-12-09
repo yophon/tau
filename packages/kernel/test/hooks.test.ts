@@ -173,46 +173,6 @@ test("message_end can replace the message but not its role", async () => {
 	assert.equal(messageText(finalMessage), "[censored]");
 });
 
-test("flags: declared defaults and host-supplied values", async () => {
-	let flagAtRuntime: boolean | string | undefined;
-	const extension: Extension = (api) => {
-		api.registerFlag("verbose", { type: "boolean", default: false, description: "extra output" });
-		api.registerFlag("label", { type: "string" });
-		api.on("input", () => {
-			flagAtRuntime = api.getFlag("verbose");
-			return { action: "continue" };
-		});
-	};
-	const registry = await ExtensionRegistry.load([extension]);
-	assert.equal(registry.getFlag("verbose"), false);
-	assert.equal(registry.getFlag("label"), undefined);
-	registry.setFlagValues({ verbose: true, label: "x" });
-	assert.equal(registry.getFlag("verbose"), true);
-	assert.equal(registry.getFlag("label"), "x");
-	await registry.runInput("hi", { messages: [] });
-	assert.equal(flagAtRuntime, true);
-});
-
-test("project_trust: first decisive handler wins", async () => {
-	const undecided: Extension = (api) => {
-		api.on("project_trust", () => ({ trusted: "undecided" }));
-	};
-	const decisive: Extension = (api) => {
-		api.on("project_trust", (event) => ({ trusted: event.cwd.includes("safe") ? "yes" : "no", remember: true }));
-	};
-	const registry = await ExtensionRegistry.load([undecided, decisive]);
-	assert.deepEqual(await registry.runProjectTrust("/safe/project", { messages: [] }), {
-		trusted: "yes",
-		remember: true,
-	});
-	assert.deepEqual(await registry.runProjectTrust("/evil/project", { messages: [] }), {
-		trusted: "no",
-		remember: true,
-	});
-	const empty = await ExtensionRegistry.load([]);
-	assert.deepEqual(await empty.runProjectTrust("/x", { messages: [] }), { trusted: "undecided" });
-});
-
 test("host receives tool_update events for streaming tools", async () => {
 	const agent = new Agent(
 		withCompat({

@@ -7,10 +7,10 @@
 // next one a client moves to (the TUI's /new, /resume, /fork).
 import { randomUUID } from "node:crypto";
 import type { CheckpointBackend } from "@yophon/tau-ext-checkpoint";
+import type { AutocompleteProviderFactory } from "@yophon/tau-host-ext";
 import {
 	type AgentEvent,
 	type AgentMessage,
-	type AutocompleteProviderFactory,
 	type ExtensionRegistry,
 	type FileSystem,
 	restoreSession,

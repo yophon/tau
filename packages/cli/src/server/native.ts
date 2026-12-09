@@ -4,6 +4,7 @@
 import type { Agent, AgentMessage, ExtensionRegistry } from "@yophon/tau-kernel";
 import type { ExtensionCounts, TaskKind, ThreadState } from "@yophon/tau-protocol";
 import { agentPermissionMode } from "../agent-permissions.ts";
+import { uiOf } from "../ui-host.ts";
 import { toWireMessages, toWireObject } from "../wire.ts";
 import type { PendingNotification } from "./items.ts";
 
@@ -56,15 +57,15 @@ export function extensionCounts(registry: ExtensionRegistry, autocompleteProvide
 	return {
 		tools: registry.tools.size,
 		commands: registry.commands.size,
-		shortcuts: registry.shortcuts.size,
-		messageRenderers: registry.messageRenderers.size,
-		entryRenderers: registry.entryRenderers.size,
-		toolRenderers: registry.toolRenderers.size,
-		widgets: registry.widgets.size,
-		statusItems: registry.headerItems.size + registry.footerItems.size,
-		diagnostics: registry.diagnostics.size,
+		shortcuts: uiOf(registry).shortcuts.size,
+		messageRenderers: uiOf(registry).messageRenderers.size,
+		entryRenderers: uiOf(registry).entryRenderers.size,
+		toolRenderers: uiOf(registry).toolRenderers.size,
+		widgets: uiOf(registry).widgets.size,
+		statusItems: uiOf(registry).headerItems.size + uiOf(registry).footerItems.size,
+		diagnostics: uiOf(registry).diagnostics.size,
 		autocompleteProviders,
-		markdownTransformers: registry.markdownTransformers().length,
+		markdownTransformers: uiOf(registry).markdownTransformers().length,
 	};
 }
 

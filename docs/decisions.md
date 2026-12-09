@@ -252,6 +252,19 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D71：扩展系统按层拆分：内核只留运行机制，界面扩展点与宿主事件归宿主，事件机制通用化（2026-12-09，P71，用户确认）
+
+用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」（否掉按"没人订阅、没人调用"删事件和接口的提议）；「同意」（按层拆、不删任何能力的方案）；「同意，新包就叫 tau-host-ext，gopan不去管他」（规格书的 8 个设计选择）。
+
+- **为什么**：内核的注册表把三层东西放在一起——跑一轮对话的钩子、工具和命令，以及只对有界面的宿主有意义的扩展点（渲染器、快捷键、挂件、flag……）。内核只是把后者存起来转交给 CLI 的终端界面，自己从不读；gopan 这类没有界面的嵌入方也背着它们。
+- **原则**：去留按"属于哪一层"定，不按"现在有没有人用"。tau 是给别人嵌入、写扩展用的内核，没有外部用户时扩展点没人用是必然的。本阶段不删任何能力。
+- **内核留下**：运行相关的 39 个事件（含由宿主发出的会话生命周期、`command_prompt`、`thinking_level_select`）、`registerTool`、`registerCommand`（内核自己执行命令，纯 ES 包也注册命令）、发消息和改 Agent 状态的动作、EventBus、扩展上下文、`UiCapability`（审批照旧 `onApproval ?? ui.confirm`）与表单、provider 事件接到每次请求上的桥（请求由内核发出，摘要请求、子代理也经它）。
+- **宿主插口**：`ExtensionRegistry.load(extensions, { host })`。宿主给出 `api(extension, staging)`（成员平铺并入每个扩展的 api，和内核成员重名让该扩展加载失败；登记经 `staging.onRollback` 随 setup 失败回滚、冲突经 `staging.warn` 进 warnings；同样随注册表失效）、`events`（宿主事件，加载前定义）、`attach(registry)`、`decorateUi`（只包扩展拿到的 ui）。带宿主成员的扩展（`Extension<H>`）不给插口过不了类型检查。
+- **非内核事件**：事件按名字存；`ExtensionEventMap` 是可声明合并的事件表；宿主经插口、扩展包经 `api.defineEvent(name)` 定义（先定义者拥有，重名警告），所有者用 `channel`（`handlers`/`guarded`/`notify`）按自己的语义派发；订阅没人定义的名字只记下（`undefinedEvents()`），这样纯 ES 包可以订阅宿主事件而在别的宿主里照常加载。`resources_discover` 交给 ext-resources 定义；以后子代理搬进 ext-subagents 时 `subagent_start`/`subagent_stop` 原名移交，订阅方不改。
+- **`@yophon/tau-host-ext`**：界面登记（快捷键、三种渲染器、Markdown 变换、挂件、页头页脚、诊断、flag）与输入补全（`HostUi.addAutocompleteProvider`）的类型、存储、校验、冲突规则，宿主事件 `user_bash`、`ui_prompt_start`、`ui_prompt_end`、`project_trust` 的派发，代码原样从内核搬来；`createUiHost()` 一个注册表一套，`uiHostOf(registry)`。CLI 用它，写扩展用 `CliExtension` 类型。
+- **结果**：`packages/kernel/src` 10,588 → 10,172 行，公开导出 314 → 292，只引入 `Agent` 93.8 → 91.0 KB。
+- **嵌入方**：gopan、tau-freehand 只用内核部分，行为不变；第三方扩展若从内核引了被搬走的类型（`RegisteredWidget` 等），改从 host-ext 引，调用写法不变。
+
 ## D70：内核不认任何协议，四种协议与协议工具箱合成 `@yophon/tau-providers`；AgentOptions 收模型信息与必传的 transport（2026-12-09，P70，用户确认）
 
 用户：「不着急同步；其他按你建议来，开搞吧」（精简内核第二轮：OpenAI 兼容客户端搬出内核、四种协议合成一个包、`AgentOptions` 拆成模型信息加必传 transport、备用模型链搬出、SSE 与重试分类留内核）；「同意」（规格书的 9 个设计选择，包括备用模型链用每次运行的路由工厂）。

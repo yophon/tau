@@ -2,7 +2,8 @@
 // from yo-agent / Claude Code: every call sends the whole list. The list is a
 // `todos` custom entry, so --continue and /tree restore the one on the active
 // branch; a widget above the input box shows the item in progress.
-import type { Extension, ExtensionContext, SessionEntry } from "@yophon/tau-kernel";
+import type { ExtensionContext, SessionEntry } from "@yophon/tau-kernel";
+import type { CliExtension } from "./ui-host.ts";
 
 export type TodoStatus = "pending" | "in_progress" | "completed";
 
@@ -63,7 +64,7 @@ export function todoSummary(todos: readonly TodoItem[]): string | undefined {
 	return `◐ ${current?.content ?? ""} · ${done}/${todos.length} done`;
 }
 
-export const todoExtension: Extension = (api) => {
+export const todoExtension: CliExtension = (api) => {
 	// The list this process wrote last: the log is written in the background, so a
 	// widget refresh right after the tool may not see the entry yet. Another session
 	// or branch starts from the log again.

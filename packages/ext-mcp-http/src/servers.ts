@@ -25,6 +25,8 @@
 // probe knocked over is started again on the legacy handshake. A 2026-07-28 server's list
 // changes arrive on a subscriptions/listen stream, reopened when it drops; tools with
 // invalid x-mcp-header marks are left out and reported.
+
+import type { HostUi } from "@yophon/tau-host-ext";
 import type {
 	Extension,
 	ExtensionAPI,
@@ -826,7 +828,8 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 		extensionApi.on("session_start", (_event, ctx) => {
 			sessionCtx = ctx;
 			waitedForStartup = false;
-			const ui = ctx.ui;
+			// P71: input completion is a host extension point (@yophon/tau-host-ext HostUi); hosts without it skip this.
+			const ui = ctx.ui as HostUi | undefined;
 			if (options.resourceMentions !== false && ui?.addAutocompleteProvider && !completing.has(ui)) {
 				completing.add(ui);
 				ui.addAutocompleteProvider((current) => createMentionProvider(current, () => mentionResources()));

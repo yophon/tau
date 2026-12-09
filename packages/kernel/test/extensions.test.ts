@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Agent } from "../src/agent.ts";
 import type { FileInfo, FileSystem } from "../src/capabilities.ts";
 import { type Extension, type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
-import { emptyUsage, messageText } from "../src/messages.ts";
+import { messageText } from "../src/messages.ts";
 import { type Tool, toolResultText } from "../src/tools.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
@@ -142,35 +142,6 @@ test("tool_call can block or mutate input in place; tool_result can override fie
 	assert.deepEqual(executedWith, { text: "rewritten" });
 });
 
-test("user_bash handlers can rewrite, change recording, or cancel", async () => {
-	const seen: string[] = [];
-	const extension: Extension = (api) => {
-		api.on("user_bash", (event) => {
-			seen.push(`${event.command}:${event.recordInContext}`);
-			if (event.command === "blocked") return { cancel: true, reason: "denied" };
-			return { command: `${event.command} rewritten`, recordInContext: false };
-		});
-		api.on("user_bash", (event) => {
-			seen.push(`${event.command}:${event.recordInContext}`);
-			return undefined;
-		});
-	};
-
-	const registry = await ExtensionRegistry.load([extension]);
-	const rewritten = await registry.runUserBash(
-		{ command: "echo hi", recordInContext: true, cwd: "/repo" },
-		{ messages: [], capabilities: { platform: fakePlatform([]) } },
-	);
-	const blocked = await registry.runUserBash(
-		{ command: "blocked", recordInContext: true, cwd: "/repo" },
-		{ messages: [], capabilities: { platform: fakePlatform([]) } },
-	);
-
-	assert.deepEqual(rewritten, { command: "echo hi rewritten", recordInContext: false });
-	assert.deepEqual(blocked, { cancel: true, reason: "denied", command: "blocked", recordInContext: true });
-	assert.deepEqual(seen, ["echo hi:true", "echo hi rewritten:false", "blocked:true"]);
-});
-
 test("model_select handlers can rewrite, cancel, and observe after selection", async () => {
 	const seen: string[] = [];
 	const extension: Extension = (api) => {
@@ -250,119 +221,6 @@ test("thinking_level_select handlers can rewrite, cancel, and observe after sele
 	]);
 });
 
-test("handlers chain in registration order and TUI registrations are exposed to hosts", async () => {
-	const first: Extension = (api) => {
-		api.on("input", (event) => ({ action: "transform", text: `${event.text}-a` }));
-		api.registerCommand("ping", { description: "Ping", handler: () => "pong" });
-		api.registerShortcut("ping-shortcut", {
-			key: "ctrl+g",
-			description: "Ping shortcut",
-			handler: () => "shortcut pong",
-		});
-		api.registerMessageRenderer("ping-renderer", {
-			roles: ["assistant"],
-			description: "Ping renderer",
-			handler: (message) => `rendered:${message.role}`,
-		});
-		api.registerEntryRenderer("ping-entry-renderer", {
-			entryTypes: ["custom"],
-			customTypes: ["state"],
-			description: "Ping entry renderer",
-			handler: (entry) => `entry:${entry.type}`,
-		});
-		api.registerToolRenderer("ping-tool-renderer", {
-			toolNames: ["ping-tool"],
-			phases: ["result"],
-			description: "Ping tool renderer",
-			handler: (event) => `tool:${event.phase}:${event.toolCall.name}`,
-		});
-		api.registerWidget("ping-widget", {
-			placement: "below-editor",
-			description: "Ping widget",
-			handler: (ctx) => `widget:${ctx.messages.length}`,
-		});
-		api.registerHeaderItem("ping-header", {
-			description: "Ping header",
-			handler: () => "header:ok",
-		});
-		api.registerFooterItem("ping-footer", {
-			description: "Ping footer",
-			handler: (ctx) => `footer:${ctx.messages.length}`,
-		});
-		api.registerDiagnostic("ping-diagnostic", {
-			description: "Ping diagnostic",
-			handler: (ctx) => ({ label: "ping", value: ctx.messages.length, details: ["ok"] }),
-		});
-	};
-	const second: Extension = (api) => {
-		api.on("input", (event) => ({ action: "transform", text: `${event.text}-b` }));
-	};
-	const registry = await ExtensionRegistry.load([first, second]);
-	assert.deepEqual(await registry.runInput("x", { messages: [] }), { handled: false, text: "x-a-b" });
-	assert.equal(await registry.commands.get("ping")?.handler("", { messages: [] }), "pong");
-	const shortcut = registry.shortcuts.get("ping-shortcut");
-	assert.equal(shortcut?.key, "ctrl+g");
-	assert.equal(await shortcut?.handler({ messages: [] }), "shortcut pong");
-	const renderer = registry.messageRenderers.get("ping-renderer");
-	assert.deepEqual(renderer?.roles, ["assistant"]);
-	assert.equal(
-		await renderer?.handler(
-			{
-				role: "assistant",
-				content: [{ type: "text", text: "hello" }],
-				api: "openai-chat",
-				provider: "mock",
-				model: "mock",
-				usage: emptyUsage(),
-				stopReason: "stop",
-				timestamp: 0,
-			},
-			{ messages: [] },
-		),
-		"rendered:assistant",
-	);
-	const entryRenderer = registry.entryRenderers.get("ping-entry-renderer");
-	assert.deepEqual(entryRenderer?.entryTypes, ["custom"]);
-	assert.deepEqual(entryRenderer?.customTypes, ["state"]);
-	assert.equal(
-		await entryRenderer?.handler(
-			{
-				type: "custom",
-				id: "abc12345",
-				parentId: null,
-				timestamp: "2026-07-06T00:00:00.000Z",
-				customType: "state",
-				data: { ok: true },
-			},
-			{ messages: [] },
-		),
-		"entry:custom",
-	);
-	const toolRenderer = registry.toolRenderers.get("ping-tool-renderer");
-	assert.deepEqual(toolRenderer?.toolNames, ["ping-tool"]);
-	assert.deepEqual(toolRenderer?.phases, ["result"]);
-	assert.equal(
-		await toolRenderer?.handler(
-			{
-				phase: "result",
-				toolCall: { type: "toolCall", id: "call_1", name: "ping-tool", arguments: { ok: true } },
-				result: { content: [{ type: "text", text: "pong" }] },
-				liveOutput: "stdout\npong",
-			},
-			{ messages: [] },
-		),
-		"tool:result:ping-tool",
-	);
-	const widget = registry.widgets.get("ping-widget");
-	assert.equal(widget?.placement, "below-editor");
-	assert.equal(await widget?.handler({ messages: [] }), "widget:0");
-	assert.equal(await registry.headerItems.get("ping-header")?.handler({ messages: [] }), "header:ok");
-	assert.equal(await registry.footerItems.get("ping-footer")?.handler({ messages: [] }), "footer:0");
-	const diagnostic = registry.diagnostics.get("ping-diagnostic");
-	assert.equal(diagnostic?.description, "Ping diagnostic");
-	assert.deepEqual(await diagnostic?.handler({ messages: [] }), { label: "ping", value: 0, details: ["ok"] });
-});
-
 test("extension tools receive context capabilities", async () => {
 	const fs: FileSystem = {
 		cwd: "/project",
@@ -410,52 +268,6 @@ test("extension tools receive context capabilities", async () => {
 	const toolResult = agent.messages.find((message) => message.role === "toolResult");
 	assert.ok(toolResult?.role === "toolResult");
 	assert.equal(messageText(toolResult), "read:note.txt");
-});
-
-test("resources_discover handlers merge paths in registration order", async () => {
-	const first: Extension = (api) => {
-		api.on("resources_discover", (event) => ({
-			skillPaths: [`${event.cwd}/skills-a`],
-			promptPaths: ["prompts-a"],
-		}));
-	};
-	const second: Extension = (api) => {
-		api.on("resources_discover", () => ({
-			skillPaths: ["skills-b"],
-			themePaths: ["themes-b"],
-		}));
-	};
-	const registry = await ExtensionRegistry.load([first, second]);
-
-	assert.deepEqual(await registry.runResourcesDiscover("/repo", "startup", { messages: [] }), {
-		skillPaths: ["/repo/skills-a", "skills-b"],
-		promptPaths: ["prompts-a"],
-		themePaths: ["themes-b"],
-	});
-});
-
-test("extension context exposes discoverResources facade", async () => {
-	const extension: Extension = (api) => {
-		api.on("resources_discover", (event) => ({
-			skillPaths: [`${event.cwd}/skills`],
-			promptPaths: ["prompts"],
-		}));
-	};
-	const registry = await ExtensionRegistry.load([extension]);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([]),
-			extensions: registry,
-			capabilities: { paths: { cwd: "/repo" } },
-		}),
-	);
-
-	assert.deepEqual(await agent.extensionContext().discoverResources?.("startup"), {
-		skillPaths: ["/repo/skills"],
-		promptPaths: ["prompts"],
-		themePaths: [],
-	});
 });
 
 test("tools registered after agent construction are visible to later turns", async () => {

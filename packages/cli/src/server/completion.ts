@@ -1,7 +1,7 @@
 // The input completion a session's extensions add (P57, pi ui.addAutocompleteProvider; P62: split
 // out of thread.ts): the providers stack over the client's own completion, which the client sends as
 // the base of each request.
-import type { AutocompleteProvider, AutocompleteProviderFactory, AutocompleteSuggestions } from "@yophon/tau-kernel";
+import type { AutocompleteProvider, AutocompleteProviderFactory, AutocompleteSuggestions } from "@yophon/tau-host-ext";
 import type { CompletionItem } from "@yophon/tau-protocol";
 import { bottomProvider, CLIENT_APPLIES } from "./ui.ts";
 

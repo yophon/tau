@@ -28,6 +28,7 @@ import {
 	windowsClipboardScript,
 } from "../src/tui/clipboard-read.ts";
 import { routeKey } from "../src/tui/keymap.ts";
+import { createUiHost, uiOf } from "../src/ui-host.ts";
 import { harness } from "./tui-harness.ts";
 
 const node = JSON.stringify(process.execPath.replaceAll("\\", "/"));
@@ -52,7 +53,9 @@ describe("P36a: background commands in the CLI", () => {
 					makeSseResponse(textTurn("started it")),
 				]),
 				tools: createCodingTools({ shell: new NodeShell(dir), background }),
-				extensions: await ExtensionRegistry.load([createBackgroundExtension(background)]),
+				extensions: await ExtensionRegistry.load([createBackgroundExtension(background)], {
+					host: createUiHost().points,
+				}),
 				policy: createDefaultPolicy({ mode: "autonomous" }),
 			}),
 		);
@@ -79,7 +82,9 @@ describe("P36a: background commands in the CLI", () => {
 		writeFileSync(forever, `console.log("serving on 5173"); setInterval(() => {}, 1000);`);
 		const background = new NodeBackgroundShell(dir, { dir: join(dir, "tasks") });
 		const sent: string[] = [];
-		const registry = await ExtensionRegistry.load([createBackgroundExtension(background)]);
+		const registry = await ExtensionRegistry.load([createBackgroundExtension(background)], {
+			host: createUiHost().points,
+		});
 		registry.attachHostActions({ sendMessage: (message: { content: string }) => sent.push(message.content) } as never);
 		const ctx = {} as ExtensionContext;
 		const tasks = registry.commands.get("tasks");
@@ -95,7 +100,7 @@ describe("P36a: background commands in the CLI", () => {
 		assert.match(String(await tasks.handler("stop b1", ctx)), /already ended/);
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.deepEqual(sent, []);
-		const widget = registry.widgets.get("background");
+		const widget = uiOf(registry).widgets.get("background");
 		assert.equal(await widget?.handler(ctx), undefined);
 		// /tasks as text: the same list, straight from the shell.
 		assert.match(await backgroundTasksText(background, ""), /^■ b1 killed · \d+s · dev server$/);

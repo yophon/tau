@@ -70,6 +70,7 @@ import {
 	type TauSettings,
 } from "./settings.ts";
 import { createStatusLineExtension } from "./statusline.ts";
+import { uiOf } from "./ui-host.ts";
 import { dim, firstLine, userHome } from "./util.ts";
 import { followMainTrust, openWorktree, removeWorktree, type WorktreeSession, worktreeState } from "./worktree.ts";
 import { type CurrentWorktree, createWorktreeToolsExtension, type WorktreeHost } from "./worktree-tools.ts";
@@ -335,7 +336,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		withHookApprovals(withAlwaysOption(spec.onApproval), hookRunner),
 		approvals,
 	);
-	extensions.setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
+	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
 	const reloadExtensions = async (reloadUi: UiCapability | undefined): Promise<ExtensionRegistry> => {
 		// /reload also re-reads AGENTS.md / CLAUDE.md, as pi's resource loader does.
 		projectContext = await loadProjectContext();
@@ -355,7 +356,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		promptSources = readPromptSources();
 		applyShellSettings();
 		await next.registry.add([createPermissionsExtension(permissions), createStatusLineExtension(userHome())]);
-		next.registry.setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
+		uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
 		return next.registry;
 	};
 

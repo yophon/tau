@@ -11,17 +11,16 @@ import type {
 	CommandPromptEvent,
 	CustomMessageInput,
 	EventBus,
+	EventChannel,
+	EventName,
+	EventOf,
 	ExtensionErrorSink,
 	ExtensionHandler,
-	HandlerLists,
 	InputSource,
-	MarkdownTransformer,
 	ModelSelectEvent,
 	ModelSelectEventResult,
-	ProjectTrustEventResult,
 	ProviderStreamEvent,
-	ResourcesDiscoverEvent,
-	ResourcesDiscoverResult,
+	ResultOf,
 	SessionBeforeCompactEvent,
 	SessionBeforeCompactResult,
 	SessionBeforeForkEvent,
@@ -46,10 +45,6 @@ import type {
 	ToolResultEvent,
 	TurnEndEvent,
 	TurnStartEvent,
-	UIPromptEndEvent,
-	UIPromptStartEvent,
-	UserBashEvent,
-	UserBashEventResult,
 } from "./extension-events.ts";
 import type {
 	Extension,
@@ -57,16 +52,12 @@ import type {
 	ExtensionContext,
 	ExtensionHostActions,
 	ExtensionLoadError,
+	HostExtensionPoints,
 	InlineExtension,
+	KernelExtensionAPI,
+	NoHostApi,
 	RegisteredCommand,
-	RegisteredDiagnostic,
-	RegisteredEntryRenderer,
-	RegisteredFlag,
-	RegisteredMessageRenderer,
-	RegisteredShortcut,
-	RegisteredStatusItem,
-	RegisteredToolRenderer,
-	RegisteredWidget,
+	UiCapability,
 } from "./extension-types.ts";
 import type { AgentMessage, AssistantMessage, ImageContent, UserContent } from "./messages.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
@@ -79,12 +70,10 @@ export * from "./extension-types.ts";
 export type { ToolInfo };
 
 /**
- * The extension API deliberately mirrors pi's extension API
- * (pi-mono/packages/coding-agent/src/core/extensions/types.ts) — same event
- * names, event shapes, and result conventions — restricted to the subset that
- * is meaningful in a runtime-agnostic kernel. Porting a pi extension should be
- * mechanical; deviations exist only where pi's API assumes its product layer
- * (TUI components, typebox schemas, session manager).
+ * The extension API began as a mirror of pi's (pi-mono/packages/coding-agent/src/core/extensions/
+ * types.ts): same event names, event shapes and result conventions. P71 (D71) split it by layer:
+ * the kernel keeps what running an agent needs; a host adds its own registrations and events
+ * through HostExtensionPoints (the CLI's user interface ones live in @yophon/tau-host-ext).
  */
 
 /** The user content a command's prompt sends: its text, followed by its images. */
@@ -92,17 +81,6 @@ export function commandPromptContent(output: { text: string; images?: ImageConte
 	return output.images && output.images.length > 0
 		? [{ type: "text", text: output.text }, ...output.images]
 		: output.text;
-}
-
-/** A user_bash result is an object whose present fields have the right types. */
-function isValidUserBashResult(value: unknown): value is NonNullable<UserBashEventResult> {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-	const result = value as Record<string, unknown>;
-	if (result.cancel !== undefined && typeof result.cancel !== "boolean") return false;
-	if (result.reason !== undefined && typeof result.reason !== "string") return false;
-	if (result.command !== undefined && typeof result.command !== "string") return false;
-	if (result.recordInContext !== undefined && typeof result.recordInContext !== "boolean") return false;
-	return true;
 }
 
 /** Same list, element by element (pi sameMessages): detects in-place edits of a context list. */
@@ -113,29 +91,76 @@ function sameMessages(left: readonly AgentMessage[], right: readonly AgentMessag
 const STALE_EXTENSION_MESSAGE =
 	"This extension api/ctx is stale: its registry was replaced (reload, resume, fork, new session) or its setup failed. Do not keep using a captured api or ctx after that.";
 
-export class ExtensionRegistry {
+/** The kernel's own events (P71): the registry dispatches these; any other name is a host's or a package's. */
+const KERNEL_EVENTS = [
+	"agent_start",
+	"agent_end",
+	"agent_before_settle",
+	"agent_settled",
+	"subagent_start",
+	"subagent_stop",
+	"command_prompt",
+	"before_provider_headers",
+	"before_provider_request",
+	"after_provider_response",
+	"provider_stream_event",
+	"turn_start",
+	"turn_end",
+	"input",
+	"context",
+	"context_with_system",
+	"before_agent_start",
+	"message_start",
+	"message_update",
+	"message_end",
+	"tool_call",
+	"tool_execution_start",
+	"tool_execution_update",
+	"tool_execution_end",
+	"tool_result",
+	"model_select",
+	"thinking_level_select",
+	"session_start",
+	"session_shutdown",
+	"session_info_changed",
+	"session_before_compact",
+	"session_compact",
+	"session_compact_failed",
+	"session_before_fork",
+	"session_before_tree",
+	"session_tree",
+	"session_before_switch",
+	"auto_retry_start",
+	"auto_retry_end",
+] as const;
+type KernelEventName = (typeof KERNEL_EVENTS)[number];
+const KERNEL_EVENT_SET: ReadonlySet<string> = new Set(KERNEL_EVENTS);
+
+/** Whether `name` is one of the kernel's own events (P71). */
+export function isKernelEvent(name: string): boolean {
+	return KERNEL_EVENT_SET.has(name);
+}
+
+/** The kernel events' handler lists; other names (hosts', packages') are added by name. */
+type HandlerLists = { [K in KernelEventName]: ExtensionHandler<EventOf<K>, ResultOf<K>>[] } & Record<
+	string,
+	unknown[] | undefined
+>;
+
+export class ExtensionRegistry<H extends object = NoHostApi> {
 	readonly tools = new Map<string, Tool>();
 	readonly commands = new Map<string, RegisteredCommand>();
-	readonly shortcuts = new Map<string, RegisteredShortcut>();
-	readonly messageRenderers = new Map<string, RegisteredMessageRenderer>();
-	readonly entryRenderers = new Map<string, RegisteredEntryRenderer>();
-	/** P40d: each extension's markdown transformer, in load order. */
-	private readonly markdownTransformerMap = new Map<string, MarkdownTransformer>();
-	readonly toolRenderers = new Map<string, RegisteredToolRenderer>();
-	readonly widgets = new Map<string, RegisteredWidget>();
-	readonly headerItems = new Map<string, RegisteredStatusItem>();
-	readonly footerItems = new Map<string, RegisteredStatusItem>();
-	readonly diagnostics = new Map<string, RegisteredDiagnostic>();
-	readonly flags = new Map<string, RegisteredFlag>();
 	/** Every extension that failed to load so far (rolled back; see add()). */
 	readonly loadErrors: ExtensionLoadError[] = [];
 	/** Registration conflicts so far (first registration kept). */
 	readonly warnings: string[] = [];
-	private readonly flagValues = new Map<string, boolean | string>();
 	private readonly toolOwners = new Map<string, string>();
-	private readonly flagOwners = new Map<string, string>();
 	private readonly commandOwners = new Map<string, string>();
 	private readonly commandOccurrences = new Map<string, number>();
+	/** P71: who owns each non-kernel event ("host", or the extension that defined it). */
+	private readonly eventOwners = new Map<string, string>();
+	/** P71: the host's extension points, when the host gave some to load(). */
+	private host: HostExtensionPoints<H> | undefined;
 	private extensionCount = 0;
 	private invalidated = false;
 	private hostActions: ExtensionHostActions | undefined;
@@ -167,69 +192,55 @@ export class ExtensionRegistry {
 			};
 		},
 	};
-	private readonly handlers: HandlerLists = {
-		agent_start: [],
-		agent_end: [],
-		agent_before_settle: [],
-		agent_settled: [],
-		subagent_start: [],
-		subagent_stop: [],
-		command_prompt: [],
-		before_provider_headers: [],
-		before_provider_request: [],
-		after_provider_response: [],
-		provider_stream_event: [],
-		ui_prompt_start: [],
-		ui_prompt_end: [],
-		turn_start: [],
-		turn_end: [],
-		input: [],
-		context: [],
-		context_with_system: [],
-		before_agent_start: [],
-		message_start: [],
-		message_update: [],
-		message_end: [],
-		tool_call: [],
-		tool_execution_start: [],
-		tool_execution_update: [],
-		tool_execution_end: [],
-		tool_result: [],
-		user_bash: [],
-		model_select: [],
-		thinking_level_select: [],
-		project_trust: [],
-		resources_discover: [],
-		session_start: [],
-		session_shutdown: [],
-		session_info_changed: [],
-		session_before_compact: [],
-		session_compact: [],
-		session_compact_failed: [],
-		session_before_fork: [],
-		session_before_tree: [],
-		session_tree: [],
-		session_before_switch: [],
-		auto_retry_start: [],
-		auto_retry_end: [],
-	};
+	private readonly handlers = Object.fromEntries(KERNEL_EVENTS.map((event) => [event, []])) as unknown as HandlerLists;
 
-	static async load(extensions: (Extension | InlineExtension)[]): Promise<ExtensionRegistry> {
-		const registry = new ExtensionRegistry();
+	/**
+	 * Load extensions into a new registry. `host` (P71) adds the host's extension points: its
+	 * members join every extension's api, its events are defined before any extension loads.
+	 * Extensions written for a host's points (Extension<H>) need that host's points: without
+	 * them they do not type-check.
+	 */
+	static async load(
+		extensions: (Extension | InlineExtension)[],
+		options?: { host?: undefined },
+	): Promise<ExtensionRegistry>;
+	static async load<H extends object>(
+		extensions: (Extension<H> | InlineExtension<H>)[],
+		options: { host: HostExtensionPoints<H> },
+	): Promise<ExtensionRegistry<H>>;
+	static async load<H extends object = NoHostApi>(
+		extensions: (Extension<H> | InlineExtension<H>)[],
+		options: { host?: HostExtensionPoints<H> } = {},
+	): Promise<ExtensionRegistry<H>> {
+		const registry = new ExtensionRegistry<H>();
+		if (options.host) registry.useHost(options.host);
 		await registry.add(extensions);
 		return registry;
+	}
+
+	private useHost(host: HostExtensionPoints<H>): void {
+		this.host = host;
+		for (const event of host.events ?? []) {
+			if (isKernelEvent(event) || this.eventOwners.has(event)) {
+				this.warnings.push(`Host event "${event}" conflicts with ${this.eventOwners.get(event) ?? "the kernel"}`);
+				continue;
+			}
+			this.eventOwners.set(event, "host");
+			this.list(event);
+		}
+		host.attach?.(this);
 	}
 
 	/**
 	 * Run extensions' setup against this registry (e.g. project extensions after a
 	 * trust decision), one at a time. Each extension's registrations are staged: a
 	 * setup that throws is rolled back entirely — no half-registered tool without
-	 * its guard — and reported in `errors`; the others still load (pi). Same-name
-	 * tools and flags keep the first registration and report a warning. Never
-	 * throws; the results also accumulate in `loadErrors` / `warnings`.
+	 * its guard, host registrations included (P71) — and reported in `errors`; the
+	 * others still load (pi). Same-name tools keep the first registration and report
+	 * a warning. Never throws; the results also accumulate in `loadErrors` / `warnings`.
 	 */
 	async add(
-		extensions: (Extension | InlineExtension)[],
+		extensions: (Extension<H> | InlineExtension<H>)[],
 	): Promise<{ errors: ExtensionLoadError[]; warnings: string[] }> {
 		const errors: ExtensionLoadError[] = [];
 		const warnings: string[] = [];
@@ -239,12 +250,21 @@ export class ExtensionRegistry {
 			const factory = typeof entry === "function" ? entry : entry.factory;
 			const snapshot = this.snapshot();
 			const staged: string[] = [];
+			const rollbacks: (() => void)[] = [];
 			const live = { active: true };
 			try {
-				await factory(this.createApi(name, staged, live));
+				await factory(this.createApi(name, staged, live, rollbacks));
 				warnings.push(...staged);
 			} catch (cause) {
 				this.restore(snapshot);
+				// The host's registrations after the kernel's, latest first (P71).
+				for (const undo of rollbacks.reverse()) {
+					try {
+						undo();
+					} catch (error) {
+						this.errorSink?.({ event: "extension_rollback", error: toError(error) });
+					}
+				}
 				live.active = false;
 				errors.push({ extension: name, error: toError(cause) });
 			}
@@ -296,29 +316,29 @@ export class ExtensionRegistry {
 		this.commandOwners.set(invocationName, owner);
 	}
 
+	/** The handler list of an event, created on first use (non-kernel names). */
+	private list(event: string): unknown[] {
+		let list = this.handlers[event];
+		if (!list) {
+			list = [];
+			this.handlers[event] = list;
+		}
+		return list;
+	}
+
 	/** Copy of everything an extension's setup can change, for rollback. */
 	private snapshot(): () => void {
 		const maps: Map<string, unknown>[] = [
 			this.tools,
 			this.commands,
-			this.shortcuts,
-			this.messageRenderers,
-			this.entryRenderers,
-			this.markdownTransformerMap,
-			this.toolRenderers,
-			this.widgets,
-			this.headerItems,
-			this.footerItems,
-			this.diagnostics,
-			this.flags,
 			this.toolOwners,
-			this.flagOwners,
 			this.commandOwners,
+			this.eventOwners,
 		];
 		const mapCopies = maps.map((map) => new Map(map));
 		const occurrences = new Map(this.commandOccurrences);
-		const handlerCopies = Object.entries(this.handlers).map(
-			([event, list]) => [event, [...(list as unknown[])]] as const,
+		const handlerCopies = new Map(
+			Object.entries(this.handlers).map(([event, list]) => [event, [...((list ?? []) as unknown[])]] as const),
 		);
 		return () => {
 			maps.forEach((map, index) => {
@@ -327,10 +347,11 @@ export class ExtensionRegistry {
 			});
 			this.commandOccurrences.clear();
 			for (const [key, value] of occurrences) this.commandOccurrences.set(key, value);
-			for (const [event, list] of handlerCopies) {
-				const target = this.handlers[event as keyof HandlerLists] as unknown[];
+			for (const event of Object.keys(this.handlers)) {
+				const copy = handlerCopies.get(event);
+				const target = this.handlers[event] as unknown[];
 				target.length = 0;
-				target.push(...list);
+				if (copy) target.push(...copy);
 			}
 		};
 	}
@@ -340,19 +361,34 @@ export class ExtensionRegistry {
 	}
 
 	/** The api one extension's setup receives; it goes stale with a failed setup or an invalidated registry. */
-	private createApi(name: string, warnings: string[], live: { active: boolean }): ExtensionAPI {
-		const on = (event: keyof HandlerLists, handler: (...args: unknown[]) => unknown): (() => void) => {
+	private createApi(
+		name: string,
+		warnings: string[],
+		live: { active: boolean },
+		rollbacks: (() => void)[],
+	): ExtensionAPI<H> {
+		const on = (event: string, handler: (...args: unknown[]) => unknown): (() => void) => {
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
+			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
 			const registered = (...args: unknown[]) => handler(...args);
-			(this.handlers[event] as unknown[]).push(registered);
+			this.list(event).push(registered);
 			return () => {
-				const list = this.handlers[event] as unknown[];
-				const index = list.indexOf(registered);
-				if (index >= 0) list.splice(index, 1);
+				const list = this.handlers[event];
+				const index = list ? list.indexOf(registered) : -1;
+				if (list && index >= 0) list.splice(index, 1);
 			};
 		};
-		const api: ExtensionAPI = {
-			on: on as ExtensionAPI["on"],
+		const api: KernelExtensionAPI = {
+			on: on as KernelExtensionAPI["on"],
+			defineEvent: <K extends EventName>(event: K): EventChannel<K> | undefined => {
+				if (isKernelEvent(event) || this.eventOwners.has(event)) {
+					warnings.push(`Event "${event}" conflicts with ${this.eventOwners.get(event) ?? "the kernel"}`);
+					return undefined;
+				}
+				this.eventOwners.set(event, name);
+				this.list(event);
+				return this.channel(event);
+			},
 			events: this.events,
 			registerTool: (tool, options) => {
 				assertToolSchema(tool);
@@ -382,52 +418,6 @@ export class ExtensionRegistry {
 				}
 				this.addCommand(commandName, options, name);
 			},
-			registerShortcut: (name, options) => {
-				this.shortcuts.set(name, { name, ...options });
-			},
-			registerMessageRenderer: (name, options) => {
-				this.messageRenderers.set(name, { name, ...options });
-			},
-			registerEntryRenderer: (name, options) => {
-				this.entryRenderers.set(name, { name, ...options });
-			},
-			registerMarkdownTransformer: (transformer) => {
-				if (typeof transformer !== "function") {
-					throw new TauError("invalid_extension", `registerMarkdownTransformer in "${name}" needs a function.`);
-				}
-				this.markdownTransformerMap.set(name, transformer);
-			},
-			registerToolRenderer: (name, options) => {
-				this.toolRenderers.set(name, { name, ...options });
-			},
-			registerWidget: (name, options) => {
-				this.widgets.set(name, { name, ...options });
-			},
-			registerHeaderItem: (name, options) => {
-				this.headerItems.set(name, { name, ...options });
-			},
-			registerFooterItem: (name, options) => {
-				this.footerItems.set(name, { name, ...options });
-			},
-			registerDiagnostic: (name, options) => {
-				this.diagnostics.set(name, { name, ...options });
-			},
-			registerFlag: (flagName, options) => {
-				if (options.default !== undefined && typeof options.default !== options.type) {
-					throw new TauError(
-						"invalid_extension",
-						`Invalid default for flag "${flagName}": expected ${options.type}, got ${typeof options.default}`,
-					);
-				}
-				const owner = this.flagOwners.get(flagName);
-				if (owner !== undefined) {
-					warnings.push(`Flag "--${flagName}" conflicts with ${owner}`);
-					return;
-				}
-				this.flagOwners.set(flagName, name);
-				this.flags.set(flagName, { name: flagName, ...options });
-			},
-			getFlag: (name) => this.getFlag(name),
 			sendMessage: (message, options) => this.requireHostActions("sendMessage")(message, options),
 			sendUserMessage: (content, options) => this.requireHostActions("sendUserMessage")(content, options),
 			appendEntry: (customType, data) => this.requireHostActions("appendEntry")(customType, data),
@@ -447,12 +437,26 @@ export class ExtensionRegistry {
 			getAllTools: () => this.requireHostActions("getAllTools")(),
 			setActiveTools: (toolNames) => this.requireHostActions("setActiveTools")(toolNames),
 		};
+		const members = api as unknown as Record<string, unknown>;
+		// P71: the host's members join this extension's api; a clash with a kernel member is the host's bug.
+		if (this.host) {
+			const hostMembers = this.host.api(name, {
+				onRollback: (undo) => rollbacks.push(undo),
+				warn: (message) => warnings.push(message),
+			}) as Record<string, unknown>;
+			for (const [key, value] of Object.entries(hostMembers)) {
+				if (key in members) {
+					throw new TauError("invalid_extension", `Host extension point "${key}" clashes with a kernel api member`);
+				}
+				members[key] = value;
+			}
+		}
 		const assertLive = (): void => {
 			if (!live.active) throw new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
 			this.assertActive();
 		};
 		const guarded = {} as Record<string, unknown>;
-		for (const [key, value] of Object.entries(api)) {
+		for (const [key, value] of Object.entries(members)) {
 			guarded[key] =
 				typeof value === "function"
 					? (...args: unknown[]) => {
@@ -461,8 +465,41 @@ export class ExtensionRegistry {
 						}
 					: value;
 		}
-		// A Proxy over the API: same members, each wrapped by the guard.
-		return guarded as unknown as ExtensionAPI;
+		return guarded as unknown as ExtensionAPI<H>;
+	}
+
+	/**
+	 * The channel of a non-kernel event that a host or an extension package defined (P71); the
+	 * owner runs its handlers with it. Undefined for kernel events and for names nobody defined.
+	 */
+	channel<K extends EventName>(event: K): EventChannel<K> | undefined {
+		if (isKernelEvent(event) || !this.eventOwners.has(event)) return undefined;
+		type Handler = ExtensionHandler<EventOf<K>, ResultOf<K>>;
+		return {
+			handlers: () => [...(this.list(event) as Handler[])],
+			guarded: (run) => this.guarded(event, run),
+			notify: (payload, ctx) => this.dispatch(this.list(event) as ExtensionHandler<typeof payload>[], payload, ctx),
+		};
+	}
+
+	/** Who owns a non-kernel event: "host", or the extension that defined it (P71). */
+	eventOwner(event: string): string | undefined {
+		return this.eventOwners.get(event);
+	}
+
+	/**
+	 * Names with subscribers that are neither kernel events nor defined by anyone (P71): an
+	 * extension written for another host, or a misspelt name. Hosts can surface them.
+	 */
+	undefinedEvents(): string[] {
+		return Object.keys(this.handlers).filter(
+			(event) => !isKernelEvent(event) && !this.eventOwners.has(event) && (this.handlers[event]?.length ?? 0) > 0,
+		);
+	}
+
+	/** The ctx.ui extensions get (P71): the host's wrapping when it has one, else `ui` itself. */
+	decorateUi(ui: UiCapability | undefined, ctx: () => ExtensionContext): UiCapability | undefined {
+		return ui && this.host?.decorateUi ? this.host.decorateUi(ui, ctx) : ui;
 	}
 
 	/**
@@ -517,15 +554,6 @@ export class ExtensionRegistry {
 		ctx: ExtensionContext,
 	): Promise<void> {
 		await this.dispatch(this.handlers.session_compact_failed, { type: "session_compact_failed", ...event }, ctx);
-	}
-
-	/** Host-side: supply parsed CLI flag values. Unknown names are ignored (host validates). */
-	setFlagValues(values: Record<string, boolean | string>): void {
-		for (const [name, value] of Object.entries(values)) this.flagValues.set(name, value);
-	}
-
-	getFlag(name: string): boolean | string | undefined {
-		return this.flagValues.get(name) ?? this.flags.get(name)?.default;
 	}
 
 	/** Run input handlers. Transforms chain; "handled" short-circuits. */
@@ -596,42 +624,6 @@ export class ExtensionRegistry {
 			usage: event.usage,
 			...(event.structuredContent !== undefined ? { structuredContent: event.structuredContent } : {}),
 		};
-	}
-
-	/** Run user_bash handlers. Rewrites chain; cancel short-circuits. */
-	async runUserBash(
-		event: Omit<UserBashEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<NonNullable<UserBashEventResult> & { command: string; recordInContext: boolean }> {
-		const current: UserBashEvent = { type: "user_bash", ...event };
-		const cancelled = (reason: string) => ({
-			cancel: true,
-			reason,
-			command: current.command,
-			recordInContext: current.recordInContext,
-		});
-		for (const handler of [...this.handlers.user_bash]) {
-			// Fail closed (pi 0.86.0): a throwing handler or a malformed result cancels the
-			// command instead of letting it run unchecked.
-			let result: unknown;
-			try {
-				result = await handler(current, ctx);
-			} catch (error) {
-				return cancelled(`user_bash handler failed: ${toError(error).message}`);
-			}
-			if (result === undefined || result === null) continue;
-			if (!isValidUserBashResult(result)) return cancelled("user_bash handler returned an invalid result");
-			if (result.cancel)
-				return {
-					cancel: true,
-					reason: result.reason,
-					command: current.command,
-					recordInContext: current.recordInContext,
-				};
-			if (result.command !== undefined) current.command = result.command;
-			if (result.recordInContext !== undefined) current.recordInContext = result.recordInContext;
-		}
-		return { command: current.command, recordInContext: current.recordInContext };
 	}
 
 	/** Run model_select before handlers. Rewrites chain; cancel short-circuits. */
@@ -792,31 +784,6 @@ export class ExtensionRegistry {
 
 	async notifyToolExecutionEnd(event: Omit<ToolExecutionEndEvent, "type">, ctx: ExtensionContext): Promise<void> {
 		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx);
-	}
-
-	/** Run project_trust handlers. The first decisive answer (yes/no) wins. */
-	async runProjectTrust(cwd: string, ctx: ExtensionContext): Promise<NonNullable<ProjectTrustEventResult>> {
-		for (const handler of [...this.handlers.project_trust]) {
-			const result = await handler({ type: "project_trust", cwd }, ctx);
-			if (result && result.trusted !== "undecided") return result;
-		}
-		return { trusted: "undecided" };
-	}
-
-	async runResourcesDiscover(
-		cwd: string,
-		reason: ResourcesDiscoverEvent["reason"],
-		ctx: ExtensionContext,
-	): Promise<Required<ResourcesDiscoverResult>> {
-		const discovered: Required<ResourcesDiscoverResult> = { skillPaths: [], promptPaths: [], themePaths: [] };
-		for (const handler of [...this.handlers.resources_discover]) {
-			const result = await handler({ type: "resources_discover", cwd, reason }, ctx);
-			if (!result) continue;
-			if (result.skillPaths) discovered.skillPaths.push(...result.skillPaths);
-			if (result.promptPaths) discovered.promptPaths.push(...result.promptPaths);
-			if (result.themePaths) discovered.themePaths.push(...result.themePaths);
-		}
-		return discovered;
 	}
 
 	async notifySessionStart(reason: SessionStartEvent["reason"], ctx: ExtensionContext): Promise<void> {
@@ -1036,21 +1003,6 @@ export class ExtensionRegistry {
 				report(error);
 			}
 		}
-	}
-
-	/** Whether any ui_prompt_start / ui_prompt_end handler is registered (P40d). */
-	hasUiPromptHandlers(): boolean {
-		return this.handlers.ui_prompt_start.length > 0 || this.handlers.ui_prompt_end.length > 0;
-	}
-
-	async notifyUiPrompt(event: UIPromptStartEvent | UIPromptEndEvent, ctx: ExtensionContext): Promise<void> {
-		if (event.type === "ui_prompt_start") await this.dispatch(this.handlers.ui_prompt_start, event, ctx);
-		else await this.dispatch(this.handlers.ui_prompt_end, event, ctx);
-	}
-
-	/** The extensions' markdown transformers in load order (P40d, pi). */
-	markdownTransformers(): MarkdownTransformer[] {
-		return [...this.markdownTransformerMap.values()];
 	}
 
 	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {

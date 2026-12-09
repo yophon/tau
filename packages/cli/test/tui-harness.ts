@@ -13,7 +13,6 @@ import {
 	type AgentMessage,
 	type ApprovalRequest,
 	defaultPlatform,
-	type Extension,
 	ExtensionRegistry,
 	type SessionEntry,
 	type SessionMetadata,
@@ -40,6 +39,7 @@ import { CARET_END, CARET_MARK } from "../src/tui/render/bottom.ts";
 import { LineCache } from "../src/tui/render/lines.ts";
 import { TuiSession } from "../src/tui/session-client.ts";
 import type { RunTuiOptions, TuiDeps } from "../src/tui/types.ts";
+import { type CliExtension, createUiHost } from "../src/ui-host.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
 import { withMode } from "./agent-mode.ts";
 
@@ -96,13 +96,13 @@ export interface HarnessOptions {
 	responses: Response[];
 	tools?: Tool[];
 	permissionMode?: PermissionMode;
-	extensions?: Extension[];
+	extensions?: CliExtension[];
 	/** Persist to JSONL sessions in a temp dir (needed by /resume, /tree, /fork, /name). */
 	sessions?: boolean;
 	/** Messages of a session to resume at startup (with `sessions`). */
 	resume?: (store: SessionStore, recorder: SessionRecorder) => Promise<void>;
 	/** What /reload loads; defaults to the same extensions again. */
-	reloadExtensions?: Extension[];
+	reloadExtensions?: CliExtension[];
 	/** Extra RunTuiOptions, and what the hub takes for the session (P28: the model table hooks). */
 	tui?: Partial<RunTuiOptions> & HubSideOptions;
 	/** Render the full-screen view (P33/P34) instead of the inline one. */
@@ -191,7 +191,7 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 		...(checkpoints ? { checkpoints } : {}),
 		...(options.sessions ? {} : { noSession: true }),
 		openWorkspace: async (spec: WorkspaceSpec) => {
-			const extensions = await ExtensionRegistry.load(options.extensions ?? []);
+			const extensions = await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
 			const onApproval = spec.onApproval;
 			const buildAgent = (
 				messages: AgentMessage[] | undefined,
@@ -233,7 +233,8 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				background,
 				setPermissionMode: () => undefined,
 				buildAgent,
-				reloadExtensions: async () => ExtensionRegistry.load(options.reloadExtensions ?? options.extensions ?? []),
+				reloadExtensions: async () =>
+					ExtensionRegistry.load(options.reloadExtensions ?? options.extensions ?? [], { host: createUiHost().points }),
 				consumeReload: () => consumeReload?.() ?? false,
 			};
 			return workspace as unknown as Workspace;

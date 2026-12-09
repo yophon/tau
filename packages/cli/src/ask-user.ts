@@ -8,7 +8,8 @@
  * Shapes from pi's question/questionnaire examples and Claude Code's
  * AskUserQuestion; not waiting is tau's own (the user asked for it).
  */
-import type { Extension, ToolResult, UiCapability } from "@yophon/tau-kernel";
+import type { ToolResult, UiCapability } from "@yophon/tau-kernel";
+import type { CliExtension } from "./ui-host.ts";
 
 /** The last item of every question: answer in your own words. */
 export const OWN_ANSWER = "Write my own answer…";
@@ -158,7 +159,7 @@ interface Pending {
 
 const ANSWER_PREFIX = "[Answer ";
 
-export function createAskUserExtension(host: AskUserHost): Extension {
+export function createAskUserExtension(host: AskUserHost): CliExtension {
 	return (api) => {
 		/** Questions put aside with Esc, oldest first (not waiting). */
 		const parked: Pending[] = [];

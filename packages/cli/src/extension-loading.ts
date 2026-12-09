@@ -3,6 +3,7 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import type { UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
 import { type Extension, ExtensionRegistry, type InlineExtension, type UiCapability } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
@@ -13,6 +14,7 @@ import type { LspHost } from "./lsp.ts";
 import { isProjectTrusted, presentGatedResources } from "./project-trust.ts";
 import { stdioServer } from "./secrets.ts";
 import { readSettings } from "./settings.ts";
+import { type CliExtension, createUiHost, uiOf } from "./ui-host.ts";
 import { CLI_VERSION, dim, userHome } from "./util.ts";
 
 /** Extension flag values, and the other words: messages to send (pi `pi [options] [messages...]`, P36c). */
@@ -30,7 +32,7 @@ export function resolveExtensionFlags(
 		}
 		const equals = token.indexOf("=", 2);
 		const name = token.slice(2, equals === -1 ? undefined : equals);
-		const flag = registry.flags.get(name);
+		const flag = uiOf(registry).flags.get(name);
 		if (!flag) {
 			console.error(`Unknown option: ${token}`);
 			process.exit(1);
@@ -126,7 +128,7 @@ export type ClientMcpServer = McpServerSpec;
 export async function loadExtensionRegistry(
 	cwd: string,
 	ui: UiCapability | undefined,
-	hostExtensions: readonly Extension[] = [],
+	hostExtensions: readonly CliExtension[] = [],
 	mcp = true,
 	audit?: Extension,
 	hooks?: HookRunner,
@@ -142,15 +144,19 @@ export async function loadExtensionRegistry(
 	const userSettingsExtensions = discovered
 		? (readSettings(join(userHome(), ".tau", "settings.json")).extensions ?? [])
 		: [];
-	const registry = await ExtensionRegistry.load([
-		// P32c: the audit first, so it sees every call, including ones the guard blocks.
-		...(audit ? [audit] : []),
-		...builtinExtensions(),
-		...hostExtensions,
-		...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
-		...(await loadSettingsExtensions(userSettingsExtensions)),
-		...(await loadSettingsExtensions(extensionFlags.paths)),
-	]);
+	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
+	const registry = await ExtensionRegistry.load<UiHostApi>(
+		[
+			// P32c: the audit first, so it sees every call, including ones the guard blocks.
+			...(audit ? [audit] : []),
+			...builtinExtensions(),
+			...hostExtensions,
+			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
+			...(await loadSettingsExtensions(userSettingsExtensions)),
+			...(await loadSettingsExtensions(extensionFlags.paths)),
+		],
+		{ host: createUiHost().points },
+	);
 	// A failing notification handler (an unreachable MCP server in session_start, a
 	// buggy turn_end) is reported and skipped instead of taking the CLI down (HF-12).
 	registry.setErrorSink(({ event, error }) => {

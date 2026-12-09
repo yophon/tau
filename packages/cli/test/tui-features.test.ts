@@ -5,10 +5,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import type { Extension } from "@yophon/tau-kernel";
 import { makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { captureConsole } from "../src/tui/console-capture.ts";
+import type { CliExtension } from "../src/ui-host.ts";
 import {
 	DOWN,
 	ENTER,
@@ -31,7 +31,7 @@ async function harness(options: HarnessOptions): Promise<Harness> {
 	return h;
 }
 
-const surfaces: Extension = (api) => {
+const surfaces: CliExtension = (api) => {
 	api.on("session_start", (_event, ctx) => {
 		ctx.ui?.notify("NOTICE_AT_SESSION_START", "info");
 	});
@@ -137,7 +137,7 @@ describe("P25b extension surfaces", () => {
 	});
 
 	it("/reload swaps in the reloaded extensions", async () => {
-		const later: Extension = (api) => {
+		const later: CliExtension = (api) => {
 			api.registerCommand("fresh", { description: "after reload", handler: () => "FRESH_COMMAND" });
 		};
 		const h = await harness({ responses: [], extensions: [surfaces], reloadExtensions: [later] });
@@ -315,7 +315,7 @@ describe("console capture", () => {
 describe("P25c commands and keys", () => {
 	it("/new starts a fresh session after session_before_switch (reason new)", async () => {
 		const reasons: string[] = [];
-		const watcher: Extension = (api) => {
+		const watcher: CliExtension = (api) => {
 			api.on("session_before_switch", (event) => {
 				reasons.push(event.reason);
 				return undefined;

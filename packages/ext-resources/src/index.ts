@@ -1,4 +1,67 @@
-import type { Extension, ExtensionContext, FileInfo, FileSystem } from "@yophon/tau-kernel";
+import type { EventChannel, Extension, ExtensionContext, FileInfo, FileSystem } from "@yophon/tau-kernel";
+
+// P71 (D71): resources_discover belongs to this package. It defines the event (api.defineEvent)
+// and dispatches it; other extensions contribute skill and prompt directories by subscribing.
+declare module "@yophon/tau-kernel" {
+	interface ExtensionEventMap {
+		resources_discover: { event: ResourcesDiscoverEvent; result: ResourcesDiscoverResult };
+	}
+}
+
+/** Fired after session_start so extensions can contribute resource directories (P71: defined by this package). */
+export interface ResourcesDiscoverEvent {
+	type: "resources_discover";
+	cwd: string;
+	reason: "startup" | "reload";
+}
+
+export interface ResourcesDiscoverResult {
+	skillPaths?: string[];
+	promptPaths?: string[];
+	themePaths?: string[];
+}
+
+/**
+ * Run resources_discover handlers and collect what they contribute, in order (P71: moved from the
+ * kernel registry's runResourcesDiscover). Hosts that show the discovered directories (the CLI's
+ * diagnostics) call it with registry.channel("resources_discover").
+ */
+export async function runResourcesDiscover(
+	channel: EventChannel<"resources_discover"> | undefined,
+	cwd: string,
+	reason: ResourcesDiscoverEvent["reason"],
+	ctx: ExtensionContext,
+): Promise<Required<ResourcesDiscoverResult>> {
+	const discovered: Required<ResourcesDiscoverResult> = { skillPaths: [], promptPaths: [], themePaths: [] };
+	for (const handler of channel?.handlers() ?? []) {
+		const result = await handler({ type: "resources_discover", cwd, reason }, ctx);
+		if (!result) continue;
+		if (result.skillPaths) discovered.skillPaths.push(...result.skillPaths);
+		if (result.promptPaths) discovered.promptPaths.push(...result.promptPaths);
+		if (result.themePaths) discovered.themePaths.push(...result.themePaths);
+	}
+	return discovered;
+}
+
+/**
+ * The one host extension point this package uses (P71: @yophon/tau-host-ext's UiHostApi has it);
+ * under a host without it there is no diagnostic section.
+ */
+interface DiagnosticHost {
+	registerDiagnostic?(
+		name: string,
+		options: {
+			description?: string;
+			handler: (ctx: ExtensionContext) => Promise<DiagnosticResult> | DiagnosticResult;
+		},
+	): void;
+}
+
+type DiagnosticResult =
+	| string
+	| string[]
+	| { label: string; value?: string | number | boolean; details?: string | string[] }
+	| undefined;
 
 export interface Skill {
 	name: string;
@@ -523,6 +586,8 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 		if (served.has(api.events)) return;
 		served.add(api.events);
 		let loaded: Promise<LoadedResources> | undefined;
+		// P71: this package owns resources_discover (it was a kernel event).
+		const discover = api.defineEvent("resources_discover");
 
 		api.on("session_start", async (event, ctx) => {
 			await load(ctx, event.reason === "reload" ? "reload" : "startup");
@@ -551,7 +616,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 			},
 		});
 
-		api.registerDiagnostic("resources", {
+		(api as DiagnosticHost).registerDiagnostic?.("resources", {
 			description: "Loaded skills and prompt templates.",
 			handler: async (ctx) => {
 				const resources = await load(ctx);
@@ -579,7 +644,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 				const projectTrusted = ctx.isProjectTrusted?.() === true;
 				const projectTauDir = projectTrusted ? paths?.projectTauDir : undefined;
 				const projectPiDir = projectTrusted ? paths?.projectPiDir : undefined;
-				const discovered = await ctx.discoverResources?.(reason);
+				const discovered = await runResourcesDiscover(discover, ctx.cwd ?? "", reason, ctx);
 				const noSkills = options.noSkills?.() === true;
 				const noPrompts = options.noPrompts?.() === true;
 				// Conventional directories (the host's when it names them), configured, discovered; then explicit.

@@ -3,15 +3,9 @@
 // JSON — messages, AgentEvents, session entries, usage, dialog forms (P57) — and types them loosely,
 // since @yophon/tau-protocol has no dependencies. The shapes match by construction, so each
 // conversion is a cast; this is the only place it is written.
-import type {
-	AgentEvent,
-	AgentMessage,
-	RegisteredToolRenderEvent,
-	SessionEntry,
-	UiForm,
-	UiFormResult,
-	Usage,
-} from "@yophon/tau-kernel";
+
+import type { RegisteredToolRenderEvent } from "@yophon/tau-host-ext";
+import type { AgentEvent, AgentMessage, SessionEntry, UiForm, UiFormResult, Usage } from "@yophon/tau-kernel";
 import type { NativeEntry, NativeEvent, NativeMessage } from "@yophon/tau-protocol";
 
 /** What the protocol types as a loose JSON object (usage, forms and form results). */

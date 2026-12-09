@@ -4,6 +4,21 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P71: the extension system split by layer) — breaking for extension authors' type imports
+- New package `@yophon/tau-host-ext` (pure ES): the extension points of a host with a user interface, moved out of
+  the kernel's `ExtensionRegistry` as they were — `registerShortcut`, the message, entry and tool renderers,
+  `registerMarkdownTransformer`, widgets, header and footer items, diagnostics, flags (`registerFlag`/`getFlag`),
+  input completion (`HostUi.addAutocompleteProvider`), and the host events `user_bash`, `ui_prompt_start`,
+  `ui_prompt_end`, `project_trust`. `createUiHost().points` goes to `ExtensionRegistry.load(extensions, { host })`;
+  every extension's api then has these members. No capability was removed.
+- Kernel: `ExtensionRegistry.load(extensions, { host })` takes a host's extension points (`HostExtensionPoints`);
+  `ExtensionAPI<H>`, `Extension<H>`, `InlineExtension<H>` take the host part as a type parameter (default: none).
+  Events are generic: `ExtensionEventMap` (declaration merging), `api.defineEvent(name)` for extension packages,
+  `registry.channel(name)` for owners; subscribing to a name nobody defines no longer fails the load
+  (`registry.undefinedEvents()` lists it). `ctx.discoverResources` is gone: `resources_discover` belongs to
+  `@yophon/tau-ext-resources` (`runResourcesDiscover(channel, cwd, reason, ctx)`).
+- CLI: extensions written for the CLI are `CliExtension` (`ExtensionAPI<UiHostApi>`); their code is unchanged.
+
 ### Changed (P70: the model protocols out of the kernel) — breaking for embedders
 - New package `@yophon/tau-providers` (pure ES, `"sideEffects": false`): the OpenAI-compatible client that was
   the kernel's built-in protocol, and the Anthropic Messages, OpenAI Responses and Gemini transports of the former

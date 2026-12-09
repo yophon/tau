@@ -73,35 +73,6 @@ export interface ProviderStreamEvent {
 	data: unknown;
 }
 
-/** pi UIPromptKind; tau's selectMany counts as "select" (tau has no ui.custom). */
-export type UIPromptKind = "select" | "confirm" | "input" | "editor" | "custom";
-
-/** Fired when an extension starts waiting on a blocking UI prompt (P40d, pi). */
-export interface UIPromptStartEvent {
-	type: "ui_prompt_start";
-	reason: "ui_prompt";
-	kind: UIPromptKind;
-	title?: string;
-}
-
-/** Fired when an extension is no longer waiting on a blocking UI prompt (P40d, pi). */
-export interface UIPromptEndEvent {
-	type: "ui_prompt_end";
-	reason: "ui_prompt";
-	kind: UIPromptKind;
-	title?: string;
-}
-
-/** What a markdown transformer knows about the text (pi MarkdownTransformContext). */
-export interface MarkdownTransformContext {
-	messageType: "user" | "assistant" | "assistant-thinking";
-	isStreaming: boolean;
-	availableWidth: number;
-}
-
-/** A display-only change to message markdown before a host renders it (P40d, pi registerMarkdownTransformer). */
-export type MarkdownTransformer = (markdown: string, context: MarkdownTransformContext) => string;
-
 /** How a turn or a run ended (pi AgentActivityOutcome). */
 export type ActivityOutcome = "completed" | "aborted" | "error";
 
@@ -314,27 +285,6 @@ export interface ToolExecutionEndEvent {
 	durationMs?: number;
 	/** Set when another tool issued this call. */
 	parentToolCallId?: string;
-}
-
-/** Fired by hosts to decide whether a project directory's extensions may be loaded. */
-export interface ProjectTrustEvent {
-	type: "project_trust";
-	cwd: string;
-}
-
-export type ProjectTrustEventResult = { trusted: "yes" | "no" | "undecided"; remember?: boolean } | undefined;
-
-/** Fired after session_start so extensions can contribute resource directories. */
-export interface ResourcesDiscoverEvent {
-	type: "resources_discover";
-	cwd: string;
-	reason: "startup" | "reload";
-}
-
-export interface ResourcesDiscoverResult {
-	skillPaths?: string[];
-	promptPaths?: string[];
-	themePaths?: string[];
 }
 
 /** Fired when a session is started or resumed. */
@@ -591,23 +541,6 @@ export interface ToolResultEventResult {
 	usage?: Usage;
 }
 
-/**
- * Fired by interactive hosts before running a user-entered bash command. tau's
- * own shape (P8, D28): `recordInContext` is pi's `!excludeFromContext`, and
- * results chain (cancel / rewrite) where pi stops at the first result.
- */
-export interface UserBashEvent {
-	type: "user_bash";
-	command: string;
-	recordInContext: boolean;
-	/** Working directory the command runs in (pi). */
-	cwd: string;
-}
-
-export type UserBashEventResult =
-	| { cancel?: boolean; reason?: string; command?: string; recordInContext?: boolean }
-	| undefined;
-
 /** Fired when an interactive host switches models. */
 export interface ModelSelectEvent {
 	type: "model_select";
@@ -633,49 +566,73 @@ export interface ThinkingLevelSelectEvent {
 
 export type ThinkingLevelSelectEventResult = { cancel?: boolean; reason?: string; level?: ThinkingLevel } | undefined;
 
-export interface HandlerLists {
-	agent_start: ExtensionHandler<AgentStartEvent>[];
-	agent_end: ExtensionHandler<AgentEndEvent>[];
-	agent_before_settle: ExtensionHandler<AgentBeforeSettleEvent, BoundaryResult>[];
-	agent_settled: ExtensionHandler<AgentSettledEvent>[];
-	subagent_start: ExtensionHandler<SubagentStartEvent, SubagentStartEventResult>[];
-	subagent_stop: ExtensionHandler<SubagentStopEvent, SubagentStopEventResult>[];
-	command_prompt: ExtensionHandler<CommandPromptEvent, CommandPromptEventResult>[];
-	before_provider_headers: ExtensionHandler<BeforeProviderHeadersEvent>[];
-	before_provider_request: ExtensionHandler<BeforeProviderRequestEvent, BeforeProviderRequestEventResult>[];
-	after_provider_response: ExtensionHandler<AfterProviderResponseEvent>[];
-	provider_stream_event: ExtensionHandler<ProviderStreamEvent>[];
-	ui_prompt_start: ExtensionHandler<UIPromptStartEvent>[];
-	ui_prompt_end: ExtensionHandler<UIPromptEndEvent>[];
-	turn_start: ExtensionHandler<TurnStartEvent>[];
-	turn_end: ExtensionHandler<TurnEndEvent>[];
-	input: ExtensionHandler<InputEvent, InputEventResult>[];
-	context: ExtensionHandler<ContextEvent, ContextEventResult>[];
-	context_with_system: ExtensionHandler<ContextWithSystemEvent, ContextEventResult>[];
-	before_agent_start: ExtensionHandler<BeforeAgentStartEvent, BeforeAgentStartEventResult>[];
-	message_start: ExtensionHandler<MessageStartEvent>[];
-	message_update: ExtensionHandler<MessageUpdateEvent>[];
-	message_end: ExtensionHandler<MessageEndEvent, MessageEndEventResult>[];
-	tool_call: ExtensionHandler<ToolCallEvent, ToolCallEventResult>[];
-	tool_execution_start: ExtensionHandler<ToolExecutionStartEvent>[];
-	tool_execution_update: ExtensionHandler<ToolExecutionUpdateEvent>[];
-	tool_execution_end: ExtensionHandler<ToolExecutionEndEvent>[];
-	tool_result: ExtensionHandler<ToolResultEvent, ToolResultEventResult>[];
-	user_bash: ExtensionHandler<UserBashEvent, UserBashEventResult>[];
-	model_select: ExtensionHandler<ModelSelectEvent, ModelSelectEventResult>[];
-	thinking_level_select: ExtensionHandler<ThinkingLevelSelectEvent, ThinkingLevelSelectEventResult>[];
-	project_trust: ExtensionHandler<ProjectTrustEvent, ProjectTrustEventResult>[];
-	resources_discover: ExtensionHandler<ResourcesDiscoverEvent, ResourcesDiscoverResult>[];
-	session_start: ExtensionHandler<SessionStartEvent>[];
-	session_shutdown: ExtensionHandler<SessionShutdownEvent>[];
-	session_info_changed: ExtensionHandler<SessionInfoChangedEvent>[];
-	session_before_compact: ExtensionHandler<SessionBeforeCompactEvent, SessionBeforeCompactResult>[];
-	session_compact: ExtensionHandler<SessionCompactEvent>[];
-	session_compact_failed: ExtensionHandler<SessionCompactFailedEvent>[];
-	session_before_fork: ExtensionHandler<SessionBeforeForkEvent, SessionBeforeForkResult>[];
-	session_before_tree: ExtensionHandler<SessionBeforeTreeEvent, SessionBeforeTreeResult>[];
-	session_tree: ExtensionHandler<SessionTreeEvent>[];
-	session_before_switch: ExtensionHandler<SessionBeforeSwitchEvent, SessionBeforeSwitchResult>[];
-	auto_retry_start: ExtensionHandler<AutoRetryStartEvent>[];
-	auto_retry_end: ExtensionHandler<AutoRetryEndEvent>[];
+/**
+ * Every event an extension can subscribe to, with what its handlers may return (P71, D71). The
+ * kernel's own events are listed here. Hosts and extension packages add theirs by declaration
+ * merging — `declare module "@yophon/tau-kernel" { interface ExtensionEventMap { … } }` — and own
+ * them at run time (`HostExtensionPoints.events`, `api.defineEvent`): @yophon/tau-host-ext adds
+ * user_bash, ui_prompt_start, ui_prompt_end and project_trust; @yophon/tau-ext-resources adds
+ * resources_discover.
+ */
+export interface ExtensionEventMap {
+	agent_start: { event: AgentStartEvent; result: undefined };
+	agent_end: { event: AgentEndEvent; result: undefined };
+	agent_before_settle: { event: AgentBeforeSettleEvent; result: BoundaryResult };
+	agent_settled: { event: AgentSettledEvent; result: undefined };
+	subagent_start: { event: SubagentStartEvent; result: SubagentStartEventResult };
+	subagent_stop: { event: SubagentStopEvent; result: SubagentStopEventResult };
+	command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
+	before_provider_headers: { event: BeforeProviderHeadersEvent; result: undefined };
+	before_provider_request: { event: BeforeProviderRequestEvent; result: BeforeProviderRequestEventResult };
+	after_provider_response: { event: AfterProviderResponseEvent; result: undefined };
+	provider_stream_event: { event: ProviderStreamEvent; result: undefined };
+	turn_start: { event: TurnStartEvent; result: undefined };
+	turn_end: { event: TurnEndEvent; result: BoundaryResult };
+	input: { event: InputEvent; result: InputEventResult };
+	context: { event: ContextEvent; result: ContextEventResult };
+	context_with_system: { event: ContextWithSystemEvent; result: ContextEventResult };
+	before_agent_start: { event: BeforeAgentStartEvent; result: BeforeAgentStartEventResult };
+	message_start: { event: MessageStartEvent; result: undefined };
+	message_update: { event: MessageUpdateEvent; result: undefined };
+	message_end: { event: MessageEndEvent; result: MessageEndEventResult };
+	tool_call: { event: ToolCallEvent; result: ToolCallEventResult };
+	tool_execution_start: { event: ToolExecutionStartEvent; result: undefined };
+	tool_execution_update: { event: ToolExecutionUpdateEvent; result: undefined };
+	tool_execution_end: { event: ToolExecutionEndEvent; result: undefined };
+	tool_result: { event: ToolResultEvent; result: ToolResultEventResult };
+	model_select: { event: ModelSelectEvent; result: ModelSelectEventResult };
+	thinking_level_select: { event: ThinkingLevelSelectEvent; result: ThinkingLevelSelectEventResult };
+	session_start: { event: SessionStartEvent; result: undefined };
+	session_shutdown: { event: SessionShutdownEvent; result: undefined };
+	session_info_changed: { event: SessionInfoChangedEvent; result: undefined };
+	session_before_compact: { event: SessionBeforeCompactEvent; result: SessionBeforeCompactResult };
+	session_compact: { event: SessionCompactEvent; result: undefined };
+	session_compact_failed: { event: SessionCompactFailedEvent; result: undefined };
+	session_before_fork: { event: SessionBeforeForkEvent; result: SessionBeforeForkResult };
+	session_before_tree: { event: SessionBeforeTreeEvent; result: SessionBeforeTreeResult };
+	session_tree: { event: SessionTreeEvent; result: undefined };
+	session_before_switch: { event: SessionBeforeSwitchEvent; result: SessionBeforeSwitchResult };
+	auto_retry_start: { event: AutoRetryStartEvent; result: undefined };
+	auto_retry_end: { event: AutoRetryEndEvent; result: undefined };
+}
+
+/** The name of a kernel event or of an event a host or extension package declared (P71). */
+export type EventName = keyof ExtensionEventMap & string;
+/** The event object handlers of `K` receive. */
+export type EventOf<K extends EventName> = ExtensionEventMap[K]["event"];
+/** What handlers of `K` may return. */
+export type ResultOf<K extends EventName> = ExtensionEventMap[K]["result"];
+
+/**
+ * What the owner of a non-kernel event (a host, or the extension package that defined it) gets
+ * to dispatch it (P71): the handlers in subscription order, to run with its own semantics
+ * (chaining, short-circuits, first decisive answer…), and the registry's error rules.
+ */
+export interface EventChannel<K extends EventName> {
+	/** A snapshot of the handlers, in subscription order. */
+	handlers(): readonly ExtensionHandler<EventOf<K>, ResultOf<K>>[];
+	/** Run one handler; with an error sink its failure is reported and counts as no result. */
+	guarded<R>(run: () => R | Promise<R>): Promise<R | undefined>;
+	/** A notification: every handler in order; with an error sink, one failing does not stop the rest. */
+	notify(event: EventOf<K> & { type: string }, ctx: ExtensionContext): Promise<void>;
 }

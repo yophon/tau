@@ -39,7 +39,6 @@ test("a setup that throws is rolled back entirely and the next extension still l
 					seen.push("guard");
 					return undefined;
 				});
-				api.registerFlag("guard-mode", { type: "string" });
 				throw new Error("guard misconfigured");
 			},
 		},
@@ -48,7 +47,6 @@ test("a setup that throws is rolled back entirely and the next extension still l
 		},
 	]);
 	assert.deepEqual([...registry.tools.keys()], ["ok"]);
-	assert.equal(registry.flags.size, 0);
 	assert.deepEqual(
 		registry.loadErrors.map((failure) => `${failure.extension}: ${failure.error.message}`),
 		["guard.ts: guard misconfigured"],
@@ -58,13 +56,12 @@ test("a setup that throws is rolled back entirely and the next extension still l
 	assert.throws(() => failedApi.registerTool(tool("late")), isStale);
 });
 
-test("same-name tools and flags keep the first registration; commands get occurrence suffixes", async () => {
+test("same-name tools keep the first registration; commands get occurrence suffixes", async () => {
 	const registry = await ExtensionRegistry.load([
 		{
 			name: "a.ts",
 			factory: (api) => {
 				api.registerTool(tool("dup"));
-				api.registerFlag("mode", { type: "string", default: "a" });
 				api.registerCommand("deploy", { description: "from a", handler: () => "a" });
 			},
 		},
@@ -72,14 +69,12 @@ test("same-name tools and flags keep the first registration; commands get occurr
 			name: "b.ts",
 			factory: (api) => {
 				api.registerTool({ ...tool("dup"), description: "from b" });
-				api.registerFlag("mode", { type: "string", default: "b" });
 				api.registerCommand("deploy", { description: "from b", handler: () => "b" });
 			},
 		},
 	]);
 	assert.equal(registry.tools.get("dup")?.description, "dup");
-	assert.equal(registry.getFlag("mode"), "a");
-	assert.deepEqual(registry.warnings, ['Tool "dup" conflicts with a.ts', 'Flag "--mode" conflicts with a.ts']);
+	assert.deepEqual(registry.warnings, ['Tool "dup" conflicts with a.ts']);
 	assert.deepEqual([...registry.commands.keys()], ["deploy:1", "deploy:2"]);
 	assert.equal(registry.commands.get("deploy:2")?.description, "from b");
 	assert.equal(registry.loadErrors.length, 0);
@@ -87,7 +82,6 @@ test("same-name tools and flags keep the first registration; commands get occurr
 
 test("malformed registrations fail that extension's load with pi's messages", async () => {
 	const registry = await ExtensionRegistry.load([
-		{ name: "flag.ts", factory: (api) => api.registerFlag("n", { type: "boolean", default: "yes" as never }) },
 		{
 			name: "cmd.ts",
 			factory: (api) => api.registerCommand("go", { description: "no handler" } as never),
@@ -97,7 +91,6 @@ test("malformed registrations fail that extension's load with pi's messages", as
 	assert.deepEqual(
 		registry.loadErrors.map((failure) => failure.error.message),
 		[
-			'Invalid default for flag "n": expected boolean, got string',
 			'Command "/go" registered by extension "cmd.ts" must define handler().',
 			'Command registered by extension "noname.ts" must have a non-empty string name. Use api.registerCommand("name", { description, handler }).',
 		],
@@ -148,45 +141,6 @@ test("an invalidated registry refuses its old api and the agent's ctx actions", 
 	assert.throws(() => api.sendMessage({ customType: "x", content: "y" }), isStale);
 	assert.throws(() => oldCtx.compact?.(), isStale);
 	assert.throws(() => oldCtx.abort?.(), isStale);
-});
-
-test("user_bash fails closed: a throwing handler or a malformed result cancels the command", async () => {
-	const results: unknown[] = [];
-	for (const handler of [
-		() => {
-			throw new Error("policy service down");
-		},
-		() => true,
-		() => ({ command: 42 }),
-	]) {
-		const registry = await ExtensionRegistry.load([
-			(api) => {
-				api.on("user_bash", handler as never);
-			},
-		]);
-		const decision = await registry.runUserBash({ command: "ls", recordInContext: true, cwd: "/repo" }, ctx);
-		results.push([decision.cancel, decision.reason]);
-	}
-	assert.deepEqual(results, [
-		[true, "user_bash handler failed: policy service down"],
-		[true, "user_bash handler returned an invalid result"],
-		[true, "user_bash handler returned an invalid result"],
-	]);
-});
-
-test("user_bash handlers see cwd; undefined continues", async () => {
-	const seen: string[] = [];
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.on("user_bash", (event) => {
-				seen.push(event.cwd);
-				return undefined;
-			});
-		},
-	]);
-	const decision = await registry.runUserBash({ command: "ls", recordInContext: true, cwd: "/repo" }, ctx);
-	assert.deepEqual(seen, ["/repo"]);
-	assert.equal(decision.cancel, undefined);
 });
 
 test("getCommands and getSessionName mirror pi", async () => {

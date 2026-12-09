@@ -18,7 +18,8 @@ const PURE_PACKAGES = [
 	{ dir: "tools", external: ["@yophon/tau-kernel"] },
 	// P69: session repositories and JSONL files over the FileSystem capability.
 	{ dir: "sessions", external: ["@yophon/tau-kernel"] },
-	{ dir: "ext-mcp-http", external: ["@yophon/tau-kernel"] },
+	{ dir: "host-ext", external: ["@yophon/tau-kernel"] },
+	{ dir: "ext-mcp-http", external: ["@yophon/tau-kernel", "@yophon/tau-host-ext"] },
 	{ dir: "providers", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-tool-search", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-loop-detection", external: ["@yophon/tau-kernel"] },

@@ -20,6 +20,7 @@ import {
 	parseQuestions,
 	SKIP_QUESTION,
 } from "../src/ask-user.ts";
+import { createUiHost, uiOf } from "../src/ui-host.ts";
 
 /** A UI that answers from a script: select/selectMany get the next answer, input the next text. */
 function scriptedUi(answers: Array<string | string[] | undefined>, log: string[] = []): UiCapability {
@@ -100,7 +101,7 @@ describe("ask_user questions", () => {
 
 function agentWith(host: AskUserHost, ui: UiCapability, extraTurns: unknown[][] = []) {
 	const requests: unknown[] = [];
-	return ExtensionRegistry.load([createAskUserExtension(host)]).then((registry) => {
+	return ExtensionRegistry.load([createAskUserExtension(host)], { host: createUiHost().points }).then((registry) => {
 		const agent = new Agent(
 			withCompat({
 				config: { baseUrl: "https://fake.test/v1", model: "fake" },
@@ -168,11 +169,11 @@ describe("ask_user in a run", () => {
 		for (let i = 0; i < 20 && !log.some((line) => line.startsWith("notify")); i++) {
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		}
-		const widget = registry.widgets.get("ask_user");
+		const widget = uiOf(registry).widgets.get("ask_user");
 		const ctx = agent.extensionContext();
 		assert.match(String(await widget?.handler(ctx)), /^❓ q1 Scope · Which packages\? {2}\(Ctrl\+Q to answer\)$/);
 		assert.ok(log.at(-2)?.includes(SKIP_QUESTION));
-		await registry.shortcuts.get("ask_user")?.handler(ctx);
+		await uiOf(registry).shortcuts.get("ask_user")?.handler(ctx);
 		for (let i = 0; i < 20 && sent.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
 		assert.deepEqual(sent, ["[Answer q1]\nScope: user skipped this question"]);
 		assert.equal(await widget?.handler(ctx), undefined);

@@ -6,10 +6,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
 import { parseElicitation } from "@yophon/tau-ext-mcp-http";
-import type { Extension, UiCapability } from "@yophon/tau-kernel";
+import type { HostUi } from "@yophon/tau-host-ext";
+import type { UiCapability } from "@yophon/tau-kernel";
 import { elicitationDecision, type HookConfig, type HookOutcome, HookRunner } from "../src/hooks.ts";
 import { withHookApprovals } from "../src/hooks-extension.ts";
 import { createElicitHandler } from "../src/mcp-elicit.ts";
+import type { CliExtension } from "../src/ui-host.ts";
 import { DOWN, ENTER, ESC, type Harness, type HarnessOptions, harness as start } from "./tui-harness.ts";
 
 const dirs: string[] = [];
@@ -280,9 +282,9 @@ describe("the TUI form (ctx.ui.form)", () => {
 describe("extension autocomplete providers (pi ui.addAutocompleteProvider)", () => {
 	it("a provider adds `@` items after the files and decides how its items are applied", async () => {
 		// P57: the provider runs in the hub, on top of the TUI's own completion (sent with each request).
-		const resource: Extension = (api) => {
+		const resource: CliExtension = (api) => {
 			api.on("session_start", (_event, ctx) => {
-				ctx.ui?.addAutocompleteProvider?.((current) => ({
+				(ctx.ui as HostUi | undefined)?.addAutocompleteProvider?.((current) => ({
 					getSuggestions: async (lines, line, col, options) => {
 						const base = await current.getSuggestions(lines, line, col, options);
 						if (!(lines[line] ?? "").slice(0, col).endsWith("@")) return base;

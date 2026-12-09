@@ -3,15 +3,9 @@
 // compaction, a `!` command, a navigation), the session's events and drawing its messages, and
 // extension shortcuts. P57: the session lives in the hub — turns and jobs (this TUI's or another
 // client's) arrive as notifications, renderers answer requests.
-import type {
-	AgentEvent,
-	AgentMessage,
-	AssistantMessage,
-	CustomMessage,
-	RegisteredToolRenderEvent,
-	Usage,
-	UserContent,
-} from "@yophon/tau-kernel";
+
+import type { RegisteredToolRenderEvent } from "@yophon/tau-host-ext";
+import type { AgentEvent, AgentMessage, AssistantMessage, CustomMessage, Usage, UserContent } from "@yophon/tau-kernel";
 import { userContentText } from "@yophon/tau-kernel";
 import type { CommandOutcome, TaskKind as HubTaskKind, Rendered } from "@yophon/tau-protocol";
 import { fromWireEvent, toWireMessage, toWireToolRender } from "../wire.ts";

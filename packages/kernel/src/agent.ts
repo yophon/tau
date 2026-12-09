@@ -22,7 +22,6 @@ import {
 	type ReadonlySessionManager,
 	type RegisteredCommand,
 	type ThinkingLevel,
-	type UIPromptKind,
 	type UiCapability,
 } from "./extensions.ts";
 import {
@@ -895,41 +894,12 @@ export class Agent {
 		return { message: final, entryId };
 	}
 
-	/**
-	 * ctx.ui for extensions (P40d, pi): a prompt that waits for the user is bracketed by
-	 * ui_prompt_start and ui_prompt_end. Approvals do not go through it (pi: extension prompts only).
-	 */
-	private promptingUi(ui: UiCapability | undefined): UiCapability | undefined {
-		const extensions = this.extensions;
-		if (!ui || !extensions?.hasUiPromptHandlers()) return ui;
-		const around = async <T>(kind: UIPromptKind, title: string, run: () => Promise<T>): Promise<T> => {
-			const ctx = this.extensionContext();
-			await extensions.notifyUiPrompt({ type: "ui_prompt_start", reason: "ui_prompt", kind, title }, ctx);
-			try {
-				return await run();
-			} finally {
-				await extensions.notifyUiPrompt({ type: "ui_prompt_end", reason: "ui_prompt", kind, title }, ctx);
-			}
-		};
-		const { editor, selectMany } = ui;
-		return {
-			confirm: (title, message) => around("confirm", title, () => ui.confirm(title, message)),
-			input: (title, placeholder) => around("input", title, () => ui.input(title, placeholder)),
-			select: (title, options, dialog) =>
-				around("select", title, () => (dialog ? ui.select(title, options, dialog) : ui.select(title, options))),
-			notify: (message, level) => ui.notify(message, level),
-			...(editor ? { editor: (title, prefill) => around("editor", title, () => editor.call(ui, title, prefill)) } : {}),
-			...(selectMany
-				? { selectMany: (title, options) => around("select", title, () => selectMany.call(ui, title, options)) }
-				: {}),
-		};
-	}
-
 	/** Context handed to extension handlers; also usable by hosts to dispatch extension commands. */
 	extensionContext(): ExtensionContext {
 		const agent = this;
 		return {
-			ui: this.promptingUi(this.ui),
+			// P71: a host may wrap the ui extensions get (the CLI brackets prompts with ui_prompt_*); approvals use this.ui.
+			ui: this.extensions ? this.extensions.decorateUi(this.ui, () => this.extensionContext()) : this.ui,
 			get messages() {
 				return agent.messages;
 			},
@@ -970,13 +940,6 @@ export class Agent {
 			},
 			sessionManager: this.sessionManager(),
 			getSystemPrompt: () => getCurrentSystemPrompt(this.messages),
-			discoverResources: (reason) => {
-				const cwd = this.capabilities.paths?.cwd ?? this.capabilities.fs?.cwd ?? "";
-				return (
-					this.extensions?.runResourcesDiscover(cwd, reason, this.extensionContext()) ??
-					Promise.resolve({ skillPaths: [], promptPaths: [], themePaths: [] })
-				);
-			},
 		};
 	}
 

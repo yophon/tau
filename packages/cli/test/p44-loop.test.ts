@@ -16,6 +16,7 @@ import {
 	MAINTENANCE_PROMPT,
 } from "../src/loop.ts";
 import { intervalCron, MAX_JOBS, parseLoopArgs, RECURRING_TTL_MS, Scheduler } from "../src/scheduler.ts";
+import { createUiHost } from "../src/ui-host.ts";
 
 const dirs: string[] = [];
 after(() => {
@@ -358,9 +359,10 @@ describe("the monitor tool", () => {
 	) {
 		const dir = tempDir();
 		const shell = new NodeBackgroundShell(dir, { dir: join(dir, "tasks") });
-		const registry = await ExtensionRegistry.load([
-			createBackgroundExtension(shell, { monitor: { maxTimeoutMs, ...limits } }),
-		]);
+		const registry = await ExtensionRegistry.load(
+			[createBackgroundExtension(shell, { monitor: { maxTimeoutMs, ...limits } })],
+			{ host: createUiHost().points },
+		);
 		const messages: Array<{ customType: string; content: string }> = [];
 		registry.attachHostActions({
 			sendMessage: (message) => {

@@ -10,9 +10,10 @@ import {
 	type SubagentStopRequest,
 } from "@yophon/tau-ext-subagents";
 import type { NodeBackgroundShell } from "@yophon/tau-host-node";
-import type { BackgroundTaskInfo, Extension, ExtensionAPI, ExtensionContext } from "@yophon/tau-kernel";
+import type { BackgroundTaskInfo, ExtensionContext } from "@yophon/tau-kernel";
 import { formatRunTime } from "./run-time.ts";
 import type { Scheduler } from "./scheduler.ts";
+import type { CliExtension, CliExtensionAPI } from "./ui-host.ts";
 import { firstLine } from "./util.ts";
 
 /** Lines of output the end-of-task message carries. */
@@ -100,9 +101,9 @@ const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
 export function createBackgroundExtension(
 	shell: NodeBackgroundShell,
 	options: BackgroundExtensionOptions = {},
-): Extension {
+): CliExtension {
 	// One subscription per workspace; /reload hands it the new api.
-	let current: ExtensionAPI | undefined;
+	let current: CliExtensionAPI | undefined;
 	const monitors = new Map<string, MonitorState>();
 
 	const notifyModel = (customType: string, content: string, details: Record<string, unknown>): void => {

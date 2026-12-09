@@ -24,6 +24,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
+import { uiOf } from "../ui-host.ts";
 
 /** What a workspace (workspace.ts openWorkspaceIn) gives a headless session. */
 export interface HeadlessWorkspace {
@@ -237,7 +238,7 @@ export class HeadlessSession {
 
 	/** `!cmd` (record) / `!!cmd`: run in the workspace shell; recorded output joins the context (TUI runUserBash). */
 	async bash(command: string, record = true): Promise<{ output: string; exitCode: number; cancelled: boolean }> {
-		const decision = await this.extensions.runUserBash(
+		const decision = await uiOf(this.extensions).runUserBash(
 			{ command, recordInContext: record, cwd: this.options.workspace.cwd },
 			this.agent.extensionContext(),
 		);

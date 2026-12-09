@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { NodeFileSystem } from "@yophon/tau-host-node";
 import { Agent, type Extension, ExtensionRegistry } from "@yophon/tau-kernel";
+import { createUiHost, type UiHostApi } from "../../host-ext/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import {
@@ -13,6 +14,7 @@ import {
 	loadPromptTemplates,
 	loadSkills,
 	parseCommandArgs,
+	runResourcesDiscover,
 	substituteArgs,
 } from "../src/index.ts";
 
@@ -155,13 +157,18 @@ test("resources extension exposes loaded resource diagnostics", async () => {
 		await mkdir(join(dir, "prompts"), { recursive: true });
 		await writeFile(join(dir, "prompts", "greet.md"), "---\ndescription: Greet\n---\nHello $1");
 
-		const registry = await ExtensionRegistry.load([
-			createResourcesExtension({
-				includeDefaults: false,
-				skillPaths: [join(dir, "skills")],
-				promptPaths: [join(dir, "prompts")],
-			}),
-		]);
+		// P71: the diagnostic is a host extension point (@yophon/tau-host-ext).
+		const ui = createUiHost();
+		const registry = await ExtensionRegistry.load<UiHostApi>(
+			[
+				createResourcesExtension({
+					includeDefaults: false,
+					skillPaths: [join(dir, "skills")],
+					promptPaths: [join(dir, "prompts")],
+				}),
+			],
+			{ host: ui.points },
+		);
 		const agent = new Agent(
 			withCompat({
 				config: { baseUrl: "https://fake.test/v1", model: "fake" },
@@ -172,7 +179,7 @@ test("resources extension exposes loaded resource diagnostics", async () => {
 		);
 
 		await registry.notifySessionStart("startup", agent.extensionContext());
-		const diagnostic = await registry.diagnostics.get("resources")?.handler(agent.extensionContext());
+		const diagnostic = await ui.diagnostics.get("resources")?.handler(agent.extensionContext());
 		assert.deepEqual(diagnostic, {
 			label: "resources",
 			value: "1 skills, 1 prompts, 0 warnings",
@@ -277,4 +284,58 @@ test("/skills lists skills; /skill:<name> sends the skill block and the request 
 		const bare = (await command.handler("", agent.extensionContext())) as { text: string };
 		assert.ok(bare.text.endsWith("</skill>"));
 	});
+});
+
+test("resources_discover handlers merge paths in registration order", async () => {
+	const first: Extension = (api) => {
+		api.on("resources_discover", (event) => ({
+			skillPaths: [`${event.cwd}/skills-a`],
+			promptPaths: ["prompts-a"],
+		}));
+	};
+	const second: Extension = (api) => {
+		api.on("resources_discover", () => ({
+			skillPaths: ["skills-b"],
+			themePaths: ["themes-b"],
+		}));
+	};
+	// P71: the event is ext-resources'; the package defines it and dispatches it.
+	const registry = await ExtensionRegistry.load([createResourcesExtension(), first, second]);
+
+	assert.deepEqual(
+		await runResourcesDiscover(registry.channel("resources_discover"), "/repo", "startup", { messages: [] }),
+		{
+			skillPaths: ["/repo/skills-a", "skills-b"],
+			promptPaths: ["prompts-a"],
+			themePaths: ["themes-b"],
+		},
+	);
+});
+
+test("resources_discover sees the session cwd of the context it runs in (was ctx.discoverResources)", async () => {
+	const extension: Extension = (api) => {
+		api.on("resources_discover", (event) => ({
+			skillPaths: [`${event.cwd}/skills`],
+			promptPaths: ["prompts"],
+		}));
+	};
+	const registry = await ExtensionRegistry.load([createResourcesExtension(), extension]);
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "fake" },
+			platform: fakePlatform([]),
+			extensions: registry,
+			capabilities: { paths: { cwd: "/repo" } },
+		}),
+	);
+
+	const context = agent.extensionContext();
+	assert.deepEqual(
+		await runResourcesDiscover(registry.channel("resources_discover"), context.cwd ?? "", "startup", context),
+		{
+			skillPaths: ["/repo/skills"],
+			promptPaths: ["prompts"],
+			themePaths: [],
+		},
+	);
 });

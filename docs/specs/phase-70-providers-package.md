@@ -298,7 +298,7 @@ const transport = router?.transport ?? this.transport;
 - [x] `smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`（这次退出码 0）、`smoke:web`、`smoke:browser`、`smoke:browser:runtime`（`BROWSER_BIN` 指向 Edge）通过；`smoke:weapp` 也跑了；`smoke:dialects` 本机没有凭据，四项全 SKIP（脚本按新接口改过、能跑到 SKIP）。
 - [x] 真 CLI e2e（mock 模型）：OpenAI 兼容、Anthropic、OpenAI Responses、Gemini 各跑一条请求（含一次 read 工具调用），会话文件里两条 assistant 消息的标签都是 `<provider>/<api>`；rpc 模式里 `/model` 从 OpenAI 兼容切到 Anthropic 后接着对话，消息标签与 `model_change` 条目对；`--fallback-model` 在主路线 503 时换到备用路线并打印 `Model fallback: down/busy → spare/s (overloaded)`；`toolCalling: "prompt"` 的模型走垫片（请求不带原生 tools，工具结果作为文字回去）。
 - [x] 体积记进实施记录和 roadmap。
-- [ ] DoD 通用项（见 development.md）：除「push 后 CI 全绿」外都已满足（见实施记录）。
+- [x] DoD 通用项（见 development.md）：都已满足（见实施记录）；push 后 CI run 48307940694 全绿。
 
 ## 风险与开放问题
 
@@ -349,4 +349,4 @@ D70：内核不认任何协议，只留模型通道的接口；四种协议、�
   经 index 只引一种协议时，metafile 里只有那一种协议的文件（四种各测一次）。gopan 四种协议都用，这一步对它几乎不变；只用一种协议的嵌入方不再被迫带上 OpenAI 兼容客户端。
 - **DoD**：`npm run check` 通过（biome 整理了 91 个文件，多是改 import 后的排序与换行）。`npm test` 第一遍 1510 个里 2 个 TUI 测试超时（`todo-memory` 的 "#fact and #!fact…"、`tui-p55` 的 "Restore code leaves…"，等模型回复时超时；本机当时内存紧）；单独重跑这两个文件 15 个全过，再跑一遍全量 1510 个全过（1506 通过、4 跳过）。加上新写的 11 个之后又跑了两遍全量：1521 个，1516 通过、4 跳过、1 失败，两遍都是 `tui-p55` 的「goes back to before a message…」等第一轮回复时超时（write 工具跑了约 10 秒）。单独连跑 `tui-p55` 与 `todo-memory` 三遍，每遍 15 个全过（这个用例约 2 秒）。为分清是不是 P70 带来的，在 P69 的提交（416ebfe，CI 全绿过）上建了一个临时工作树原样跑全量：1508 个里同样是 `tui-p55` 的两个 `/rewind` 用例超时——本机负载下的既有问题，登记为技术债 #41（临时工作树已删）。新加的 11 个测试全部通过。冒烟与 e2e 见验收清单。
 - **嵌入方**：gopan、tau-freehand 没改，改法见「嵌入方要怎么改」。
-
+- **提交与 CI**：提交 `6375536`（用户：「push，以后直接push即可」，硬规则 6）已推送。push 后 CI run 48307940694 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22，Windows 上的全量测试也过了）、smoke（含 `smoke:pack`：打包 providers 与内核装进消费者项目）、dialects。

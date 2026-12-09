@@ -20,6 +20,7 @@
 				"@yophon/tau-ext-subagents": "^0.2.0",
 				"@yophon/tau-ext-tool-search": "^0.2.0",
 				"@yophon/tau-ext-web": "^0.2.0",
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-host-node": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-permissions": "^0.2.0",
@@ -135,6 +136,14 @@
 		"node_modules/@yophon/tau-ext-web": {
 			"version": "0.2.0",
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-web/-/tau-ext-web-0.2.0.tgz",
+			"license": "MIT",
+			"dependencies": {
+				"@yophon/tau-kernel": "^0.2.0"
+			}
+		},
+		"node_modules/@yophon/tau-host-ext": {
+			"version": "0.2.0",
+			"resolved": "https://registry.npmjs.org/@yophon/tau-host-ext/-/tau-host-ext-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
 				"@yophon/tau-kernel": "^0.2.0"
@@ -345,7 +354,8 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-mcp-http/-/tau-ext-mcp-http-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
-				"@yophon/tau-kernel": "^0.2.0"
+				"@yophon/tau-kernel": "^0.2.0",
+				"@yophon/tau-host-ext": "^0.2.0"
 			}
 		},
 		"node_modules/@silvia-odwyer/photon-node": {
