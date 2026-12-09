@@ -9,10 +9,10 @@ import {
 	estimateStringTokens,
 	estimateTokens,
 	messageText,
-	type PermissionMode,
 	type ThinkingLevel,
 	type Usage,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { type GitDiff, gitDiff } from "../git-diff.ts";
 import { mainCheckoutOf } from "../git-paths.ts";
 import type { TuiController } from "./controller.ts";

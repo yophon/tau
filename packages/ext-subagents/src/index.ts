@@ -28,14 +28,15 @@ import type {
 	ExtensionContext,
 	FileSystem,
 	JsonObject,
-	PermissionMode,
 	SubagentHandle,
 	TauAbortSignal,
 	ThinkingLevel,
 	Tool,
+	ToolPolicy,
 	Usage,
 } from "@yophon/tau-kernel";
 import { messageText } from "@yophon/tau-kernel";
+import { childPolicy, type PermissionMode } from "@yophon/tau-permissions";
 import {
 	AGENT_EFFORTS,
 	type AgentDefinition,
@@ -520,7 +521,10 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 						label: record.agent,
 						...(record.background ? { detached: true } : {}),
 						...(record.model !== undefined ? { model: record.model } : {}),
-						...(record.mode !== undefined ? { permissionMode: record.mode } : {}),
+						// P66: a definition's mode narrows the parent's policy (never loosens it).
+						...(record.mode !== undefined
+							? { policy: (parent: ToolPolicy) => childPolicy(parent, record.mode as PermissionMode) }
+							: {}),
 						...(record.effort !== undefined ? { thinkingLevel: record.effort } : {}),
 						...(record.contextWindow !== undefined ? { contextWindow: record.contextWindow } : {}),
 						...((record.maxTurns ?? options.maxTurnsPerPrompt) !== undefined

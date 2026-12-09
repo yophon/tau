@@ -1,6 +1,7 @@
 // Command-line arguments (P50: split out of main.ts, like pi's cli/args.ts): the usage text,
 // the options, and the number, pricing and mode values flags and environment variables take.
-import type { ModelPricing, PermissionMode, ToolExecutionMode } from "@yophon/tau-kernel";
+import type { ModelPricing, ToolExecutionMode } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { splitRuleList } from "./permissions.ts";
 import { isWorktreeName } from "./worktree.ts";
 

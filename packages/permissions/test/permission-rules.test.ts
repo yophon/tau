@@ -3,8 +3,15 @@
 // (hook allow vs ask rules, whole-tool denies off the wire).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent, type AgentEvent } from "../src/agent.ts";
-import { ExtensionRegistry } from "../src/extensions.ts";
+import {
+	Agent,
+	type AgentEvent,
+	type ApprovalRequest,
+	ExtensionRegistry,
+	type Tool,
+	toolResultText,
+} from "@yophon/tau-kernel";
+import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
 	bashPatternMatches,
 	canonicalPath,
@@ -14,9 +21,7 @@ import {
 	parsePermissionRule,
 	parseShellCommand,
 } from "../src/permission-rules.ts";
-import { type ApprovalRequest, createDefaultPolicy, isInsideCwd, type PermissionMode } from "../src/policy.ts";
-import { type Tool, toolResultText } from "../src/tools.ts";
-import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
+import { createDefaultPolicy, isInsideCwd, type PermissionMode } from "../src/policy.ts";
 
 function rules(spec: Partial<Record<PermissionRuleKind, string[]>>, options: { base?: string; source?: string } = {}) {
 	const out: { allow: unknown[]; ask: unknown[]; deny: unknown[] } = { allow: [], ask: [], deny: [] };
@@ -335,8 +340,7 @@ test("a hook's allow skips risk approvals but not an ask rule", async () => {
 			]),
 			tools: [tool],
 			extensions: registry,
-			permissionMode: "supervised",
-			policy: createDefaultPolicy({ rules: () => set }),
+			policy: createDefaultPolicy({ mode: "supervised", rules: () => set }),
 			onApproval: async (request) => {
 				requests.push(request);
 				return true;
@@ -379,8 +383,10 @@ test("a denied call reports the rule to the model", async () => {
 			makeSseResponse(textTurn("ok")),
 		]),
 		tools: [tool],
-		permissionMode: "bypass",
-		policy: createDefaultPolicy({ rules: () => rules({ deny: ["Bash(curl *)"] }, { source: "~/.tau/settings.json" }) }),
+		policy: createDefaultPolicy({
+			mode: "bypass",
+			rules: () => rules({ deny: ["Bash(curl *)"] }, { source: "~/.tau/settings.json" }),
+		}),
 	});
 	const events = await drain(agent, "go");
 	const result = events.find((event) => event.type === "tool_result");

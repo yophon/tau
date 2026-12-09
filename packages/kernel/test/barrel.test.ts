@@ -37,15 +37,9 @@ const INTERNAL = new Set([
 	// The agent drives nested calls; tools reach them through ctx.executeTool (P24c).
 	"nested-calls.ts:NestedToolCallHost",
 	"nested-calls.ts:NestedToolCallRunner",
-	// Rule matching's helper; callers match with matchPermissionRules / powerShellPatternMatches (P40b).
-	"powershell-command.ts:canonicalPowerShellPattern",
 	// Each event's handlers, kept by the registry (P62: with the events in extension-events.ts).
 	"extension-events.ts:HandlerLists",
-	// The shell tokenizer behind the permission rules (P62 split); callers use matchPermissionRules.
-	"shell-tokens.ts:Word",
-	"shell-tokens.ts:Token",
-	"shell-tokens.ts:tokenize",
-	// A regexp helper the permission rules share with search-tools (P62).
+	// A regexp helper of search-tools (P62; P66: the permissions package keeps its own copy).
 	"search-tools.ts:escapeRegExp",
 	// The kernel's abort check (P62); hosts pass signals.
 	"abort.ts:throwIfAborted",

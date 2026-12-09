@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-09（P65 tool_search 的排序（名字、覆盖面、服务说明）完成，未提交；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
+> 最后更新：2026-12-09（P66 权限搬出内核成为 `@yophon/tau-permissions` 完成，内核不传策略全部放行；D65 不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档；精简内核的搬家排定 P67 压缩、P68 工具；P65 tool_search 的排序（名字、覆盖面、服务说明）完成；P64 两个依赖的安全升级与 tool_search 的中文检索完成；P63 长期记忆抽成 ext-memory 完成；P62 打底子完成；P61 完成；P60 完成，常驻 tau 这条线（P56–P60）完成；P59 完成；P58 完成；P57 完成；P56 完成；P55 完成；P54 完成；P53 完成；P52 复盘完成；P51 完成；P50 完成：已完成阶段压成一张表，旧版在 [archive/2026-10-22/roadmap.md](archive/2026-10-22/roadmap.md)；0.4.0 发版已推迟（Backlog C）；当前没有进行中的阶段，桌面端在讨论中，规格书暂不写）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -79,8 +79,18 @@
 | [P63](specs/phase-63-memory-extension.md) | 长期记忆抽成纯 ES 扩展包 `@yophon/tau-ext-memory`：存储由宿主注入（异步的读、整份写、列目录），三个工具、`/remember`、`/memory`、提示词段落与冻结的快照都在包里，同一文件的读写串行；`fileSystemMemoryStore` 接内核的 FileSystem；终端行为一字不变，`session_search` 留在 CLI 成独立内置扩展；裸 QuickJS 冒烟加记忆段（第一个使用者是 gopan 的助手） | 2026-10-29 | D64 |
 | [P64](specs/phase-64-security-cjk-search.md) | 两个依赖的安全升级与 tool_search 的中文检索：cross-spawn 7.1.2（ext-mcp、ext-lsp；Windows 经 cmd.exe 的命令与参数注入，按安全例外不等两周，取修掉 7.1.0 回归的 7.1.2），参数写进 `command` 的 MCP 配置在 Windows 上也不再碰巧能跑；ws 8.23.0（常驻服务远程入口的 Pong 堆积）；`tool_search` 与 codemode `searchTools()` 的分词认任意文字，汉字、假名、泰文等切成两字一组（不用 `Intl`），新老 QuickJS 冒烟都跑 | 2026-12-09 | |
 | [P65](specs/phase-65-tool-search-ranking.md) | tool_search 的排序：工具名、描述、服务说明分字段打分，名字命中按 IDF 的 3 倍、服务说明 0.5 倍，只有描述做长度归一（服务的长说明不再拉低分数）；本地名整个在查询里时加分；查询正好是名字时排第一；先比覆盖的查询词数再比分数（中文查询按共享的二元组数受益）；平分显式按文档顺序。借鉴 pi 1.5.0（#11331），按 tau 的写法；新老 QuickJS 冒烟加排序检查 | 2026-12-09 | |
+| [P66](specs/phase-66-permissions-package.md) | 权限搬出内核（精简内核的搬家第一步）：新包 `@yophon/tau-permissions`（纯 ES）装档位、档位×风险的表、权限规则、bash/PowerShell 分词、保护路径、危险命令、ci、子 agent 取更严，`createDefaultPolicy` 返回自己记着档位的 `PermissionPolicy`（`mode`/`setMode`/`forChild`/`deniesAsks`/`onDecision`）；内核只留 `ToolPolicy`（加 `deniesAsks`、`forChild`、`riskText`）与审批通道，不传策略全部放行，`Agent` 去掉档位，`AgentSpawnOptions.policy` 替代 `permissionMode`；`createCodingTools` 的 `mode` 换成 `readOnly`；CLI 每个 Agent 一个策略（`agent-permissions.ts`），审计改走 `onDecision`；ext-subagents 用 `childPolicy`。同阶段 D65：不再受 pi 限制、好的照样拿来，`pi-parity.md` 归档、`check-pi-parity.mjs` 删除。只引入 Agent 的打包 143.4 → 124.4 KB | 2026-12-09 | D65、D66 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
+
+## 精简内核：搬家（P66–P68）🚧
+
+2026-12-09 用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」，顺序「可以，按你建议来，直接开干」。原则：内核只留机制（数据格式、管线、钩子、通道），策略与具体实现做成包。顺序是先搬要懂工具的（权限、压缩），最后搬工具，内核就不再需要认工具名和补丁格式。
+
+- ✅ P66 权限 → `@yophon/tau-permissions`（见上表）。
+- ⬜ P67 压缩做成扩展（含分支摘要）：内核留条目格式与投影、轮前与溢出两个时机的钩子、给扩展的补全请求与写压缩条目、上下文用量；算法、阈值、切点、摘要、读写过的文件列表搬进扩展包。规格书 `specs/phase-67-*.md`（起草中）。之后再做"模型能调用的改上下文工具"。
+- ⬜ P68 编码工具 → `@yophon/tau-tools`，导出单个工具的工厂：[phase-68-tools-package.md](specs/phase-68-tools-package.md)（写于重排前，实施前按 P66、P67 落地后的代码重写；`mode` → `readOnly` 已在 P66 做掉）。权限包与压缩扩展届时改从工具包引 `patchTargets`。
+- 以后：fallback、aside 开接口后搬出（拆 `Agent` 时）。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 
@@ -156,7 +166,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 定位：内核为主，附带一个产品也可以，还在考虑中（见 F 组 B）。下面各项都没立项，触发条件写在每条末尾。
 
 - **体积与内存门禁**：仿照 `check:structure` 的 `LIMITS`，给两个入口设体积预算。当日实测（esbuild `platform: "neutral"`、minify）：全量 `index.ts` 198KB（gzip 66KB），最小入口 `test-fixtures/quickjs/vm-entry.ts` 150KB，其中字符串字面量 26KB。内存门禁用 quickjs-emscripten 的 `setMemoryLimit` 跑长会话。触发：要对外承诺能嵌进小环境时先做，作为基线。
-- **拆 `Agent`：nano 核心加功能层**：tree-shaking 只省 48KB，是因为 `Agent` 这个类静态 import 了全部功能。最小入口里被强制带上的有：权限规则引擎约 18KB（`agent.ts` → `createDefaultPolicy` → `permission-rules.ts` 及两个分词器）、压缩约 14KB、子 agent／旁路／导航／分支／回退约 11KB；`extensions.ts`（18KB）的内部构成还没看。做法照「能力可选」：核心写成函数，功能注入，先拆权限策略。估计最小入口能到 90KB 上下，**没验证**。会动公开 API，`pi-parity` 的对照口径要跟着调。
+- **拆 `Agent`：nano 核心加功能层**（2026-12-09 起按「搬家」做，见上面 P66–P68；权限已于 P66 搬出，只引入 Agent 的打包 143.4 → 124.4 KB）：tree-shaking 只省 48KB，是因为 `Agent` 这个类静态 import 了全部功能。最小入口里被强制带上的有：权限规则引擎约 18KB（`agent.ts` → `createDefaultPolicy` → `permission-rules.ts` 及两个分词器）、压缩约 14KB、子 agent／旁路／导航／分支／回退约 11KB；`extensions.ts`（18KB）的内部构成还没看。做法照「能力可选」：核心写成函数，功能注入，先拆权限策略。估计最小入口能到 90KB 上下，**没验证**。会动公开 API，`pi-parity` 的对照口径要跟着调。
 - **构建期裁剪**：报错文案换成错误码（开发版保留全文）、`define` 掉 `__TAU_DEV__` 校验、`--mangle-props=^_` 只混淆内部字段（必须配 QuickJS smoke）、给嵌入方发各预设的预构建单文件。语法底线不降到 ES5，具体定多少要在 QuickJS、XS、Hermes 上实测。
 - **有状态传输（可选能力）**：会话句柄、只追加、fork、快照，宿主或后端不提供就退回现在的无状态重放（同 `Platform.sleep?` 的做法）。可对接 OpenAI Responses 的 `previous_response_id`、rwkv_lightning 的 `/state/*`、本地芯片直接管的 KV。`PlatformRequestInit.body` 只能是 `string`、每轮把整段上下文拼成一个大字符串，这个流式化也放在这里一起考虑。触发：先只设计接口，等有一个真实后端测通再实现。
 - **兑现可嵌入的承诺**：Hermes smoke；一篇《写一个 Platform 适配》（4 个方法的契约、signal 双向桥接、流式读取语义）；0.4.0 与 C 组的推迟是什么关系要重新看。触发：出现外部嵌入方，或决定对外宣传内核定位时。
@@ -259,5 +269,6 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
 | 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
 | 39 | Windows 上 stdio MCP 服务器的命令找不到时（包括 P64 起参数写进 `command` 的配置），显示的原因只有「MCP connection closed」：cross-spawn 经 cmd.exe 启动，cmd.exe 起来了才发现找不到，ENOENT 走传输层的错误事件，「不是内部或外部命令」进了服务器的 stderr（P64 查到） | 配错了不容易看出是命令写错 | 连接在初始化前就关闭时，原因里带上传输层的错误或 stderr 的最后几行 |
+| 40 | `smoke:quickjs:mcp` 在 Windows 上断言全部通过、打印 passed 之后，`process.exit(0)` 时偶尔报 libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`（`srcwinasync.c`），退出码 127（P66 本地三次里两次）；脚本在 `llmServer.close()` 后紧接着退出。没在 P66 之前的代码上复现确认，CI 只在 Ubuntu 跑这个冒烟 | Windows 本地跑冒烟偶尔报失败 | 退出前等服务器真正关闭（`await` close 的回调）再退；顺手确认 P66 之前是否也有 |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

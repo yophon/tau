@@ -13,7 +13,6 @@ import {
 	type AutocompleteProviderFactory,
 	type ExtensionRegistry,
 	type FileSystem,
-	type PermissionMode,
 	restoreSession,
 	type SessionMetadata,
 	SessionRecorder,
@@ -21,6 +20,7 @@ import {
 	type ThinkingLevel,
 	type UserContent,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	ERROR_CODES,
 	type Item,

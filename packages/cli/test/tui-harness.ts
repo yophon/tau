@@ -17,7 +17,6 @@ import {
 	ExtensionRegistry,
 	InMemorySessionRepo,
 	JsonlSessionRepo,
-	type PermissionMode,
 	type SessionEntry,
 	type SessionMetadata,
 	SessionRecorder,
@@ -25,6 +24,7 @@ import {
 	type Tool,
 	type ToolResult,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { createMemoryTransportPair, type MessageTransport, TauClient } from "@yophon/tau-protocol";
 import { render } from "ink-testing-library";
 import React from "react";
@@ -41,6 +41,7 @@ import { LineCache } from "../src/tui/render/lines.ts";
 import { TuiSession } from "../src/tui/session-client.ts";
 import type { RunTuiOptions, TuiDeps } from "../src/tui/types.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
+import { withMode } from "./agent-mode.ts";
 
 export type Response = Parameters<typeof fakePlatform>[0][number];
 
@@ -197,26 +198,30 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				session: SessionRecorder | undefined,
 				registry: ExtensionRegistry,
 			): Agent =>
-				new Agent({
-					config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
-					platform,
-					tools: options.tools ?? [],
-					extensions: registry,
+				withMode(
 					permissionMode,
-					...(spec.ui ? { ui: spec.ui } : {}),
-					...(messages !== undefined ? { initialMessages: messages } : {}),
-					...(session !== undefined ? { session } : {}),
-					onApproval: async (request) => {
-						if (!onApproval) return false;
-						const always = alwaysOption(request);
-						if (always) openAlwaysOptions.set(request.toolCallId, always);
-						try {
-							return await onApproval(request);
-						} finally {
-							openAlwaysOptions.delete(request.toolCallId);
-						}
-					},
-				});
+					(policy) =>
+						new Agent({
+							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
+							platform,
+							tools: options.tools ?? [],
+							extensions: registry,
+							policy,
+							...(spec.ui ? { ui: spec.ui } : {}),
+							...(messages !== undefined ? { initialMessages: messages } : {}),
+							...(session !== undefined ? { session } : {}),
+							onApproval: async (request) => {
+								if (!onApproval) return false;
+								const always = alwaysOption(request);
+								if (always) openAlwaysOptions.set(request.toolCallId, always);
+								try {
+									return await onApproval(request);
+								} finally {
+									openAlwaysOptions.delete(request.toolCallId);
+								}
+							},
+						}),
+				);
 			const workspace = {
 				// P58: a session opened in another directory works there.
 				cwd: spec.cwd,

@@ -77,7 +77,7 @@ import type {
 import type { AgentMessage, ImageContent, ToolCall, Usage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
-import type { PermissionMode, RiskLevel } from "./policy.ts";
+import type { RiskLevel, ToolPolicy } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
 import type { SessionEntry } from "./session.ts";
 import type { Tool, ToolInfo, ToolResult } from "./tools.ts";
@@ -184,8 +184,12 @@ export interface AgentSpawnOptions {
 	/** Another model for the child (P26b). */
 	model?: string;
 	thinkingLevel?: ThinkingLevel;
-	/** The child runs in the stricter of this and the parent's mode: a child can never be more permissive. */
-	permissionMode?: PermissionMode;
+	/**
+	 * The child's policy from the parent's (P66: was permissionMode); it may only make it
+	 * stricter — a child can never be more permissive (P26b). Absent: the parent's
+	 * policy's forChild(), else the parent's policy itself.
+	 */
+	policy?: (parent: ToolPolicy) => ToolPolicy;
 	/** Names the child in approval requests (ApprovalRequest.subagent). */
 	label?: string;
 	/**
@@ -608,10 +612,11 @@ export interface ExtensionAPI {
 	/**
 	 * Register a tool the model can call. Across extensions the first registration of
 	 * a name wins (later ones become warnings); the same extension registering a name
-	 * again replaces its tool. `risk` self-declares the tool's risk for the permission
-	 * policy (P15): low skips approval in supervised mode, high forces it in
-	 * autonomous mode; undeclared extension tools default to medium. Built-in
-	 * tool names (read/write/edit/bash) keep their built-in classification.
+	 * again replaces its tool. `risk` self-declares the tool's risk for the tool
+	 * policy (P15; the kernel only passes it on, P66). With @yophon/tau-permissions'
+	 * default policy, low skips approval in supervised mode and high forces it in
+	 * autonomous mode; undeclared tools default to medium, and built-in tool names
+	 * (read/write/edit/bash) keep their built-in classification.
 	 */
 	registerTool(tool: Tool, options?: { risk?: RiskLevel }): void;
 

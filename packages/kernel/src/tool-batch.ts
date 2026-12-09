@@ -10,7 +10,7 @@ import type {
 } from "./extensions.ts";
 import type { ToolCall, ToolResultMessage } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
-import type { ApprovalRequest, PermissionMode, ToolPolicy } from "./policy.ts";
+import type { ApprovalRequest, ToolPolicy } from "./policy.ts";
 import { normalizeToolResultImages } from "./tool-result-images.ts";
 import {
 	errorResult,
@@ -58,7 +58,6 @@ export class PreflightLock {
 export interface ToolBatchHost {
 	readonly extensions: ExtensionRegistry | undefined;
 	readonly policy: ToolPolicy;
-	readonly permissionMode: PermissionMode;
 	/** The filesystem's working directory, for the accept-edits rule (P26d). */
 	readonly cwd?: string;
 	readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
@@ -348,30 +347,27 @@ export class ToolBatchRunner {
 		// Policy gate (P15): extensions ruled above, the static policy rules here.
 		// A denial is a normal error tool result — the loop continues and the
 		// model can change course; tool_execution_start never fires for it.
-		const policyDecision = this.host.policy.assess(
-			{
-				toolName: toolCall.name,
-				args,
-				declaredRisk: tool.risk,
-				toolCallId: toolCall.id,
-				...(this.host.cwd !== undefined ? { cwd: this.host.cwd } : {}),
-			},
-			this.host.permissionMode,
-		);
-		const riskText =
-			policyDecision.reason ?? `${policyDecision.risk}-risk tool call in ${this.host.permissionMode} mode`;
+		const policyDecision = this.host.policy.assess({
+			toolName: toolCall.name,
+			args,
+			declaredRisk: tool.risk,
+			toolCallId: toolCall.id,
+			...(this.host.cwd !== undefined ? { cwd: this.host.cwd } : {}),
+		});
+		const riskText = policyDecision.reason ?? policyDecision.riskText ?? `${policyDecision.risk}-risk tool call`;
 		if (policyDecision.action === "deny") {
 			return { kind: "immediate", toolCall, result: errorResult(`Denied by policy: ${riskText}`) };
 		}
 		// A hook's "allow" skips risk-based approvals but not an ask rule (Claude Code, P37a).
 		const askRule = policyDecision.rule?.kind === "ask";
 		const ask = askRule || (permission === undefined ? policyDecision.action === "ask" : permission === "ask");
-		if (ask && this.host.permissionMode === "ci") {
-			// P53c (yo-agent's ci, Claude Code's dontAsk): nothing asks; what would ask is denied.
+		// P53c (yo-agent's ci, Claude Code's dontAsk): a policy may refuse to ask; what would ask is denied.
+		const refusal = ask ? this.host.policy.deniesAsks?.() : undefined;
+		if (refusal !== undefined) {
 			return {
 				kind: "immediate",
 				toolCall,
-				result: errorResult(`Denied by policy: approval required (${riskText}), and ci mode never asks`),
+				result: errorResult(`Denied by policy: approval required (${riskText}), and ${refusal}`),
 			};
 		}
 		if (ask) {

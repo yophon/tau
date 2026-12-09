@@ -3,6 +3,7 @@
 // state (model, modes, usage, tools, extension counts).
 import type { Agent, AgentMessage, ExtensionRegistry } from "@yophon/tau-kernel";
 import type { ExtensionCounts, TaskKind, ThreadState } from "@yophon/tau-protocol";
+import { agentPermissionMode } from "../agent-permissions.ts";
 import { toWireMessages, toWireObject } from "../wire.ts";
 import type { PendingNotification } from "./items.ts";
 
@@ -97,7 +98,7 @@ export function threadState(facts: StateFacts): ThreadState {
 		model: facts.model,
 		modelChoices: [...facts.modelChoices],
 		...(agent.thinkingLevel !== undefined ? { thinkingLevel: agent.thinkingLevel } : {}),
-		permissionMode: agent.getPermissionMode(),
+		permissionMode: agentPermissionMode(agent) ?? "supervised",
 		sessionUsage: toWireObject(agent.getSessionUsage()),
 		contextUsage: toWireObject(agent.getContextUsage()),
 		tools: {

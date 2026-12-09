@@ -15,6 +15,7 @@ import {
 	messageText,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { backgroundTasksText, createBackgroundExtension, readTail, taskEndMessage } from "../src/background.ts";
 import { initialContent, processFileArguments } from "../src/file-args.ts";
@@ -50,7 +51,7 @@ describe("P36a: background commands in the CLI", () => {
 			]),
 			tools: createCodingTools({ shell: new NodeShell(dir), background }),
 			extensions: await ExtensionRegistry.load([createBackgroundExtension(background)]),
-			permissionMode: "autonomous",
+			policy: createDefaultPolicy({ mode: "autonomous" }),
 		});
 		const events = await drain(agent, "build");
 		const started = events.find((event) => event.type === "tool_result");

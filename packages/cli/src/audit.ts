@@ -8,13 +8,8 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type AssistantMessage,
-	createDefaultPolicy,
-	type Extension,
-	type RiskLevel,
-	type ToolPolicy,
-} from "@yophon/tau-kernel";
+import type { AssistantMessage, Extension, PolicyDecision, RiskLevel, ToolPolicyCall } from "@yophon/tau-kernel";
+import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { maskSecrets } from "./secrets.ts";
 
 const AUDIT_KEEP_DAYS = 30;
@@ -469,24 +464,20 @@ export function formatRuns(runs: readonly RunSummary[]): string {
 }
 
 /**
- * A policy that tells the ledger when a permission rule decided a call (P37a):
- * allowed by an allow rule, or denied by a deny rule.
+ * Tells the ledger when a permission rule decided a call (P37a): allowed by an
+ * allow rule, or denied by a deny rule.
  */
-export function auditedPolicy(policy: ToolPolicy, log: ApprovalLog): ToolPolicy {
-	return {
-		assess(call, mode) {
-			const decision = policy.assess(call, mode);
-			const rule = decision.rule;
-			if (rule && call.toolCallId && (rule.kind === "deny" || decision.action === "allow")) {
-				log.record(call.toolCallId, {
-					source: rule.kind === "deny" ? "rule_deny" : "rule_allow",
-					risk: decision.risk,
-					rule: rule.source ? `${rule.text} (${rule.source})` : rule.text,
-				});
-			}
-			return decision;
-		},
-		deniesTool: (toolName) => policy.deniesTool?.(toolName) ?? false,
+export function auditDecision(log: ApprovalLog): (call: ToolPolicyCall, decision: PolicyDecision) => void {
+	// P66: createDefaultPolicy's onDecision (was a wrapper around the policy).
+	return (call, decision) => {
+		const rule = decision.rule;
+		if (rule && call.toolCallId && (rule.kind === "deny" || decision.action === "allow")) {
+			log.record(call.toolCallId, {
+				source: rule.kind === "deny" ? "rule_deny" : "rule_allow",
+				risk: decision.risk,
+				rule: rule.source ? `${rule.text} (${rule.source})` : rule.text,
+			});
+		}
 	};
 }
 

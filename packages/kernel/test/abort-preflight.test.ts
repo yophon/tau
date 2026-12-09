@@ -4,6 +4,8 @@
 // （钩子之后、校验/策略/审批之前），加 0.85.0 的执行前检查；已中止时不再调审批处理器。
 import assert from "node:assert/strict";
 import { test } from "node:test";
+// P66: modes and the default policy live in the permissions package (test-only import).
+import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import type { Tool } from "../src/tools.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn } from "./helpers.ts";
@@ -58,7 +60,7 @@ test("parallel batch: abort while a later call awaits approval stops the already
 			recordingTool("h3", executed, { risk: "high" }),
 		],
 		{
-			permissionMode: "autonomous",
+			policy: createDefaultPolicy({ mode: "autonomous" }),
 			onApproval: async () => {
 				controller.abort();
 				return true;
@@ -112,7 +114,7 @@ test("an already-aborted run never asks for approval", async () => {
 		],
 		{
 			toolExecution: "sequential",
-			permissionMode: "autonomous",
+			policy: createDefaultPolicy({ mode: "autonomous" }),
 			onApproval: async () => {
 				asked++;
 				return true;

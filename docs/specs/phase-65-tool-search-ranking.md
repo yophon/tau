@@ -1,6 +1,6 @@
 # Phase 65：tool_search 的排序：名字、覆盖面与服务说明 规格书
 
-> 状态：已完成（2026-12-09），未提交，push 后的 CI 待提交时验。已确认（2026-12-09）。用户：「2开fork做」（回答「pi 1.5.0 那套 tool_search 排序改进要不要也做」）。实施记录见文末。
+> 状态：已完成（2026-12-09），已提交 `d3618f8`，push 后 CI 全绿。已确认（2026-12-09）。用户：「2开fork做」（回答「pi 1.5.0 那套 tool_search 排序改进要不要也做」）。实施记录见文末。
 > 对应 roadmap 阶段：Phase 65。起因：P64 做 tool_search 的中文分词时，对照 pi 1.5.0 发现它同版还改了排序（pi #11331），P64 把这部分列在范围外，由用户决定做不做。
 
 ## 目标
@@ -87,7 +87,7 @@ export interface ToolSearchDocument {
 - [x] 平分时按文档顺序。
 - [x] 原有的 tool-search 与 codemode 测试照常通过。
 - [x] `smoke:quickjs`、`smoke:quickjs:legacy` 的 tool-search 检查含排序几条并通过。
-- [ ] DoD 通用项（见 development.md）：`npm run check`、`npm test` 全绿，e2e 一条，都已满足（见实施记录）；push 后 CI 等用户决定提交时验。
+- [x] DoD 通用项（见 development.md）：`npm run check`、`npm test` 全绿，e2e 一条，都已满足（见实施记录）；push 后 CI 全绿（run 48261856438）。
 
 ## 风险与开放问题
 
@@ -97,7 +97,7 @@ export interface ToolSearchDocument {
 
 ## 实施记录（2026-12-09）
 
-- 未提交（硬规则 6，本阶段由 fork 执行，用户另行决定提交）。
+- 提交 `d3618f8`（用户：「p65 push」）；push 后 CI run 48261856438 全绿：三路 gate、smoke、dialects。
 - **代码**：只改 `packages/ext-tool-search/src/index.ts`：`ToolSearchDocument.namespaceText`；`createToolSearchDocument` 的 `text` 只留描述与参数 schema，服务的三段进 `namespaceText`（没有内容就不带这个字段）；`Bm25Ranker.rank` 照设计打分与排序。codemode 的调用处没改。`TOOL_SEARCH_DESCRIPTION` 一字未动。
 - **新旧排序对比**（取前几名；同一组数据，旧 = P64 的实现）：
 
@@ -116,5 +116,5 @@ export interface ToolSearchDocument {
 - **冒烟**：`vm-entry-tool-search.ts` 加了四项（整名、正好是名字、覆盖面、12 个同分工具保序），`smoke:quickjs`、`smoke:quickjs:legacy` 的 `checkToolSearch` 各加四条期望。两个都通过；换回旧实现时两个都在 `wholeName` 上失败。和设计的出入：拿掉显式比下标那一项，两个冒烟照样通过——这两版 QuickJS 的 `sort` 对 12 个元素本来就稳定，所以保序检查守的是结果，证明不了比下标是必要的；比下标留作防御（ES2019 才要求 sort 稳定，更老的引擎不保证）。
 - **e2e**（临时目录里的脚本，不入库）：真 CLI `-p`，临时 HOME 的 `~/.tau/mcp.json` 配一个 `exposure: "deferred"` 的 stdio MCP 服务器（由 `packages/ext-mcp/test/mock-mcp-server.mjs` 改出 see、menu、app 三个工具），mock 模型调 `tool_search({ query: "peekaboo app", limit: 1 })`。新实现加载并在下一次请求里声明 `mcp__peekaboo__app`；同一脚本换回旧实现加载的是 `mcp__peekaboo__see`。
 - **其余验证**：`npm run check` 通过（biome 格式化了 2 个文件）。
-- **没跑的**：push 后的 CI（未提交）。
+- **没跑的**：无（push 后的 CI 见上）。
 - **文档**：architecture（ext-tool-search 一条、裸 QuickJS 一段、最后更新）、development（smoke 说明）、CHANGELOG `[Unreleased]`、roadmap（阶段行、最后更新）。`pi-parity.md`、`decisions.md`、CLAUDE.md 没动（用户决定不再跟 pi，相关文档以后用 D65 处理）；development.md 归档清单的「pi-parity.md 状态更新」本阶段跳过。没有新的技术债。

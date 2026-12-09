@@ -305,24 +305,6 @@ export {
 } from "./openai.ts";
 export type { QueueMode } from "./pending-queue.ts";
 export {
-	bashPatternMatches,
-	canonicalPath,
-	deniesWholeTool,
-	EMPTY_PERMISSION_RULES,
-	hostOf,
-	matchPermissionRules,
-	mergePermissionRules,
-	type ParsedCommand,
-	type PermissionRule,
-	type PermissionRuleCall,
-	type PermissionRuleKind,
-	type PermissionRuleMatch,
-	type PermissionRules,
-	parsePermissionRule,
-	parseShellCommand,
-	powerShellPatternMatches,
-} from "./permission-rules.ts";
-export {
 	defaultPlatform,
 	type Platform,
 	type PlatformBodyReader,
@@ -334,25 +316,14 @@ export {
 	type Utf8Decoder,
 } from "./platform.ts";
 export {
+	ALLOW_ALL_POLICY,
 	type ApprovalRequest,
-	createDefaultPolicy,
-	DEFAULT_PROTECTED_PATHS,
-	type DefaultPolicyOptions,
-	isInsideCwd,
-	type PermissionMode,
 	type PolicyAction,
 	type PolicyDecision,
 	type RiskLevel,
-	resolvePolicyAction,
-	stricterMode,
 	type ToolPolicy,
 	type ToolPolicyCall,
 } from "./policy.ts";
-export {
-	canonicalPowerShellCommand,
-	type ParsedPowerShellCommand,
-	parsePowerShellCommand,
-} from "./powershell-command.ts";
 export {
 	buildContextEntries,
 	buildSessionProjection,

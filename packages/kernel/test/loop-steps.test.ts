@@ -3,6 +3,8 @@
 // agent_before_settle / agent_settled, finishTurn, actionable turn_end, length guard.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+// P66: modes and the default policy live in the permissions package (test-only import).
+import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type Extension, type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
@@ -465,7 +467,7 @@ test("a policy denial never carries terminate", async () => {
 	const requests: TransportRequest[] = [];
 	const agent = makeAgent(scripted([callTool("bash", { command: "rm -rf /" }), answer("after")], requests), undefined, {
 		tools: [{ ...echoTool(), name: "bash" }],
-		permissionMode: "read-only",
+		policy: createDefaultPolicy({ mode: "read-only" }),
 	});
 	await drain(agent.prompt("go"));
 	assert.equal(requests.length, 2);

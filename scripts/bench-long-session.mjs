@@ -159,7 +159,6 @@ async function toolTurn(store, verifyTranscript) {
 		session: await SessionRecorder.open(store),
 		initialMessages: restored.messages,
 		tools: [readTool],
-		permissionMode: "autonomous",
 		verifyTranscript,
 	});
 	const start = performance.now();

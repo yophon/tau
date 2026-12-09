@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { codeBlocks } from "../src/tui/commands.ts";
 import { completePathAt, filterItems } from "../src/tui/controller.ts";
 import { paintFrame, withScrollbar } from "../src/tui/fullscreen.ts";
@@ -591,7 +592,7 @@ describe("P38c sessions and commands", () => {
 			await h.submit("go");
 			await h.waitFor((f) => f.includes("bash(slow)"), "the running tool");
 			await h.submit("/mode read-only");
-			await h.waitFor(() => h.agent().getPermissionMode() === "read-only", "the mode switch, at once");
+			await h.waitFor(() => agentPermissionMode(h.agent()) === "read-only", "the mode switch, at once");
 			await h.submit("/settings");
 			await h.waitFor((f) => f.includes("after this turn: /settings"), "the waiting command");
 			assert.equal(h.controller.state.picker, undefined);

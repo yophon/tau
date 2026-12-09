@@ -3,21 +3,24 @@
 // recovery, and the tree preparation's summary choice and label.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+// P66: the default policy and the rules live in the permissions package (test-only import).
+import {
+	createDefaultPolicy,
+	matchPermissionRules,
+	type PermissionRule,
+	type PermissionRules,
+	parsePermissionRule,
+	parsePowerShellCommand,
+} from "../../permissions/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,
 	type BackgroundShell,
 	type ChatTransport,
 	createCodingTools,
-	createDefaultPolicy,
 	type Extension,
 	ExtensionRegistry,
 	JsonlSessionRepo,
-	matchPermissionRules,
-	type PermissionRule,
-	type PermissionRules,
-	parsePermissionRule,
-	parsePowerShellCommand,
 	SessionRecorder,
 	type Shell,
 	type TreePreparation,
@@ -147,7 +150,7 @@ describe("P40b: the powershell tool", () => {
 		assert.match(powershell.description ?? "", /^Run a PowerShell command/);
 		assert.ok(!createCodingTools({ shell: shell([]) }).some((tool) => tool.name === "powershell"));
 		assert.ok(
-			!createCodingTools({ shell: shell([]), powershell: { shell: shell([]) } }, { mode: "read-only" }).some(
+			!createCodingTools({ shell: shell([]), powershell: { shell: shell([]) } }, { readOnly: true }).some(
 				(tool) => tool.name === "powershell",
 			),
 		);

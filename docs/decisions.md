@@ -30,6 +30,8 @@ Node ≥ 22.18 原生 type-stripping 直接跑源码。包间引用 exports 直�
 
 ## D7：设计优先照抄 pi（用户明确要求，2026-07-04）
 
+> **被 D65 取代**（2026-12-09）：不再要求照抄 pi 的接口形状；pi 好的做法照样拿来，按 tau 的取舍改写。
+
 pi 是成熟产品，API 形状经过实战打磨。新模块动手前**先读 pi 对应实现**（`../pi`），照抄事件名/对象形状/result 约定/函数签名，只在运行时耦合处（Node API、TUI、typebox、多 provider、session manager）做最小偏离，偏离必须注释原因。实例：扩展系统初版自行发明了 API，按此原则重写为 pi 镜像后明显更优（原地 mutate 改参、input 三态、turn_end 带 toolResults 都是 pi 磨出来的形状）。
 
 ## D8：扩展 = 静态值，内核不加载代码
@@ -47,6 +49,8 @@ pi 扩展 API 类型 1638 行，暴露 TUI/typebox/ModelRegistry/session manager
 `UiCapability` 可选。宿主 stdin 非 TTY 时 CLI 不提供 ui，扩展检测 `ctx.ui` 缺失走降级（如直接 block）。此决策来自 e2e 实测：管道模式下 readline 挂死。任何未来的交互能力同理——不可假设可交互。
 
 ## D11：pi 参照系锁定为本地快照 v0.80.3
+
+> **锚定机制被 D65 取代**（2026-12-09）：参照不再锁定某个 tag，`../pi` 跟最新的 tag，只作借鉴来源。
 
 > **版本号已推翻，见 D23**（2026-10-15）。「锁定一个快照、升级是显式决策」的机制保留。
 
@@ -97,6 +101,8 @@ P14 对 pi 照抄内容做了两处有意偏离、新增一处 pi 无参照的�
 3. **ModelPricing 注入位**（pi 无对应物——pi 有模型库带定价，tau 因 D2/D3 排除）：`AgentOptions.pricing` 可选单价（USD/百万 token），有则内核在 response_end 填 `usage.cost`，无则维持零值（"unknown"）。**绝不伪造价格**：tau 不带任何定价数据，数据责任在宿主/用户。cache 单价可选且缺省不计（宁少算不多算，用户裁决）。债 #9 半解：机制有了，数据外置。
 
 ## D20：权限与审批是内核机制，不是可选扩展（2026-07-19，P15）
+
+> **部分推翻，见 D66**（2026-12-09）：审批通道仍在内核；档位、表、规则搬进 `@yophon/tau-permissions`，内核不传策略时全部放行（不再缺省 autonomous）。
 
 pi 没有权限/审批系统（grep 全库证毕，仅 `permission_denied` 错误字符串两处提及）——pi 的哲学是把审批留给扩展（tau 的 guard demo 即此模式）。tau 在此**有意偏离 pi**：作为可分发内核，"敢给别人用"的安全底线不能依赖用户记得安装某个扩展。这是继 utf8.ts（D16 语境）、移动宿主（P13）之后的第三块原创面；概念形状参照 yo-agent 的 PolicyEngine/assessRisk（allow/ask/deny 三值裁决、静态风险分级、保护路径/危险命令正则），实现按 tau 哲学纯 ES 重写并简化（无 ToolKind/approval 元数据，按工具名 + 参数探测分级；四档矩阵见 architecture.md）。
 
@@ -240,6 +246,29 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D66：权限搬出内核，内核只留策略缝与审批通道，不传策略全部放行（2026-12-09，P66，用户确认）
+
+用户：「直接全放行，用户想要权限就用分出去的权限包或自己搞」；「2独立拆包」；档位整个搬进权限包（「可以，那就按你的建议来」）；整套搬家顺序「可以，按你建议来，直接开干」。
+
+- **为什么**：内核自带的那套权限（六个档位 × 三级风险、Claude Code 式规则、bash/PowerShell 分词、保护路径、危险命令、ci、子 agent 取更严）只有 CLI 在用：gopan 自己实现 `ToolPolicy`、不看档位，tau-freehand 用 bypass。它在只引入 `Agent` 的打包里占约 19 KB。这是精简内核"搬家"的第一步（P66 权限、P67 压缩、P68 工具）。
+- **内核留下机制**：`ToolPolicy.assess(call)`（不再收档位）、`deniesTool`、新的 `deniesAsks()`（返回原因时凡要问的都改为拒绝，替代工具批次里写死的 ci）与 `forChild()`（子 agent 没指定策略时用它，有状态的策略借它定格档位）；`PolicyDecision.riskText`（拒绝文案里怎么称呼这次调用，权限包借它保留 `… in supervised mode` 的原话）；审批通道（ask 走 `onApproval` / `ui.confirm`，都没有就拒绝，D20 的这一半不变）。`AgentSpawnOptions.permissionMode` 换成 `policy?: (parent) => ToolPolicy`。`Agent` 去掉 `permissionMode` 选项与 `get/setPermissionMode`。
+- **推翻 D20 的一半**：D20 说"权限与审批是内核机制，不是可选扩展""内核默认 autonomous"。现在审批仍是内核机制，权限的立场（档位、表、规则）成了可选的包；内核缺省从 autonomous 加内置检查变成全放行——不传策略的嵌入方失去危险命令与保护路径的检查，这是用户的决定。
+- **档位记在策略对象上**：`createDefaultPolicy` 返回的 `PermissionPolicy` 有 `mode()`/`setMode()`，缺省 supervised；`assess(call, mode?)` 的第二个参数只按给定档位判一次（测试与审计的风险分类用），不改当前档位。CLI 每个 Agent 一个策略，`agent-permissions.ts` 记 Agent → 策略。
+- **审计不再包一层**：包一层会丢掉 `forChild` 这类方法，改成 `createDefaultPolicy` 的 `onDecision` 回调。
+- **子 agent**：缺省 `parent.forChild()`（同样规则，档位定格在 spawn 那一刻，和原来"spawn 时算定"一致）；agent 定义里的 `mode` 经 `childPolicy(parent, mode)`：父策略是权限包的就 `forChild(mode)`（取更严），别人的策略就和该档位的缺省策略取更严的判定，父策略照旧有发言权。
+- **`createCodingTools` 的 `mode` 换成 `readOnly`**：本来只用来判 read-only；档位离开内核后工具不该认档位（原计划 P68 做，提前）。
+- **暂留的依赖**：权限包从内核引 `patchTargets`（P68 工具包出来后改从那里引）；`escapeRegExp` 在权限包里放一份本地的。内核里几个混合了权限用例的阶段测试（p40、p53、p55、嵌套调用、只读、abort）经相对路径引权限包，只在测试里。
+
+## D65：不再受 pi 限制，好的做法照样拿来（2026-12-09，用户确认）
+
+用户原话：「直接放弃，不跟pi了，咱们要有自己的性格，不过可以继续借鉴，好的抄过来」，随后纠正「不是说不再跟pi，只是说不能被pi限制住，有好的还是要抄」。
+
+- **去掉的约束**：新模块必须照抄 pi 的接口形状（D7）；参照锚定在 pi 的某个 tag、升级参照要单独决策（D11、D23、D51 的「重锚」）；维护 pi 扩展面的逐成员对照表（`pi-parity.md` 与 `scripts/check-pi-parity.mjs`）。tau 的接口可以按自己的取舍偏离 pi，不用为了对齐保留。
+- **保留并写明的做法**：做新东西前先看 pi（以及 Claude Code、Codex 等同类项目）有没有好做法，好的拿来，按 tau 的写法改，并在文件头注明来源；pi 发版时过一遍它的 changelog，值得拿来的立小阶段（P64 的中文分词、P65 的 tool_search 排序就是这样来的）。本地 `../pi` 快照照用，跟最新的 tag，不再锚定 1.4.0。
+- **对照表**：`pi-parity.md` 归档到 `docs/archive/2026-12-09/pi-parity.md`（「tau 独有的扩展面」等几节仍是有用的来历），以后不再维护；`check-pi-parity.mjs` 删除（只为维护那张表、又依赖 `../pi` 快照，git 历史里找得回）。
+- **不变的**：`CREDITS.md` 对 pi 的致谢（代码来历与 MIT 许可要求）；已有代码里"照抄 pi"的注释是来历说明，保留。
+- **同期放弃**：2026-11-30 考虑过的「tau 改建在 pi-agent-core 上」（实验见 `yophon/pi-qjs-poc`）不做。
+
 ## D64：长期记忆抽成纯 ES 扩展包，存储由宿主注入（2026-10-29，P63，用户确认）
 
 - **做法**：记忆从 CLI 的 `memory.ts` 搬进新包 `@yophon/tau-ext-memory`（纯 ES、只依赖内核、进纯度门禁）。记忆文件经宿主给的 `MemoryStore` 读写，接口只有异步的读（不存在返回 ""）、整份写、列目录；去重追加由扩展先读再整份写。三个工具、`/remember`、`/memory`、提示词段落与冻结的快照都在包里；`fileSystemMemoryStore(fs)` 接内核的 FileSystem。
@@ -362,6 +391,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **不做**（用户确认）：空闲压缩、`-p` 结束后说明在等什么、子 agent 的其余 frontmatter 字段。
 
 ## D51：参照改为 pi 1.4.0，照搬 1.3 / 1.4 的修复（2026-10-22，P48，用户确认）
+
+> 「重锚到 v1.4.0」一条**被 D65 取代**（2026-12-09）；其余各条（照搬的修复）照旧有效。
 
 - **重锚到 v1.4.0**：`../pi` 切到 v1.4.0。扩展接口的 91 个成员与 1.2.0 相同；pi 的 MCP 与 OAuth 代码 1.2 到 1.4 没变（只有 `mcp.json` 的 BOM，tau 早已处理），移植文件头写明「1.4.0，与 1.2.0 相同」。
 - **摘要用模型的输出上限**：pi 1.4 的摘要请求不再按 `reserveTokens` 的比例限长，用模型的输出上限。tau 没有模型目录，知道上限时（models.json 的 `maxTokens`；Anthropic 协议没写时用它每轮请求的缺省上限）发它，不知道时保留原来的比例（用户确认，不猜也不省略）。上限放在 `OpenAICompatConfig.maxOutputTokens` 上、随 `setModel` 更新，不放在规格草案写的 `CompactionSettings` 里：它属于模型，换模型就变。
@@ -600,6 +631,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - 不做：计划模式（用户：一份 md 文档就能代替）、改完自动诊断（用钩子配）、`/review`、`/commit`；`http`/`prompt`/`agent` 类钩子与 Claude Code 的其余事件。
 
 ## D23：pi 参照系重锚到 v1.2.0（2026-10-15，P21，用户确认）
+
+> **被 D65 取代**（2026-12-09）：不再锚定 tag、不再维护 pi-parity.md 的行集合。
 
 版本号推翻 D11，机制保留。
 

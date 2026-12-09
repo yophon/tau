@@ -8,13 +8,13 @@ import { createInterface } from "node:readline/promises";
 import {
 	type ApprovalRequest,
 	defaultPlatform,
-	type PermissionMode,
 	restoreSession,
 	type SessionEntry,
 	SessionRecorder,
 	type SessionStore,
 	type ThinkingLevel,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	envInt,
 	isPermissionMode,

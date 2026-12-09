@@ -11,7 +11,8 @@
  * override earlier ones by name: built-in < user (~/.pi/agent/agents,
  * ~/.tau/agents) < project (.pi/agents, .tau/agents; trusted projects only).
  */
-import type { FileSystem, PermissionMode, ThinkingLevel } from "@yophon/tau-kernel";
+import type { FileSystem, ThinkingLevel } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 
 export type AgentSource = "builtin" | "user" | "project";
 

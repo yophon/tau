@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
+import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type HookConfig, HookRunner, loadHookConfig, matcherMatches, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
@@ -151,7 +152,7 @@ describe("hooks at the kernel's events", () => {
 			]),
 			tools: [tool],
 			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-			permissionMode: "bypass",
+			policy: createDefaultPolicy({ mode: "bypass" }),
 		});
 		const events = await drain(agent, "push");
 		assert.equal(runs.length, 0);
@@ -178,7 +179,7 @@ describe("hooks at the kernel's events", () => {
 				]),
 				tools: [tool],
 				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-				permissionMode: mode,
+				policy: createDefaultPolicy({ mode: mode }),
 				onApproval: async () => {
 					asked++;
 					return false;
@@ -212,7 +213,7 @@ describe("hooks at the kernel's events", () => {
 			]),
 			tools: [tool],
 			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-			permissionMode: "bypass",
+			policy: createDefaultPolicy({ mode: "bypass" }),
 		});
 		const text = results(await drain(agent, "go"))[0];
 		assert.match(text, /^ran x\nPostToolUse hook:\nsrc\/a\.ts\(1,1\): error TS2322\n\nsaw ran x$/);

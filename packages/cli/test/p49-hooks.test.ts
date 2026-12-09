@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
+import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { type HookConfig, HookRunner, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
@@ -79,7 +80,7 @@ async function preToolUse(
 		platform: fakePlatform([makeSseResponse(toolCallTurn("bash", { command: "ls" })), makeSseResponse(textTurn("ok"))]),
 		tools: [state.tool],
 		extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-		permissionMode: "bypass",
+		policy: createDefaultPolicy({ mode: "bypass" }),
 	});
 	const events: AgentEvent[] = [];
 	for await (const event of agent.prompt("go")) events.push(event);

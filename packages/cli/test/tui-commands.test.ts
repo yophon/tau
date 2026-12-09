@@ -16,6 +16,7 @@ import {
 	SessionRecorder,
 } from "@yophon/tau-kernel";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { todoExtension } from "../src/todo.ts";
 import { sessionHtml } from "../src/tui/export-html.ts";
 import { computeCompletion } from "../src/tui/input/completion.ts";
@@ -64,7 +65,7 @@ describe("P27 argument completion", () => {
 		await h.key(ENTER);
 		await h.waitFor((f) => f.includes("Accept edits:"), "the switch");
 		assert.equal(h.controller.state.editor.text, "");
-		assert.equal(h.agent().getPermissionMode(), "accept-edits");
+		assert.equal(agentPermissionMode(h.agent()), "accept-edits");
 	});
 
 	it("an extension's async getArgumentCompletions fills the menu when it settles", async () => {
@@ -104,12 +105,12 @@ describe("P27 built-in commands", () => {
 		await h.waitFor((f) => f.includes("Bypass skips every approval"), "the confirmation");
 		await h.key("n");
 		await h.waitFor((f) => f.includes("Mode unchanged."), "cancelled");
-		assert.equal(h.agent().getPermissionMode(), "read-only");
+		assert.equal(agentPermissionMode(h.agent()), "read-only");
 		await h.submit("/mode bypass");
 		await h.waitFor((f) => f.includes("Bypass skips every approval"), "the confirmation again");
 		await h.key("y");
 		await h.waitFor((f) => f.includes("Bypass: every approval is skipped"), "bypass");
-		assert.equal(h.agent().getPermissionMode(), "bypass");
+		assert.equal(agentPermissionMode(h.agent()), "bypass");
 		assert.match(h.frame(), /test-model · bypass/);
 		await h.submit("/mode nonsense");
 		await h.waitFor((f) => f.includes("Usage: /mode"), "the usage line");

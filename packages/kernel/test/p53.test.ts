@@ -2,11 +2,11 @@
 // and the ci permission mode.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { createDefaultPolicy, resolvePolicyAction, stricterMode } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/openai.ts";
-import { resolvePolicyAction, stricterMode } from "../src/policy.ts";
 import type { Tool } from "../src/tools.ts";
 import { fakePlatform } from "./helpers.ts";
 
@@ -134,7 +134,7 @@ describe("P53c the ci permission mode", () => {
 		let asked = 0;
 		const agent = agentWith(scriptedTransport(turns, []), {
 			tools: [tool("deploy", "medium"), tool("look", "low")],
-			permissionMode: "ci",
+			policy: createDefaultPolicy({ mode: "ci" }),
 			onApproval: async () => {
 				asked++;
 				return true;

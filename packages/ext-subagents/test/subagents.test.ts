@@ -11,10 +11,10 @@ import {
 	type Extension,
 	ExtensionRegistry,
 	messageText,
-	type PermissionMode,
 	type Platform,
 	type Tool,
 } from "@yophon/tau-kernel";
+import { createDefaultPolicy, type PermissionMode } from "@yophon/tau-permissions";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { builtinAgents, createSubagentsExtension, discoverAgents, parseAgentFile } from "../src/index.ts";
@@ -86,7 +86,7 @@ async function makeAgent(options: {
 		extensions: registry,
 		tools: [probe("read"), probe("bash")],
 		capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
-		...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
+		...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
 		...(options.onApproval ? { onApproval: options.onApproval } : {}),
 	});
 	return { agent, ...smart };

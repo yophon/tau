@@ -64,7 +64,7 @@ import {
 } from "./openai.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
-import { type ApprovalRequest, createDefaultPolicy, type PermissionMode, type ToolPolicy } from "./policy.ts";
+import { ALLOW_ALL_POLICY, type ApprovalRequest, type ToolPolicy } from "./policy.ts";
 import {
 	buildContextEntries,
 	buildSessionProjection,
@@ -190,12 +190,10 @@ export interface AgentOptions {
 	/** Initial thinking level sent with every request (P23d); undefined = the endpoint's default. */
 	thinkingLevel?: ThinkingLevel;
 	/**
-	 * Permission mode gating tool execution (P15). Kernel default:
-	 * "autonomous" — library consumers keep their behavior and opt into
-	 * stricter modes; interactive hosts should pass "supervised".
+	 * Tool policy consulted before every tool execution (P15). Default: every call
+	 * is allowed (P66, D66); modes and rules come with @yophon/tau-permissions'
+	 * createDefaultPolicy.
 	 */
-	permissionMode?: PermissionMode;
-	/** Tool policy consulted before every tool execution. Defaults to createDefaultPolicy(). */
 	policy?: ToolPolicy;
 	/**
 	 * Handler for policy "ask" decisions. Defaults to ui.confirm; when both
@@ -239,7 +237,7 @@ export interface AgentOptions {
 	 * before turn_end (pi AgentLoopConfig.finishTurn). Returning { action: "end" }
 	 * ends the run after turn_end without draining the queues — e.g. a "done"
 	 * tool or a soft turn budget; messages already queued still get a
-	 * continuation run, as in pi. pi's "continue" is reserved (see pi-parity).
+	 * continuation run, as in pi. pi's "continue" is reserved (see docs/archive/2026-12-09/pi-parity.md).
 	 * Ignored when the turn errored or was aborted.
 	 */
 	finishTurn?: (
@@ -353,7 +351,6 @@ export class Agent {
 	/** Model of this agent's requests (Agent.setModel; starts as config.model). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
-	private permissionMode: PermissionMode;
 	private readonly policy: ToolPolicy;
 	private readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
 	private readonly toolExecution: ToolExecutionMode;
@@ -443,8 +440,7 @@ export class Agent {
 		this.pricing = options.pricing;
 		this.currentModel = options.config.model;
 		this.currentThinkingLevel = options.thinkingLevel;
-		this.permissionMode = options.permissionMode ?? "autonomous";
-		this.policy = options.policy ?? createDefaultPolicy();
+		this.policy = options.policy ?? ALLOW_ALL_POLICY;
 		this.onApproval = options.onApproval;
 		this.toolExecution = options.toolExecution ?? "parallel";
 		this.verifyTranscript = options.verifyTranscript ?? true;
@@ -452,14 +448,9 @@ export class Agent {
 		this.finishTurn = options.finishTurn;
 		this.isProjectTrusted = options.isProjectTrusted;
 		this.preflightLock = options.preflightLock ?? new PreflightLock();
-		const currentPermissionMode = (): PermissionMode => this.permissionMode;
 		this.toolRunner = new ToolBatchRunner({
 			extensions: this.extensions,
 			policy: this.policy,
-			// Read on every preflight: setPermissionMode() applies to the next tool call.
-			get permissionMode() {
-				return currentPermissionMode();
-			},
 			// Read on every call: a host may move the session's working directory (P46, worktrees).
 			get cwd() {
 				return options.capabilities?.fs?.cwd;
@@ -1113,21 +1104,6 @@ export class Agent {
 			await this.session.append({ type: "thinking_level_change", thinkingLevel: level === "none" ? "off" : level });
 			await this.refresh();
 		});
-	}
-
-	/** The permission mode tool calls are checked against (D20). */
-	getPermissionMode(): PermissionMode {
-		return this.permissionMode;
-	}
-
-	/**
-	 * Change the permission mode from the next tool call on; subagents spawned
-	 * afterwards inherit it (tau, P25: the TUI's Shift+Tab). Not recorded in the
-	 * session: a resumed session takes its mode from the host again, so a
-	 * session never comes back more permissive than the host started it.
-	 */
-	setPermissionMode(mode: PermissionMode): void {
-		this.permissionMode = mode;
 	}
 
 	/** The extension-facing model switch: model_select before, the switch, model_select after (pi setModel). */
@@ -2127,9 +2103,6 @@ export class Agent {
 			},
 			get onApproval() {
 				return agent.onApproval;
-			},
-			get permissionMode() {
-				return agent.permissionMode;
 			},
 			get platform() {
 				return agent.platform;

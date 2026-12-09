@@ -2,14 +2,8 @@
 // model and reasoning switches with their extension hooks, permission mode, names and labels, tools,
 // compaction and moves in the tree (jobs), `!` commands, /btw, /reload, /handoff, checkpoints.
 // Each follows the TUI code it replaces (tui/sessions.ts, tui/runs.ts, tui/commands.ts).
-import {
-	type PermissionMode,
-	TauError,
-	type ThinkingLevel,
-	type ToolCall,
-	type UserContent,
-	userContentText,
-} from "@yophon/tau-kernel";
+import { TauError, type ThinkingLevel, type ToolCall, type UserContent, userContentText } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
 import { generateHandoffPrompt } from "../handoff.ts";

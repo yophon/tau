@@ -4,7 +4,8 @@
  * /permissions prints the rules.
  */
 import { isAbsolute, relative } from "node:path";
-import type { Extension, PermissionRuleKind, UiCapability } from "@yophon/tau-kernel";
+import type { Extension, UiCapability } from "@yophon/tau-kernel";
+import type { PermissionRuleKind } from "@yophon/tau-permissions";
 import { DIRECTORY_ADDED_CHANNEL } from "./hooks-extension.ts";
 import type { ListedRule, RuleDestination, WorkspacePermissions } from "./permissions.ts";
 

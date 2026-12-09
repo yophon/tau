@@ -8,13 +8,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-	type ExtensionContext,
-	ExtensionRegistry,
-	type PermissionMode,
-	type SessionEntry,
-	type UiCapability,
-} from "@yophon/tau-kernel";
+import { type ExtensionContext, ExtensionRegistry, type SessionEntry, type UiCapability } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	type MockTurnResponse,
 	mockTextTurn,

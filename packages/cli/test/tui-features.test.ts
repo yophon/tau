@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { Extension } from "@yophon/tau-kernel";
 import { makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { captureConsole } from "../src/tui/console-capture.ts";
 import {
 	DOWN,
@@ -389,7 +390,7 @@ describe("P25c commands and keys", () => {
 		await h.key("\x1b[Z");
 		await h.waitFor((f) => f.includes("Autonomous: tool calls run without asking"), "the switch");
 		assert.match(h.frame(), /test-model · autonomous/);
-		assert.equal(h.agent().getPermissionMode(), "autonomous");
+		assert.equal(agentPermissionMode(h.agent()), "autonomous");
 		await h.submit("run tests");
 		await h.waitFor((f) => f.includes("ran") && /Worked for \d/.test(f), "the run");
 		assert.doesNotMatch(h.frame(), /wants to run/);

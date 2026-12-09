@@ -31,6 +31,7 @@ import { SessionHub } from "../src/server/hub.ts";
 import { parseRemoteListen, type RemoteListener, startRemote } from "../src/server/remote.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
+import { withMode } from "./agent-mode.ts";
 
 type Scripted = Parameters<typeof fakePlatform>[0][number];
 
@@ -60,17 +61,21 @@ function testHost(responses: Scripted[], saved: SessionMetadata[] = []): HubHost
 					session: SessionRecorder | undefined,
 					registry: ExtensionRegistry,
 				) =>
-					new Agent({
-						config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-						platform,
-						tools: [probe],
-						extensions: registry,
-						permissionMode: "supervised",
-						retry: { enabled: false },
-						...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-						...(messages ? { initialMessages: messages } : {}),
-						...(session ? { session } : {}),
-					}),
+					withMode(
+						"supervised",
+						(policy) =>
+							new Agent({
+								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+								platform,
+								tools: [probe],
+								extensions: registry,
+								policy,
+								retry: { enabled: false },
+								...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+								...(messages ? { initialMessages: messages } : {}),
+								...(session ? { session } : {}),
+							}),
+					),
 			}) as unknown as Workspace,
 	};
 }

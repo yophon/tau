@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { type ApprovalRequest, matchPermissionRules, type UiCapability } from "@yophon/tau-kernel";
+import type { ApprovalRequest, UiCapability } from "@yophon/tau-kernel";
+import { matchPermissionRules } from "@yophon/tau-permissions";
 import { createPermissionsExtension, permissionsText } from "../src/permission-commands.ts";
 import {
 	bashRulePattern,

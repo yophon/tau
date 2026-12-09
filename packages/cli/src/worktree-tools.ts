@@ -12,7 +12,8 @@
  */
 import { existsSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
-import type { Extension, PermissionMode, SessionEntry } from "@yophon/tau-kernel";
+import type { Extension, SessionEntry } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { comparablePath, gitQuiet, mainCheckoutOf } from "./git-paths.ts";
 import {
 	openWorktree,

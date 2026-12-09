@@ -3,6 +3,8 @@
 // the calling tool's result, one preflight lock per agent tree.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+// P66: modes and the default policy live in the permissions package (test-only import).
+import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { prepareBranchEntries } from "../src/branch.ts";
 import { createCodingTools, limitOutputBytes } from "../src/coding-tools.ts";
 import { extractFileOpsFromMessage, type FileOperations } from "../src/compaction.ts";
@@ -166,7 +168,7 @@ test("nested calls get the same policy, approval and tool_call hooks as model ca
 		config: CONFIG,
 		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
 		extensions: registry,
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async (request) => {
 			approvals.push(request);
 			return false;
@@ -187,7 +189,7 @@ test("nested calls get the same policy, approval and tool_call hooks as model ca
 		config: CONFIG,
 		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
 		extensions: registry,
-		permissionMode: "read-only",
+		policy: createDefaultPolicy({ mode: "read-only" }),
 		onApproval: async () => true,
 	});
 	said.length = 0;
@@ -214,7 +216,7 @@ test("nested preflights from Promise.all ask for approval one at a time", async 
 		config: CONFIG,
 		platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
 		extensions: registry,
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async () => {
 			open++;
 			maxOpen = Math.max(maxOpen, open);
@@ -271,7 +273,6 @@ test("parallel subagents share the parent's preflight lock: their approvals neve
 		policy: {
 			assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
 		},
-		permissionMode: "supervised",
 		onApproval: async () => {
 			approvals++;
 			open++;

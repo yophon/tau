@@ -13,7 +13,6 @@ import {
 	commandPromptContent,
 	type ExtensionRegistry,
 	messageText,
-	type PermissionMode,
 	restoreSession,
 	SessionRecorder,
 	type SessionStore,
@@ -23,6 +22,8 @@ import {
 	type UserContent,
 	userContentText,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
+import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
 
 /** What a workspace (workspace.ts openWorkspaceIn) gives a headless session. */
 export interface HeadlessWorkspace {
@@ -318,7 +319,7 @@ export class HeadlessSession {
 	}
 
 	setPermissionMode(mode: PermissionMode): void {
-		this.agent.setPermissionMode(mode);
+		setAgentPermissionMode(this.agent, mode);
 		this.options.setHostPermissionMode?.(mode);
 	}
 
@@ -365,7 +366,7 @@ export class HeadlessSession {
 				return { output: `Reasoning effort: ${level ?? "default"}.` };
 			}
 			case "mode": {
-				if (args === "") return { output: `Permission mode: ${this.agent.getPermissionMode()}` };
+				if (args === "") return { output: `Permission mode: ${agentPermissionMode(this.agent)}` };
 				if (!(MODES as readonly string[]).includes(args)) return { output: `Unknown mode "${args}".` };
 				this.setPermissionMode(args as PermissionMode);
 				return { output: `Permission mode: ${args}.` };

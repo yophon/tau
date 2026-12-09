@@ -4,8 +4,9 @@
 // P57: everything the TUI does with a session, so the TUI can be a client too (docs/protocol.md).
 
 import { resolve } from "node:path";
-import type { PermissionMode, SessionStore, ThinkingLevel, UserContent } from "@yophon/tau-kernel";
+import type { SessionStore, ThinkingLevel, UserContent } from "@yophon/tau-kernel";
 import { messageText, restoreSession, SessionRecorder } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	type ClientRequests,
 	type DeviceInfo,

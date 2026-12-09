@@ -14,10 +14,10 @@ import {
 	askFormStepByStep,
 	type ImageContent,
 	messageText,
-	type PermissionMode,
 	type UiCapability,
 	type UserContent,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, type JsonRpcError, type ServerRequests } from "@yophon/tau-protocol";
 import { sessionHtml } from "../tui/export-html.ts";
 import { type TuiSession, usageOf } from "../tui/session-client.ts";

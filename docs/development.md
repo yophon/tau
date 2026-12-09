@@ -1,6 +1,6 @@
 # tau 开发指南（流程唯一事实源）
 
-> 面向所有开发会话（人类与 agent）。**新会话按序读**：本文档 → [architecture.md](architecture.md)（含术语表）→ [roadmap.md](roadmap.md)（第一个非 ✅ 阶段 = 当前工作）→ 该阶段规格书 `docs/specs/`（若已有）→ [decisions.md](decisions.md)（改设计前查理由）→ [pi-parity.md](pi-parity.md)（涉及 pi 特性时查对照）。
+> 面向所有开发会话（人类与 agent）。**新会话按序读**：本文档 → [architecture.md](architecture.md)（含术语表）→ [roadmap.md](roadmap.md)（第一个非 ✅ 阶段 = 当前工作）→ 该阶段规格书 `docs/specs/`（若已有）→ [decisions.md](decisions.md)（改设计前查理由）。
 
 ## 环境与命令
 
@@ -18,21 +18,21 @@
 - **依赖选版本**（P59 起，P62 写定）：升级或新加依赖时取发布满两周的最新版（刚发布的版本被投毒或带明显 bug 时多在几天内撤下或补发），写成精确版本（`check:pinned-deps`）。例外：修安全漏洞的版本不用等，取修复它的那个版本（P62 的 undici 8.12.2，用户：「升吧」）
 - **e2e 纪律（P11 事故教训）**：REPL 测试写命令前必须 `waitForIdle()`（运行中写入会变 steering）；一切等待必须有超时；spawn 的子进程必须有 `after()` 兜底击杀——无界等待都是 CI 定时炸弹
 
-## pi 参照系
+## 借鉴来源（D65）
 
-- pi 快照位于本仓库同级目录 `../pi`，**tag v1.4.0**（D51，2026-10-22 重锚；此前为 v1.2.0，见 D23，更早为 v0.80.3，见 D11）。快照不在仓库里，丢失或换机后用 `git clone --depth 1 --branch v1.4.0 https://github.com/earendil-works/pi ../pi` 重建（上游已由 `pi-mono` 更名为 `pi`）。核对：`../pi/packages/coding-agent/package.json` 的 version 为 1.4.0
-- "先读 pi / 照抄 pi" 一律以该快照为准。只照抄打过 tag 的版本，Unreleased 与 main 只作信息。升级快照 = 在 decisions.md 追加记录，并重跑 `node scripts/check-pi-parity.mjs`（从快照 `types.ts` 抽取扩展面成员，与 pi-parity.md 三张表比对；不进 `npm run check`，CI 没有快照）
-- CLI 的 TUI 基于 Ink（D31），不随参照快照走；TUI 的单测和集成测试用 ink-testing-library（`packages/cli/test/tui-*.test.ts`），真终端行为由 `npm run smoke:tui`（tmux）覆盖。Windows 本机在 WSL 里跑：`wsl.exe -e bash scripts/smoke-tui-wsl.sh`（P48，原技术债 #22：`scripts/wsl-copy.sh` 先把仓库 rsync 到 WSL 自己的 `~/.cache/tau-smoke/tau`，并把 `node_modules/@yophon/*` 的工作区链接改指副本内部（P62：否则按包名的导入仍经 `/mnt/d`），再跑；环境变量这样带进去：`wsl.exe -e env SMOKE_TUI_MODE=inline SMOKE_ONLY=p47 bash scripts/smoke-tui-wsl.sh`）
-- 每个阶段的规格书列有"先读 pi"的具体文件清单；读了清单之外的关键文件，补记进规格书
+- tau 不受 pi 限制，接口可以按自己的取舍偏离 pi；但 pi 仍是主要的借鉴来源。本地快照放在本仓库同级目录 `../pi`（`git clone https://github.com/earendil-works/pi ../pi`），跟最新的 tag，不再锚定某个版本（D11、D23、D51 的锚定已被 D65 取代）
+- 做新东西前先看 pi（以及 Claude Code、Codex、Gemini CLI 等同类项目）有没有好做法，好的拿来，按 tau 的写法改，在文件头注明来源；规格书的「参照」一节记下读过什么、拿了什么、为什么偏离
+- pi 发版时过一遍它的 changelog，值得拿来的立小阶段（P64、P65 就是这样来的）
+- 原来逐成员对照 pi 扩展面的 `pi-parity.md` 已归档到 [archive/2026-12-09/pi-parity.md](archive/2026-12-09/pi-parity.md)，不再维护
 
 ## 硬规则
 
 1. **内核纯度**（D5）：`@yophon/tau-kernel` 不得引用任何宿主 API；平台能力一律经 `Platform` 缝隙。只有 `platform.ts` 可碰 WinterTC 全局。门禁会抓，但别指望门禁——写之前想清楚。
-2. **设计先抄 pi**（D7）：新模块动手前先读 pi 对应实现。照抄接口形状（事件名/对象形状/result 约定/签名）；偏离仅限运行时耦合处（Node API、TUI、typebox、多 provider），且必须在代码注释与规格书中记录原因。
+2. **先看别人怎么做**（D65，取代 D7）：新模块动手前先看 pi 与同类项目有没有好做法，好的拿来，按 tau 的取舍改写；拿来的地方在文件头注明来源，规格书的「参照」一节记下读了什么、拿了什么。不要求和 pi 的接口形状一致。
 3. **可擦除 TS**（D6）：无 enum/namespace/参数属性/内联 `import()`。相对 import 必须带 `.ts` 扩展名（Node 运行时要求）。
 4. **内核零依赖**：不给 `@yophon/tau-kernel` 加任何 npm 依赖。宿主包可以加，但先想想是否必要。
 5. **能力可选**：任何代码不得假设 fs/shell/ui 存在，缺失时降级（少注册工具、扩展走无 UI 路径）。
-6. **不擅自 commit**：commit 前询问用户。
+6. **commit 与 push**：阶段 DoD（除「push 后 CI 全绿」）全绿后直接 commit 并 push，再看 CI（用户 2026-12-09：「以后直接push即可」，此前是 commit 前询问用户）；阶段之外的改动 commit 前仍先问用户。
 7. **文档即接口**：行为与文档冲突时，要么改代码要么改文档，不允许悬置。发现文档间不一致，当场修。
 8. **适配器信号桥接义务**（P10，原技术债 #7）：内核造的 `TauAbortSignal` 是结构子集，原生传输层普遍拒收（undici/expo fetch 要真 `AbortSignal`；wx 要 `RequestTask.abort()`）。写新 `Platform` 适配器必须按需双向桥接，且 abort 后 pending read 必须 reject（abort 才能传回内核转成 aborted 消息）。参照实现：kernel `platform.ts` 的 `bridgeSignal`、`host-rn`（正向）、`host-weapp`（反向）。
 9. **扩展工具默认并发执行**（P18/D22）：多工具批次默认 parallel，工具 `execute` 可能与同批其他工具并发跑——execute 内部的共享状态与主动 `ctx.ui` 调用由工具作者自负并发安全；需要独占执行的工具声明 `executionMode: "sequential"`（整批降级）。preflight（tool_call 钩子/审批）恒串行，无需担心审批并发；P24c 起这条覆盖工具经 `ctx.executeTool()` 发起的嵌套调用与子 agent：一棵 Agent 树共用一把 preflight 锁（`PreflightLock`，`runSubagent` 传给子 Agent），宿主若让多个 Agent 共用一个审批 UI，也应共用一把锁（`AgentOptions.preflightLock`）。
@@ -42,7 +42,7 @@
 ## 阶段执行流程（每个 Phase 依此走完）
 
 **1. 规格（动码之前）**
-- 复制 `docs/specs/TEMPLATE.md` 为 `docs/specs/phase-<N>-<slug>.md`，填写：目标、pi 参照文件清单（先读完再填结论）、接口草案、范围内/范围外、验收清单、风险
+- 复制 `docs/specs/TEMPLATE.md` 为 `docs/specs/phase-<N>-<slug>.md`，填写：目标、参照（读了哪些别家的实现、拿了什么；没有可写「无」）、接口草案、范围内/范围外、验收清单、风险
 - 规格书完成后向用户过一遍再动手（新会话若发现规格书已存在且被确认过，直接进入实现）
 
 **2. 实现**
@@ -60,7 +60,6 @@
 - [ ] 规格书的「实施记录」：完成记录（测试数、e2e 方式、与规格的偏差）
 - [ ] roadmap.md：阶段从进行中移进「已完成阶段」表（链接规格书、一句内容、日期、决策），下一阶段成为当前工作
 - [ ] architecture.md：按包和模块把代码地图与相关小节改成现状（不追加按阶段的段落），"最后更新"改日期
-- [ ] pi-parity.md：涉及的 pi 特性状态更新
 - [ ] decisions.md：新决策/推翻追加（不删旧条目）
 - [ ] 规格书顶部标注"已完成 (日期)"
 - [ ] README 的 docs 链接与描述如受影响则同步
@@ -71,11 +70,12 @@
 - **内核测试**：注入假 `Platform`（scripted SSE responses），全程不碰宿主 API——这既是测试也是运行时无关的持续证明。共用工具在 `packages/kernel/test/helpers.ts`（假 Platform、SSE 响应、各种轮的脚本）。
 - **e2e 验证**：本地 mock OpenAI 服务器（node:http 返回 SSE）+ 真 CLI 全链路。mock 脚本放 scratchpad/临时目录，不入库；固定复用的场景应沉淀为入库的 test fixture。交互路径用 tmux 驱动（`tmux new-session -d` → `send-keys` → `capture-pane`）。
 - **host-node 测试**：真实 tmpdir 上跑 fs/shell。
+- **TUI 测试**：CLI 的 TUI 基于 Ink（D31）；TUI 的单测和集成测试用 ink-testing-library（`packages/cli/test/tui-*.test.ts`），真终端行为由 `npm run smoke:tui`（tmux）覆盖。Windows 本机在 WSL 里跑：`wsl.exe -e bash scripts/smoke-tui-wsl.sh`（P48，原技术债 #22：`scripts/wsl-copy.sh` 先把仓库 rsync 到 WSL 自己的 `~/.cache/tau-smoke/tau`，并把 `node_modules/@yophon/*` 的工作区链接改指副本内部（P62：否则按包名的导入仍经 `/mnt/d`），再跑；环境变量这样带进去：`wsl.exe -e env SMOKE_TUI_MODE=inline SMOKE_ONLY=p47 bash scripts/smoke-tui-wsl.sh`）
 - 新功能 = 内核单测 + 至少一条 e2e 路径；bug 修复 = 先写复现测试。
 
 ## 代码风格与约定
 
 - biome 管格式（tab 缩进、120 列），`npm run check` 自动修
 - 错误：内核用类型化错误类（TauError/FileError/ShellError，稳定 code 字段）；工具执行失败返回 `errorResult(message)`（即 `{ content: [文本块], isError: true }`，P23b）而不是抛出
-- 事件命名 snake_case 照抄 pi；能力接口 PascalCase 名词；包名 `@yophon/tau-<role>`（kernel / host-* / ext-* / cli）
-- 注释只写代码本身表达不了的约束；接口照抄 pi 处在文件头注明镜像来源；偏离处逐点注明原因
+- 事件命名 snake_case；能力接口 PascalCase 名词；包名 `@yophon/tau-<role>`（kernel / host-* / ext-* / cli）
+- 注释只写代码本身表达不了的约束；借鉴外部实现处在文件头注明来源；有意偏离来源处注明原因

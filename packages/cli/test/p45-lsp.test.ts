@@ -15,12 +15,10 @@ import {
 	defaultPlatform,
 	type ExtensionContext,
 	ExtensionRegistry,
-	matchPermissionRules,
-	type PermissionRules,
-	parsePermissionRule,
 	type UiCapability,
 	type UiDialogOptions,
 } from "@yophon/tau-kernel";
+import { matchPermissionRules, type PermissionRules, parsePermissionRule } from "@yophon/tau-permissions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import {
 	addServerToUserConfig,

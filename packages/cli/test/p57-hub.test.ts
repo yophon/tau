@@ -29,6 +29,7 @@ import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpe
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
+import { withMode } from "./agent-mode.ts";
 
 type Scripted = Parameters<typeof fakePlatform>[0][number];
 
@@ -70,19 +71,23 @@ function testHost(options: {
 				session: SessionRecorder | undefined,
 				registry: ExtensionRegistry,
 			) =>
-				new Agent({
-					config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-					platform,
-					tools: [probe],
-					extensions: registry,
-					permissionMode: "supervised",
-					retry: { enabled: false },
-					compaction: { keepRecentTokens: 1 },
-					...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-					...(spec.ui ? { ui: spec.ui } : {}),
-					...(messages ? { initialMessages: messages } : {}),
-					...(session ? { session } : {}),
-				});
+				withMode(
+					"supervised",
+					(policy) =>
+						new Agent({
+							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+							platform,
+							tools: [probe],
+							extensions: registry,
+							policy,
+							retry: { enabled: false },
+							compaction: { keepRecentTokens: 1 },
+							...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+							...(spec.ui ? { ui: spec.ui } : {}),
+							...(messages ? { initialMessages: messages } : {}),
+							...(session ? { session } : {}),
+						}),
+				);
 			const workspace = {
 				cwd: spec.cwd,
 				extensions,

@@ -2,6 +2,14 @@
 // Codex's own end-to-end scenarios run in host-node/test/p55.test.ts on a real directory.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+// P66: the default policy and the rules live in the permissions package (test-only import).
+import {
+	createDefaultPolicy,
+	type PermissionMode,
+	type PermissionRuleKind,
+	type PermissionRules,
+	parsePermissionRule,
+} from "../../permissions/src/index.ts";
 import {
 	applyChunks,
 	applyPatch,
@@ -14,8 +22,6 @@ import type { FileInfo, FileSystem } from "../src/capabilities.ts";
 import { createCodingTools } from "../src/coding-tools.ts";
 import { computeFileLists, extractFileOpsFromMessage } from "../src/compaction.ts";
 import { emptyUsage } from "../src/messages.ts";
-import { type PermissionRuleKind, type PermissionRules, parsePermissionRule } from "../src/permission-rules.ts";
-import { createDefaultPolicy, type PermissionMode } from "../src/policy.ts";
 import { isActivatedOnRegistration, type Tool, toolResultText } from "../src/tools.ts";
 
 /** A map of files; directories are the paths in `dirs`. */
@@ -173,7 +179,7 @@ describe("P55a apply_patch: locating and applying", () => {
 		const tool = createCodingTools({ fs }).find((t) => t.name === "apply_patch") as Tool;
 		assert.ok(tool);
 		assert.equal(isActivatedOnRegistration(tool), false);
-		assert.ok(!createCodingTools({ fs }, { mode: "read-only" }).some((t) => t.name === "apply_patch"));
+		assert.ok(!createCodingTools({ fs }, { readOnly: true }).some((t) => t.name === "apply_patch"));
 		const ok = await tool.execute({ input: wrap("*** Update File: a.txt\n@@\n-1\n+2") });
 		assert.equal(toolResultText(ok), "Success. Updated the following files:\nM a.txt");
 		assert.equal((ok.details as { files: Array<{ kind: string }> }).files[0]?.kind, "update");

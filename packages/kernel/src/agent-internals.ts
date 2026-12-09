@@ -16,7 +16,7 @@ import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
 import type { ChatTransport, OpenAICompatConfig, TransportRequest } from "./openai.ts";
 import type { QueueMode } from "./pending-queue.ts";
 import type { Platform } from "./platform.ts";
-import type { ApprovalRequest, PermissionMode, ToolPolicy } from "./policy.ts";
+import type { ApprovalRequest, ToolPolicy } from "./policy.ts";
 import type { RetrySettings } from "./retry.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
 import type { PreflightLock } from "./tool-batch.ts";
@@ -50,7 +50,6 @@ export interface AgentInternals {
 	readonly maxTurnsPerPrompt: number;
 	readonly messages: readonly AgentMessage[];
 	readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
-	readonly permissionMode: PermissionMode;
 	readonly platform: Platform;
 	/** For whole-tool deny rules (P37a). */
 	readonly policy: ToolPolicy;

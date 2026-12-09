@@ -1,5 +1,7 @@
 # pi 扩展面对照清单
 
+> **已归档（2026-12-09，D65）**：tau 不再受 pi 限制，不再逐成员对照 pi 的扩展面；这张表停在 P63 时的状态，只作来历参考，不再维护。核对脚本 `scripts/check-pi-parity.mjs` 同时删除（git 历史里找得回）。
+
 > 最后更新：2026-10-21（P44：`ui` 补上 `addAutocompleteProvider`，同一扩展重复注册命令改为替换；此前 2026-10-20 P40d：剩下的 7 行未排期全部完成，表里不再有 📍Backlog；此前 P22：会话日志为上下文唯一来源；context_with_system、setLabel、sessionManager、getSystemPrompt 落地）。
 > 行集合：pi tag v1.4.0（与 v1.2.0 相同，P48 核对）`packages/coding-agent/src/core/extensions/types.ts` 的 `on(event: "…")` 重载（41）、`ExtensionAPI` 成员（32）、`ExtensionContext` 成员（18），共 91 行（D23、D51）。`node scripts/check-pi-parity.mjs` 从 `../pi` 抽取成员并与下面三张表比对，二者必须完全相等。
 > 状态：✅ 已实现 · 📍Pn 已排入该阶段 · 📍Backlog 未排期 · ❌Dn 决策排除 · ⚠Dn 有意偏离（写明形状与理由）。

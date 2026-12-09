@@ -8,7 +8,6 @@ import { type AgentRunResult, type AgentSpawnOptions, ExtensionRegistry } from "
 import { messageText } from "./messages.ts";
 
 import type { TauAbortSignal } from "./platform.ts";
-import { stricterMode } from "./policy.ts";
 
 import type { Tool } from "./tools.ts";
 
@@ -29,7 +28,6 @@ export type SubagentHost = Pick<
 	| "isProjectTrusted"
 	| "maxTurnsPerPrompt"
 	| "onApproval"
-	| "permissionMode"
 	| "platform"
 	| "policy"
 	| "preflightLock"
@@ -118,9 +116,8 @@ export async function runSubagent(
 		followUpMode: host.followUpMode,
 		compaction: host.compactionSettings,
 		// Subagents inherit the permission stance — spawning a child must not
-		// be a policy escape hatch; a spawn may only make it stricter (P26b).
-		permissionMode: stricterMode(host.permissionMode, options.permissionMode),
-		policy: host.policy,
+		// be a policy escape hatch; a spawn may only make it stricter (P26b, P66).
+		policy: options.policy ? options.policy(host.policy) : (host.policy.forChild?.() ?? host.policy),
 		onApproval:
 			parentApproval && Object.keys(marks).length > 0
 				? (request) => parentApproval({ ...request, ...marks })

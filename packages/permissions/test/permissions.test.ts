@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent, type AgentEvent } from "../src/agent.ts";
-import { createCodingTools } from "../src/coding-tools.ts";
-import { ExtensionRegistry, type UiCapability } from "../src/extensions.ts";
-import type { ApprovalRequest, RiskLevel } from "../src/policy.ts";
-import { type Tool, toolResultText } from "../src/tools.ts";
-import { fakePlatform, makeSseResponse, TestAbortController, textTurn, toolCallTurn } from "./helpers.ts";
+import {
+	Agent,
+	type AgentEvent,
+	type ApprovalRequest,
+	createCodingTools,
+	ExtensionRegistry,
+	type RiskLevel,
+	type Tool,
+	toolResultText,
+	type UiCapability,
+} from "@yophon/tau-kernel";
+import {
+	fakePlatform,
+	makeSseResponse,
+	TestAbortController,
+	textTurn,
+	toolCallTurn,
+} from "../../kernel/test/helpers.ts";
+import { createDefaultPolicy } from "../src/index.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 
@@ -62,7 +75,7 @@ test("supervised: approved medium tool executes; the request reaches onApproval"
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async (request) => {
 			requests.push(request);
 			return true;
@@ -82,7 +95,7 @@ test("supervised: declined approval denies without executing; the loop continues
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("understood")),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async () => false,
 	});
 	const events = await drain(agent, "run tests");
@@ -102,14 +115,14 @@ test("supervised headless: no UI and no onApproval degrades ask to deny (D10)", 
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("ok")),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 	});
 	const events = await drain(agent, "run tests");
 	assert.equal(executions.length, 0);
 	assert.match(toolResultOutputs(events)[0], /^Denied by policy: approval required .*no approval handler/);
 });
 
-test("kernel default is autonomous: medium runs without approval, high still asks", async () => {
+test("autonomous: medium runs without approval, high still asks", async () => {
 	const { tool, executions } = probeTool("bash");
 	const agent = new Agent({
 		config,
@@ -119,6 +132,8 @@ test("kernel default is autonomous: medium runs without approval, high still ask
 			textTurn("done"),
 		),
 		tools: [tool],
+		// P66: the kernel's default allows everything; this was its old default stance.
+		policy: createDefaultPolicy({ mode: "autonomous" }),
 	});
 	const events = await drain(agent, "go");
 	assert.equal(executions.length, 1); // only the medium command ran
@@ -134,7 +149,7 @@ test("read-only: mutating tools are denied by the matrix even when registered", 
 		config,
 		platform: scripted(toolCallTurn("write", { path: "x.ts", content: "hi" }), textTurn("ok")),
 		tools: [tool],
-		permissionMode: "read-only",
+		policy: createDefaultPolicy({ mode: "read-only" }),
 	});
 	const events = await drain(agent, "write it");
 	assert.equal(executions.length, 0);
@@ -155,7 +170,7 @@ test("createCodingTools read-only mode registers only the reading tools", () => 
 	// biome-ignore lint/suspicious/noExplicitAny: structural stand-ins for the capability interfaces
 	const caps = { fs: fs as any, shell: shell as any };
 	assert.deepEqual(
-		createCodingTools(caps, { mode: "read-only" }).map((tool) => tool.name),
+		createCodingTools(caps, { readOnly: true }).map((tool) => tool.name),
 		["read", "grep", "find", "ls"],
 	);
 	assert.deepEqual(
@@ -170,7 +185,7 @@ test("invalid arguments fail before the policy and the tool", async () => {
 		config,
 		platform: scripted(toolCallTurn("bash", { timeoutSeconds: "soon" }), textTurn("ok")),
 		tools: [tool],
-		permissionMode: "bypass",
+		policy: createDefaultPolicy({ mode: "bypass" }),
 	});
 	const events = await drain(agent, "go");
 	assert.equal(executions.length, 0);
@@ -192,7 +207,7 @@ test("registerTool risk declaration: low skips supervised approval, high forces 
 		config,
 		platform: scripted(toolCallTurn("mcp_search", {}), toolCallTurn("deploy", {}), textTurn("done")),
 		extensions: registry,
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		// No approval handler: low must still run, high must be denied.
 	});
 	const events = await drain(agent, "go");
@@ -210,7 +225,7 @@ test("default approval handler is ui.confirm; title carries the tool and risk", 
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		ui: fakeUi(true, confirms),
 	});
 	await drain(agent, "go");
@@ -226,7 +241,7 @@ test("abort while waiting for approval counts as a rejection and ends the run", 
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" })),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: () =>
 			new Promise<boolean>(() => {
 				controller.abort(); // never resolves; abort fires instead
@@ -238,13 +253,13 @@ test("abort while waiting for approval counts as a rejection and ends the run", 
 	assert.equal(events.at(-2)?.type, "agent_end");
 });
 
-test("subagents inherit permissionMode and onApproval", async () => {
+test("subagents inherit the policy's mode and onApproval", async () => {
 	const { tool, executions } = probeTool("bash");
 	const agent = new Agent({
 		config,
 		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("child done")),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async () => false,
 	});
 	const runSubagent = agent.extensionContext().runSubagent;
@@ -257,9 +272,10 @@ test("subagents inherit permissionMode and onApproval", async () => {
 	assert.match(childToolResult.content[0].type === "text" ? childToolResult.content[0].text : "", /^Denied by policy/);
 });
 
-test("setPermissionMode applies to the next tool call (P25)", async () => {
+test("setMode applies to the next tool call (P25; P66: on the policy)", async () => {
 	const { tool, executions } = probeTool("bash");
 	const requests: ApprovalRequest[] = [];
+	const policy = createDefaultPolicy({ mode: "supervised" });
 	const agent = new Agent({
 		config,
 		platform: scripted(
@@ -269,7 +285,7 @@ test("setPermissionMode applies to the next tool call (P25)", async () => {
 			textTurn("second"),
 		),
 		tools: [tool],
-		permissionMode: "supervised",
+		policy,
 		onApproval: async (request) => {
 			requests.push(request);
 			return true;
@@ -277,8 +293,8 @@ test("setPermissionMode applies to the next tool call (P25)", async () => {
 	});
 	await drain(agent, "run tests");
 	assert.equal(requests.length, 1);
-	agent.setPermissionMode("autonomous");
-	assert.equal(agent.getPermissionMode(), "autonomous");
+	policy.setMode("autonomous");
+	assert.equal(policy.mode(), "autonomous");
 	await drain(agent, "again");
 	// Autonomous runs the medium-risk call without asking.
 	assert.equal(requests.length, 1);
@@ -298,7 +314,7 @@ test("accept-edits: an edit inside the working directory runs without approval; 
 		config,
 		platform,
 		tools: [write.tool, bash.tool],
-		permissionMode: "accept-edits",
+		policy: createDefaultPolicy({ mode: "accept-edits" }),
 		capabilities: { platform, fs: { cwd: "/work/proj" } as never },
 		onApproval: async (request) => {
 			requests.push(request);
@@ -328,7 +344,7 @@ test("tool_call permission (P35): allow skips the approval, ask forces it, read-
 			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
 			tools: [tool],
 			extensions: registry,
-			permissionMode: mode,
+			policy: createDefaultPolicy({ mode: mode }),
 			onApproval: async (request) => {
 				requests.push(request);
 				return false;
@@ -360,7 +376,7 @@ test("tool_call permission (P35): ask from one handler beats allow from another"
 		platform: scripted(toolCallTurn("bash", { command: "ls" }), textTurn("done")),
 		tools: [tool],
 		extensions: registry,
-		permissionMode: "supervised",
+		policy: createDefaultPolicy({ mode: "supervised" }),
 		onApproval: async () => {
 			asked++;
 			return true;

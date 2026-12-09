@@ -18,21 +18,20 @@ import {
 	type AgentMessage,
 	type ApprovalRequest,
 	createCodingTools,
-	createDefaultPolicy,
 	type ExtensionRegistry,
 	JsonlSessionRepo,
 	loadProjectContextFiles,
 	type ModelPricing,
-	type PermissionMode,
 	type Platform,
 	renderProjectContext,
 	type SessionRecorder,
 	sessionDirSlug,
 	type ThinkingLevel,
-	type ToolPolicy,
 	textResult,
 	type UiCapability,
 } from "@yophon/tau-kernel";
+import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";
 import { createAskUserExtension } from "./ask-user.ts";
 import {
@@ -40,8 +39,8 @@ import {
 	type AuditHost,
 	AuditLedger,
 	type AuditTrigger,
+	auditDecision,
 	auditedApproval,
-	auditedPolicy,
 	createAuditExtension,
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
@@ -289,22 +288,29 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		disallowedTools: options.disallowedTools ?? [],
 		addDirs: options.addDirs ?? [],
 		// This session only: other sessions and later ones keep their own mode (Claude Code).
-		acceptEdits: () => currentAgent?.setPermissionMode("accept-edits"),
-		mode: () => currentAgent?.getPermissionMode() ?? workspaceMode ?? run.permissionMode ?? "supervised",
+		acceptEdits: () => {
+			if (currentAgent) setAgentPermissionMode(currentAgent, "accept-edits");
+		},
+		mode: () =>
+			(currentAgent ? agentPermissionMode(currentAgent) : undefined) ??
+			workspaceMode ??
+			run.permissionMode ??
+			"supervised",
 		onProjectFileWritten: () => {
 			if (projectTrusted) void saveProjectTrust(cwd, true);
 		},
 	});
 	for (const diagnostic of permissions.diagnostics()) console.error(dim(`permissions: ${diagnostic}`));
 	await extensions.add([createPermissionsExtension(permissions), createStatusLineExtension(userHome())]);
-	const policy: ToolPolicy = auditedPolicy(
+	// P66: each agent gets its own policy (the mode lives there); rules, directories and the audit are shared.
+	const policyFor = (mode: PermissionMode): PermissionPolicy =>
 		createDefaultPolicy({
+			mode,
 			rules: () => permissions.rules(),
 			workingDirectories: () => permissions.workingDirectories(),
 			home: userHome(),
-		}),
-		approvals,
-	);
+			onDecision: auditDecision(approvals),
+		});
 	// The host's prompt learns what "always allow" would save for each open approval.
 	const withAlwaysOption = (handler: ((request: ApprovalRequest) => Promise<boolean>) | undefined): typeof handler =>
 		handler
@@ -386,7 +392,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				images: imageProcessor,
 				...(childPowershell ? { powershell: { shell: childPowershell } } : {}),
 			},
-			{ mode: workspaceMode ?? run.permissionMode ?? "supervised", supportsImages },
+			{ readOnly: (workspaceMode ?? run.permissionMode) === "read-only", supportsImages },
 		);
 		return {
 			cwd: session.path,
@@ -486,6 +492,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		agentExtensions = extensions,
 	): Agent => {
 		const mode = workspaceMode ?? run.permissionMode;
+		const policy = policyFor(mode);
 		const codingTools = createCodingTools(
 			{
 				fs,
@@ -501,7 +508,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 						}
 					: {}),
 			},
-			{ mode, supportsImages },
+			{ readOnly: mode === "read-only", supportsImages },
 		);
 		// P46 (Claude Code's TaskStop): task_stop also stops a background subagent by ID or name.
 		const taskStop = codingTools.find((tool) => tool.name === "task_stop");
@@ -568,7 +575,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			...fallbackOption(context, workspaceSettings),
 			pricing,
 			thinkingLevel: run.thinkingLevel,
-			permissionMode: mode,
 			toolExecution,
 			onApproval: onWorkspaceApproval,
 			policy,
@@ -604,6 +610,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		if (active && explicitTools) built.setActiveTools(active);
 		else if (active) built.setDefaultTools(active, options.tools ?? []);
 		attachPromptAgent(built, promptSources.system === undefined);
+		attachPermissionPolicy(built, policy);
 		currentAgent = built;
 		sessionAgent = built;
 		return built;

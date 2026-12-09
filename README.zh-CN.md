@@ -64,6 +64,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 | `@yophon/tau-host-rn` | React Native（Expo）`Platform` 适配器，基于 `expo/fetch` | 可 |
 | `@yophon/tau-protocol` | tau 自己的客户端协议（tau/1）：类型、JSON-RPC 两端、传输与类型化客户端 | **不可**——纯 ES |
 | `@yophon/tau-cli` | 终端前端：TUI、REPL、单次模式、JSON / RPC / ACP 模式 | 可 |
+| `@yophon/tau-permissions` | 权限档位、缺省的工具策略、Claude Code 式规则、bash / PowerShell 命令拆分 | 不可——纯 ES |
 | `@yophon/tau-ext-subagents` | 按 Markdown agent 定义运行的 `subagent` 工具与 `send_message` | 不直接碰运行时 API |
 | `@yophon/tau-ext-mcp` | Node 上的 MCP：ext-mcp-http 核心加 stdio 服务器与 OAuth 登录 | 可——子进程 |
 | `@yophon/tau-ext-mcp-http` | 纯 ES 的 MCP 客户端与扩展核心（Streamable HTTP），零依赖 | **不可**——纯 `Platform` |
@@ -132,7 +133,8 @@ TUI 缺省全屏，对话自己滚动、可搜索（`--inline`、`TAU_TUI_MODE=i
 CLI 与 TUI 缺省 `--permission-mode supervised`：bash 命令与文件写入在终端里先审批，
 无界面运行时直接拒绝。`autonomous`（或 `TAU_PERMISSION_MODE=autonomous`）不问直接跑，
 `read-only` 只保留读工具，`ci` 从不询问（项目里的编辑放行、其余拒绝，给无人值守用），
-`bypass` 关掉权限门。内核库缺省是 `autonomous`。
+`bypass` 关掉权限门。档位与规则在 `@yophon/tau-permissions` 里；内核库不传策略时全部放行，
+要这一套就传那个包的 `createDefaultPolicy()`。
 
 ### 模型
 
@@ -288,8 +290,7 @@ const guard: Extension = (api) => {
 export default guard;
 ```
 
-事件与顺序见 [docs/architecture.md](docs/architecture.md)，与 pi 的逐项对照见
-[docs/pi-parity.md](docs/pi-parity.md)。CLI 从 `~/.tau/extensions/` 加载全局扩展（始终
+事件与顺序见 [docs/architecture.md](docs/architecture.md)。CLI 从 `~/.tau/extensions/` 加载全局扩展（始终
 信任），项目扩展 `.tau/extensions/` 过**信任门**（问一次，记在 `~/.tau/trust.json`，内容
 变了再问）；无界面运行跳过未信任的项目扩展。参见
 [examples/extensions/guard.ts](examples/extensions/guard.ts)。
@@ -314,7 +315,6 @@ export default guard;
 - [docs/statusline.md](docs/statusline.md)——自定义状态栏（Claude Code 的 `statusLine`）
 - [docs/worktrees.md](docs/worktrees.md)——`tau --worktree` 与 `enter_worktree` / `exit_worktree`：会话在单独的 git worktree 里跑
 - [docs/subagents.md](docs/subagents.md)——子 agent：几种用法、agent 定义、`send_message`、worktree 隔离
-- [docs/pi-parity.md](docs/pi-parity.md)——pi 扩展面逐成员对照
 - [docs/device-acceptance.md](docs/device-acceptance.md)——只能在真终端、手机、编辑器里看的场景，按功能分组
 - [docs/retrospectives/](docs/retrospectives/)——项目复盘（2026-10-23：现状、问题、后续阶段候选）
 

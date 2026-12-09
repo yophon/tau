@@ -22,7 +22,7 @@ function project(files: Record<string, string | Uint8Array>): string {
 
 function tools(dir: string, mode?: "read-only"): Map<string, Tool> {
 	const fs = new NodeFileSystem(dir);
-	return new Map(createCodingTools({ fs }, mode ? { mode } : undefined).map((tool) => [tool.name, tool]));
+	return new Map(createCodingTools({ fs }, mode ? { readOnly: true } : undefined).map((tool) => [tool.name, tool]));
 }
 
 async function run(dir: string, name: string, args: Record<string, unknown>) {

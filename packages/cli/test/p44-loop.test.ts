@@ -5,13 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
 import { NodeBackgroundShell } from "@yophon/tau-host-node";
-import {
-	type ExtensionContext,
-	ExtensionRegistry,
-	matchPermissionRules,
-	type PermissionRule,
-	parsePermissionRule,
-} from "@yophon/tau-kernel";
+import { type ExtensionContext, ExtensionRegistry } from "@yophon/tau-kernel";
+import { matchPermissionRules, type PermissionRule, parsePermissionRule } from "@yophon/tau-permissions";
 import { createBackgroundExtension, MONITOR_MAX_PER_MINUTE } from "../src/background.ts";
 import {
 	CRON_ENTRY,

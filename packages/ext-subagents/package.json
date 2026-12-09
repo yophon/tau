@@ -20,6 +20,7 @@
 		"access": "public"
 	},
 	"dependencies": {
-		"@yophon/tau-kernel": "^0.2.0"
+		"@yophon/tau-kernel": "^0.2.0",
+		"@yophon/tau-permissions": "^0.2.0"
 	}
 }

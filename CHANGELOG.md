@@ -4,6 +4,27 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P66: permissions out of the kernel) — breaking for embedders
+- New package `@yophon/tau-permissions` (pure ES): permission modes, the mode × risk matrix, permission rules,
+  bash / PowerShell command parsing, protected paths, dangerous commands, ci and the stricter mode for subagents.
+  `createDefaultPolicy({ mode, rules, … })` returns a `PermissionPolicy` that holds its mode (`mode()`,
+  `setMode()`, `forChild()`, `deniesAsks()`, `onDecision`); `childPolicy(parent, mode)` narrows any policy.
+- The kernel keeps `ToolPolicy` and the approval channel only. Without `AgentOptions.policy` every tool call is
+  allowed (was: autonomous with the built-in checks). `ToolPolicy.assess(call)` no longer takes a mode; new
+  optional `deniesAsks()` and `forChild()`, and `PolicyDecision.riskText`.
+- Removed from `Agent`: the `permissionMode` option, `getPermissionMode()`, `setPermissionMode()` (use the
+  permission policy). `AgentSpawnOptions.permissionMode` is now `policy?: (parent) => ToolPolicy`.
+- `createCodingTools(…, { mode })` is now `{ readOnly }`.
+- Moved from `@yophon/tau-kernel` to `@yophon/tau-permissions`: `createDefaultPolicy`, `DEFAULT_PROTECTED_PATHS`,
+  `DefaultPolicyOptions`, `isInsideCwd`, `PermissionMode`, `resolvePolicyAction`, `stricterMode`, the permission
+  rule functions and types, `parseShellCommand`, `parsePowerShellCommand`, `canonicalPowerShellCommand`.
+- The CLI behaves as before (supervised by default, the same rules, prompts and denial texts).
+
+### Docs (D65)
+- tau is no longer bound to pi: no copying pi's interface shapes as a rule, no pinned pi tag, no member-by-member
+  table; good ideas from pi (and others) are still taken. `docs/pi-parity.md` moved to
+  `docs/archive/2026-12-09/`; `scripts/check-pi-parity.mjs` removed.
+
 ### Changed (P65: tool_search ranking)
 - `tool_search` and codemode's `searchTools()` rank by fields (after pi 1.5.0, #11331): a query term in a tool's
   name outweighs any number of mentions in its description; a query that is exactly a tool's name (also as

@@ -128,7 +128,7 @@ describe("P36a: bash run_in_background and task_stop", () => {
 		);
 		// run_in_background on a host without it runs in the foreground.
 		assert.equal(toolResultText(await tool(plain, "bash").execute({ command: "x", run_in_background: true })), "ran");
-		const readOnly = createCodingTools({ shell, background: fakeBackground() }, { mode: "read-only" });
+		const readOnly = createCodingTools({ shell, background: fakeBackground() }, { readOnly: true });
 		assert.deepEqual(
 			readOnly.filter((candidate) => candidate.name === "bash" || candidate.name === "task_stop"),
 			[],

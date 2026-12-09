@@ -6,13 +6,17 @@
  *
  * Rules reduce prompts and accidents; like Claude Code's, they are not a
  * security boundary (`sh -c`, absolute binaries and the like get past a deny).
- * Pure ES: hosts read and write the settings files, the kernel only matches.
+ * Pure ES: hosts read and write the settings files, this package only matches.
  */
 
-import { patchTargets } from "./apply-patch.ts";
+import { patchTargets } from "@yophon/tau-kernel";
 import { canonicalPowerShellPattern, parsePowerShellCommand } from "./powershell-command.ts";
-import { escapeRegExp } from "./search-tools.ts";
 import { tokenize, type Word } from "./shell-tokens.ts";
+
+/** Regexp-escaped text (P66: a local copy; the tools keep theirs in search-tools.ts). */
+function escapeRegExp(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export type PermissionRuleKind = "allow" | "ask" | "deny";
 

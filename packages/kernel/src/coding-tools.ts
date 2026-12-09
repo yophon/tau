@@ -4,7 +4,6 @@ import type { BackgroundShell, FileSystem, ImageProcessor, Shell } from "./capab
 import { estimateStringTokens } from "./compaction.ts";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
 import { ShellError } from "./errors.ts";
-import type { PermissionMode } from "./policy.ts";
 import { createFindTool, createGrepTool, createLsTool } from "./search-tools.ts";
 import { errorResult, optionalNumber, requireString, type Tool, type ToolResult, textResult } from "./tools.ts";
 import { utf8CodePointLength } from "./utf8.ts";
@@ -768,7 +767,7 @@ function createTaskStopTool(background: BackgroundShell, powershell: boolean): T
 /**
  * Build the default coding tool set from whatever capabilities the host
  * provides. Missing capabilities simply mean fewer tools — the kernel never
- * assumes a filesystem or shell exists. Under mode "read-only" the mutating
+ * assumes a filesystem or shell exists. With readOnly (a read-only mode) the mutating
  * tools (write/edit/bash) are not registered at all, so they never reach the
  * request wire; the Agent's policy gate stays as the backstop for tools
  * registered by other paths.
@@ -782,9 +781,9 @@ export function createCodingTools(
 		/** P40b (pi's powershell tool): a shell that runs PowerShell, and its view of the background tasks. */
 		powershell?: { shell: Shell; background?: BackgroundShell };
 	},
-	options?: { mode?: PermissionMode; supportsImages?: () => boolean },
+	options?: { readOnly?: boolean; supportsImages?: () => boolean },
 ): Tool[] {
-	const readOnly = options?.mode === "read-only";
+	const readOnly = options?.readOnly === true;
 	const tools: Tool[] = [];
 	if (capabilities.fs) {
 		tools.push(

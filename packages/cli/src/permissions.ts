@@ -13,8 +13,8 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { ApprovalRequest } from "@yophon/tau-kernel";
 import {
-	type ApprovalRequest,
 	hostOf,
 	matchPermissionRules,
 	type PermissionMode,
@@ -24,7 +24,7 @@ import {
 	parsePermissionRule,
 	parsePowerShellCommand,
 	parseShellCommand,
-} from "@yophon/tau-kernel";
+} from "@yophon/tau-permissions";
 import { gitQuiet } from "./git-paths.ts";
 import { readSettingsKey, settingsParseError, writeSettings } from "./settings.ts";
 import { isSymlink } from "./util.ts";

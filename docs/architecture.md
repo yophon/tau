@@ -1,6 +1,6 @@
 # tau 架构
 
-> 最后更新：2026-12-09（P65：tool_search 的排序分字段（名字、描述、服务说明），名字命中加权、整名加分、正好是名字排第一、先比覆盖的查询词数；P64：tool_search 的分词认任意文字，ext-mcp/ext-lsp 的 cross-spawn 与 CLI 的 ws 做安全升级；P63：长期记忆抽成纯 ES 包 `@yophon/tau-ext-memory`，CLI 的 `memory.ts` 删掉、`session_search` 成独立内置扩展；P62：拆出的模块、常驻服务自查的修正、Ink 8；P62 归档：网关、两个渠道、飞书扩展与三个示例应用移进 `archive/2026-10-25/`，CLI 的 cron 搬进 `cron.ts`；P60：编辑器接常驻会话——`--mode acp` 改成协议上的适配层（`modes/acp.ts`、`modes/acp-updates.ts`、`acp-hub.ts`），协议加客户端带来的 MCP server；P59：远程设备与网页客户端——`server/remote.ts`、`server/devices.ts`、新包 `@yophon/tau-web`，TUI 断线重连；P58：常驻服务与本机 socket——`daemon.ts`、`tui-link.ts`、`tau serve --listen unix://` 与 `start|stop|restart|status`，中枢服务多个目录；P57：TUI 与 `--mode rpc` 成为会话中枢的客户端——`local-hub.ts`、`tui/session-client.ts`、中枢的 `control.ts`/`ui.ts`/`native.ts`；P56：客户端协议包与 CLI 的会话中枢、`tau serve`；P55：apply_patch、循环检测与 checkpoint 两个包、TUI 的 `/rewind`；P54：OpenAI Responses 与 Gemini 两个 transport 包、内核的模型降级与 prompt shim、CLI 端点的 native 联合；P51：TUI 各部分的窄接口、内核的 `AgentInternals`、结构门禁；P50 按包和模块重写为现状，旧版在 [archive/2026-10-22/architecture.md](archive/2026-10-22/architecture.md)）
+> 最后更新：2026-12-09（P66：权限搬出内核成为独立包 `@yophon/tau-permissions`——档位、档位×风险的表、规则、保护路径、危险命令、ci、子 agent 取更严的档都在包里，内核只留 `ToolPolicy` 与审批通道，不传策略全部放行；D65：不再受 pi 限制，`pi-parity.md` 归档；P65：tool_search 的排序分字段（名字、描述、服务说明），名字命中加权、整名加分、正好是名字排第一、先比覆盖的查询词数；P64：tool_search 的分词认任意文字，ext-mcp/ext-lsp 的 cross-spawn 与 CLI 的 ws 做安全升级；P63：长期记忆抽成纯 ES 包 `@yophon/tau-ext-memory`，CLI 的 `memory.ts` 删掉、`session_search` 成独立内置扩展；P62：拆出的模块、常驻服务自查的修正、Ink 8；P62 归档：网关、两个渠道、飞书扩展与三个示例应用移进 `archive/2026-10-25/`，CLI 的 cron 搬进 `cron.ts`；P60：编辑器接常驻会话——`--mode acp` 改成协议上的适配层（`modes/acp.ts`、`modes/acp-updates.ts`、`acp-hub.ts`），协议加客户端带来的 MCP server；P59：远程设备与网页客户端——`server/remote.ts`、`server/devices.ts`、新包 `@yophon/tau-web`，TUI 断线重连；P58：常驻服务与本机 socket——`daemon.ts`、`tui-link.ts`、`tau serve --listen unix://` 与 `start|stop|restart|status`，中枢服务多个目录；P57：TUI 与 `--mode rpc` 成为会话中枢的客户端——`local-hub.ts`、`tui/session-client.ts`、中枢的 `control.ts`/`ui.ts`/`native.ts`；P56：客户端协议包与 CLI 的会话中枢、`tau serve`；P55：apply_patch、循环检测与 checkpoint 两个包、TUI 的 `/rewind`；P54：OpenAI Responses 与 Gemini 两个 transport 包、内核的模型降级与 prompt shim、CLI 端点的 native 联合；P51：TUI 各部分的窄接口、内核的 `AgentInternals`、结构门禁；P50 按包和模块重写为现状，旧版在 [archive/2026-10-22/architecture.md](archive/2026-10-22/architecture.md)）
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -21,21 +21,22 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 │  ext-subagents · ext-resources · ext-mcp-http（纯 ES）· ext-mcp（stdio）│
 │  ext-tool-search · ext-codemode · ext-web · ext-memory · ext-lsp       │
 │  ext-loop-detection · ext-checkpoint（纯 ES 的运行保护）               │
+│  permissions（档位、缺省策略、权限规则，纯 ES；P66 出内核）            │
 │  ext-provider-anthropic · -openai-responses · -google（纯 Platform 的协议）│
 ├─ 内核层（禁止碰运行时，门禁强制）──────────────────────────┤
 │  @yophon/tau-kernel  agent 循环 · ChatTransport 缝（缺省 OpenAI 兼容）· │
-│                      会话日志 · 工具 · 权限 · 扩展系统 · 能力接口     │
+│                      会话日志 · 工具 · 策略缝与审批 · 扩展系统 · 能力接口 │
 └────────────────────────────────────────────────────────────┘
 ```
 
 ## 关键不变量（违反即架构回退）
 
-1. **内核纯度是机械门禁**：`npm run check:purity` = esbuild `platform: "neutral"` 打包加逐行扫描禁用全局（`process`/`Buffer`/裸 `fetch`/timer/`TextDecoder`/`crypto`/动态 import/`node:` import）。只有 `platform.ts` 豁免 WinterTC 全局。纯 Platform 的扩展包（ext-mcp-http、三个 ext-provider-*、ext-tool-search、ext-loop-detection、ext-checkpoint、ext-web、ext-memory、ext-codemode 与 ext-lsp 的纯 ES 入口）与协议包 `@yophon/tau-protocol` 过同一门禁。
+1. **内核纯度是机械门禁**：`npm run check:purity` = esbuild `platform: "neutral"` 打包加逐行扫描禁用全局（`process`/`Buffer`/裸 `fetch`/timer/`TextDecoder`/`crypto`/动态 import/`node:` import）。只有 `platform.ts` 豁免 WinterTC 全局。纯 Platform 的扩展包（ext-mcp-http、三个 ext-provider-*、ext-tool-search、ext-loop-detection、ext-checkpoint、ext-web、ext-memory、ext-codemode 与 ext-lsp 的纯 ES 入口）、权限包 `@yophon/tau-permissions` 与协议包 `@yophon/tau-protocol` 过同一门禁。
 2. **内核零 npm 依赖**。JSON Schema 等一律用结构化类型，不引 typebox。
 3. **可擦除 TypeScript**（`erasableSyntaxOnly`）：无 enum/namespace/参数属性，Node 原生 type-stripping 直接跑源码，开发期零构建。
 4. **能力可选**：内核任何路径不得假设某能力存在；宿主不提供就少注册工具。
-5. **设计先抄 pi**：新模块动手前先读 pi 对应实现（`../pi`，tag v1.4.0），照抄接口形状，只在运行时耦合处偏离并注释原因（D7/D23）。
-6. **权限无静默放行**（D20）：supervised 及以下档位，medium/high 风险工具执行必经审批或拒绝；没有审批处理器时 ask 降级为 deny，绝不降级为 allow；deny 是普通 isError 工具结果，不中断循环。
+5. **借鉴注明来源**：新模块动手前先看 pi 与同类项目有没有好做法，好的拿来，按 tau 的取舍改写，在文件头注明来源；不要求和 pi 的接口形状一致（D65，取代 D7/D23）。代码地图里各处「照抄 pi」是来历说明。
+6. **要问的不静默放行**（D20，P66 改写见 D66）：内核只留机制——策略说 ask 的调用必经审批（`onApproval`，否则 `ui.confirm`），两者都没有就拒绝，绝不降级为 allow；deny 是普通 isError 工具结果，不中断循环。不传策略时内核全部放行；档位、表与规则是权限包的事（CLI 缺省 supervised）。
 7. **结构门禁**（D54）：`npm run check:structure` 守住文件行数（缺省 1000 行，超过的文件各有上限）与依赖方向（CLI 根目录与 `modes/` 不得静态引入 TUI 控制器；TUI 与 ACP 适配层只经协议，见 D59、D62）。到了上限就拆，或者在脚本里写明原因调高。
 
 ## 内核（packages/kernel/src/）
@@ -59,13 +60,13 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 | `prompt-shim.ts` | `withPromptToolShim(transport)`（yo-agent 的 PromptShimProvider）：给没有原生工具调用的模型，请求里去掉工具声明、把工具与调用格式写进系统提示、之前的调用与结果写成文字；整段回复缓冲后把 fenced `tool_call` 块解析成工具调用（`shim_call_<n>`），坏块丢掉，截在半截的块剥掉 |
 | `retry.ts` | 错误分类逐字照抄 pi 1.4（先排除额度与上下文溢出，再匹配瞬态失败；413 算溢出）与 `RetrySettings`（缺省开、3 次、2 s 指数退避）。策略在 agent 循环里执行，重试用完后才轮到 `fallback.ts` 的降级 |
 | **Agent** | |
-| `agent.ts` | `Agent` 类与它的公开面：`prompt`/`resume`（返回 AsyncGenerator<AgentEvent>）、`steer`/`followUp`、`compact`、`navigateTo`、`abort`、`setModel`/`setThinkingLevel`/`setPermissionMode`、工具集方法、`askAside`、`completeText`、`setLabel`、`getContextUsage`、`appendMessage`。内部是运行槽、串行写入器、会话投影、扩展钩子的派发、压缩操作和主循环（`runLoop` 管续跑与 settle，`runTurns` 管轮内步骤）。tool-state、subagent-spawn、aside、navigation 是从它拆出的独立块（P50），经 `agent-internals.ts` 读它的私有状态；pending-queue 是 P53 拆出的队列，`Agent` 的公开方法不变。P62 又拆出 `turn-stream.ts`（拉一次模型回复的流，pi 的 `streamAssistantResponse`）、`turn-recovery.ts`（失败后的溢出压缩重跑、重试、换模型，返回重跑、中止或出错）、`compaction-run.ts`（一次压缩，`compact()` 与循环共用） |
+| `agent.ts` | `Agent` 类与它的公开面：`prompt`/`resume`（返回 AsyncGenerator<AgentEvent>）、`steer`/`followUp`、`compact`、`navigateTo`、`abort`、`setModel`/`setThinkingLevel`、工具集方法、`askAside`、`completeText`、`setLabel`、`getContextUsage`、`appendMessage`。内部是运行槽、串行写入器、会话投影、扩展钩子的派发、压缩操作和主循环（`runLoop` 管续跑与 settle，`runTurns` 管轮内步骤）。tool-state、subagent-spawn、aside、navigation 是从它拆出的独立块（P50），经 `agent-internals.ts` 读它的私有状态；pending-queue 是 P53 拆出的队列，`Agent` 的公开方法不变。P62 又拆出 `turn-stream.ts`（拉一次模型回复的流，pi 的 `streamAssistantResponse`）、`turn-recovery.ts`（失败后的溢出压缩重跑、重试、换模型，返回重跑、中止或出错）、`compaction-run.ts`（一次压缩，`compact()` 与循环共用） |
 | `agent-internals.ts` | `AgentInternals`：拆出的模块可以读的 Agent 状态与方法。Agent 里只有一个适配器（`exposeInternals`，getter 读当前值、方法转调），建一次；各模块的 host 类型是它的 `Pick`（`ToolStateHost` 等），所以每个模块碰了 Agent 的什么一眼可见，`Agent` 的公开面不因此变宽 |
 | `tool-state.ts` | 工具集（`ToolState`）：已注册工具的合并（基础工具，扩展工具按名覆盖）、active 集（声明给模型的那些）、从转录恢复的名字等它注册（pi `_pendingToolNames`）、`setDefaultTools` 的 `+/-`、按请求算 loadout（`prepareLoadout` 改描述、隐藏声明）；`withoutHiddenDeclarations` 把隐藏的声明滤出请求 |
 | `tool-batch.ts` | `ToolBatchRunner`：逐个 preflight（tool_call 钩子 → 参数校验 → 策略与审批 → tool_execution_start）、sequential/parallel 执行与更新泵、tool_result 钩子；按请求时的工具快照分派，结果按源序提交 |
 | `nested-calls.ts` | 嵌套工具调用（照抄 pi）：`ctx.executeTool` 背后的运行器，嵌套 id `<parent>/<n>`，走同一条 preflight 管线，记在调用方 `ToolResultMessage.nestedCalls` 并累加用量；`NESTED_CALL_LIMITS` |
 | `pending-queue.ts` | steering 与 follow-up 队列（照抄 pi 的 PendingMessageQueue，`QueueMode`）；P53 结构门禁到线时从 agent.ts 拆出 |
-| `subagent-spawn.ts` | `runSubagent`（`ctx.runSubagent`）：建子 Agent（继承端点、策略与审批，权限取父子更严）、父会话扩展对子 agent 工具调用的钩子、`subagent_start`/`subagent_stop`，返回子 agent 的文字、消息与用量 |
+| `subagent-spawn.ts` | `runSubagent`（`ctx.runSubagent`）：建子 Agent（继承端点、策略与审批；策略取 `AgentSpawnOptions.policy(父策略)`，没给就取父策略的 `forChild()`、再没有就共用父策略，只许收紧，P66）、父会话扩展对子 agent 工具调用的钩子、`subagent_start`/`subagent_stop`，返回子 agent 的文字、消息与用量 |
 | `aside.ts` | `askAside`（/btw）：按下一次请求的同一前缀加问题发一次请求（暖的 prompt cache 能命中），不进对话、不跑工具，用量记成 `usage` 条目 |
 | `navigation.ts` | `runNavigation`（`navigateTo` 的实际工作）：`session_before_tree`、分支摘要、移动叶子并记 `branch_summary`、目标是用户消息时把文字交回编辑器、恢复新分支的工具集、`session_tree` |
 | `tool-result-images.ts` | `normalizeToolResultImages`：tool_result 钩子之后按 `AgentOptions.imageProcessor` 转换与缩放图片 |
@@ -77,13 +78,11 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 | **工具** | |
 | `tools.ts` | `Tool = ToolDefinition + execute(args, signal, onUpdate?, ctx?)`、`ToolResult`（content/details/structuredContent/isError/terminate/usage）；pi 的工具面：`ToolExposure` 五档（direct/model-only/codemode/deferred/hidden）、namespace、`outputSchema`、`reachesTools`、`defaultActive`、`prepareLoadout`、`promptSnippet`/`promptGuidelines`、`ToolInfo`；`applyToolModifiers`；`assertToolSchema`、`validateToolArgs`（JSON Schema 子集，宽松放行未知关键字） |
 | `capabilities.ts` | 能力接口：`FileSystem`（读写、追加、列目录、stat、删除、cwd）、`Shell`（exec，流式回调）、`BackgroundShell`（start/stop/list，可选的前台 `run` 与 `moveToBackground`）、`ImageProcessor`。全部可选 |
-| `coding-tools.ts` | 缺省工具 read/grep/find/ls/write/edit/bash（Windows 上另有 powershell），另有缺省不激活的 apply_patch（`defaultActive: false`，`--tools +apply_patch` 打开；一次锁住补丁涉及的每个文件）：`createCodingTools({ fs?, shell?, powershell? }, { mode? })`。edit 是 pi 1.x 的 `edits[]`（每段唯一匹配、不重叠、全成或全不写），结果带带行号的 diff；read 读图片、`allow_large` 按上下文余量放宽；bash 有 `BackgroundShell.run` 时可 Ctrl+B 或超时转后台；`mode: "read-only"` 只注册读类工具 |
+| `coding-tools.ts` | 缺省工具 read/grep/find/ls/write/edit/bash（Windows 上另有 powershell），另有缺省不激活的 apply_patch（`defaultActive: false`，`--tools +apply_patch` 打开；一次锁住补丁涉及的每个文件）：`createCodingTools({ fs?, shell?, powershell? }, { mode? })`。edit 是 pi 1.x 的 `edits[]`（每段唯一匹配、不重叠、全成或全不写），结果带带行号的 diff；read 读图片、`allow_large` 按上下文余量放宽；bash 有 `BackgroundShell.run` 时可 Ctrl+B 或超时转后台；`readOnly: true` 只注册读类工具（P66：原来收档位，CLI 按档位换算后传入） |
 | `edit-diff.ts` · `search-tools.ts` | 只对改到的行做 LCS 的编辑 diff；grep/find/ls（参数与输出照 pi，纯 ES 遍历 FileSystem，照 `.gitignore` 过滤，`globToRegExp`/`parseGitignore`） |
 | `context-files.ts` | 项目上下文文件（照抄 pi）：全局目录，再从根到 cwd 每层取 `AGENTS.override.md`/`AGENTS.md`/`CLAUDE.md` 中第一个，渲染为 `<project_context>` |
 | **权限** | |
-| `policy.ts` | 权限档位（read-only/supervised/ci/accept-edits/autonomous/bypass）× 风险（low/medium/high）→ allow/ask/deny（ci 的矩阵同 accept-edits，要问的由工具批次直接拒绝，P53）；`createDefaultPolicy` 的静态规则（保护路径、危险命令、accept-edits 放行 cwd 内的编辑）与权限规则（deny/ask 在所有档位生效，`deniesTool` 让被整体拒绝的工具从请求里消失）。内核缺省 autonomous，CLI 缺省 supervised；write/edit/apply_patch 的目标路径（apply_patch 的取自补丁，`patchTargets`）判保护路径与 accept-edits 的工作目录 |
-| `permission-rules.ts` | 权限规则（照抄 Claude Code，D40）：`parsePermissionRule`、`matchPermissionRules`（deny → ask → allow；bash 拆复合与嵌套命令，allow 要每段命中；gitignore 式路径；`domain:`；MCP 名字）、`canonicalPath`；`Edit(...)` 规则也管 apply_patch 补丁里的每个路径。shell 分词（引号、运算符、重定向、heredoc、嵌套命令）在 `shell-tokens.ts`（P62 拆出） |
-| `powershell-command.ts` | PowerShell 命令拆段、别名还原成 cmdlet、重定向记为写入；拆不清时 allow 规则不生效 |
+| `policy.ts` | 策略缝（P66 起只剩机制，D66）：`ToolPolicy`（`assess(call)` → `PolicyDecision`：风险、allow/ask/deny、原因、命中的规则、保护路径、`riskText`；可选的 `deniesTool`、`deniesAsks`（返回原因时凡要问的都改为拒绝，权限包的 ci）、`forChild`（子 agent 的策略））、`ToolPolicyCall`、`ApprovalRequest`、`RiskLevel`（工具自报的风险，内核只透传）。不传策略时用 `ALLOW_ALL_POLICY`，全部放行。档位、表、规则见权限包 |
 | **扩展** | |
 | `extensions.ts` | 扩展系统，**API 形状照抄 pi**（见下节）：`ExtensionRegistry`、`ExtensionAPI`、`ExtensionContext`、事件类型、`UiCapability`。P62：事件与结果类型在 `extension-events.ts`，API、上下文与注册类型在 `extension-types.ts`，由 `extensions.ts` 转出 |
 | `ui-form.ts` | `UiForm` 表单、校验、`askFormStepByStep`（没有表单 UI 的宿主逐个字段问） |
@@ -94,7 +93,7 @@ tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语�
 - **运行槽**：`prompt`/`resume`/`compact`/`navigateTo` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
 - **所有 LLM 请求**（对话、压缩、分支摘要、/btw、`completeText`）都经 `AgentOptions.transport` 发出（缺省为 OpenAI 兼容包装；子 agent 继承）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议，跨协议回放由 transport 的 `transformMessages` 负责（D33）。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
-- **工具执行前**依次过 tool_call 钩子、参数校验、权限门（`policy.assess` → allow/ask/deny；ask 走 `onApproval` ?? `ui.confirm`，都没有则 deny）。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
+- **工具执行前**依次过 tool_call 钩子、参数校验、权限门（`policy.assess` → allow/ask/deny；钩子可以免掉或强制询问，ask 规则照问；`policy.deniesAsks()` 给出原因时要问的直接拒绝；ask 走 `onApproval` ?? `ui.confirm`，都没有则 deny；不传策略全部放行）。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
 - **事件全序**（有约束力，照抄 pi runLoop；hooks.test.ts / loop-steps.test.ts / parallel-tools.test.ts 断言）：`input → before_agent_start → agent_start` 在循环前；run 开始先拉一次 steering；每轮 `[压缩（手动请求优先，否则阈值）] → 若无待处理消息再拉 steering → turn_start → 提交待处理消息 → context → message_start → message_update* → message_end → 工具批次 → finishTurn → turn_end → 拉 steering`；无工具调用且无 steering 时拉 follow-up，都没有则 `agent_end`；队列非空则续跑一个 run（再发 agent_start），否则 `agent_before_settle`（可再要一个 run），最后 `agent_settled`。**扩展先于宿主收到事件**（可改写内容）。
 - **溢出恢复**：请求报上下文溢出时，跳过失败的那次、压缩（`overflow`），重跑这一轮。
 - **截断续写**（P53，照 yo-agent）：`continueAfterLength` 大于 0 时，回复（不含工具调用）被输出上限截断后，追加一条不显示的自定义消息（`continue_after_length`）请模型接着写，连续最多这么多次；缺省 0，同 pi 截断即止。
@@ -115,8 +114,8 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 ### 扩展系统（照抄 pi）
 
 - **扩展 = 纯 setup 函数** `(api: ExtensionAPI) => void`，是静态值不是模块。内核从不加载代码：Node 宿主用 `loadExtensionsFromDir()` 动态 import 是宿主的便利；禁动态代码的宿主（小程序、RN）静态 import 后传入同样的函数。
-- **事件**语义同 pi（逐个状态见 [pi-parity.md](pi-parity.md)；`on()` 返回取消函数，分发取快照）：`input`（continue/transform/handled）、`before_agent_start`（链式改系统提示、注入 custom 消息）、`context`（改将发送的 messages）、`message_*`、`tool_call`（block、原地改参数、`permission: "allow" | "ask"`、terminate）、`tool_execution_*`、`tool_result`（按字段覆盖）、`agent_*`/`turn_*`（`turn_end` 与 `agent_before_settle` 是可操作边界）、`context_with_system`、`session_*`（start/shutdown/before_switch/before_fork/before_compact/compact/compact_failed/before_tree/tree/info_changed）、`auto_retry_start`/`auto_retry_end`、`project_trust`、`resources_discover`、`before_provider_headers`/`before_provider_request`/`after_provider_response`/`provider_stream_event`、`model_select`/`thinking_level_select`、`user_bash`、`ui_prompt_start`/`ui_prompt_end`、`command_prompt`、`subagent_start`/`subagent_stop`。处理器按注册顺序链式执行，block/handled 短路。
-- **注册**：`registerTool(tool, { risk })`、`registerCommand`、`registerFlag`/`getFlag`、`registerShortcut`、消息与条目的渲染器、`registerMarkdownTransformer`、`addAutocompleteProvider` 等（全表见 pi-parity.md）。每个扩展的注册先暂存，setup 抛错整体回滚并记进 `registry.loadErrors`；工具与 flag 先注册者胜，命令重名加 `:N`；被替换的 registry `invalidate()` 后旧 api/ctx 调用抛 `stale_extension`。
+- **事件**语义同 pi（与 pi 逐个对照的旧表见 [archive/2026-12-09/pi-parity.md](archive/2026-12-09/pi-parity.md)，不再维护；`on()` 返回取消函数，分发取快照）：`input`（continue/transform/handled）、`before_agent_start`（链式改系统提示、注入 custom 消息）、`context`（改将发送的 messages）、`message_*`、`tool_call`（block、原地改参数、`permission: "allow" | "ask"`、terminate）、`tool_execution_*`、`tool_result`（按字段覆盖）、`agent_*`/`turn_*`（`turn_end` 与 `agent_before_settle` 是可操作边界）、`context_with_system`、`session_*`（start/shutdown/before_switch/before_fork/before_compact/compact/compact_failed/before_tree/tree/info_changed）、`auto_retry_start`/`auto_retry_end`、`project_trust`、`resources_discover`、`before_provider_headers`/`before_provider_request`/`after_provider_response`/`provider_stream_event`、`model_select`/`thinking_level_select`、`user_bash`、`ui_prompt_start`/`ui_prompt_end`、`command_prompt`、`subagent_start`/`subagent_stop`。处理器按注册顺序链式执行，block/handled 短路。
+- **注册**：`registerTool(tool, { risk })`、`registerCommand`、`registerFlag`/`getFlag`、`registerShortcut`、消息与条目的渲染器、`registerMarkdownTransformer`、`addAutocompleteProvider` 等（全表见 `extension-types.ts`）。每个扩展的注册先暂存，setup 抛错整体回滚并记进 `registry.loadErrors`；工具与 flag 先注册者胜，命令重名加 `:N`；被替换的 registry `invalidate()` 后旧 api/ctx 调用抛 `stale_extension`。
 - **上下文**：`ExtensionContext` 有宿主 facade（`capabilities.fs?`/`shell?`/`platform`）、`ui?`（`UiCapability`：confirm/select/selectMany/input/notify/editor/form；不提供即 headless，扩展走降级路径）、`cwd`、`model`/`thinkingLevel`、`messages`、`runSubagent`、`getContextUsage`、`compact`、`abort`/`isIdle`/`signal`、`sessionManager`、`getSystemPrompt`、`isProjectTrusted`。工具执行时 `Tool.execute` 的第四参是 `ExtensionToolContext`，另有 `tools` 与 `executeTool`（嵌套调用）。动作在 `api` 上：`sendMessage`/`sendUserMessage`/`appendEntry`/`setSessionName`，由宿主经 Agent 的 `attachHostActions` 接上。
 - **工具集**（照抄 pi agent-session）：可调用集 = 已注册的 codemode/deferred 加 active 的 direct。每次请求：active 集 → 各工具的 `prepareLoadout` → 声明的差异写进 system 消息 → 请求滤掉隐藏的声明（转录仍记着，`/tree` 与 resume 后可复原）。`getDeclaredTools()` 给宿主生成系统提示的工具行。
 - **错误隔离**：宿主经 `setErrorSink()` 接管通知类处理器的异常，一个处理器失败不影响其余。
@@ -139,7 +138,8 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 
 ## 扩展包
 
-- **`@yophon/tau-ext-subagents`**（`agents.ts`、`index.ts`）：`subagent` 工具照抄 pi 示例的单个 `{agent, task}`、并行 `{tasks}`（最多 8 个、同时 4 个）、串联 `{chain}`，加后台运行（结果以 follow-up 回注）。agent 定义是 Markdown（name/description/tools/model/mode/effort/autoCompactWindow/disallowedTools/maxTurns/background）：内置 worker、scout、planner、reviewer，用户级 `~/.pi/agent/agents`、`~/.tau/agents` 与信任项目的 `.pi/agents`、`.tau/agents` 按名覆盖。每个子 agent 一条记录（`sub-N`、名字、工具集、模型、权限、消息），存 `<会话>/subagents/`；`send_message` 续接已结束的或给运行中的插话；`isolation: "worktree"` 经宿主的 `isolate` 拿到独立工作区；`/tasks`、`/agents`。使用说明见 [subagents.md](subagents.md)。
+- **`@yophon/tau-permissions`**（P66 从内核搬出，纯 ES，只依赖内核的公开导出）：`policy.ts` 的档位（read-only/supervised/ci/accept-edits/autonomous/bypass）× 风险（low/medium/high）→ allow/ask/deny（`resolvePolicyAction`，ci 的表同 accept-edits）与 `createDefaultPolicy`——它返回的 `PermissionPolicy` 自己记着档位（`mode()`、`setMode()`，下一次工具调用起生效；`assess(call, mode?)` 的第二个参数按给定档位判一次、不改当前档位），静态规则（保护路径、危险命令、accept-edits 放行工作目录内的编辑，write/edit/apply_patch 的目标路径，apply_patch 的取自补丁）与权限规则（deny/ask 在所有档位生效，`deniesTool` 让被整体拒绝的工具从请求里消失），`riskText` 带上档位（`… in supervised mode`），`deniesAsks()` 在 ci 返回 `ci mode never asks`，`forChild(mode?)` 给子 agent 同样规则、取更严档位、定格在那一刻的策略，`onDecision` 每次判定后回调（CLI 的审计）；`childPolicy(parent, mode)`：父策略是权限包的就 `forChild`，别人的就和该档位的缺省策略取更严的判定（ext-subagents 的 agent 定义用）。`permission-rules.ts`：权限规则（照 Claude Code，D40）：`parsePermissionRule`、`matchPermissionRules`（deny → ask → allow；bash 拆复合与嵌套命令，allow 要每段命中；gitignore 式路径；`domain:`；MCP 名字）、`canonicalPath`；`Edit(...)` 规则也管 apply_patch 补丁里的每个路径（`patchTargets` 暂从内核引，P68 改从工具包引）。shell 分词在 `shell-tokens.ts`，PowerShell 命令拆段、别名还原、重定向记为写入在 `powershell-command.ts`（拆不清时 allow 规则不生效）
+- **`@yophon/tau-ext-subagents`**（`agents.ts`、`index.ts`）：`subagent` 工具照抄 pi 示例的单个 `{agent, task}`、并行 `{tasks}`（最多 8 个、同时 4 个）、串联 `{chain}`，加后台运行（结果以 follow-up 回注）。agent 定义是 Markdown（name/description/tools/model/mode/effort/autoCompactWindow/disallowedTools/maxTurns/background）：内置 worker、scout、planner、reviewer，用户级 `~/.pi/agent/agents`、`~/.tau/agents` 与信任项目的 `.pi/agents`、`.tau/agents` 按名覆盖。定义里的 `mode` 经 `AgentSpawnOptions.policy` 交权限包的 `childPolicy` 收紧父策略（P66，只许更严）。每个子 agent 一条记录（`sub-N`、名字、工具集、模型、权限、消息），存 `<会话>/subagents/`；`send_message` 续接已结束的或给运行中的插话；`isolation: "worktree"` 经宿主的 `isolate` 拿到独立工作区；`/tasks`、`/agents`。使用说明见 [subagents.md](subagents.md)。
 - **`@yophon/tau-ext-resources`**：skills 与 prompt templates（加载规则对齐 pi 1.2）：skills 经 `before_agent_start` 注入 `<available_skills>`，模板注册成斜杠命令；`resources_discover` 收别的扩展给的路径。CLI 作为内置扩展加载。
 - **`@yophon/tau-ext-mcp-http`**（纯 ES，零依赖，两个 MCP 包共享的核心）：`client.ts` 的 `McpClient`（握手：2025-11-25 与 2026-07-28 新协议并存，`auto` 先 `server/discover` 再回退；请求关联、翻页、进度与取消、服务器请求的处理器、多轮请求、`listen()`）；`http.ts` 的 Streamable HTTP（SSE 用内核 `SseParser`、按事件 id 续流、401/403 交给 `McpAuth`）；`servers.ts` 的 `createMcpServers`（连接、注册工具与提示命令、暴露档位、`tools/list_changed`、等服务器）；`wait-tool.ts`（`wait_for_mcp_servers`，P62 拆出）；`transport.ts`（传输接口）；`resources.ts`（资源工具）、`result.ts`（结果转换与限长）、`prompts.ts`、`mentions.ts`（`@` 资源）、`elicitation.ts`、`exposure.ts`、`naming.ts`（`mcp__<server>__<tool>`）、`headers.ts`、`jsonrpc.ts`。`createHttpMcpExtension` 给移动场景：离线静默降级、会话过期时重连。
 - **`@yophon/tau-ext-mcp`**（Node）：`createMcpExtension({ servers, onStatus })`，`command` 服务器走 `stdio.ts` 的 `StdioTransport`（Windows `.cmd` 经 cross-spawn，关闭时 stdin → SIGTERM → SIGKILL，Windows `taskkill /T`），`url` 服务器走 ext-mcp-http；截断结果全文写 0600 临时文件。`oauth/` 移植自 pi-mcp（`discovery.ts` 发现与动态注册、`flow.ts` 的 PKCE 流程、`callback.ts` 本地回调、`provider.ts`/`auth-provider.ts` 刷新、challenge 与 `insufficient_scope` 升级、按授权服务器存凭据）。
@@ -184,10 +184,11 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 | `settings.ts` | 设置分层：用户的 `~/.tau/settings.json`，项目受信任时叠加项目设置（`USER_ONLY_KEYS` 不读）；`agentOptionsFromSettings` 把重试、压缩、队列模式、轮数上限转成 Agent 选项 |
 | `http-dispatcher.ts` | 照抄 pi：undici 的 `EnvHttpProxyAgent` 作全局 dispatcher，`httpProxy`/`httpIdleTimeoutMs` 设置 |
 | **工作区** | |
-| `workspace.ts` | 按一个工作目录装配的一切：扩展与项目信任、设置、文件系统与 shell（bash、PowerShell、后台命令）、权限、钩子、审计、项目上下文、会话库、建 Agent；`cwd` 可变（`moveTo` 搬全部依赖，下次空闲时重载扩展）；`sessionEnvironment` 给模型的命令带 `TAU_SESSION_*`；read 收不收图片按会话当前的模型（P61：中枢给 `sessionModel`，模型表里有就看它的 `input`，否则看进程的端点） |
+| `workspace.ts` | 按一个工作目录装配的一切：扩展与项目信任、设置、文件系统与 shell（bash、PowerShell、后台命令）、权限（P66：每个 Agent 一个权限包的策略，审计经 `onDecision`）、钩子、审计、项目上下文、会话库、建 Agent；`cwd` 可变（`moveTo` 搬全部依赖，下次空闲时重载扩展）；`sessionEnvironment` 给模型的命令带 `TAU_SESSION_*`；read 收不收图片按会话当前的模型（P61：中枢给 `sessionModel`，模型表里有就看它的 `input`，否则看进程的端点） |
 | `project-trust.ts` | 项目信任：`~/.tau/trust.json` 记下审过内容的摘要，内容变了重新问；`GATED_PROJECT_RESOURCES`/`presentGatedResources` 列出要信任才加载的项目资源 |
 | `extension-loading.ts` | 加载扩展（全局 → 信任后的项目 → 设置里的 → `-e`）与加载报告、扩展 flag、系统提示的来源（`--system-prompt`/`--append-system-prompt`、`SYSTEM.md`/`APPEND_SYSTEM.md`）、缺省系统提示 |
 | `builtins.ts` | 用户扩展之前加载的内置扩展：tool_search、codemode（都 inactive）、提示工具行（每次 run 按 `getDeclaredTools()` 重写）、技能与模板（ext-resources，约定目录与 `--skill`/`--prompt-template`/`-ns`/`-np`）、设置里的资源与 `images.blockImages`、secret guard（排第一）、subagent 与子 agent 的 worktree 隔离（`setSubagentIsolation`）、todo、记忆、web_fetch/web_search、循环检测（设置 `loopDetection`）与 checkpoint（设置 `checkpoints`，`checkpointBackend` 给出 `~/.tau/checkpoints/<会话>` 的后端，启动时清掉 30 天没动的） |
+| `agent-permissions.ts` | P66：Agent → 它的权限策略（WeakMap）；`headless.ts`、`server/native.ts`、`workspace.ts` 经它读档位、切档（原来的 `Agent.get/setPermissionMode`） |
 | `permissions.ts` · `permission-commands.ts` | `WorkspacePermissions`：读用户、项目（allow 要信任）、`.tau/settings.local.json` 的规则与 `--allowed-tools`/`--disallowed-tools`/`--add-dir`，按修改时间重读交给内核策略；「总是允许」的规则怎么写（`alwaysOption`）；`/permissions`、`/add-dir` |
 | `hooks.ts` | 用户钩子（Claude Code 格式，用户与信任项目的 `settings.json`）：`HookRunner`（command/exec/http，并行、超时、后台、`onFailure`）；`hooks-extension.ts`（P62 拆出）：`createHooksExtension`（把二十多个钩子事件翻译到内核事件）、PostToolBatch、`withHookApprovals`（PermissionRequest 先答）。使用说明见 [hooks.md](hooks.md) |
 | `mcp-config.ts` · `mcp-elicit.ts` | 用户级与信任项目的 `mcp.json`（项目级不得引用凭据），`withOAuth`，协议协商；elicitation 的钩子与对话框 |
@@ -237,7 +238,7 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 
 ### 权限
 
-CLI/TUI 缺省 supervised。审批：TUI 是审批面板，REPL 是 readline 问答，RPC 借用 select，ACP 是 `session/request_permission`（P60：同时发给接着的其他客户端，先答为准，别处答了就撤回）。「总是允许」写进本地规则（bash 前缀、`WebFetch(domain:…)`、MCP 名字；edit/write 让会话切到 accept-edits）。旧 `~/.tau/permissions.json` 启动时转成规则。使用说明见 [permissions.md](permissions.md)。
+CLI/TUI 缺省 supervised。P66 起档位在每个 Agent 的权限策略上（`workspace.ts` 给每个 Agent 建一个 `createDefaultPolicy`，`agent-permissions.ts` 记 Agent → 策略，切档、读档经它）。审批：TUI 是审批面板，REPL 是 readline 问答，RPC 借用 select，ACP 是 `session/request_permission`（P60：同时发给接着的其他客户端，先答为准，别处答了就撤回）。「总是允许」写进本地规则（bash 前缀、`WebFetch(domain:…)`、MCP 名字；edit/write 让会话切到 accept-edits）。旧 `~/.tau/permissions.json` 启动时转成规则。使用说明见 [permissions.md](permissions.md)。
 
 ## TUI（packages/cli/src/tui/）
 
@@ -294,5 +295,6 @@ P57 起 TUI 是会话中枢的客户端（D59），P58 起中枢可以是常驻�
 | **工具（tool）** | 模型可调用的函数（`Tool`），缺省工具由能力构造 |
 | **扩展（extension）** | `(api: ExtensionAPI) => void` 纯函数（静态值），经 `ExtensionRegistry.load` 汇集，钩入循环事件 |
 | **钩子/事件（hook/event）** | 扩展经 `api.on()` 订阅的循环生命周期点，命名与语义照抄 pi。CLI 的"用户钩子"（hooks.ts）是 Claude Code 格式的外部命令，翻译到这些事件上 |
+| **策略与档位（policy / mode）** | 策略是内核的 `ToolPolicy`：每次工具调用前判放行、询问或拒绝；不传就全部放行。档位（supervised 等六档）是权限包 `@yophon/tau-permissions` 的概念，记在它的策略对象上（P66，D66） |
 | **turn（轮）** | 一次 LLM 请求加它的全部工具执行。一次 `prompt()` 含至少一轮 |
 | **阶段（Phase）** | roadmap 的交付单元，编号见 [roadmap.md](roadmap.md)，流程见 [development.md](development.md) |

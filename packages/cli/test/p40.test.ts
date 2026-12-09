@@ -14,14 +14,17 @@ import {
 	Agent,
 	type ApprovalRequest,
 	createCodingTools,
-	EMPTY_PERMISSION_RULES,
 	ExtensionRegistry,
-	type PermissionRule,
-	type PermissionRules,
-	parsePermissionRule,
 	type Shell,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import {
+	createDefaultPolicy,
+	EMPTY_PERMISSION_RULES,
+	type PermissionRule,
+	type PermissionRules,
+	parsePermissionRule,
+} from "@yophon/tau-permissions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { summarizeToolArgs } from "../src/audit.ts";
@@ -284,7 +287,7 @@ describe("P40b: PowerShell and shell settings in the CLI", () => {
 			]),
 			tools: createCodingTools({ shell, powershell: { shell } }),
 			extensions: await ExtensionRegistry.load([createSecretGuard({ home })]),
-			permissionMode: "autonomous",
+			policy: createDefaultPolicy({ mode: "autonomous" }),
 		});
 		let result = "";
 		for await (const event of agent.prompt("read it")) {
