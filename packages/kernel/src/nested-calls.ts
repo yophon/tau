@@ -90,7 +90,7 @@ export class NestedCallRecorder {
 			record.argumentsBytes = bytes;
 			this.complete = false;
 			// D29: a big write must not lose its path, or compaction forgets the file. P67: kept for
-			// any tool — which tools' paths count is the compactor's call, not the kernel's.
+			// any tool — which tools' paths count is the summarizer's call, not the kernel's.
 			const path = toolCall.arguments?.path;
 			if (typeof path === "string") {
 				record.arguments = { path: path.slice(0, MAX_KEPT_PATH_CHARS) };

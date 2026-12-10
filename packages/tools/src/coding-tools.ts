@@ -1,5 +1,6 @@
 import {
 	type BackgroundShell,
+	type ExtensionToolContext,
 	encodeBase64,
 	errorResult,
 	estimateStringTokens,
@@ -222,12 +223,25 @@ function isBmp(bytes: Uint8Array): boolean {
 	return colorPlanes === 1 && [1, 4, 8, 16, 24, 32].includes(bitsPerPixel);
 }
 
-/** read's image options (P36d). */
+/** How full the context is, for allow_large (P49): the estimate, the window, the reserve a compaction keeps free. */
+export interface ReadContextUsage {
+	tokens: number;
+	contextWindow?: number;
+	reserveTokens?: number;
+}
+
+/** read's options: images (P36d) and the context room allow_large reads into (P74). */
 export interface ReadToolOptions {
 	/** P36d: converts and shrinks images; without it images over 5 MB and BMP files are refused. */
 	images?: ImageProcessor;
 	/** False when the current model takes no images (read then says so, pi). */
 	supportsImages?: () => boolean;
+	/**
+	 * P74 (was ctx.getContextUsage): how full the calling agent's context is, for allow_large's
+	 * budget — e.g. @yophon/tau-ext-compaction's `(ctx) => compaction.usage(ctx)`. Absent or
+	 * without a window: a character budget, as for an unknown window.
+	 */
+	contextUsage?: (ctx: ExtensionToolContext | undefined) => ReadContextUsage | undefined;
 }
 
 /**
@@ -280,9 +294,7 @@ export function cleanReadPath(path: string): string {
 }
 
 /** What allow_large may return: tokens left in the context window, else characters (window unknown). */
-function largeReadBudget(
-	usage: { tokens: number; contextWindow?: number; reserveTokens?: number } | undefined,
-): { tokens: number } | { chars: number } {
+function largeReadBudget(usage: ReadContextUsage | undefined): { tokens: number } | { chars: number } {
 	if (usage?.contextWindow === undefined) return { chars: ALLOW_LARGE_UNKNOWN_WINDOW_CHARS };
 	return { tokens: Math.max(0, usage.contextWindow - usage.tokens - (usage.reserveTokens ?? FALLBACK_RESERVE_TOKENS)) };
 }
@@ -323,7 +335,7 @@ export function createReadTool(fs: FileSystem, imageOptions: ReadToolOptions = {
 				const lines = (await fs.readTextFile(path)).split("\n");
 				const start = Math.max(1, Math.floor(offset));
 				const slice = lines.slice(start - 1, start - 1 + Math.max(1, Math.floor(limit)));
-				if (allowLarge) return readLarge(lines, slice, start, largeReadBudget(ctx?.getContextUsage?.()));
+				if (allowLarge) return readLarge(lines, slice, start, largeReadBudget(imageOptions.contextUsage?.(ctx)));
 				const width = String(start + slice.length - 1).length;
 				const numbered = slice.map((line, i) => `${String(start + i).padStart(width)}\t${line}`).join("\n");
 				const remaining = lines.length - (start - 1 + slice.length);
@@ -810,7 +822,12 @@ export function createCodingTools(
 		/** P40b (pi's powershell tool): a shell that runs PowerShell, and its view of the background tasks. */
 		powershell?: { shell: Shell; background?: BackgroundShell };
 	},
-	options?: { readOnly?: boolean; supportsImages?: () => boolean },
+	options?: {
+		readOnly?: boolean;
+		supportsImages?: () => boolean;
+		/** read's allow_large budget (P74, ReadToolOptions.contextUsage). */
+		contextUsage?: ReadToolOptions["contextUsage"];
+	},
 ): Tool[] {
 	const readOnly = options?.readOnly === true;
 	const tools: Tool[] = [];
@@ -819,6 +836,7 @@ export function createCodingTools(
 			createReadTool(capabilities.fs, {
 				...(capabilities.images ? { images: capabilities.images } : {}),
 				...(options?.supportsImages ? { supportsImages: options.supportsImages } : {}),
+				...(options?.contextUsage ? { contextUsage: options.contextUsage } : {}),
 			}),
 		);
 		// Searching and listing only read, so read-only keeps them (P26a).

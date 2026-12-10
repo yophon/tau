@@ -1,11 +1,10 @@
 // P40 in the kernel: the PowerShell tool's risk and permission rules (40b; the tool itself moved to
 // packages/tools/test/p40.test.ts, P68); the rest of pi's
-// extension surface (40d): provider events, UI prompt events, markdown transformers, overflow
-// recovery, and the tree preparation's summary choice and label.
+// extension surface (40d): provider events, UI prompt events, markdown transformers, and the tree
+// preparation's summary choice and label. Overflow recovery is ext-compaction's (P74: its tests).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 // P66: the default policy and the rules live in the permissions package (test-only import).
 import {
 	createDefaultPolicy,
@@ -160,29 +159,6 @@ const withHeaders = (response: PlatformResponse, headers: Record<string, string>
 	};
 };
 
-/** Replies in order to the conversation; a summary request (it sets max_tokens) gets a summary. */
-function routed(replies: PlatformResponse[], requests: unknown[] = []) {
-	const queue = [...replies];
-	const respond = (init?: { body?: string }): PlatformResponse => {
-		const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
-		if (body.max_tokens !== undefined) return makeSseResponse(textTurn("SUMMARY of what happened"));
-		const next = queue.shift();
-		if (!next) throw new Error("no reply left");
-		return next;
-	};
-	return fakePlatform(
-		Array.from({ length: 20 }, () => respond),
-		requests,
-	);
-}
-
-const overflowResponse = (): PlatformResponse => ({
-	ok: false,
-	status: 400,
-	text: async () => JSON.stringify({ error: { message: "prompt is too long: 300000 tokens > 200000 maximum" } }),
-	body: null,
-});
-
 describe("P40d: provider events (pi)", () => {
 	it("before_provider_request replaces the payload; after_provider_response and provider_stream_event report", async () => {
 		const requests: unknown[] = [];
@@ -239,87 +215,6 @@ describe("P40d: provider events (pi)", () => {
 	});
 });
 
-describe("P40d: overflow recovery (pi)", () => {
-	const settings = { compactor: createCompactor({ settings: { keepRecentTokens: 1 } }) };
-
-	it("compacts with reason overflow and runs the turn again", async () => {
-		const compactions: Array<{ reason: string; willRetry: boolean }> = [];
-		const requests: unknown[] = [];
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform: routed(
-					[makeSseResponse(textTurn("first answer")), overflowResponse(), makeSseResponse(textTurn("second answer"))],
-					requests,
-				),
-				...settings,
-				extensions: await ExtensionRegistry.load([
-					(api) => {
-						api.on("session_before_compact", (event) => {
-							compactions.push({ reason: event.reason, willRetry: event.willRetry });
-						});
-						api.on("session_compact", (event) => {
-							compactions.push({ reason: `done:${event.reason}`, willRetry: event.willRetry });
-						});
-					},
-				]),
-			}),
-		);
-		await drain(agent, "first question");
-		const events = await drain(agent, "second question");
-		assert.deepEqual(compactions, [
-			{ reason: "overflow", willRetry: true },
-			{ reason: "done:overflow", willRetry: true },
-		]);
-		assert.ok(events.some((event) => event.type === "compaction"));
-		const last = agent.messages.at(-1);
-		assert.equal(last?.role, "assistant");
-		assert.match(JSON.stringify(last), /second answer/);
-		// The failed attempt left the context: the retried request carries no error message.
-		assert.doesNotMatch(JSON.stringify(requests.at(-1)), /prompt is too long/);
-		assert.ok(
-			requests.some((request) => (request as Record<string, unknown>).max_tokens !== undefined),
-			"a summary request",
-		);
-	});
-
-	it("a second overflow in a row ends with pi's message instead of trying again", async () => {
-		const failures: Array<{ reason: string; errorMessage?: string; willRetry: boolean }> = [];
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform: routed([makeSseResponse(textTurn("first answer")), overflowResponse(), overflowResponse()]),
-				...settings,
-				extensions: await ExtensionRegistry.load([
-					(api) => {
-						api.on("session_compact_failed", (event) => {
-							failures.push({
-								reason: event.reason,
-								willRetry: event.willRetry,
-								...(event.errorMessage ? { errorMessage: event.errorMessage } : {}),
-							});
-						});
-					},
-				]),
-			}),
-		);
-		await drain(agent, "first question");
-		const events = await drain(agent, "second question");
-		assert.deepEqual(failures, [
-			{
-				reason: "overflow",
-				willRetry: false,
-				errorMessage:
-					"Context overflow recovery failed after one compact-and-retry attempt. Try reducing context or switching to a larger-context model.",
-			},
-		]);
-		const failed = events.find((event) => event.type === "compaction_failed");
-		assert.ok(failed?.type === "compaction_failed" && failed.reason === "overflow");
-		assert.equal(agent.messages.at(-1)?.role, "assistant");
-		assert.match(JSON.stringify(agent.messages.at(-1)), /prompt is too long/);
-	});
-});
-
 describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 	async function branched(responses: PlatformResponse[], extensions: Extension[] = []) {
 		const { NodeFileSystem } = await import("../../host-node/src/index.ts");
@@ -337,8 +232,6 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 				platform: fakePlatform(responses, requests),
 				session: await SessionRecorder.open(store),
 				extensions: await ExtensionRegistry.load(extensions),
-				// P67: branch summaries come from the compactor.
-				compactor: createCompactor(),
 			}),
 		);
 		await drain(agent, "first question");
@@ -351,8 +244,8 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 
 	it("the label goes on the summary entry; handlers see userWantsSummary and may change the label and prompt", async () => {
 		const prepared: TreePreparation[] = [];
-		const { agent, store, requests, target } = await branched(
-			[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two")), makeSseResponse(textTurn("THE SUMMARY"))],
+		const { agent, store, target } = await branched(
+			[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))],
 			[
 				(api) => {
 					api.on("session_before_tree", (event) => {
@@ -362,7 +255,20 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 				},
 			],
 		);
-		await agent.navigateTo(target, { summarize: true, customInstructions: "ONLY THIS PROMPT", label: "mine" });
+		// P74: the summary comes from the caller's summarizer (ext-compaction's writes pi's prompt).
+		const asked: Array<{ customInstructions?: string; replaceInstructions?: boolean }> = [];
+		await agent.navigateTo(target, {
+			summarize: true,
+			customInstructions: "ONLY THIS PROMPT",
+			label: "mine",
+			summarizer: async (request) => {
+				asked.push({
+					customInstructions: request.customInstructions,
+					replaceInstructions: request.replaceInstructions,
+				});
+				return { summary: "THE SUMMARY" };
+			},
+		});
 		assert.equal(prepared[0]?.userWantsSummary, true);
 		assert.equal(prepared[0]?.label, "mine");
 		const entries = await store.getEntries();
@@ -372,8 +278,8 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 		assert.ok(label?.type === "label");
 		assert.equal(label.targetId, summary.id);
 		assert.equal(label.label, "from hook");
-		// replaceInstructions: the custom text is the prompt.
-		assert.match(JSON.stringify(requests[2]), /ONLY THIS PROMPT/);
+		// replaceInstructions: the handler's choice reaches the summarizer with the custom text.
+		assert.deepEqual(asked, [{ customInstructions: "ONLY THIS PROMPT", replaceInstructions: true }]);
 	});
 
 	it("without a summary the label goes on the target; userWantsSummary is false", async () => {

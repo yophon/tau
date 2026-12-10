@@ -100,7 +100,7 @@ searchHandle.dispose();
 searchContext.dispose();
 for (const message of checkToolSearch(search)) fail(message);
 
-// P67: the compactor (ext-compaction through the kernel's seam): a manual compaction and a branch summary.
+// P67, P74: compaction (ext-compaction, entirely outside the kernel): a manual compaction and a branch summary.
 const compactionBundle = await build({
 	entryPoints: [join(root, "test-fixtures/quickjs/vm-entry-compaction.ts")],
 	bundle: true,

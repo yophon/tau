@@ -3,7 +3,6 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { createDefaultPolicy, resolvePolicyAction, stricterMode } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
@@ -86,32 +85,6 @@ describe("P53c continuing a reply the output cap cut off", () => {
 		const always = Array.from({ length: 5 }, () => reply("more", "length"));
 		await drain(agentWith(scriptedTransport(always, capped), { continueAfterLength: 2 }), "go");
 		assert.equal(capped.length, 3, "the reply, then two continuations");
-	});
-});
-
-describe("P53c a separate model for summaries", () => {
-	it("compaction goes to the summary model's transport, with its model and output cap", async () => {
-		const chat: TransportRequest[] = [];
-		const summary: TransportRequest[] = [];
-		const agent = agentWith(scriptedTransport([reply("reply")], chat), {
-			compactor: createCompactor({
-				settings: { keepRecentTokens: 1 },
-				summaryModel: {
-					transport: scriptedTransport([reply("## Goal\nsummarized")], summary),
-					model: "cheap-model",
-					maxOutputTokens: 777,
-				},
-			}),
-			thinkingLevel: "high",
-		});
-		await drain(agent, "hello");
-		const result = await agent.compact();
-		assert.ok(result?.summary.includes("summarized"));
-		assert.equal(chat.length, 1, "the agent's own transport only carried the conversation");
-		assert.equal(summary.length, 1);
-		assert.equal(summary[0]?.model, "cheap-model");
-		assert.equal(summary[0]?.maxTokens, 777);
-		assert.equal(summary[0]?.thinkingLevel, undefined, "the agent model's thinking level does not carry over");
 	});
 });
 

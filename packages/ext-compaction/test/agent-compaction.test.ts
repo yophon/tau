@@ -1,19 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+// Compaction on an agent (moved from the kernel's tests in P74: the kernel no longer compacts) and
+// the kernel's token estimation it reads.
 import {
-	type CompactionPreparation,
-	createCompactor,
-	SUMMARIZATION_SYSTEM_PROMPT,
-	shouldCompact,
-} from "../../ext-compaction/src/index.ts";
+	type AgentMessage,
+	type AssistantMessage,
+	type ChatStreamEvent,
+	type ChatTransport,
+	type Extension,
+	emptyUsage,
+	estimateContextTokens,
+	estimateStringTokens,
+	estimateTokens,
+	getCurrentSystemPrompt,
+	messageText,
+	restoreSession,
+	SessionRecorder,
+	type TransportRequest,
+	type Usage,
+} from "@yophon/tau-kernel";
+import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
-import { Agent } from "../src/agent.ts";
-import { estimateContextTokens, estimateStringTokens, estimateTokens } from "../src/context-usage.ts";
-import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
-import { type AgentMessage, emptyUsage, messageText, type Usage } from "../src/messages.ts";
-import { restoreSession, SessionRecorder } from "../src/session.ts";
-import { withCompat } from "./compat.ts";
-import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
+import { type CompactionPreparation, SUMMARIZATION_SYSTEM_PROMPT, shouldCompact } from "../src/index.ts";
+import { compactingAgent, drain } from "./agents.ts";
 
 function usageOf(totalTokens: number): Usage {
 	return { ...emptyUsage(), input: totalTokens, totalTokens };
@@ -96,20 +105,13 @@ test("agent auto-compacts between turns when the threshold is exceeded", async (
 		],
 		requests,
 	);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 50000 },
-			platform,
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	for await (const _event of agent.prompt("first question")) {
-		// drain
-	}
-	const events: string[] = [];
-	for await (const event of agent.prompt("second question")) {
-		events.push(event.type);
-	}
+	const { agent, events: log } = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 50000 },
+		platform,
+		compaction: { settings: { keepRecentTokens: 1 } },
+	});
+	await drain(agent.prompt("first question"), log);
+	const events = (await drain(agent.prompt("second question"), log)).map((event) => event.type);
 	assert.ok(events.includes("compaction"), events.join(","));
 
 	// Request 2 is the summarization call with pi's verbatim system prompt.
@@ -140,18 +142,16 @@ test("auto-compaction triggers on CJK-weighted estimate where chars/4 would not"
 		makeSseResponse(textTurn("MOCK-RESPONSE-3")),
 		makeSseResponse(textTurn("MOCK-RESPONSE-4")),
 	];
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 500 },
-			platform: fakePlatform(responses, requests),
-			compactor: createCompactor({ settings: { reserveTokens: 200, keepRecentTokens: 1 } }),
-		}),
-	);
+	const { agent, events: log } = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 500 },
+		platform: fakePlatform(responses, requests),
+		compaction: { settings: { reserveTokens: 200, keepRecentTokens: 1 } },
+	});
 	let compaction: { tokensBefore: number } | undefined;
-	for await (const event of agent.prompt("你".repeat(400))) {
+	for (const event of await drain(agent.prompt("你".repeat(400)), log)) {
 		if (event.type === "compaction") compaction ??= event.result;
 	}
-	for await (const event of agent.prompt("第二个问题")) {
+	for (const event of await drain(agent.prompt("第二个问题"), log)) {
 		if (event.type === "compaction") compaction ??= event.result;
 	}
 	assert.ok(compaction, "expected auto-compaction to trigger on CJK-weighted estimate");
@@ -168,25 +168,21 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		api.on("session_before_compact", () => ({ cancel: true }));
 	};
 	const platform = fakePlatform([makeSseResponse(textTurn("ok"))]);
-	const cancelAgent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform,
-			extensions: await ExtensionRegistry.load([cancelling]),
-			compactor: createCompactor(),
-		}),
-	);
-	for await (const _event of cancelAgent.prompt("hi")) {
-		// drain
-	}
-	assert.equal(await cancelAgent.compact(), undefined);
+	const cancelling_ = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "fake" },
+		platform,
+		after: [cancelling],
+	});
+	const cancelAgent = cancelling_.agent;
+	await drain(cancelAgent.prompt("hi"));
+	assert.equal(await cancelling_.compaction.compact(cancelAgent), undefined);
 
 	const seen: { fromExtension: boolean }[] = [];
 	const takeover: Extension = (api) => {
 		api.on("session_before_compact", (event) => ({
 			result: {
 				summary: "EXT-SUMMARY",
-				// P67: the preparation is the compactor's own (createCompactor's CompactionPreparation).
+				// P67: the preparation is the policy's own (createCompactor's CompactionPreparation).
 				firstKeptEntryId: (event.preparation as CompactionPreparation).firstKeptEntryId,
 				tokensBefore: 42,
 			},
@@ -196,18 +192,15 @@ test("session_before_compact can cancel or take over compaction", async () => {
 		});
 	};
 	const takeoverPlatform = fakePlatform([makeSseResponse(bigTextTurn())]);
-	const takeoverAgent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: takeoverPlatform,
-			extensions: await ExtensionRegistry.load([takeover]),
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	for await (const _event of takeoverAgent.prompt("hi")) {
-		// drain
-	}
-	const result = await takeoverAgent.compact();
+	const takingOver = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "fake" },
+		platform: takeoverPlatform,
+		after: [takeover],
+		compaction: { settings: { keepRecentTokens: 1 } },
+	});
+	const takeoverAgent = takingOver.agent;
+	await drain(takeoverAgent.prompt("hi"));
+	const result = await takingOver.compaction.compact(takeoverAgent);
 	assert.equal(result?.summary, "EXT-SUMMARY");
 	assert.deepEqual(seen, [{ fromExtension: true }]); // no summarization request was made
 	assert.equal(takeoverAgent.messages[0].role, "compactionSummary");
@@ -225,18 +218,14 @@ test("compaction entry persists and --continue-style restore rebuilds summary + 
 	);
 	const repo = new InMemorySessionRepo(platform, "/test");
 	const store = await repo.create();
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform,
-			session: await SessionRecorder.open(store),
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	for await (const _event of agent.prompt("question one")) {
-		// drain
-	}
-	const result = await agent.compact();
+	const { agent, compaction } = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "fake" },
+		platform,
+		session: await SessionRecorder.open(store),
+		compaction: { settings: { keepRecentTokens: 1 } },
+	});
+	await drain(agent.prompt("question one"));
+	const result = await compaction.compact(agent);
 	assert.ok(result);
 
 	const restored = await restoreSession(store);
@@ -247,4 +236,103 @@ test("compaction entry persists and --continue-style restore rebuilds summary + 
 		restored.messages.map((m) => m.role),
 		agent.messages.map((m) => m.role),
 	);
+});
+
+// P48a (pi 1.4; moved from the kernel's p48 tests in P74): summaries use the model's output limit.
+test("the agent's compaction uses config.maxOutputTokens and follows setModel", async () => {
+	const requests: { max_tokens?: number; messages: { content: unknown }[] }[] = [];
+	// Summary requests answer with a summary, turns with text, however many each compaction makes.
+	const reply = async (init?: { body?: string }) =>
+		makeSseResponse(
+			textTurn(String(init?.body).includes(SUMMARIZATION_SYSTEM_PROMPT.slice(0, 40)) ? "SUMMARY" : "answer"),
+		);
+	const platform = fakePlatform(
+		Array.from({ length: 12 }, () => reply),
+		requests,
+	);
+	const { agent, compaction } = await compactingAgent({
+		config: { baseUrl: "https://fake.test/v1", model: "m1", maxOutputTokens: 32000 },
+		platform,
+		compaction: { settings: { keepRecentTokens: 1 } },
+	});
+	const drain = async (text: string) => {
+		for await (const _event of agent.prompt(text)) {
+			// drain
+		}
+	};
+	const summaryCaps = () =>
+		requests.filter((request) => request.messages[0]?.content === SUMMARIZATION_SYSTEM_PROMPT).map((r) => r.max_tokens);
+	await drain("first");
+	await drain("second");
+	assert.ok(await compaction.compact(agent));
+	const first = summaryCaps();
+	assert.ok(first.length > 0);
+	assert.ok(
+		first.every((cap) => cap === 32000),
+		JSON.stringify(first),
+	);
+
+	// A switch to a model whose limit is unknown clears it: the reserveTokens shares again.
+	agent.setModel("m2", { maxOutputTokens: undefined });
+	await drain("third");
+	await drain("fourth");
+	assert.ok(await compaction.compact(agent));
+	const later = summaryCaps().slice(first.length);
+	assert.ok(later.length > 0);
+	assert.ok(
+		later.every((cap) => cap !== undefined && cap < 32000),
+		JSON.stringify(later),
+	);
+});
+
+/** An assistant message for the scripted transport below. */
+function assistantMessage(
+	content: AssistantMessage["content"],
+	stopReason: AssistantMessage["stopReason"],
+): AssistantMessage {
+	return {
+		role: "assistant",
+		content,
+		api: "fake-protocol",
+		provider: "fake-provider",
+		model: "fake-model",
+		usage: emptyUsage(),
+		stopReason,
+		timestamp: Date.now(),
+	};
+}
+
+// Moved from the kernel's transport tests (P74).
+test("manual compaction issues its summarization request through the same transport", async () => {
+	const requests: TransportRequest[] = [];
+	const chatTurn: ChatStreamEvent[] = [
+		{ type: "text_delta", delta: "reply" },
+		{ type: "response_end", message: assistantMessage([{ type: "text", text: "reply" }], "stop") },
+	];
+	const summaryTurn: ChatStreamEvent[] = [
+		{ type: "response_end", message: assistantMessage([{ type: "text", text: "## Goal\nsummarized" }], "stop") },
+	];
+	const turns = [chatTurn, summaryTurn];
+	const transport: ChatTransport = async function* (request) {
+		requests.push(request);
+		yield* turns[requests.length - 1] ?? [];
+	};
+	const { agent, compaction } = await compactingAgent({
+		config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
+		transport,
+		platform: fakePlatform([]),
+		// Keep almost nothing, so the single exchange has something to summarize: with
+		// everything inside the keep budget, compaction is a no-op (pi 0.86.0 guard).
+		compaction: { settings: { keepRecentTokens: 1 } },
+	});
+	await drain(agent.prompt("hello"));
+	const result = await compaction.compact(agent);
+	assert.ok(result, "compaction should run");
+	assert.ok(result.summary.includes("summarized"));
+
+	// The summarization request went through the transport with the verbatim
+	// pi system prompt and an explicit output cap.
+	assert.equal(requests.length, 2);
+	assert.equal(getCurrentSystemPrompt(requests[1].messages), SUMMARIZATION_SYSTEM_PROMPT);
+	assert.ok(typeof requests[1].maxTokens === "number" && requests[1].maxTokens > 0);
 });

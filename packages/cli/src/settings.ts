@@ -274,8 +274,8 @@ export function agentOptionsFromSettings(
 }
 
 /**
- * The compactor's options settings choose (P40c; P67: they went from AgentOptions to
- * createCompactor): compaction's thresholds and the branch summary's reserve. compaction.model
+ * The compaction policy's options settings choose (P40c; P67: they went from AgentOptions to
+ * the compactor; P74: createCompaction): compaction's thresholds and the branch summary's reserve. compaction.model
  * is resolved by the workspace (P53c).
  */
 export function compactorOptionsFromSettings(

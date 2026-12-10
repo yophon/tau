@@ -1,5 +1,7 @@
 # Phase 74：压缩完全外置 规格书
 
+> **已完成（2026-12-10）**，实施记录见文末。
+
 > 状态：已确认，待实施（2026-12-10）。用户对 P73–P75 三份规格书回「同意」（2026-12-10），设计选择都按推荐定了。用户原话：「压缩当然也是，外部包实时读上下文占用状态之类的，压缩由外部控制」「内核要保持纯净，就不该有什么安全、压缩、子代理的概念」。本阶段推翻 D67 里"什么时候压缩（轮前、手动、溢出后）、压缩的事件、请求通道、写入留在内核"那一半：这些全部搬进 `@yophon/tau-ext-compaction`，内核里不再有"压缩器""上下文占用""摘要请求"的概念。约束：不删能力——自动压缩、`/compact`、扩展排队的压缩请求、溢出后压缩并重跑一次、切分支时的分支摘要、PreCompact/PostCompact 用户钩子、摘要模型（P53c）、读大文件按剩余窗口给预算（P49），行为尽量不变，变了的在"行为变化"一节写清。
 > 对应 roadmap 阶段：Phase 74。依赖 P73（`nextRequest`、`modelInfo`）。
 
@@ -194,14 +196,14 @@ export function createCompaction(options?: CompactionOptions): Compaction;
 
 ## 验收清单
 
-- [ ] 内核 grep 不到 `Compactor`、`compactor`、`getContextUsage`、`summarization_retry`、`session_before_compact`、`CompactionReason`、`.compact(`。
-- [ ] ext-compaction：自动压缩（超阈值的下一轮前压缩，事件顺序 `session_before_compact` → `session_compact`，请求用压缩后的上下文）；排队的手动请求先于阈值；溢出 → `context_edit` 省掉失败那次 → 压缩（`willRetry: true`）→ 同一 run 重跑一次、不计轮次预算、中间没有 `agent_end`；第二次溢出报 recovery failed 并以错误结束；成功回复后复位；`compact(agent)` 的四种结果（压了、没什么可压、被扩展取消、被中止）与原 `agent.compact` 的错误码一致；`usage()` 与原 `getContextUsage()` 数值一致（含 `reserveTokens`）；`summarizer` 生成的分支摘要 `fromHook` 不置位、嵌套摘要继承文件列表；`onEvent` 收到的事件和原 AgentEvent 逐字段相同且时序正确；摘要模型路由照旧。
-- [ ] 内核：`appendCompaction` 拒绝不在当前分支的 `firstKeptEntryId`、带检查点、补 cost；失败轮次 `turn_end` continue：上下文不可继续时忽略（报错误汇）、可继续时重跑、run 被中止时按中止结束。
-- [ ] 读大文件：给了 `contextUsage` 按剩余窗口给预算，没给按字符预算。
-- [ ] CLI：`/compact`（TUI、headless、hub）、自动压缩、`/tree` 摘要（含"摘要失败要不要不带摘要移动"）、PreCompact/PostCompact 钩子、`tau -p --json` 输出里的 compaction 行、ACP 的 compaction 通知、hub 的 compaction 条目，相关测试断言不改。
-- [ ] e2e（真 CLI，mock 模型，临时 HOME）：小窗口下连续对话触发自动压缩；mock 回一次上下文溢出 → 压缩后重跑成功；`/compact` 手动；`/tree` 带摘要切分支；会话文件里的条目与改前同一脚本产出的逐字段一致（时间戳、id 除外）。
-- [ ] 数字记入实施记录。
-- [ ] DoD 通用项（见 development.md）。
+- [x] 内核 grep 不到 `Compactor`、`compactor`、`getContextUsage`、`summarization_retry`、`session_before_compact`、`CompactionReason`、`.compact(`。
+- [x] ext-compaction：自动压缩（超阈值的下一轮前压缩，事件顺序 `session_before_compact` → `session_compact`，请求用压缩后的上下文）；排队的手动请求先于阈值；溢出 → `context_edit` 省掉失败那次 → 压缩（`willRetry: true`）→ 同一 run 重跑一次、不计轮次预算、中间没有 `agent_end`；第二次溢出报 recovery failed 并以错误结束；成功回复后复位；`compact(agent)` 的四种结果（压了、没什么可压、被扩展取消、被中止）与原 `agent.compact` 的错误码一致；`usage()` 与原 `getContextUsage()` 数值一致（含 `reserveTokens`）；`summarizer` 生成的分支摘要 `fromHook` 不置位、嵌套摘要继承文件列表；`onEvent` 收到的事件和原 AgentEvent 逐字段相同且时序正确；摘要模型路由照旧。
+- [x] 内核：`appendCompaction` 拒绝不在当前分支的 `firstKeptEntryId`、带检查点、补 cost；失败轮次 `turn_end` continue：上下文不可继续时忽略（报错误汇）、可继续时重跑、run 被中止时按中止结束。
+- [x] 读大文件：给了 `contextUsage` 按剩余窗口给预算，没给按字符预算。
+- [x] CLI：`/compact`（TUI、headless、hub）、自动压缩、`/tree` 摘要（含"摘要失败要不要不带摘要移动"）、PreCompact/PostCompact 钩子、`tau -p --json` 输出里的 compaction 行、ACP 的 compaction 通知、hub 的 compaction 条目，相关测试断言不改。
+- [x] e2e（真 CLI，mock 模型，临时 HOME）：小窗口下连续对话触发自动压缩；mock 回一次上下文溢出 → 压缩后重跑成功；`/compact` 手动；`/tree` 带摘要切分支；会话文件里的条目与改前同一脚本产出的逐字段一致（时间戳、id 除外）。
+- [x] 数字记入实施记录。
+- [x] DoD 通用项（见 development.md）。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -229,3 +231,25 @@ export function createCompaction(options?: CompactionOptions): Compaction;
 | 内核源码 | 约 9,770 行 | 约 9,050 行（选择 2 选新包则约 8,940） |
 | 内核公开导出 | 约 286 | 约 273（选新包约 268） |
 | 只引入 `Agent` 的打包 | 约 86.8 KB | 约 79 KB |
+
+## 实施记录（2026-12-10）
+
+- **内核**：删掉 `compactor.ts`、`compaction-run.ts`、`completion.ts`；`context-usage.ts` 只剩纯估算函数（`estimateStringTokens`/`estimateTokens`/`estimateContextTokens`/`calculateContextTokens`），改名 `token-estimate.ts`。`agent.ts`：去掉 `compactor`、`pendingCompaction`、`summaryTransport`、`summarizationRetry`、`complete`、`compact()`、`getContextUsage()`、轮前压缩块与五种压缩 AgentEvent，`AgentOperation` 去掉 `"compact"`；加 `appendCompaction`（写队列里查 `firstKeptEntryId` 在当前分支上，否则 `invalid_state`；字段顺序和原 `recordCompaction` 调用一样；补检查点、计价）、`appendContextEdit`、`nextRequest({ model })`；出错轮次的 `turn_end` 重跑（`runTurnEndBoundary` 对 error 轮次查"最后一条非 system 消息不是 assistant"，否则报错误汇；重跑前 run 已中止就 `endRun` 按中止结束）。`navigation.ts` 加 `BranchSummarizer`、`navigateTo({ summarizer })`，去掉 `onEvent`。`turn-recovery.ts` 去掉溢出分支。扩展：三个压缩事件从 `KERNEL_EVENTS`、事件表、注册表派发里删掉；`ExtensionContext` 去掉 `getContextUsage`/`compact`，加 `appendCompaction`/`appendContextEdit`。`CompactionResult` 移到 `session.ts`。
+- **ext-compaction**：`control.ts`（`createCompaction`、`Compaction`、`CompactionEvent`、`CompactionOptions`）、`events.ts`（三个事件的类型与声明合并、`defineCompactionEvents`、`compactionEvents()`、`compactionChannels`、派发函数）、`policy.ts`（`Compactor`、`CompactorRequest`、`BranchSummaryRequest`、`createCompactor`）、`usage.ts`（`estimateProjectedContextTokens`、`ContextUsage`、`contextUsage(source, reserveFor?)`）。摘要请求的通道是每次请求时取的 `ctx.nextRequest({ context: false, model? })`（请求头与 provider 回调每次新算，和原 `summaryTransport` 一样），加 `cacheRetention: "none"`，有 route 时不带思考档位。依赖加 `@yophon/tau-providers`。
+- **providers**：`completion.ts`（`completeText`、`completeOver`、`getSummarizationFailure`、`Complete`、`CompleteRequest`、`SummarizationRetry`），原样搬来。
+- **tools**：`ReadToolOptions.contextUsage`、`ReadContextUsage`，`createCodingTools` 透传。
+- **ext-subagents**：`ParentAgentConfig.compactor` 换成 `childExtensions?: () => Extension[]`（和父的工具守卫一起装进子 Agent 的注册表），`parentAgentConfig`、`childAgents().attach` 加第三个参数。
+- **CLI**：新文件 `compaction-host.ts`（`createHostCompaction`、`HostAgentEvent`、`listenToCompactions`、`compactAgent`、`branchSummarizer`、`compactionOf`）。`extension-loading.ts` 每次加载建一个，扩展放在审计之后、内置扩展之前；`workspace.ts` 的压缩选项（设置的压缩项、摘要模型、重试）按设置对象缓存，读大文件给 `contextUsage`，子 Agent 给 `childExtensions`。headless、JSON、REPL 在每次运行时接压缩事件到同一出口；`/compact`（REPL、headless、常驻服务）走 `compactAgent`，`/tree` 带 `branchSummarizer`；handoff 用 `agent.modelInfo`，会话标题与 handoff 的 `completeOver` 改从 providers 引；hooks 的 `context_tokens` 用 ext-compaction 的 `contextUsage(ctx)`；native 的 `contextUsage` 用该 Agent 的压缩。
+- **测试**：内核新增 `p74.test.ts`（12 个：不压缩、溢出以错误结束、无摘要的导航、`appendCompaction` 的检查点/计价/拒绝离枝、`appendContextEdit`、摘要函数与 `session_before_tree` 的合并和中止、出错轮次重跑的三种情形、`nextRequest({ model })`）。压缩行为的用例照 P67 的做法搬进 ext-compaction，断言不改只改装配（`test/agents.ts` 的 `compactingAgent`/`drain`：压缩注册在最前，事件按顺序并进同一个数组）：`control.test.ts`（原 p67 的策略契约、导航摘要，p53 的摘要模型，新加 `request()` 在 turn_start 里压缩）、`agent-compaction.test.ts`（原内核 compaction.test.ts，p48 的输出上限，transport 的手动压缩）、`overflow.test.ts`（原 p40 的溢出恢复，新加事件顺序、第二次溢出、压缩中止三个）、`run-slot.test.ts`（原 run-slot 的压缩部分和 hf-loop 的两个；"手动压缩占住 Agent"改成"不占住、用自己的 signal 中止"）、`usage.test.ts`（原 compaction-log 的占用估算与 /compact 之后，p49 的保留量）。内核里引 ext-compaction 纯函数的测试（nested-calls、p55、p42、branch）改从 `compaction.ts`/`branch.ts` 直接引（它的 index 做声明合并，在以内核源码为根的程序里不生效）；loop-steps 的顺序用例改成 turn_start 处理器的异步工作；p40 的分支摘要用例改用调用方的摘要函数；transcript 用 `appendCompaction`；registry 的失效用例改查 `appendContextEdit`。其他包：providers `wire-strict`、ext-subagents `p49`/`p73`、tools `p49`、CLI `p44-hooks`/`p57-hub`/`tui-commands`/`tui-render` 改装配。QuickJS 冒烟入口与方言冒烟改用 `createCompaction`。
+- **数字**：`packages/kernel/src` 9,712 → 9,044 行（35 → 32 个文件）；公开导出 287 → 275；只引入 `Agent` 的打包 71.4 → 63.2 KB。
+- **e2e**（真 CLI，mock 模型，临时 HOME，脚本不入库）：`--mode json` 小窗口连续三问——第二问前阈值压缩，记录顺序 `compaction_end(threshold) → turn_start → turn_end → agent_end`；大窗口、`keepRecentTokens: 100` 时 mock 回一次溢出——`turn_start → turn_end[error] → compaction_end(overflow) → turn_start → turn_end[stop] → agent_end`，和改前同序；REPL 管道 `/compact keep the goal`（两次摘要请求，拆分轮次）与 `/tree <id>`（4096 的分支摘要请求），会话文件里依次是 `compaction`、`leaf`、`branch_summary`。
+- **DoD**：`npm run check` 通过（biome、类型、纯度、结构、依赖钉版本、shrinkwrap）。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web` 通过。`npm test` 1563 个：1552 过、4 跳过、7 个失败都是 TUI 用例等界面超时（本机全量并发时负载高，技术债 #41），三个文件单独重跑 33 个全过；以 CI 为准。
+- **和规格书的出入**：
+  1. `createCompactor` 没去掉：它现在返回本包的 `Compactor`（策略），是 `createCompaction` 默认用的策略，测试和要包一层策略的宿主用得上。
+  2. `createCompaction(options)` 的 `options` 可以是函数，每次压缩时读（CLI 的 `/reload` 会换设置）；规格书写的是对象。
+  3. `summarizer(agent)` 在策略没有 `summarizeBranch` 时返回 `undefined`。
+  4. 溢出恢复的结果事件（`compaction`/`compaction_failed`，reason `overflow`）推到这一轮结束才报（下一个 turn_start 或 agent_end）：这样 `--json`、常驻服务、REPL 看到的顺序和改前一样（`turn_end` 行在前）。代价写进 D74 的行为变化：比 ext-compaction 后注册的 `turn_end` 处理器，在 `session_compact` 之后才收到这一轮的 `turn_end`。
+  5. 溢出压缩被中止时，扩展照样返回 `continue`，由内核按"run 已中止"结束，和改前一样以中止收尾。
+  6. 子 Agent 不再自动继承压缩：ext-subagents 的 `ParentAgentConfig.childExtensions`（规格书只说去掉 `compactor` 字段）；CLI 给每个子 Agent 一个新的压缩，P49 的 `autoCompactWindow` 照旧生效。
+  7. `nextRequest` 多了 `model` 选项：摘要模型的 provider 回调按它命名，和原 `summaryTransport` 一样。
+  8. headless 的 `compact` 有了自己的 AbortController，`abort()` 一并中止（原来靠 Agent 的运行槽）。

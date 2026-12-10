@@ -5,8 +5,9 @@
 // conversion is a cast; this is the only place it is written.
 
 import type { RegisteredToolRenderEvent } from "@yophon/tau-host-ext";
-import type { AgentEvent, AgentMessage, SessionEntry, UiForm, UiFormResult, Usage } from "@yophon/tau-kernel";
+import type { AgentMessage, SessionEntry, UiForm, UiFormResult, Usage } from "@yophon/tau-kernel";
 import type { NativeEntry, NativeEvent, NativeMessage } from "@yophon/tau-protocol";
+import type { HostAgentEvent } from "./compaction-host.ts";
 
 /** What the protocol types as a loose JSON object (usage, forms and form results). */
 type WireObject = Record<string, unknown>;
@@ -21,9 +22,10 @@ export const toWireMessage = (message: AgentMessage): NativeMessage => message a
 
 export const fromWireMessage = (message: NativeMessage): AgentMessage => message as unknown as AgentMessage;
 
-export const toWireEvent = (event: AgentEvent | { type: "agent_end" }): NativeEvent => event as unknown as NativeEvent;
+export const toWireEvent = (event: HostAgentEvent | { type: "agent_end" }): NativeEvent =>
+	event as unknown as NativeEvent;
 
-export const fromWireEvent = (event: NativeEvent): AgentEvent => event as unknown as AgentEvent;
+export const fromWireEvent = (event: NativeEvent): HostAgentEvent => event as unknown as HostAgentEvent;
 
 export const toWireEntry = (entry: SessionEntry): NativeEntry => entry as unknown as NativeEntry;
 

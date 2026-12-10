@@ -1,7 +1,8 @@
 // How live blocks change (P62: split out of model.ts): ids, pushing a block, grouping read and
 // search calls, streaming text into the last block, patching a tool call, and the readable error and
 // diff a result shows. The reducer (model.ts) calls these.
-import { type AgentEvent, type AgentMessage, estimateStringTokens, userContentText } from "@yophon/tau-kernel";
+import { type AgentMessage, estimateStringTokens, userContentText } from "@yophon/tau-kernel";
+import type { HostAgentEvent } from "../compaction-host.ts";
 import type { Block, ToolBlock, UiState } from "./model.ts";
 import { splitCompletedMarkdown } from "./render/markdown.ts";
 
@@ -130,7 +131,7 @@ export function appendStream(state: UiState, kind: "assistant" | "reasoning", de
 }
 
 /** What the model writes, estimated in tokens for the activity line (Claude Code's ↓ counter). */
-export function countStreamed(state: UiState, event: AgentEvent): UiState {
+export function countStreamed(state: UiState, event: HostAgentEvent): UiState {
 	let text = "";
 	if (event.type === "text_delta" || event.type === "reasoning_delta") text = event.delta;
 	else if (event.type === "tool_call_delta") {

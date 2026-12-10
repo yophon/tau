@@ -41,6 +41,22 @@ export interface UsageEntryInput {
 	note?: string;
 }
 
+/**
+ * What a `compaction` entry says (P74: Agent.appendCompaction):
+ * the summary that replaces the history before `firstKeptEntryId` in future context.
+ */
+export interface CompactionResult {
+	/** Summary text that replaces compacted history in future context. */
+	summary: string;
+	/** Entry id where retained history starts; must be on the current branch. */
+	firstKeptEntryId: string;
+	/** Estimated context tokens before compaction. */
+	tokensBefore: number;
+	/** Usage of the summarization call(s) (pi 0.81.0). */
+	usage?: Usage;
+	details?: unknown;
+}
+
 /** Content an append-only context edit may replace without changing message metadata (pi). */
 export type ContextEditableContent =
 	| UserMessage["content"]

@@ -2,9 +2,7 @@ import {
 	type AgentMessage,
 	buildSessionProjection,
 	type CompactionResult,
-	type Complete,
 	combineUsage,
-	estimateProjectedContextTokens,
 	estimateTokens,
 	messageText,
 	type ProjectedEntry,
@@ -12,7 +10,9 @@ import {
 	sessionEntryToContextMessages,
 	type Usage,
 } from "@yophon/tau-kernel";
+import type { Complete } from "@yophon/tau-providers";
 import { patchTargets } from "@yophon/tau-tools";
+import { estimateProjectedContextTokens } from "./usage.ts";
 
 /**
  * Context compaction, ported from pi 1.2.0, with pi 1.4's summary output limit (P48)
@@ -21,11 +21,11 @@ import { patchTargets } from "@yophon/tau-tools";
  * projection, structured summarization prompts (verbatim), iterative summary
  * updates, split-turn handling, file-operation extraction, summary usage.
  * Deviations: results throw TauError instead of pi's Result type; summaries go
- * through the kernel's Complete (P67: the agent's summary path, P16's transport
- * seam) instead of pi's model registry (D3), so they use the conversation's
- * model and protocol unless a summary model routes them; the two split-turn
- * calls run sequentially (pi used Promise.all until 0.80.4). P67 moved this out
- * of the kernel; token estimation stayed there (context-usage.ts).
+ * through a Complete (P74: createCompaction's summary path over the agent's
+ * channel, P16's transport seam) instead of pi's model registry (D3), so they use
+ * the conversation's model and protocol unless a summary model routes them; the
+ * two split-turn calls run sequentially (pi used Promise.all until 0.80.4). P67
+ * moved this out of the kernel; token counting stayed there (token-estimate.ts).
  */
 
 export interface CompactionSettings {

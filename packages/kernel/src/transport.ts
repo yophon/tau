@@ -87,9 +87,9 @@ export interface ModelInfo {
 	provider?: string;
 	/** Override for the API label; default: the transport's, else "unknown". */
 	api?: string;
-	/** The context window in tokens: context usage, the compactor's threshold, read's allow_large. */
+	/** The context window in tokens; the kernel only passes it on (modelInfo): extensions read it (P74). */
 	contextWindow?: number;
-	/** The model's output limit, when the host knows it: summary requests use it (not sent on turns). */
+	/** The model's output limit, when the host knows it; passed on like contextWindow (not sent on turns). */
 	maxOutputTokens?: number;
 }
 

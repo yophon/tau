@@ -11,8 +11,8 @@
 //   TAU_DIALECT_OPENROUTER_KEY / TAU_DIALECT_OPENROUTER_MODEL（默认 openai/gpt-4o-mini）
 //   TAU_DIALECT_OLLAMA_BASE_URL / TAU_DIALECT_OLLAMA_MODEL（默认 llama3.2；本地无 key）
 //   TAU_DIALECT_OPENAI_COMPAT_BASE_URL / _KEY / _MODEL（通用槽位：任意 OpenAI 兼容端点）
-import { createCompactor } from "../packages/ext-compaction/src/index.ts";
-import { Agent, defaultPlatform } from "../packages/kernel/src/index.ts";
+import { createCompaction } from "../packages/ext-compaction/src/index.ts";
+import { Agent, defaultPlatform, ExtensionRegistry } from "../packages/kernel/src/index.ts";
 import { createOpenAICompatTransport } from "../packages/providers/src/index.ts";
 
 const env = process.env;
@@ -75,6 +75,7 @@ async function runScenario(dialect) {
 	const failures = [];
 	let toolArg = null;
 	const platform = defaultPlatform();
+	const compaction = createCompaction({ settings: { keepRecentTokens: 1 } });
 	const agent = new Agent({
 		model: { id: dialect.model },
 		// P70: the dialect knobs are the OpenAI-compatible transport's config.
@@ -88,7 +89,7 @@ async function runScenario(dialect) {
 			platform,
 		),
 		// Keep almost nothing out of the summary so the two short turns have something to compact.
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
+		extensions: await ExtensionRegistry.load([compaction.extension]),
 		platform,
 		tools: [
 			{
@@ -147,7 +148,7 @@ async function runScenario(dialect) {
 	// 3: a summary request (it sets an output cap, unlike conversation turns): the field
 	// the endpoint accepts for it (P23d maxTokensField) and a complete, untruncated summary.
 	try {
-		const result = await agent.compact();
+		const result = await compaction.compact(agent);
 		assert(result !== undefined && result.summary.length > 0, "summary: nothing compacted", failures);
 	} catch (error) {
 		failures.push(`summary: ${error instanceof Error ? error.message : String(error)}`);

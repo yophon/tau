@@ -3,7 +3,8 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { childAgents } from "@yophon/tau-ext-subagents";
+import type { CompactionOptions } from "@yophon/tau-ext-compaction";
+import { childAgents, type ParentAgentConfig } from "@yophon/tau-ext-subagents";
 import type { UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
+import { createHostCompaction, type HostCompaction } from "./compaction-host.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
 import { createHooksExtension } from "./hooks-extension.ts";
 import type { LspHost } from "./lsp.ts";
@@ -74,7 +76,9 @@ export interface LoadedExtensions {
 	 * P73: hand the subagents of this load the agent that runs them, with the options it was built
 	 * with (the kernel no longer spawns; ext-subagents' childAgents derives a child from them).
 	 */
-	attachAgent(agent: Agent, options: AgentOptions): void;
+	attachAgent(agent: Agent, options: AgentOptions, extra?: Pick<ParentAgentConfig, "childExtensions">): void;
+	/** P74: this load's compaction (an extension registered first among the built-ins). */
+	compaction: HostCompaction;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
 }
@@ -149,6 +153,8 @@ export async function loadExtensionRegistry(
 	recommendLsp = false,
 	/** P60: a client's MCP servers for the session (an editor's); they win over configured ones of the same name. */
 	extraMcp: readonly ClientMcpServer[] = [],
+	/** P74: the compaction's options, read at each compaction (the workspace's settings; default pi's). */
+	compactionOptions: () => CompactionOptions = () => ({}),
 ): Promise<LoadedExtensions> {
 	// Built-ins first (tool prompt, tool_search, codemode, P24e), then the host's, then the user's extensions.
 	configureBuiltins({ cwd, projectTrusted: false, home: userHome() });
@@ -159,11 +165,15 @@ export async function loadExtensionRegistry(
 		: [];
 	// P73: subagents build their children from the agent the workspace attaches to this load.
 	const children = childAgents();
+	// P74: compaction is an extension. First among the built-ins, so turn_start handlers after it
+	// (loop detection, the JSON event stream) see a turn begin after its compaction, as before.
+	const compaction = createHostCompaction(compactionOptions);
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
 	const registry = await ExtensionRegistry.load<UiHostApi>(
 		[
 			// P32c: the audit first, so it sees every call, including ones the guard blocks.
 			...(audit ? [audit] : []),
+			compaction.compaction.extension,
 			...builtinExtensions(children.createAgent),
 			...hostExtensions,
 			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
@@ -257,7 +267,7 @@ export async function loadExtensionRegistry(
 		await registry.add([createHooksExtension(hooks)]);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp, attachAgent: children.attach };
+	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction };
 }
 
 /**

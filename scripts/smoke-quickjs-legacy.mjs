@@ -147,7 +147,7 @@ if (search.evalError) fail(`tool-search eval error: ${search.evalError}`);
 const searchFailures = checkToolSearch(JSON.parse(search.raw));
 if (searchFailures.length > 0) fail(searchFailures.join("; "));
 
-// ---- 5) P67：压缩器（ext-compaction 经内核的注入缝）在老引擎上跑，带 polyfills（内核热路径要 .at 等）----
+// ---- 5) P67、P74：压缩（ext-compaction，完全在内核外）在老引擎上跑，带 polyfills（内核热路径要 .at 等）----
 const compaction = runInLegacyEngine(QuickJS, await bundle("test-fixtures/quickjs/vm-entry-compaction-legacy.ts"));
 if (compaction.evalError) fail(`compaction eval error: ${compaction.evalError}`);
 if (typeof compaction.raw !== "string" || compaction.raw.startsWith("ERROR") || compaction.raw === "(pending)") {

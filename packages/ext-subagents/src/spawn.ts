@@ -9,6 +9,7 @@ import {
 	type AgentMessage,
 	type AgentOptions,
 	ALLOW_ALL_POLICY,
+	type Extension,
 	type ExtensionCapabilities,
 	type ExtensionContext,
 	ExtensionRegistry,
@@ -32,8 +33,12 @@ export interface ParentAgentConfig {
 	platform?: AgentOptions["platform"];
 	ui?: AgentOptions["ui"];
 	capabilities?: AgentOptions["capabilities"];
-	/** P67: the parent's compactor (its settings and summary model). */
-	compactor?: AgentOptions["compactor"];
+	/**
+	 * Extensions every child runs besides the parent's tool guards, a fresh set per child (P74:
+	 * compaction is an extension now — a host passes `() => [createCompaction(…).extension]` so
+	 * children compact as their parent does, against their own window).
+	 */
+	childExtensions?: () => readonly Extension[];
 	pricing?: AgentOptions["pricing"];
 	retry?: AgentOptions["retry"];
 	steeringMode?: AgentOptions["steeringMode"];
@@ -92,17 +97,21 @@ export interface ChildAgentRequest {
 /** Builds a child for createSubagentsExtension and runSubagent (P73: the kernel no longer spawns). */
 export type CreateChildAgent = (request: ChildAgentRequest, ctx: ExtensionContext) => Agent | Promise<Agent>;
 
-/** The parent config from the agent and the AgentOptions the host built it with. */
-export function parentAgentConfig(agent: Agent, options: AgentOptions): ParentAgentConfig {
+/** The parent config from the agent and the AgentOptions the host built it with, plus what they cannot say (P74). */
+export function parentAgentConfig(
+	agent: Agent,
+	options: AgentOptions,
+	extra: Pick<ParentAgentConfig, "childExtensions"> = {},
+): ParentAgentConfig {
 	return {
 		agent,
+		...(extra.childExtensions ? { childExtensions: extra.childExtensions } : {}),
 		...(options.extensions ? { registry: options.extensions } : {}),
 		baseTools: options.tools ?? [],
 		...(options.systemPrompt !== undefined ? { systemPrompt: options.systemPrompt } : {}),
 		...(options.platform ? { platform: options.platform } : {}),
 		...(options.ui ? { ui: options.ui } : {}),
 		...(options.capabilities ? { capabilities: options.capabilities } : {}),
-		...(options.compactor ? { compactor: options.compactor } : {}),
 		...(options.pricing ? { pricing: options.pricing } : {}),
 		...(options.retry ? { retry: options.retry } : {}),
 		...(options.steeringMode ? { steeringMode: options.steeringMode } : {}),
@@ -119,7 +128,7 @@ export function parentAgentConfig(agent: Agent, options: AgentOptions): ParentAg
 
 /**
  * The AgentOptions a child runs with (the kernel's spawnAgent until P73): the parent's transport,
- * model (its window only narrowed), thinking level, platform, UI, capabilities, compactor, pricing,
+ * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74), pricing,
  * retry settings, queue modes, tool execution, preflight lock and image processor; the parent's
  * policy's forChild() (or `request.policy` over it); approvals through the parent's handler marked
  * with `label`/`detached`; the parent's tool_call and tool_result hooks on the child's calls (only
@@ -128,18 +137,18 @@ export function parentAgentConfig(agent: Agent, options: AgentOptions): ParentAg
  */
 export async function childAgentOptions(parent: ParentAgentConfig, request: ChildAgentRequest): Promise<AgentOptions> {
 	const registry = parent.registry;
-	const guards = registry
-		? await ExtensionRegistry.load([
-				(api) => {
-					api.on("tool_call", async (event, ctx) => {
-						const decision = await registry.runToolCall(event, ctx);
-						if (decision.blocked) return { block: true, reason: decision.reason, terminate: decision.terminate };
-						return decision.permission ? { permission: decision.permission } : undefined;
-					});
-					api.on("tool_result", (event, ctx) => registry.runToolResult(event, ctx));
-				},
-			])
+	const guard: Extension | undefined = registry
+		? (api) => {
+				api.on("tool_call", async (event, ctx) => {
+					const decision = await registry.runToolCall(event, ctx);
+					if (decision.blocked) return { block: true, reason: decision.reason, terminate: decision.terminate };
+					return decision.permission ? { permission: decision.permission } : undefined;
+				});
+				api.on("tool_result", (event, ctx) => registry.runToolResult(event, ctx));
+			}
 		: undefined;
+	const childExtensions = [...(guard ? [guard] : []), ...(parent.childExtensions?.() ?? [])];
+	const guards = childExtensions.length > 0 ? await ExtensionRegistry.load(childExtensions) : undefined;
 	const registered = new Map(parent.baseTools.map((tool) => [tool.name, tool]));
 	for (const [name, tool] of registry?.tools ?? []) registered.set(name, tool);
 	const picked =
@@ -186,8 +195,6 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 			: {}),
 		...(parent.steeringMode ? { steeringMode: parent.steeringMode } : {}),
 		...(parent.followUpMode ? { followUpMode: parent.followUpMode } : {}),
-		// P67: the parent's compactor (its settings and summary model); P49's narrower window above.
-		...(parent.compactor ? { compactor: parent.compactor } : {}),
 		// Children inherit the permission stance — spawning one must not be a policy escape
 		// hatch; a spawn may only make it stricter (P26b, P66).
 		policy: request.policy ? request.policy(parentPolicy) : (parentPolicy.forChild?.() ?? parentPolicy),
@@ -221,7 +228,7 @@ export async function createChildAgent(parent: ParentAgentConfig, request: Child
  */
 export function childAgents(): {
 	createAgent: CreateChildAgent;
-	attach(agent: Agent, options: AgentOptions): void;
+	attach(agent: Agent, options: AgentOptions, extra?: Pick<ParentAgentConfig, "childExtensions">): void;
 } {
 	let parent: (() => ParentAgentConfig) | undefined;
 	return {
@@ -229,8 +236,8 @@ export function childAgents(): {
 			if (!parent) throw new Error("Subagents are not available in this host.");
 			return createChildAgent(parent(), request);
 		},
-		attach: (agent, options) => {
-			parent = () => parentAgentConfig(agent, options);
+		attach: (agent, options, extra) => {
+			parent = () => parentAgentConfig(agent, options, extra);
 		},
 	};
 }

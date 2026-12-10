@@ -8,6 +8,7 @@ import type { RegisteredToolRenderEvent } from "@yophon/tau-host-ext";
 import type { AgentEvent, AgentMessage, AssistantMessage, CustomMessage, Usage, UserContent } from "@yophon/tau-kernel";
 import { userContentText } from "@yophon/tau-kernel";
 import type { CommandOutcome, TaskKind as HubTaskKind, Rendered } from "@yophon/tau-protocol";
+import type { HostAgentEvent } from "../compaction-host.ts";
 import { fromWireEvent, toWireMessage, toWireToolRender } from "../wire.ts";
 import type { CommandHost } from "./commands.ts";
 import { runCommand, whenCommandRuns } from "./commands.ts";
@@ -479,7 +480,7 @@ export class TuiRuns {
 		return usageOf(this.host.session.state);
 	}
 
-	private async handleEvent(event: AgentEvent): Promise<void> {
+	private async handleEvent(event: HostAgentEvent): Promise<void> {
 		const at = this.host.now();
 		switch (event.type) {
 			case "assistant_message": {

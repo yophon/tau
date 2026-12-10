@@ -4,14 +4,8 @@
  * the background (Claude Code). The title is a session_info entry, as /name
  * writes, so pi reads it too; a name the user gave is never replaced.
  */
-import {
-	type Agent,
-	type AgentMessage,
-	completeOver,
-	type SessionMetadata,
-	type SessionRecorder,
-	type TauAbortSignal,
-} from "@yophon/tau-kernel";
+import type { Agent, AgentMessage, SessionMetadata, SessionRecorder, TauAbortSignal } from "@yophon/tau-kernel";
+import { completeOver } from "@yophon/tau-providers";
 
 const TITLE_SYSTEM_PROMPT =
 	"You name conversations. Reply with only a title for the conversation you are shown: in the language the user writes in, at most 12 characters for Chinese, Japanese or Korean, otherwise at most 6 words. No quotes, no trailing punctuation, nothing else.";

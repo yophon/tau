@@ -3,7 +3,6 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
@@ -259,31 +258,25 @@ test("context handlers see no system messages and their in-place edits never rea
 	assert.equal(agent.messages.find((message) => message.role === "user")?.content, "hello");
 });
 
-test("compaction checkpoints the prompt and tools; the next request needs no new system message", async () => {
+test("a compaction entry checkpoints the prompt and tools; the next request needs no new system message", async () => {
 	const requests: unknown[] = [];
 	const agent = new Agent(
 		withCompat({
 			config,
 			systemPrompt: "BASE",
 			tools: [echo],
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 			platform: fakePlatform(
-				[
-					makeSseResponse(textTurn("one")),
-					makeSseResponse(textTurn("two")),
-					// keepRecentTokens: 1 cuts mid-turn: history summary + turn-prefix summary.
-					makeSseResponse(textTurn("## Goal\nsummary")),
-					makeSseResponse(textTurn("## Original Request\nprefix")),
-					makeSseResponse(textTurn("three")),
-				],
+				[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two")), makeSseResponse(textTurn("three"))],
 				requests,
 			),
 		}),
 	);
 	await drain(agent.prompt("first"));
 	await drain(agent.prompt("second"));
-	const result = await agent.compact();
-	assert.ok(result);
+	// P74: what @yophon/tau-ext-compaction writes after summarizing; the kernel checkpoints it.
+	const kept = agent.sessionManager().getBranch().at(-1);
+	assert.ok(kept);
+	await agent.appendCompaction({ summary: "## Goal\nsummary", firstKeptEntryId: kept.id, tokensBefore: 1 });
 	assert.deepEqual(
 		agent.messages.slice(0, 2).map((message) => message.role),
 		["system", "compactionSummary"],

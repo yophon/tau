@@ -3,7 +3,9 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
+// P74: pi's compaction algorithm straight from ext-compaction (its index merges event declarations).
+import { DEFAULT_COMPACTION_SETTINGS, prepareCompaction, runCompaction } from "../../ext-compaction/src/compaction.ts";
+import { completeOver } from "../../providers/src/index.ts";
 import {
 	Agent,
 	type AgentMessage,
@@ -48,6 +50,17 @@ async function drain(agent: Agent, input: string): Promise<void> {
 	await agent.flush();
 }
 
+/** A compaction as @yophon/tau-ext-compaction writes one: pi's cut and summary, then appendCompaction. */
+async function compact(agent: Agent) {
+	await agent.flush();
+	const preparation = prepareCompaction(agent.sessionManager().getBranch(), {
+		...DEFAULT_COMPACTION_SETTINGS,
+		keepRecentTokens: 1,
+	});
+	if (!preparation) return undefined;
+	return agent.appendCompaction(await runCompaction(completeOver(agent.transport), preparation));
+}
+
 describe("P42b: the projection kept in place equals a full rebuild", () => {
 	for (const seed of [1, 7, 42]) {
 		it(`random prompts, host messages, labels, moves and compactions (seed ${seed})`, async () => {
@@ -60,7 +73,6 @@ describe("P42b: the projection kept in place equals a full rebuild", () => {
 					config: { baseUrl: "https://fake.test/v1", model: "m" },
 					platform: routed(400),
 					session: await SessionRecorder.open(store),
-					compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 				}),
 			);
 			const next = random(seed);
@@ -85,7 +97,7 @@ describe("P42b: the projection kept in place equals a full rebuild", () => {
 						done.moves++;
 					}
 				} else {
-					if (await agent.compact().catch(() => undefined)) done.compactions++;
+					if (await compact(agent).catch(() => undefined)) done.compactions++;
 				}
 				await agent.flush();
 				const rebuilt = await restoreSession(store);

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import { createOpenAICompatTransport } from "../../providers/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
@@ -118,39 +117,6 @@ test("injected transport drives a full two-turn tool loop; the agent never touch
 	);
 });
 
-test("manual compaction issues its summarization request through the same transport", async () => {
-	const requests: TransportRequest[] = [];
-	const chatTurn: ChatStreamEvent[] = [
-		{ type: "text_delta", delta: "reply" },
-		{ type: "response_end", message: assistantMessage([{ type: "text", text: "reply" }], "stop") },
-	];
-	const summaryTurn: ChatStreamEvent[] = [
-		{ type: "response_end", message: assistantMessage([{ type: "text", text: "## Goal\nsummarized" }], "stop") },
-	];
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
-			transport: scriptedTransport([chatTurn, summaryTurn], requests),
-			platform: fakePlatform([]),
-			// Keep almost nothing, so the single exchange has something to summarize: with
-			// everything inside the keep budget, compaction is a no-op (pi 0.86.0 guard).
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	for await (const _event of agent.prompt("hello")) {
-		// drain
-	}
-	const result = await agent.compact();
-	assert.ok(result, "compaction should run");
-	assert.ok(result.summary.includes("summarized"));
-
-	// The summarization request went through the transport with the verbatim
-	// pi system prompt and an explicit output cap.
-	assert.equal(requests.length, 2);
-	assert.equal(getCurrentSystemPrompt(requests[1].messages), SUMMARIZATION_SYSTEM_PROMPT);
-	assert.ok(typeof requests[1].maxTokens === "number" && requests[1].maxTokens > 0);
-});
-
 test("a transport failure becomes a stopReason error message, as with the built-in client", async () => {
 	// biome-ignore lint/correctness/useYield: a transport that fails before producing anything
 	const failing: ChatTransport = async function* () {
@@ -219,7 +185,7 @@ test("setModel with a transport switches provider between requests; model_change
 		api: "anthropic-messages",
 		contextWindow: 200_000,
 	});
-	assert.equal(agent.getContextUsage().contextWindow, 200_000);
+	assert.equal(agent.modelInfo.contextWindow, 200_000);
 	for await (const _event of agent.prompt("two")) {
 		// drain
 	}

@@ -3,7 +3,6 @@
 // reasoning before content, retry and overflow tables.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import { createOpenAICompatTransport } from "../../providers/src/index.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import {
@@ -53,55 +52,7 @@ const toolResult = (text: string): AgentMessage => ({
 
 // --- summaries use the model's output limit ---
 // P67: the two algorithm cases (a split turn's requests, branch summaries) moved to
-// ext-compaction/test/compaction.test.ts.
-
-test("the agent's compaction uses config.maxOutputTokens and follows setModel", async () => {
-	const requests: { max_tokens?: number; messages: { content: unknown }[] }[] = [];
-	// Summary requests answer with a summary, turns with text, however many each compaction makes.
-	const reply = async (init?: { body?: string }) =>
-		makeSseResponse(
-			textTurn(String(init?.body).includes(SUMMARIZATION_SYSTEM_PROMPT.slice(0, 40)) ? "SUMMARY" : "answer"),
-		);
-	const platform = fakePlatform(
-		Array.from({ length: 12 }, () => reply),
-		requests,
-	);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "m1", maxOutputTokens: 32000 },
-			platform,
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	const drain = async (text: string) => {
-		for await (const _event of agent.prompt(text)) {
-			// drain
-		}
-	};
-	const summaryCaps = () =>
-		requests.filter((request) => request.messages[0]?.content === SUMMARIZATION_SYSTEM_PROMPT).map((r) => r.max_tokens);
-	await drain("first");
-	await drain("second");
-	assert.ok(await agent.compact());
-	const first = summaryCaps();
-	assert.ok(first.length > 0);
-	assert.ok(
-		first.every((cap) => cap === 32000),
-		JSON.stringify(first),
-	);
-
-	// A switch to a model whose limit is unknown clears it: the reserveTokens shares again.
-	agent.setModel("m2", { maxOutputTokens: undefined });
-	await drain("third");
-	await drain("fourth");
-	assert.ok(await agent.compact());
-	const later = summaryCaps().slice(first.length);
-	assert.ok(later.length > 0);
-	assert.ok(
-		later.every((cap) => cap !== undefined && cap < 32000),
-		JSON.stringify(later),
-	);
-});
+// ext-compaction/test/compaction.test.ts; P74: the agent's compaction case to agent-compaction.test.ts there.
 
 // --- tool-call arguments ---
 

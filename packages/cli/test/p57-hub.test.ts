@@ -4,7 +4,6 @@
 // widgets, dialogs) worked out server-side and sent as data.
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { createCompactor } from "@yophon/tau-ext-compaction";
 import type { HostUi } from "@yophon/tau-host-ext";
 import {
 	Agent,
@@ -28,11 +27,18 @@ import {
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
+import { attachCompaction, createHostCompaction } from "../src/compaction-host.ts";
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import { type CliExtension, createUiHost } from "../src/ui-host.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
 import { withMode } from "./agent-mode.ts";
+
+/** P74: the workspace records each agent's compaction (compaction-host.ts). */
+function withCompactionOf(compaction: ReturnType<typeof createHostCompaction>, agent: Agent): Agent {
+	attachCompaction(agent, compaction);
+	return agent;
+}
 
 type Scripted = Parameters<typeof fakePlatform>[0][number];
 
@@ -68,30 +74,39 @@ function testHost(options: {
 		modelChoices: options.modelChoices ?? ["mock-model"],
 		openWorkspace: async (spec: WorkspaceSpec) => {
 			if (spec.ui) counts.workspaces++;
-			const extensions = await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
+			// P74: compaction is an extension the workspace registers first (compaction-host.ts).
+			const compaction = createHostCompaction(() => ({ settings: { keepRecentTokens: 1 }, retry: { enabled: false } }));
+			const extensions = await ExtensionRegistry.load(
+				[compaction.compaction.extension, ...(options.extensions ?? [])],
+				{
+					host: createUiHost().points,
+				},
+			);
 			const buildAgent = (
 				messages: AgentMessage[] | undefined,
 				session: SessionRecorder | undefined,
 				registry: ExtensionRegistry,
 			) =>
-				withMode(
-					"supervised",
-					(policy) =>
-						new Agent(
-							withCompat({
-								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
-								platform,
-								tools: [probe],
-								extensions: registry,
-								policy,
-								retry: { enabled: false },
-								compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-								...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
-								...(spec.ui ? { ui: spec.ui } : {}),
-								...(messages ? { initialMessages: messages } : {}),
-								...(session ? { session } : {}),
-							}),
-						),
+				withCompactionOf(
+					compaction,
+					withMode(
+						"supervised",
+						(policy) =>
+							new Agent(
+								withCompat({
+									config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
+									platform,
+									tools: [probe],
+									extensions: registry,
+									policy,
+									retry: { enabled: false },
+									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
+									...(spec.ui ? { ui: spec.ui } : {}),
+									...(messages ? { initialMessages: messages } : {}),
+									...(session ? { session } : {}),
+								}),
+							),
+					),
 				);
 			const workspace = {
 				cwd: spec.cwd,

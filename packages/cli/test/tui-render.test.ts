@@ -1,7 +1,8 @@
 // Pure renderers and the reducer of the P25 TUI.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { AgentEvent, AssistantMessage, ToolCall } from "@yophon/tau-kernel";
+import type { AssistantMessage, ToolCall } from "@yophon/tau-kernel";
+import type { HostAgentEvent } from "../src/compaction-host.ts";
 import { rewrappedRows, takeOverResize } from "../src/tui/app.ts";
 import { strWidth } from "../src/tui/input/width.ts";
 import {
@@ -272,12 +273,14 @@ const assistant = (text: string, stopReason: AssistantMessage["stopReason"] = "s
 		timestamp: 0,
 	}) as AssistantMessage;
 
-function run(actions: (AgentEvent | UiAction)[], start: UiState = initialState(STATUS)): UiState {
+function run(actions: (HostAgentEvent | UiAction)[], start: UiState = initialState(STATUS)): UiState {
 	return actions.reduce(
 		(state, action) =>
 			reduce(
 				state,
-				"type" in action && isUiAction(action) ? action : { type: "agent-event", event: action as AgentEvent, at: 0 },
+				"type" in action && isUiAction(action)
+					? action
+					: { type: "agent-event", event: action as HostAgentEvent, at: 0 },
 			),
 		start,
 	);
@@ -294,7 +297,7 @@ const UI_TYPES = new Set([
 	"clear",
 	"editor",
 ]);
-function isUiAction(action: AgentEvent | UiAction): action is UiAction {
+function isUiAction(action: HostAgentEvent | UiAction): action is UiAction {
 	return UI_TYPES.has(action.type);
 }
 

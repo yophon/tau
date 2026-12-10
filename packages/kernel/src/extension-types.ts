@@ -1,7 +1,6 @@
 // The extension API, the context handlers get, and what extensions register (P62: split out of
 // extensions.ts; pi coding-agent core/extensions/types.ts). The events are in extension-events.ts.
 import type { FileSystem, Shell } from "./capabilities.ts";
-import type { ContextUsage } from "./context-usage.ts";
 import type {
 	CustomMessageInput,
 	EventBus,
@@ -17,7 +16,7 @@ import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { RiskLevel } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
-import type { SessionEntry, UsageEntryInput } from "./session.ts";
+import type { CompactionResult, ContextEditableContent, SessionEntry, UsageEntryInput } from "./session.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
 import type { ModelInfo, NextRequest } from "./transport.ts";
 import type { UiForm, UiFormResult } from "./ui-form.ts";
@@ -71,25 +70,36 @@ export interface ExtensionContext {
 	ui?: UiCapability;
 	messages: readonly AgentMessage[];
 	capabilities?: ExtensionCapabilities;
-	/** Current context-token estimate (present when an Agent backs this context). */
-	getContextUsage?: () => ContextUsage;
-	/** Request a compaction before the next LLM call (present when the agent has a compactor, P67). */
-	compact?: (customInstructions?: string) => void;
 	/**
 	 * What the next request would go out with (P73, Agent.nextRequest): the channel and the
-	 * request as the loop would build it now. `{ context: false }`: the channel only, no messages.
+	 * request as the loop would build it now. `{ context: false }`: the channel only, no messages;
+	 * `model`: for another model (P74: a summary model), labelling the provider callbacks.
 	 */
-	nextRequest?: (options?: { context?: boolean }) => Promise<NextRequest>;
+	nextRequest?: (options?: { context?: boolean; model?: string }) => Promise<NextRequest>;
 	/** Log a `usage` entry, priced from the host pricing (P73, Agent.appendUsage). */
 	appendUsage?: (entry: UsageEntryInput) => Promise<void>;
+	/**
+	 * Log a `compaction` entry and rebuild the context (P74, Agent.appendCompaction): checked to
+	 * keep from an entry on the current branch, with the current system message as its checkpoint
+	 * and its usage priced. Called from a handler the loop awaits, it lands before the next request.
+	 */
+	appendCompaction?: (result: CompactionResult & { fromHook?: boolean }) => Promise<SessionEntry>;
+	/**
+	 * Log a `context_edit` entry and rebuild the context (P74, Agent.appendContextEdit): null omits
+	 * the target from model context, a replacement changes only its content.
+	 */
+	appendContextEdit?: (
+		targetId: string,
+		replacement: { content: ContextEditableContent } | null,
+	) => Promise<SessionEntry>;
 	/** What the host told the agent about its model (P73, Agent.modelInfo). */
 	readonly modelInfo?: ModelInfo;
 	/**
 	 * Abort the current agent operation — a run with its retry backoff, a
-	 * compaction or a branch summary (pi AgentSession.abort). No-op when idle.
+	 * navigation with its branch summary (pi AgentSession.abort). No-op when idle.
 	 */
 	abort?: () => void;
-	/** True when no operation holds the agent (no run, compaction or navigation; pi isIdle). */
+	/** True when no operation holds the agent (no run or navigation; pi isIdle). */
 	isIdle?: () => boolean;
 	/** Abort signal of the operation in flight; undefined when idle (pi ctx.signal). */
 	readonly signal?: TauAbortSignal;

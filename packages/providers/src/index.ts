@@ -1,7 +1,8 @@
 // @yophon/tau-providers (P70, D70): the model protocols as ChatTransports, pure ES over the kernel's
 // Platform — OpenAI-compatible Chat Completions (moved out of the kernel), Anthropic Messages, OpenAI
 // Responses and Gemini (the former ext-provider-* packages) — plus the wire toolkit they share, the
-// fallback router (AgentOptions.fallback) and the prompt shim. Every factory takes `(config, platform)`
+// fallback router (AgentOptions.fallback), the prompt shim and one request outside the conversation
+// (completeText, completeOver; P74). Every factory takes `(config, platform)`
 // and labels its transport with a provider and api. No module has top-level side effects
 // ("sideEffects": false), so a bundle keeps only the protocols it imports.
 //
@@ -24,6 +25,15 @@ export {
 	messagesToWire,
 	transformMessagesForAnthropic,
 } from "./anthropic.ts";
+// One request outside the conversation (P74: moved from the kernel)
+export {
+	type Complete,
+	type CompleteRequest,
+	completeOver,
+	completeText,
+	getSummarizationFailure,
+	type SummarizationRetry,
+} from "./completion.ts";
 // The fallback router
 export {
 	createFallback,

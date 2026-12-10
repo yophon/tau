@@ -3,7 +3,7 @@
 // packages/tools/test/p55.test.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeFileLists, extractFileOpsFromMessage } from "../../ext-compaction/src/index.ts";
+import { computeFileLists, extractFileOpsFromMessage } from "../../ext-compaction/src/compaction.ts";
 // P66: the default policy and the rules live in the permissions package (test-only import).
 import {
 	createDefaultPolicy,

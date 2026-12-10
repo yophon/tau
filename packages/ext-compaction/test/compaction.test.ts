@@ -7,7 +7,6 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatTransport,
-	completeOver,
 	emptyUsage,
 	type JsonObject,
 	messageText,
@@ -15,6 +14,7 @@ import {
 	type TransportRequest,
 	type Usage,
 } from "@yophon/tau-kernel";
+import { completeOver } from "@yophon/tau-providers";
 import {
 	findCutPoint,
 	generateBranchSummary,

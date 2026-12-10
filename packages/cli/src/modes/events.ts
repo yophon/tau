@@ -3,10 +3,11 @@
  * (json.md). The run, turn, message and tool events come from the extension
  * hooks, which already mirror pi; `message_update` carries tau's ChatStreamEvent
  * (D21), so it is translated here into pi's delta-only assistantMessageEvent
- * with content indexes. Compaction and retry events come from the AgentEvent
- * stream (see agentEventRecord).
+ * with content indexes. Retry events come from the AgentEvent stream, compaction
+ * events from the compaction (P74, compaction-host.ts; see agentEventRecord).
  */
-import type { AgentEvent, AssistantMessage, Extension } from "@yophon/tau-kernel";
+import type { AssistantMessage, Extension } from "@yophon/tau-kernel";
+import type { HostAgentEvent } from "../compaction-host.ts";
 
 type Emit = (record: Record<string, unknown>) => void;
 
@@ -122,8 +123,8 @@ export function sessionEventStream(emit: Emit): Extension {
 	};
 }
 
-/** The AgentEvents that have no extension hook, as pi's compaction and retry records. */
-export function agentEventRecord(event: AgentEvent): Record<string, unknown> | undefined {
+/** The AgentEvents that have no extension hook and the compaction's events (P74), as pi's compaction and retry records. */
+export function agentEventRecord(event: HostAgentEvent): Record<string, unknown> | undefined {
 	switch (event.type) {
 		case "compaction":
 			return { type: "compaction_end", reason: event.reason ?? "threshold", result: event.result };

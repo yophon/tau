@@ -57,7 +57,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 
 | 包 | 职责 | 可碰运行时？ |
 |----|------|--------------|
-| `@yophon/tau-kernel` | Agent 循环、模型通道（`ChatTransport`，自己不认协议）、会话条目格式与内存存储、分支、工具接口与执行管线、策略与压缩器的注入缝、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
+| `@yophon/tau-kernel` | Agent 循环、模型通道（`ChatTransport`，自己不认协议）、会话条目格式与内存存储、分支、工具接口与执行管线、策略的注入缝、压缩条目（`appendCompaction`；压缩本身归 ext-compaction）、扩展系统、能力接口 | **不可**——`npm run check:purity` 强制 |
 | `@yophon/tau-tools` | 编码工具（read、write、edit、apply_patch、grep、find、ls、bash、powershell、task_stop），建在能力接口上：`createCodingTools()` 一次建整套，或每个工具一个工厂 | **不可**——纯 ES |
 | `@yophon/tau-sessions` | 建在 `FileSystem` 能力上的会话仓库：pi v3 JSONL 会话文件（`JsonlSessionRepo`）与内存仓库——列出、新建、打开、分叉 | **不可**——纯 ES |
 | `@yophon/tau-host-ext` | 有界面的宿主的扩展点（P71）：快捷键、消息/条目/工具渲染器、Markdown 变换、挂件、页头页脚、诊断、flag、输入补全，以及宿主事件 `user_bash`、`ui_prompt_*`、`project_trust`——把 `createUiHost().points` 交给 `ExtensionRegistry.load` | **不可**——纯 ES |
@@ -74,7 +74,7 @@ Native 适配器在 Android 上。OpenAI 兼容这条路每个阶段末都用 De
 | `@yophon/tau-providers` | 各模型协议的 `ChatTransport`——OpenAI 兼容 Chat Completions、Anthropic Messages（原生思考、prompt cache）、OpenAI Responses（加密推理无状态回放）、Gemini（思考级别、thought signature）——以及共用的线格式工具箱、备用模型路由与提示词垫片 | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch`（HTML 转 markdown）与自带 key 的 `web_search`（Brave、Tavily、Exa、SearXNG） | **不可**——纯 `Platform` |
 | `@yophon/tau-ext-memory` | 长期记忆（`memory_write` / `memory_edit` / `memory_read`、`/remember`、`/memory`），存储由宿主注入（异步） | **不可**——纯 `Platform` |
-| `@yophon/tau-ext-compaction` | 上下文压缩与分支摘要，做成压缩器（`createCompactor()` 交给 `AgentOptions.compactor`），pi 的算法 | **不可**——纯 ES |
+| `@yophon/tau-ext-compaction` | 上下文压缩与分支摘要，完全在内核外：`createCompaction()`（一个扩展，加 `compact`/`usage`/`summarizer`），pi 的算法 | **不可**——纯 ES |
 | `@yophon/tau-ext-tool-search` | `tool_search`：在延迟加载的工具里 BM25 检索并加载命中的 | 不可——纯 ES |
 | `@yophon/tau-ext-loop-detection` | 一直重复同一个工具调用时停下这次运行（Gemini CLI 的检测） | 不可——纯 ES |
 | `@yophon/tau-ext-checkpoint` | 每次提示改文件前存下原样，TUI 的 `/rewind` 还原 | 不可——纯 ES，经 `FileSystem` |

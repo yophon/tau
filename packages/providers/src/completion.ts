@@ -1,13 +1,37 @@
-// One request outside the conversation (P67: split out of compaction.ts): summaries a compactor
-// asks for, and completeOver's requests over a bare transport (P73: the CLI's session titles and /handoff). Ported from pi 1.2.0
-// (completeSummarization + getSummarizationFailure): retried on transient errors, then judged; a
-// truncated or failed reply throws, as it must not become a session checkpoint.
-import type { Complete } from "./compactor.ts";
-import { TauError } from "./errors.ts";
-import { type AssistantMessage, emptyUsage, messageText, type Usage } from "./messages.ts";
-import type { TauAbortSignal } from "./platform.ts";
-import { type RetryCallbacks, type RetrySettings, retryAssistantCall } from "./retry.ts";
-import type { ChatTransport } from "./transport.ts";
+// One request outside the conversation over any ChatTransport (P67: split out of compaction.ts; P74,
+// D74: moved out of the kernel): the summaries @yophon/tau-ext-compaction asks for, and the CLI's
+// session titles and /handoff. Ported from pi 1.2.0 (completeSummarization +
+// getSummarizationFailure): retried on transient errors, then judged; a truncated or failed reply
+// throws, as it must not become a session checkpoint.
+import {
+	type AssistantMessage,
+	type ChatTransport,
+	emptyUsage,
+	messageText,
+	type RetryCallbacks,
+	type RetrySettings,
+	retryAssistantCall,
+	type TauAbortSignal,
+	TauError,
+	type Usage,
+} from "@yophon/tau-kernel";
+
+/** One request outside the conversation (summaries). Nothing is recorded or added to the context. */
+export interface CompleteRequest {
+	systemPrompt: string;
+	prompt: string;
+	maxTokens: number;
+	/** Error text prefix: "<label> failed: …" ("Summarization", "Turn prefix summarization", "Branch summarization"). */
+	label: string;
+	/** Another model (a summary model): its transport and id, without the agent's thinking level. Absent: the default route. */
+	route?: { transport: ChatTransport; model?: string };
+}
+
+/**
+ * Runs one request and judges the reply. Throws TauError("aborted") on abort,
+ * TauError("compaction_failed") on a failed or truncated reply.
+ */
+export type Complete = (request: CompleteRequest) => Promise<{ text: string; usage: Usage }>;
 
 /**
  * Retry policy for summarization calls (pi completeSummarization): the agent's
@@ -101,8 +125,10 @@ export async function completeText(
 
 /**
  * A Complete over a bare transport (P67): each request goes to `transport` as it is — no
- * retry, no provider hooks, nothing recorded — or to the request's `route`. For using a
- * compactor's functions outside an Agent (tests, tools); an Agent hands its compactor its own.
+ * retry, no provider hooks, nothing recorded — or to the request's `route`. For a request over an
+ * agent's channel (P73: `completeOver(agent.transport)`, the CLI's titles and /handoff) or a
+ * summary policy used outside an agent (tests, tools). @yophon/tau-ext-compaction's summaries go
+ * through the agent's request path instead (headers, provider callbacks, retries).
  */
 export function completeOver(transport: ChatTransport, signal?: TauAbortSignal): Complete {
 	return (request) => {

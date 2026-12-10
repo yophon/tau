@@ -4,7 +4,6 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 // P66: modes and the default policy live in the permissions package (test-only import).
 import { createDefaultPolicy } from "../../permissions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
@@ -94,18 +93,18 @@ function makeAgent(
 	return new Agent(withCompat({ config, transport, platform: fakePlatform([]), extensions: registry, ...extra }));
 }
 
-test("compaction runs before turn_start, and steering lands after turn_end, after the next turn_start", async () => {
+test("a turn_start handler's work finishes before the turn goes on; steering lands after turn_end, after the next turn_start", async () => {
+	// P74: where @yophon/tau-ext-compaction compacts (it was the kernel's own step before turn_start).
 	const seen: string[] = [];
 	let agent!: Agent;
+	let prepared = false;
 	const { registry } = await load((api) => {
-		api.on("before_agent_start", (_event, ctx) => {
-			if (seen.length === 0) ctx.compact?.();
-		});
-		api.on("session_before_compact", () => {
-			seen.push("compact");
-			return { cancel: true };
-		});
-		api.on("turn_start", (event) => {
+		api.on("turn_start", async (event) => {
+			if (!prepared) {
+				prepared = true;
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				seen.push("prepare");
+			}
 			seen.push(`turn_start:${event.turnIndex}`);
 		});
 		api.on("turn_end", (event) => {
@@ -121,12 +120,11 @@ test("compaction runs before turn_start, and steering lands after turn_end, afte
 	agent = makeAgent(scripted([callTool("echo"), answer("done")]), registry, {
 		tools: [echoTool()],
 		initialMessages: [{ role: "user", content: "old ".repeat(40), timestamp: 1 }, reply("old answer ".repeat(40))],
-		compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 	});
 	await drain(agent.prompt("go"));
 	assert.deepEqual(seen, [
 		'user:"go"',
-		"compact",
+		"prepare",
 		"turn_start:0",
 		"turn_end:0",
 		"turn_start:1",

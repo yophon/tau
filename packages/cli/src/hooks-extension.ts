@@ -1,6 +1,8 @@
 // How the hooks reach a run (P35, P44; P62: split out of hooks.ts): the extension that fires each
 // hook event from the agent's events, PostToolBatch after a batch of tool calls, and PermissionRequest
 // hooks answering approvals before the host asks. hooks.ts parses the configuration and runs hooks.
+
+import { contextUsage } from "@yophon/tau-ext-compaction";
 import type {
 	ApprovalRequest,
 	AssistantMessage,
@@ -344,7 +346,8 @@ export function createHooksExtension(runner: HookRunner): (api: ExtensionAPI) =>
 				to_model: event.phase === "before" ? event.requestedModel : event.selectedModel,
 				requested_model: event.requestedModel,
 				source: "command",
-				context_tokens: ctx.getContextUsage?.()?.tokens ?? 0,
+				// P74: how full the context is comes from @yophon/tau-ext-compaction.
+				context_tokens: contextUsage(ctx).tokens,
 			};
 			if (event.phase === "after") {
 				if (!runner.has("PostModelSwitch", fields.to_model)) return undefined;

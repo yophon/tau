@@ -1,9 +1,12 @@
 // The native data of a session (P57): what full clients such as the TUI get besides the items — the
 // conversation as kernel messages, kept in step by appended/reset notifications, and the session's
 // state (model, modes, usage, tools, extension counts).
+
+import { contextUsage } from "@yophon/tau-ext-compaction";
 import type { Agent, AgentMessage, ExtensionRegistry } from "@yophon/tau-kernel";
 import type { ExtensionCounts, TaskKind, ThreadState } from "@yophon/tau-protocol";
 import { agentPermissionMode } from "../agent-permissions.ts";
+import { compactionOf } from "../compaction-host.ts";
 import { uiOf } from "../ui-host.ts";
 import { toWireMessages, toWireObject } from "../wire.ts";
 import type { PendingNotification } from "./items.ts";
@@ -101,7 +104,8 @@ export function threadState(facts: StateFacts): ThreadState {
 		...(agent.thinkingLevel !== undefined ? { thinkingLevel: agent.thinkingLevel } : {}),
 		permissionMode: agentPermissionMode(agent) ?? "supervised",
 		sessionUsage: toWireObject(agent.getSessionUsage()),
-		contextUsage: toWireObject(agent.getContextUsage()),
+		// P74: the compaction's estimate and reserve (the bare estimate for an agent built without one).
+		contextUsage: toWireObject(compactionOf(agent)?.compaction.usage(agent) ?? contextUsage(agent)),
 		tools: {
 			all: agent.getAllTools().map((tool) => ({
 				name: tool.name,

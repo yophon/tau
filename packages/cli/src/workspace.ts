@@ -4,7 +4,7 @@
 // The CLI opens one for its working directory; the session hub one per session.
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { createCompactor, type SummaryModel } from "@yophon/tau-ext-compaction";
+import { type CompactionOptions, createCompaction, type SummaryModel } from "@yophon/tau-ext-compaction";
 import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
 import {
 	findPowerShell,
@@ -45,6 +45,7 @@ import {
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
 import { attachPromptAgent, setSubagentIsolation } from "./builtins.ts";
+import { attachCompaction, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
 import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
@@ -258,6 +259,25 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		...(workspaceHost === "tui" || workspaceHost === "repl" ? [createPushNotificationExtension()] : []),
 	];
 	const trustUi = spec.trustPrompt === false ? undefined : spec.ui;
+	/**
+	 * P74: compaction's options from the settings in force — thresholds, the branch summary's
+	 * reserve, P53c's summary model (yo-agent), the agent's retries — worked out again when the
+	 * settings change (/reload). Read at each compaction.
+	 */
+	let compactionFor: { settings: TauSettings; options: CompactionOptions } | undefined;
+	const compactionOptions = (): CompactionOptions => {
+		if (compactionFor?.settings !== workspaceSettings) {
+			compactionFor = {
+				settings: workspaceSettings,
+				options: {
+					...compactorOptionsFromSettings(workspaceSettings),
+					...summaryModelOption(context, workspaceSettings.compaction?.model),
+					retry: agentOptionsFromSettings(workspaceSettings, retry).retry,
+				},
+			};
+		}
+		return compactionFor.options;
+	};
 	const loaded = await loadExtensionRegistry(
 		cwd,
 		trustUi,
@@ -267,12 +287,15 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		hookRunner,
 		workspaceHost === "tui",
 		spec.extraMcpServers ?? [],
+		compactionOptions,
 	);
 	const extensions = loaded.registry;
 	/** P73: how each load's subagents get the agent that runs them (a reload brings a new registry). */
 	const attachAgent = new WeakMap<ExtensionRegistry, LoadedExtensions["attachAgent"]>([
 		[loaded.registry, loaded.attachAgent],
 	]);
+	/** P74: each load's compaction (its extension is in that registry). */
+	const compactionOf = new WeakMap<ExtensionRegistry, HostCompaction>([[loaded.registry, loaded.compaction]]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -355,10 +378,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			hookRunner,
 			workspaceHost === "tui",
 			spec.extraMcpServers ?? [],
+			compactionOptions,
 		);
 		projectTrusted = next.projectTrusted;
 		currentLsp = next.lsp;
 		attachAgent.set(next.registry, next.attachAgent);
+		compactionOf.set(next.registry, next.compaction);
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
@@ -507,6 +532,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	): Agent => {
 		const mode = workspaceMode ?? run.permissionMode;
 		const policy = policyFor(mode);
+		const compaction = compactionOf.get(agentExtensions);
 		const codingTools = createCodingTools(
 			{
 				fs,
@@ -522,7 +548,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 						}
 					: {}),
 			},
-			{ readOnly: mode === "read-only", supportsImages },
+			{
+				readOnly: mode === "read-only",
+				supportsImages,
+				// P49, P74: allow_large reads up to the room compaction leaves in the context.
+				...(compaction ? { contextUsage: (ctx) => (ctx ? compaction.compaction.usage(ctx) : undefined) } : {}),
+			},
 		);
 		// P46 (Claude Code's TaskStop): task_stop also stops a background subagent by ID or name.
 		const taskStop = codingTools.find((tool) => tool.name === "task_stop");
@@ -583,12 +614,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			session,
 			// P40c (pi): settings' retry, queue modes and turn cap; the env wins for retries.
 			...agentOptionsFromSettings(workspaceSettings, retry),
-			// P67: compaction and branch summaries — the settings' thresholds and branch summary
-			// reserve, P53c's summary model (yo-agent).
-			compactor: createCompactor({
-				...compactorOptionsFromSettings(workspaceSettings),
-				...summaryModelOption(context, workspaceSettings.compaction?.model),
-			}),
 			// P53c (yo-agent): continue a cut-off reply.
 			continueAfterLength: workspaceSettings.continueOnMaxTokens === false ? 0 : 3,
 			...fallbackOption(context, workspaceSettings),
@@ -616,7 +641,11 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		};
 		const built = new Agent(agentOptions);
 		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
-		attachAgent.get(agentExtensions)?.(built, agentOptions);
+		// P74: children compact as their parent does, each with a compaction of its own.
+		attachAgent.get(agentExtensions)?.(built, agentOptions, {
+			childExtensions: () => [createCompaction(compactionOptions).extension],
+		});
+		if (compaction) attachCompaction(built, compaction);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).
 		const active = selectActiveTools(
 			built.getAllTools(),

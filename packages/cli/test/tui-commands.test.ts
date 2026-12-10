@@ -378,7 +378,7 @@ describe("P28 /model with a model table", () => {
 		assert.deepEqual(saved, ["other/model-b"]);
 		assert.deepEqual(commits, ["other/model-b"]);
 		assert.match(h.frame(), /other\/model-b · autonomous/);
-		assert.equal(h.agent().getContextUsage().contextWindow, 200_000);
+		assert.equal(h.agent().modelInfo.contextWindow, 200_000);
 		await h.submit("second question");
 		await h.waitFor((f) => f.includes("FROM_OTHER") && /Worked for \d/.test(f), "the other provider's answer");
 		assert.equal(h.requests.length, 1);

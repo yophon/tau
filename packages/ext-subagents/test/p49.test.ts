@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Agent, ExtensionRegistry, messageText, type Platform, type Tool } from "@yophon/tau-kernel";
-import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
+import { createCompaction, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
@@ -79,11 +79,10 @@ async function setup(answer: (request: WireRequest) => unknown[]) {
 		extensions: registry,
 		tools: [probe("read"), probe("write")],
 		capabilities: { fs, platform },
-		// P67: compaction comes with a compactor; the child inherits the parent's.
-		compactor: createCompactor(),
 	});
 	const agent = new Agent(options);
-	children.attach(agent, options);
+	// P74: compaction is an extension; each child runs one of its own (what the CLI passes).
+	children.attach(agent, options, { childExtensions: () => [createCompaction().extension] });
 	return { agent, requests };
 }
 

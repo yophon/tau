@@ -1,10 +1,6 @@
 import { AbortHandle } from "./abort.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import type { ImageProcessor } from "./capabilities.ts";
-import { compactWithEvents, runCompactionOperation } from "./compaction-run.ts";
-import type { CompactionReason, CompactionResult, Compactor, Complete, CompleteRequest } from "./compactor.ts";
-import { completeText, type SummarizationRetry } from "./completion.ts";
-import { type ContextUsage, estimateProjectedContextTokens } from "./context-usage.ts";
 import { SessionError, TauError, toError } from "./errors.ts";
 import {
 	type ActivityOutcome,
@@ -39,7 +35,7 @@ import {
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
-import { runNavigation } from "./navigation.ts";
+import { type BranchSummarizer, runNavigation } from "./navigation.ts";
 import { type ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
@@ -61,6 +57,8 @@ import {
 } from "./projection.ts";
 import { DEFAULT_RETRY_SETTINGS, type RetrySettings } from "./retry.ts";
 import {
+	type CompactionResult,
+	type ContextEditableContent,
 	InMemorySessionStore,
 	type SessionEntry,
 	type SessionMetadata,
@@ -91,10 +89,10 @@ import { pullResponse } from "./turn-stream.ts";
 import { uuidv7 } from "./uuid.ts";
 
 /**
- * What holds the agent. One at a time (pi: a run, a manual compaction and a
- * branch summary never overlap); a second entry throws TauError("busy").
+ * What holds the agent. One at a time (pi: a run and a branch summary never overlap); a second
+ * entry throws TauError("busy"). P74: a compaction no longer holds it (it is an extension's).
  */
-export type AgentOperation = "prompt" | "resume" | "compact" | "navigate";
+export type AgentOperation = "prompt" | "resume" | "navigate";
 
 /** What Agent.setModel switches along with the model (P28). */
 export interface SetModelOptions {
@@ -104,9 +102,9 @@ export interface SetModelOptions {
 	provider?: string;
 	/** Wire API label for messages (pi `api`), e.g. "anthropic-messages". */
 	api?: string;
-	/** The new model's context window (auto-compaction, context %); present-but-undefined clears it. */
+	/** The new model's context window (what extensions read as modelInfo); present-but-undefined clears it. */
 	contextWindow?: number | undefined;
-	/** The new model's output limit (summary requests); present-but-undefined clears it. */
+	/** The new model's output limit (what extensions read as modelInfo); present-but-undefined clears it. */
 	maxOutputTokens?: number | undefined;
 }
 
@@ -150,14 +148,6 @@ export interface AgentOptions {
 	maxTurnsPerPrompt?: number;
 	steeringMode?: QueueMode;
 	followUpMode?: QueueMode;
-	/**
-	 * How the context is kept within the window (P67, D67): compactions before a turn, on request
-	 * and after a context overflow, and the summary of a branch a navigation leaves. Absent (the
-	 * default): the agent never compacts — an overflow ends the run, compact() rejects with
-	 * "unsupported", navigation moves without a summary. @yophon/tau-ext-compaction's
-	 * createCompactor() is pi's compaction (its settings, branch summary reserve and summary model).
-	 */
-	compactor?: Compactor;
 	/**
 	 * P53c (yo-agent): how many times in a row a reply cut off by the output cap (stopReason "length",
 	 * no tool calls) is continued with a request to go on. 0 (the default, pi) ends the run there.
@@ -248,18 +238,6 @@ export type AgentEvent =
 	| { type: "tool_start"; toolCall: ToolCall }
 	| { type: "tool_update"; toolCall: ToolCall; partialOutput: string; stream?: ToolUpdateStream }
 	| { type: "tool_result"; toolCall: ToolCall; result: ToolResult; durationMs?: number }
-	| { type: "compaction"; result: CompactionResult; reason?: CompactionReason }
-	| { type: "compaction_failed"; reason: CompactionReason; errorMessage?: string; aborted: boolean }
-	| {
-			type: "summarization_retry_scheduled";
-			attempt: number;
-			maxAttempts: number;
-			delayMs: number;
-			errorMessage: string;
-	  }
-	| { type: "summarization_retry_attempt_start"; source: "compaction"; reason: CompactionReason }
-	| { type: "summarization_retry_attempt_start"; source: "branchSummary" }
-	| { type: "summarization_retry_finished" }
 	| { type: "auto_retry_start"; attempt: number; maxAttempts: number; delayMs: number; errorMessage: string }
 	| { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
 	| { type: "agent_end"; messages: readonly AgentMessage[] }
@@ -332,7 +310,6 @@ export class Agent {
 	private readonly steeringQueue: PendingMessageQueue;
 	private readonly followUpQueue: PendingMessageQueue;
 	private readonly session: SessionRecorder;
-	private readonly compactor: Compactor | undefined;
 	private readonly continueAfterLength: number;
 	private readonly fallback: ((primary: RunRoute) => RunRouter) | undefined;
 	private readonly retrySettings: RetrySettings;
@@ -344,8 +321,6 @@ export class Agent {
 	private readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
 	private readonly toolExecution: ToolExecutionMode;
 	private readonly verifyTranscript: boolean;
-	/** Custom instructions of a requested compaction, or null when none is pending. */
-	private pendingCompaction: string | null = null;
 	/** Custom messages held for the next run's context (sendMessage deliverAs:"nextTurn"). */
 	private readonly pendingNextTurn: CustomMessage[] = [];
 	/**
@@ -355,9 +330,9 @@ export class Agent {
 	 */
 	private writes: Promise<unknown> = Promise.resolve();
 	private writeFailure: Error | undefined;
-	/** The operation holding the agent, if any (prompt/resume/compact/navigateTo). */
+	/** The operation holding the agent, if any (prompt/resume/navigateTo). */
 	private operation: AgentOperation | undefined;
-	/** Extension sendMessage calls made while a compaction or navigation holds the agent; appended when it ends. */
+	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
 	private readonly heldMessages: { message: CustomMessage; triggerTurn: boolean }[] = [];
 	/** Custom messages sent with triggerTurn:false while the loop runs; committed after the current turn_end (pi 0.84.4). */
 	private readonly afterTurnMessages: CustomMessage[] = [];
@@ -426,7 +401,6 @@ export class Agent {
 		this.maxTurnsPerPrompt = options.maxTurnsPerPrompt ?? DEFAULT_MAX_TURNS;
 		this.steeringQueue = new PendingMessageQueue(options.steeringMode ?? "one-at-a-time");
 		this.followUpQueue = new PendingMessageQueue(options.followUpMode ?? "one-at-a-time");
-		this.compactor = options.compactor;
 		this.continueAfterLength = Math.max(0, options.continueAfterLength ?? 0);
 		this.fallback = options.fallback;
 		this.retrySettings = { ...DEFAULT_RETRY_SETTINGS, ...options.retry };
@@ -485,9 +459,9 @@ export class Agent {
 					else this.steeringQueue.enqueue(message);
 					return;
 				}
-				// A compaction or navigation is rewriting the log: append once it ends, so the
-				// message lands on the resulting path instead of an abandoned one.
-				if (this.operation === "compact" || this.operation === "navigate") {
+				// A navigation is moving the leaf: append once it ends, so the message lands on the
+				// resulting path instead of an abandoned one.
+				if (this.operation === "navigate") {
 					this.heldMessages.push({ message, triggerTurn: sendOptions?.triggerTurn === true });
 					return;
 				}
@@ -524,10 +498,7 @@ export class Agent {
 					throw new TauError("busy", "sendUserMessage() before the agent loop started; use sendMessage({ deliverAs })");
 				}
 				if (this.operation !== undefined) {
-					throw new TauError(
-						"busy",
-						`sendUserMessage() while ${this.operation === "compact" ? "compacting" : "navigating"}; use sendMessage({ deliverAs })`,
-					);
+					throw new TauError("busy", "sendUserMessage() while navigating; use sendMessage({ deliverAs })");
 				}
 				const submit = this.extensions?.hostAction("submitPrompt");
 				if (!submit) {
@@ -902,21 +873,19 @@ export class Agent {
 				return agent.messages;
 			},
 			capabilities: this.capabilities,
-			getContextUsage: () => this.getContextUsage(),
-			// P67: only with a compactor (an optional capability).
-			...(this.compactor
-				? {
-						compact: (customInstructions?: string) => {
-							this.extensions?.assertActive();
-							this.pendingCompaction = customInstructions ?? "";
-						},
-					}
-				: {}),
-			// P73: neutral reads and a usage write (the CLI's /btw, ext-compaction's summaries build on them).
+			// P73, P74: neutral reads and writes (the CLI's /btw, @yophon/tau-ext-compaction build on them).
 			nextRequest: (options) => this.nextRequest(options),
 			appendUsage: (entry) => {
 				this.extensions?.assertActive();
 				return this.appendUsage(entry);
+			},
+			appendCompaction: (result) => {
+				this.extensions?.assertActive();
+				return this.appendCompaction(result);
+			},
+			appendContextEdit: (targetId, replacement) => {
+				this.extensions?.assertActive();
+				return this.appendContextEdit(targetId, replacement);
 			},
 			get modelInfo() {
 				return agent.modelInfo;
@@ -1163,57 +1132,9 @@ export class Agent {
 	}
 
 	/**
-	 * The transport for summary requests (compaction, turn prefix, branch summary):
-	 * the agent's model and thinking level, no prompt-cache write (pi 0.82.0), and
-	 * the before_provider_headers changes — pi runs the hook for every provider call.
-	 * A request's route (P53c's summary model, now the compactor's) has its own
-	 * transport and model, without the agent model's thinking level.
-	 */
-	private summaryTransport(route?: CompleteRequest["route"]): ChatTransport {
-		const separate = route;
-		const inner = separate?.transport ?? this.currentTransport;
-		const agent = this;
-		const transport: ChatTransport = (request) =>
-			(async function* () {
-				const ctx = agent.extensionContext();
-				const model = separate?.model ?? agent.currentModel;
-				const headers = await agent.providerHeaders(ctx);
-				const hooks = agent.providerEventHooks(ctx, model);
-				yield* inner({
-					...request,
-					model,
-					cacheRetention: "none",
-					...(!separate && agent.currentThinkingLevel !== undefined
-						? { thinkingLevel: agent.currentThinkingLevel }
-						: {}),
-					...(headers ? { headers } : {}),
-					...hooks,
-				});
-			})();
-		transport.supportsHeaders = inner.supportsHeaders;
-		transport.supportsProviderEvents = inner.supportsProviderEvents;
-		return transport;
-	}
-
-	/**
-	 * Current context-token estimate (pi semantics: last assistant usage + trailing heuristic).
-	 * With a window and a compactor, `reserveTokens` is what compaction keeps free (P49: read's
-	 * allow_large reads what is left between them; P67: the compactor says how much).
-	 */
-	getContextUsage(): ContextUsage {
-		const window = this.currentModelInfo.contextWindow;
-		const reserveTokens = window !== undefined ? this.compactor?.reserveTokens?.(window) : undefined;
-		return {
-			...estimateProjectedContextTokens(this.activeProjection, this.activePath),
-			contextWindow: window,
-			...(reserveTokens !== undefined ? { reserveTokens } : {}),
-		};
-	}
-
-	/**
 	 * Everything this session was billed for, all branches, compaction-proof
 	 * (D19): assistant turns, summaries and tool-reported usage. Hosts show it as
-	 * the session cost; the context estimate is getContextUsage().
+	 * the session cost; how full the context is is an extension's (P74: @yophon/tau-ext-compaction).
 	 */
 	getSessionUsage(): Usage {
 		return this.sessionUsage;
@@ -1231,51 +1152,13 @@ export class Agent {
 		return handle;
 	}
 
-	/** Release the agent; extension messages held during a compaction or navigation land now. */
+	/** Release the agent; extension messages held during a navigation land now. */
 	private endOperation(): void {
 		this.operation = undefined;
 		this.activeAbort = undefined;
 		const held = this.heldMessages.splice(0);
 		for (const { message } of held) this.enqueueBackground(() => this.appendAndRefresh(message));
 		if (held.some((entry) => entry.triggerTurn)) this.extensions?.hostAction("resumeTurn")?.();
-	}
-
-	/** Summarization retry for this agent: its RetrySettings, the host sleep, events through emit. */
-	private summarizationRetry(
-		source: { source: "compaction"; reason: CompactionReason } | { source: "branchSummary" },
-		emit?: (event: AgentEvent) => void,
-	): SummarizationRetry {
-		return {
-			settings: this.retrySettings,
-			sleep: this.platform.sleep,
-			callbacks: emit && {
-				onRetryScheduled: (attempt, maxAttempts, delayMs, errorMessage) =>
-					emit({ type: "summarization_retry_scheduled", attempt, maxAttempts, delayMs, errorMessage }),
-				onRetryAttemptStart: () => emit({ type: "summarization_retry_attempt_start", ...source }),
-				onRetryFinished: () => emit({ type: "summarization_retry_finished" }),
-			},
-		};
-	}
-
-	/**
-	 * The request channel a compactor gets for one operation (P67): the summary transport (or the
-	 * request's route), this operation's signal, summarization retries under the agent's
-	 * RetrySettings reported through emit.
-	 */
-	private complete(
-		source: { source: "compaction"; reason: CompactionReason } | { source: "branchSummary" },
-		emit: ((event: AgentEvent) => void) | undefined,
-		signal: TauAbortSignal | undefined,
-	): Complete {
-		return (request) =>
-			completeText(
-				this.summaryTransport(request.route),
-				request.systemPrompt,
-				request.prompt,
-				request.maxTokens,
-				signal,
-				{ label: request.label, retry: this.summarizationRetry(source, emit) },
-			);
 	}
 
 	/** Name the session (pi setSessionName), in turn with the run's writes (P58: a host's recorder beside them forked the log). */
@@ -1303,10 +1186,12 @@ export class Agent {
 	 * sent now would carry, so a warm prompt cache serves a request that appends to it — the model,
 	 * thinking level, before_provider_headers headers and provider callbacks, and this agent's
 	 * transport. `{ context: false }` leaves the messages empty and runs no `context` handler: the
-	 * channel only, for requests that bring their own messages. Sends nothing, records nothing;
-	 * works while a run is in flight (it sees the committed messages, not the reply being written).
+	 * channel only, for requests that bring their own messages. `model` (P74): the request is for
+	 * another model (a summary model on its own transport), so the provider callbacks name it.
+	 * Sends nothing, records nothing; works while a run is in flight (it sees the committed
+	 * messages, not the reply being written).
 	 */
-	async nextRequest(options: { context?: boolean } = {}): Promise<NextRequest> {
+	async nextRequest(options: { context?: boolean; model?: string } = {}): Promise<NextRequest> {
 		const ctx = this.extensionContext();
 		let messages: AgentMessage[] = [];
 		if (options.context !== false) {
@@ -1314,7 +1199,7 @@ export class Agent {
 			if (this.extensions) messages = await this.extensions.runContext(messages, ctx);
 			messages = withoutHiddenDeclarations(messages, this.hiddenDeclarations);
 		}
-		const model = this.currentModel;
+		const model = options.model ?? this.currentModel;
 		const headers = await this.providerHeaders(ctx);
 		const hooks = this.providerEventHooks(ctx, model);
 		return {
@@ -1352,40 +1237,46 @@ export class Agent {
 	}
 
 	/**
-	 * Compact the conversation now: summarize old history (session_before_compact
-	 * may cancel or take over) and append a compaction entry; the projection
-	 * becomes [summary, ...kept]. Holds the agent: throws busy while a run,
-	 * compaction or navigation is in flight, and abort() cancels it.
-	 *
-	 * Resolves undefined when there is nothing to compact. A failure reports
-	 * session_compact_failed first, then rejects (pi manual semantics):
-	 * TauError("cancelled") when a session_before_compact handler cancelled,
-	 * TauError("aborted") on abort, TauError("compaction_failed") otherwise.
-	 * Without a compactor (P67) it rejects with TauError("unsupported") and holds nothing.
+	 * Log a `compaction` entry after every queued write and rebuild the context (P74, D74): the
+	 * projection then starts from its summary, keeping history from `firstKeptEntryId`. Checks that
+	 * the entry is on the current branch (TauError("invalid_state") otherwise, nothing written),
+	 * checkpoints the current system message at the boundary (the system messages it summarizes
+	 * leave the context with it, pi CompactionEntry.systemMessage) and fills `usage.cost` from the
+	 * host pricing. `fromHook` marks content an extension supplied (pi). Returns the entry.
 	 */
-	async compact(
-		customInstructions?: string,
-		reason: "manual" | "threshold" = "manual",
-		signal?: TauAbortSignal,
-		onEvent?: (event: AgentEvent) => void,
-	): Promise<CompactionResult | undefined> {
-		if (!this.compactor) {
-			throw new TauError(
-				"unsupported",
-				"No compactor: pass AgentOptions.compactor, e.g. createCompactor() from @yophon/tau-ext-compaction",
-			);
-		}
-		const handle = this.beginOperation("compact", signal);
-		try {
-			const outcome = await runCompactionOperation(this.internals, customInstructions, reason, handle.signal, onEvent);
-			if (outcome.kind === "none") return undefined;
-			if (outcome.kind === "done") return outcome.result;
-			if (outcome.cancelledByExtension) throw new TauError("cancelled", "Compaction cancelled");
-			if (outcome.aborted) throw new TauError("aborted", "Compaction aborted");
-			throw new TauError("compaction_failed", outcome.error.message, outcome.error);
-		} finally {
-			this.endOperation();
-		}
+	async appendCompaction(result: CompactionResult & { fromHook?: boolean }): Promise<SessionEntry> {
+		return this.enqueueWrite(async () => {
+			const path = await this.session.store.getPathToRoot(this.session.currentLeafId);
+			if (!path.some((entry) => entry.id === result.firstKeptEntryId)) {
+				throw new TauError("invalid_state", `firstKeptEntryId ${result.firstKeptEntryId} is not on the current branch`);
+			}
+			const systemMessage = getCurrentSystemMessage(this.messages);
+			const { fromHook, ...content } = result;
+			const entry = await this.session.recordCompaction({
+				...content,
+				...(content.usage ? { usage: this.priced(content.usage) } : {}),
+				fromHook: fromHook || undefined,
+				...(systemMessage ? { systemMessage } : {}),
+			});
+			await this.refresh();
+			return entry;
+		});
+	}
+
+	/**
+	 * Log a `context_edit` entry after every queued write and rebuild the context (P74, D74): null
+	 * omits the target from model context (the entry itself stays), a replacement changes only its
+	 * content (pi 0.87.0). Returns the entry.
+	 */
+	async appendContextEdit(
+		targetId: string,
+		replacement: { content: ContextEditableContent } | null,
+	): Promise<SessionEntry> {
+		return this.enqueueWrite(async () => {
+			const entry = await this.session.appendContextEdit(targetId, replacement);
+			await this.refresh();
+			return entry;
+		});
 	}
 
 	/**
@@ -1449,8 +1340,8 @@ export class Agent {
 	}
 
 	/**
-	 * Abort whatever holds the agent — a run with its retry backoff, a compaction,
-	 * a branch summary (pi AgentSession.abort). No-op when idle.
+	 * Abort whatever holds the agent — a run with its retry backoff, a navigation
+	 * with its branch summary (pi AgentSession.abort). No-op when idle.
 	 */
 	abort(reason = "Aborted"): void {
 		this.activeAbort?.abort(new TauError("aborted", reason));
@@ -1523,8 +1414,8 @@ export class Agent {
 
 	/**
 	 * Navigate the session tree to another entry (pi's navigateTree): summarize
-	 * the branch being abandoned (unless summarize: false or an extension
-	 * supplies/cancels via session_before_tree), move the leaf, record a
+	 * the branch being abandoned with `summarizer` (P74; unless summarize: false
+	 * or an extension supplies/cancels via session_before_tree), move the leaf, record a
 	 * branch_summary entry at the new position, and rebuild the conversation
 	 * from the new path. A user or custom message as the target moves the leaf to
 	 * its parent and returns its text as `editorText`, to edit and send again (pi;
@@ -1540,7 +1431,11 @@ export class Agent {
 			/** P40d (pi): a label for the branch summary entry (or the target, without a summary). */
 			label?: string;
 			signal?: TauAbortSignal;
-			onEvent?: (event: AgentEvent) => void;
+			/**
+			 * P74: writes the summary of the branch left behind when no session_before_tree handler
+			 * supplied one (@yophon/tau-ext-compaction's Compaction.summarizer). Absent: no summary.
+			 */
+			summarizer?: BranchSummarizer;
 		},
 	): Promise<{ cancelled: boolean; editorText?: string }> {
 		const handle = this.beginOperation("navigate", options?.signal);
@@ -1666,14 +1561,16 @@ export class Agent {
 
 	/** Whether a request now has something to answer: the context does not end with the assistant, or messages are queued. */
 	private canContinue(): boolean {
-		let last: AgentMessage | undefined;
-		for (let i = this.messages.length - 1; i >= 0; i--) {
-			if (this.messages[i].role !== "system") {
-				last = this.messages[i];
-				break;
-			}
-		}
+		const last = this.lastContextMessage();
 		return (last !== undefined && last.role !== "assistant") || this.hasQueuedMessages();
+	}
+
+	/** The last message of the context that is not a system message. */
+	private lastContextMessage(): AgentMessage | undefined {
+		for (let i = this.messages.length - 1; i >= 0; i--) {
+			if (this.messages[i].role !== "system") return this.messages[i];
+		}
+		return undefined;
 	}
 
 	/** Custom messages boundary handlers appended, for the run loop to announce as user_message events. */
@@ -1709,8 +1606,8 @@ export class Agent {
 
 	/**
 	 * One run's turns, in pi runLoop order: steering is polled at the start;
-	 * each turn prepares (compaction) → polls steering again if none was pending →
-	 * turn_start → commits pending messages → requests → runs the tool batch →
+	 * each turn polls steering again if none was pending → turn_start (P74: where
+	 * @yophon/tau-ext-compaction compacts) → commits pending messages → requests → runs the tool batch →
 	 * finishTurn → turn_end; steering is polled after turn_end, follow-ups when
 	 * the run would stop. Returns how the run ended; agent_end has fired.
 	 */
@@ -1720,7 +1617,7 @@ export class Agent {
 		signal: TauAbortSignal | undefined,
 		state: { turnIndex: number },
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const recovery: RecoveryState = { retryAttempt: 0, overflowRecoveryAttempted: false };
+		const recovery: RecoveryState = { retryAttempt: 0 };
 		let lengthStreak = 0;
 		/** P53c: replies cut off by the output cap continued in a row. */
 		let continuedReplies = 0;
@@ -1748,39 +1645,8 @@ export class Agent {
 					throw new TauError("max_turns", `Prompt exceeded ${this.maxTurnsPerPrompt} turns without completing`);
 				}
 
-				// Prepare the turn: compaction, requested first, then threshold — before
-				// turn_start, as pi's prepareNextTurn (the first turn keeps the slot). A
-				// failure is reported, not thrown (D14): the turn goes on uncompacted.
-				let compactionReason: "manual" | "threshold" | undefined;
-				let customInstructions: string | undefined;
-				if (this.pendingCompaction !== null) {
-					compactionReason = "manual";
-					customInstructions = this.pendingCompaction === "" ? undefined : this.pendingCompaction;
-					this.pendingCompaction = null;
-				} else if (this.compactor?.shouldCompact?.(this.getContextUsage())) {
-					// P67: the compactor decides (pi's threshold needs AgentOptions.model.contextWindow).
-					compactionReason = "threshold";
-				}
-				if (compactionReason !== undefined) {
-					const reason = compactionReason;
-					const outcome = yield* compactWithEvents(this.internals, customInstructions, reason, signal);
-					if (outcome.kind === "done") yield { type: "compaction", result: outcome.result, reason };
-					if (outcome.kind === "failed") {
-						yield {
-							type: "compaction_failed",
-							reason,
-							...(outcome.errorMessage !== undefined ? { errorMessage: outcome.errorMessage } : {}),
-							aborted: outcome.aborted,
-						};
-					}
-					// Aborted while compacting: the run ends here (D14: agent_end, no throw).
-					if (signal?.aborted) {
-						yield* this.endRun(ctx, recovery.retryAttempt, pending);
-						return "aborted";
-					}
-				}
-				// Preparation can be long-running: pick up steering queued while it ran. Only
-				// when nothing is pending, or one-at-a-time would deliver two messages (pi).
+				// Pick up steering queued since the last poll (a retried turn's backoff). Only when
+				// nothing is pending, or one-at-a-time would deliver two messages (pi).
 				if (pending.length === 0) pending = this.steeringQueue.drain();
 
 				const turnIndex = state.turnIndex;
@@ -1852,11 +1718,21 @@ export class Agent {
 					}
 					const failedEntryId = await this.record(finalMessage);
 					yield { type: "assistant_message", message: finalMessage };
-					// error/aborted are hard exits (D14): finishTurn's decision and a boundary
-					// continue are ignored; drafts still land.
+					// error/aborted are hard exits (D14): finishTurn's decision is ignored, drafts
+					// still land. P74: a turn_end handler that fixed the context (the failed reply
+					// left it) may ask for an errored turn again — before retries and fallbacks, not
+					// counted against the turn budget (@yophon/tau-ext-compaction's overflow recovery).
 					await this.finishTurn?.({ message: finalMessage, toolResults: [] }, signal);
-					await this.runTurnEndBoundary(turnIndex, finalMessage, failedEntryId, [], [], ctx);
+					const again = await this.runTurnEndBoundary(turnIndex, finalMessage, failedEntryId, [], [], ctx);
 					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
+					if (again) {
+						if (signal?.aborted) {
+							yield* this.endRun(ctx, recovery.retryAttempt, pending);
+							return "aborted";
+						}
+						hasMoreToolCalls = true;
+						continue;
+					}
 
 					const decision = yield* recoverFromFailure(this.internals, {
 						failed: finalMessage,
@@ -1881,10 +1757,6 @@ export class Agent {
 				}
 				const messageEntryId = await this.record(assistantMessage);
 				yield { type: "assistant_message", message: assistantMessage };
-				// A request that went through: the next overflow may be recovered again (pi).
-				if (assistantMessage.stopReason !== "error" && assistantMessage.stopReason !== "length") {
-					recovery.overflowRecoveryAttempted = false;
-				}
 				if (recovery.retryAttempt > 0) {
 					// A clean response after retries closes the cycle (pi resets on success).
 					const endEvent = { success: true, attempt: recovery.retryAttempt };
@@ -1984,7 +1856,9 @@ export class Agent {
 
 	/**
 	 * Run the actionable turn_end boundary: drafts land in order, and a continue
-	 * request is honored only for a completed turn with runnable context.
+	 * request is honored for a completed turn with runnable context, or (P74) for an
+	 * errored turn whose failed reply has left the context (the last non-system message
+	 * is not the assistant's).
 	 */
 	private async runTurnEndBoundary(
 		turnIndex: number,
@@ -2002,7 +1876,15 @@ export class Agent {
 			ctx,
 		);
 		await this.commitBoundaryDrafts(boundary.entries, "turn_end", ctx);
-		if (!boundary.continue || outcome !== "completed") return false;
+		if (!boundary.continue || outcome === "aborted") return false;
+		if (outcome === "error") {
+			if (this.lastContextMessage()?.role !== "assistant") return true;
+			this.extensions.reportError(
+				"turn_end",
+				"turn_end asked to run an errored turn again with the failed reply still in context",
+			);
+			return false;
+		}
 		if (!this.canContinue()) {
 			this.extensions.reportError("turn_end", "turn_end requested continuation without runnable model context");
 			return false;
@@ -2077,10 +1959,6 @@ export class Agent {
 			get baseTools() {
 				return agent.baseTools;
 			},
-			get compactor() {
-				return agent.compactor;
-			},
-			complete: (source, emit, signal) => agent.complete(source, emit, signal),
 			enqueueWrite: (write) => agent.enqueueWrite(write),
 			extensionContext: () => agent.extensionContext(),
 			get extensions() {

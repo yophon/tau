@@ -4,7 +4,6 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../src/extensions.ts";
@@ -132,14 +131,11 @@ test("an invalidated registry refuses its old api and the agent's ctx actions", 
 			api = extensionApi;
 		},
 	]);
-	// P67: ctx.compact exists only with a compactor.
-	const agent = new Agent(
-		withCompat({ config, platform: fakePlatform([]), extensions: registry, compactor: createCompactor() }),
-	);
+	const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
 	const oldCtx = agent.extensionContext();
 	registry.invalidate();
 	assert.throws(() => api.sendMessage({ customType: "x", content: "y" }), isStale);
-	assert.throws(() => oldCtx.compact?.(), isStale);
+	assert.throws(() => oldCtx.appendContextEdit?.("x", null), isStale);
 	assert.throws(() => oldCtx.abort?.(), isStale);
 });
 

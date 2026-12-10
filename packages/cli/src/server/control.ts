@@ -7,6 +7,7 @@ import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
 import { askAside } from "../aside.ts";
+import { branchSummarizer, compactAgent } from "../compaction-host.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
 import { uiOf } from "../ui-host.ts";
@@ -106,7 +107,10 @@ export function compact(thread: HubThread, instructions: string | undefined): Pr
 	const count = thread.session.agent.messages.filter((message) => message.role !== "system").length;
 	return thread.runTask("compaction", `Compacting ${count} messages`, async (signal) => {
 		try {
-			const result = await thread.session.agent.compact(instructions, "manual", signal);
+			const result = await compactAgent(thread.session.agent, {
+				...(instructions !== undefined ? { customInstructions: instructions } : {}),
+				signal,
+			});
 			return result
 				? { compacted: true, summary: result.summary, tokensBefore: result.tokensBefore }
 				: { compacted: false };
@@ -135,6 +139,7 @@ export function navigate(
 					signal,
 					summarize,
 					...(params.customInstructions !== undefined ? { customInstructions: params.customInstructions } : {}),
+					...branchSummarizer(agent),
 				});
 			} catch (error) {
 				if (!(error instanceof TauError && error.code === "compaction_failed")) throw error;

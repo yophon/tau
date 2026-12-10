@@ -1,26 +1,35 @@
 // Navigating the session tree (P50: split out of agent.ts; pi navigateTree): summarize the
-// branch being left, move the leaf, record the branch summary, rebuild the conversation. P67:
-// the summary comes from a session_before_tree handler or the compactor's summarizeBranch;
+// branch being left, move the leaf, record the branch summary, rebuild the conversation. The
+// summary comes from a session_before_tree handler or the caller's summarizer (P74: was the
+// P67 seam's summarizeBranch; @yophon/tau-ext-compaction's Compaction.summarizer makes one);
 // without either the leaf moves without one.
 
-import type { AgentEvent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { SessionError, TauError } from "./errors.ts";
 import type { TreePreparation } from "./extensions.ts";
-import { userContentText } from "./messages.ts";
+import { type Usage, userContentText } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { SessionEntry, SessionStore } from "./session.ts";
+
+/**
+ * Writes the summary of the branch a navigation leaves (P74, D74), when no session_before_tree
+ * handler supplied one: the entries left behind, oldest first, and the instructions as the
+ * handlers left them. Throwing TauError("aborted") cancels the navigation; another error fails it.
+ */
+export type BranchSummarizer = (request: {
+	entries: readonly SessionEntry[];
+	customInstructions?: string;
+	replaceInstructions?: boolean;
+	signal: TauAbortSignal;
+}) => Promise<{ summary: string; details?: unknown; usage?: Usage }>;
 
 /** What a navigation reads from the agent (live: getters and forwarding methods). */
 export type NavigationHost = Pick<
 	AgentInternals,
-	| "compactor"
-	| "complete"
 	| "enqueueWrite"
 	| "extensionContext"
 	| "extensions"
 	| "flushWrites"
-	| "modelInfo"
 	| "priced"
 	| "refresh"
 	| "restoreToolsFromTranscript"
@@ -79,7 +88,7 @@ export async function runNavigation(
 				customInstructions?: string;
 				replaceInstructions?: boolean;
 				label?: string;
-				onEvent?: (event: AgentEvent) => void;
+				summarizer?: BranchSummarizer;
 		  }
 		| undefined,
 ): Promise<{ cancelled: boolean; editorText?: string }> {
@@ -111,17 +120,14 @@ export async function runNavigation(
 	let summaryText = hook.summary?.summary;
 	let summaryDetails = hook.summary?.details;
 	let summaryUsage = hook.summary?.usage;
-	const summarizeBranch = host.compactor?.summarizeBranch?.bind(host.compactor);
-	if (!summaryText && summarizeBranch && options?.summarize !== false && entries.length > 0) {
+	const summarizer = options?.summarizer;
+	if (!summaryText && summarizer && options?.summarize !== false && entries.length > 0) {
 		try {
-			const generated = await summarizeBranch({
+			const generated = await summarizer({
 				entries,
 				customInstructions: hook.customInstructions ?? options?.customInstructions,
 				...(replaceInstructions !== undefined ? { replaceInstructions } : {}),
 				signal,
-				complete: host.complete({ source: "branchSummary" }, options?.onEvent, signal),
-				contextWindow: host.modelInfo.contextWindow,
-				maxOutputTokens: host.modelInfo.maxOutputTokens,
 			});
 			summaryText = generated.summary;
 			summaryDetails = generated.details;

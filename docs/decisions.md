@@ -72,6 +72,8 @@ Phase 0 曾把消息模型设计成 OpenAI wire 格式的直接镜像（string c
 
 ## D14：失败语义照抄 pi——错误变消息，`prompt()` 不抛 provider 错误（2026-07-15，P11）
 
+> 2026-12-10 P74（D74）补充：出错轮次的 `turn_end` 处理器在失败的回复已移出上下文后，可以要求把这一轮再跑一次（不计预算，先于重试和备用链）；其余失败照旧是硬出口。
+
 流/网络/HTTP/超时失败规范化为 TauError 后**不从 `prompt()` 抛出**，而是变成 `stopReason: "error"/"aborted"` 的 assistant 消息（携带 `errorMessage` 与已收到的部分内容）进入对话与会话，`turn_end`/`agent_end` 照常发出。理由：pi agent-loop 同款（D7）；宿主渲染统一走消息通道；重试机制天然以错误消息为输入（pi `isRetryableAssistantError` 的参数就是 AssistantMessage）。影响：宿主必须渲染 error/aborted 两种终态；嵌入方的 try/catch 只需处理编程性错误（`busy`/`max_turns`）；压缩的 token 估算跳过 error/aborted 消息的 usage（P4 已有）。
 
 > **P23 补记（2026-10-16）**：可抛清单补三类编程性错误——transport 违约（流结束却没有 `response_end`，不转成会被重试的错误消息）、`before_provider_headers` 处理器在主循环里抛错、自定义 transport 未声明 `supportsHeaders` 却有 headers 处理器（`unsupported`）。反过来，循环内压缩的失败与中止、摘要被截断，都不抛：发 `session_compact_failed`，中止时以 `agent_end` 收尾（P23a）。摘要请求里 headers 处理器抛错按摘要失败处理（它跑在摘要 transport 的流内部）。Chat Completions 缺 `finish_reason` 或给出错误类 `finish_reason` 时在 transport 内抛 `stream_error`，按本条变成错误消息并可重试（P21 裁定 8）。
@@ -252,6 +254,17 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D74：压缩完全由外部控制，内核没有压缩、上下文占用、摘要请求的概念（2026-12-10，P74，用户确认）
+
+用户：「压缩当然也是，外部包实时读上下文占用状态之类的，压缩由外部控制」「内核要保持纯净，就不该有什么安全、压缩、子代理的概念」；P74 规格书「同意」（`completeText` 进 providers，token 估算函数留内核当纯 ES 工具）。取代 D67 中"什么时候压缩（轮前、手动、溢出后）、压缩的事件、请求通道、写入留在内核"那一半。
+
+- **内核留**：数据层——`compaction`、`branch_summary`、`context_edit` 条目和它们的投影；中性接口——`appendCompaction(result)`（排在已排队的写入之后；`firstKeptEntryId` 不在当前分支上就抛 `invalid_state`、什么也不写；带当时的 system 消息检查点；按宿主计价补 `usage.cost`；`fromHook` 标处理器给的内容）、`appendContextEdit(targetId, replacement)`、`navigateTo({ summarizer })`（没有 `session_before_tree` 给的摘要时由调用方的函数写，原压缩器的 `summarizeBranch` 那条路照旧）、`nextRequest({ model })`（为另一个模型——摘要模型——拿通道，provider 回调按它命名）。纯估算函数（`estimateTokens` 等）留作纯 ES 工具（`token-estimate.ts`），内核自己不再用。
+- **循环语义放宽一处（D14 补充）**：出错（error）轮次的 `turn_end` 处理器返回 `continue`，且失败的回复已经不在上下文里（最后一条非 system 消息不是 assistant），这一轮就再跑一次——不计轮数预算、不发 `agent_end`、先于自动重试和备用链；处理器跑完时 run 已中止则按中止结束。失败的回复还在上下文里时忽略并报给错误汇。这是"出错后修好上下文再试一次"的通用口子，内核不知道"溢出"或"压缩"。
+- **内核删掉**：`compactor.ts`、`compaction-run.ts`、`completion.ts`；`AgentOptions.compactor`；`Agent.compact`/`getContextUsage`、`ctx.compact`/`getContextUsage`；`AgentOperation` 的 `"compact"`；`AgentEvent` 的 `compaction`、`compaction_failed`、三种 `summarization_retry_*`；`session_before_compact`/`session_compact`/`session_compact_failed` 与 `CompactionReason`；`turn-recovery.ts` 的溢出分支。
+- **`@yophon/tau-ext-compaction`**：`createCompaction(options)` 一个 Agent 一个。扩展在 `turn_start`（被循环 await）先做 `request()` 排的、再问策略的阈值，经 `ctx.nextRequest({ context: false })` 的通道发摘要、`ctx.appendCompaction` 写入；在 `turn_end` 看到上下文溢出就 `appendContextEdit` 省掉失败的那次、压缩（`willRetry: true`）、返回 `continue`，第二次溢出报 pi 的那句；三个事件用 `defineEvent` 原名定义（CLI 的 PreCompact/PostCompact 钩子不用改）。`compact(agent)` 是原 `agent.compact()`，`usage()` 是原 `getContextUsage()`，`summarizer(agent)` 给 `navigateTo`；`onEvent` 收和原 AgentEvent 逐字段相同的事件。`completeText`/`completeOver` 进 providers（"在任意通道上发一次请求"，和协议工具箱同层）。
+- **行为变化**：轮前压缩在 `turn_start` 处理器里（比 ext-compaction 先注册的处理器先看到这一轮开始；CLI 把它注册在内置扩展最前）；轮前压缩被中止时排着的插话会进会话；手动 `/compact` 不占住 Agent（扩展消息立刻落盘、用自己的 signal 中止）；溢出恢复的压缩在 `turn_end` 处理器里，比 ext-compaction 后注册的 `turn_end` 处理器在 `session_compact` 之后才收到这一轮的 `turn_end`，而结果事件推到这一轮结束才报，所以 `--json`、常驻服务、REPL 的输出顺序和原来一样；子 Agent 不再自动继承压缩，宿主经 ext-subagents 的 `childExtensions` 给（CLI 给）。
+- **为什么**：pi-agent-core 的循环里本来就没有压缩（压缩在 coding-agent 的会话层），本阶段和 pi 的分层一致：循环只给时间点和写入，压缩由上层控制。gopan 同步时 `compactor: createCompactor()` 改成 `createCompaction()` 并把 `.extension` 放进注册表。
+
 ## D73：内核没有子代理、旁路请求、对话外文本请求的概念，只给中性的读写；子 Agent 由宿主经 ext-subagents 的 `createAgent` 造（2026-12-10，P73，用户确认）
 
 用户：「我去你别扯没用的，我明确说了内核不牵扯什么安全机制，完全由外部负责；子代理也是；压缩当然也是，外部包实时读上下文占用状态之类的，压缩由外部控制」「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」；对 P73–P75 三份规格书：「同意」（三个设计选择按推荐：`completeText` 最终放进 `@yophon/tau-providers`、纯 token 估算留内核当纯 ES 工具、P75 新增通用钩子 `before_tool_execution`）。推翻 D72 留在内核的两个接口。约束不变：不删任何能力。
@@ -326,6 +339,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **结果**：内核里没有工具名、补丁格式和档位。P66 前 → P68 后：`packages/kernel/src` 16,776 → 12,038 行，公开导出 427 → 344。
 
 ## D67：压缩做成注入的压缩器，内核只留时机、事件、写入与投影（2026-12-09，P67，用户确认）
+
+> 2026-12-10 P74（D74）取代了这里"时机、事件、请求通道、写入留在内核"的部分：压缩整个由 `@yophon/tau-ext-compaction` 控制，内核只留条目、投影与 `appendCompaction`。
 
 用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」；整套顺序「可以，按你建议来，直接开干」；设计选择「按你建议来」。
 

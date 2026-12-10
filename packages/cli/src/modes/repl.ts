@@ -20,6 +20,7 @@ import {
 	userContentText,
 } from "@yophon/tau-kernel";
 import type { SessionRepo } from "@yophon/tau-sessions";
+import { branchSummarizer, compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
 import type { HostApprovalRequest } from "../permissions.ts";
@@ -184,93 +185,97 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 	let lastStop: string | undefined;
 	let threw = false;
 	replStatus?.set("working", { msg: "Working" });
+	const show = (event: HostAgentEvent): void => {
+		switch (event.type) {
+			case "reasoning_delta":
+				sawReasoning = true;
+				process.stdout.write(dim(event.delta));
+				break;
+			case "text_delta":
+				if (sawReasoning) {
+					sawReasoning = false;
+					process.stdout.write("\n\n");
+				}
+				process.stdout.write(event.delta);
+				break;
+			case "assistant_message":
+				lastStop = event.message.stopReason;
+				if (event.message.stopReason === "aborted") {
+					process.stderr.write(`\n${dim("Turn aborted.")}\n`);
+					break;
+				}
+				if (event.message.stopReason === "error") {
+					process.stderr.write(`\n${red(`Error: ${event.message.errorMessage ?? "unknown provider error"}`)}\n`);
+					break;
+				}
+				if (messageText(event.message) !== "" || thinkingText(event.message) !== "") process.stdout.write("\n");
+				if (event.message.stopReason === "length") {
+					// The partial text is already printed (pi 1.2.0 #10799).
+					process.stderr.write(`${dim("[warning: the reply hit the output token limit and is incomplete]")}\n`);
+				}
+				break;
+			case "user_message":
+				process.stdout.write(dim(`↳ steered: ${firstLine(messageText(event.message), 120)}\n`));
+				break;
+			case "tool_start":
+				process.stdout.write(
+					`${cyan(`⚙ ${event.toolCall.name}`)} ${dim(firstLine(JSON.stringify(event.toolCall.arguments), 120))}\n`,
+				);
+				break;
+			case "tool_update":
+				break;
+			case "compaction":
+				process.stdout.write(dim(`[compacted: ~${event.result.tokensBefore} tokens summarized]\n`));
+				break;
+			case "compaction_failed":
+				process.stdout.write(
+					dim(
+						event.aborted
+							? `[${event.reason} compaction aborted]\n`
+							: `[${event.reason} compaction failed${event.reason === "overflow" ? "" : ", continuing"}: ${firstLine(event.errorMessage ?? "", 120)}]\n`,
+					),
+				);
+				break;
+			case "auto_retry_start":
+				process.stdout.write(
+					dim(
+						`[retry ${event.attempt}/${event.maxAttempts} in ${Math.round(event.delayMs / 1000)}s: ${firstLine(event.errorMessage, 120)}]\n`,
+					),
+				);
+				break;
+			case "auto_retry_end":
+				if (!event.success && event.finalError !== undefined) {
+					process.stdout.write(dim(`[retry gave up after ${event.attempt}: ${firstLine(event.finalError, 120)}]\n`));
+				}
+				break;
+			case "tool_result": {
+				const marker = event.result.isError ? red("✗") : dim("✓");
+				process.stdout.write(`${marker} ${dim(firstLine(toolResultText(event.result), 120))}\n`);
+				break;
+			}
+			case "agent_end": {
+				const last = agent.messages.at(-1);
+				if (last?.role === "assistant" && last.usage.totalTokens > 0) {
+					// Cache hits are no longer part of `input` (P23d, pi usage).
+					const cached = last.usage.cacheRead > 0 ? ` (+${last.usage.cacheRead} cached)` : "";
+					process.stdout.write(dim(`[tokens: ${last.usage.input} in${cached}, ${last.usage.output} out]\n`));
+				}
+				break;
+			}
+		}
+	};
+	// P74: the compactions the loop runs come from the compaction, in order with the run's events.
+	const stopListening = listenToCompactions(agent, show);
 	try {
 		// input null = continuation without new user input (extension triggerTurn).
 		const stream = input === null ? agent.resume(controller.signal) : agent.prompt(input, controller.signal);
-		for await (const event of stream) {
-			switch (event.type) {
-				case "reasoning_delta":
-					sawReasoning = true;
-					process.stdout.write(dim(event.delta));
-					break;
-				case "text_delta":
-					if (sawReasoning) {
-						sawReasoning = false;
-						process.stdout.write("\n\n");
-					}
-					process.stdout.write(event.delta);
-					break;
-				case "assistant_message":
-					lastStop = event.message.stopReason;
-					if (event.message.stopReason === "aborted") {
-						process.stderr.write(`\n${dim("Turn aborted.")}\n`);
-						break;
-					}
-					if (event.message.stopReason === "error") {
-						process.stderr.write(`\n${red(`Error: ${event.message.errorMessage ?? "unknown provider error"}`)}\n`);
-						break;
-					}
-					if (messageText(event.message) !== "" || thinkingText(event.message) !== "") process.stdout.write("\n");
-					if (event.message.stopReason === "length") {
-						// The partial text is already printed (pi 1.2.0 #10799).
-						process.stderr.write(`${dim("[warning: the reply hit the output token limit and is incomplete]")}\n`);
-					}
-					break;
-				case "user_message":
-					process.stdout.write(dim(`↳ steered: ${firstLine(messageText(event.message), 120)}\n`));
-					break;
-				case "tool_start":
-					process.stdout.write(
-						`${cyan(`⚙ ${event.toolCall.name}`)} ${dim(firstLine(JSON.stringify(event.toolCall.arguments), 120))}\n`,
-					);
-					break;
-				case "tool_update":
-					break;
-				case "compaction":
-					process.stdout.write(dim(`[compacted: ~${event.result.tokensBefore} tokens summarized]\n`));
-					break;
-				case "compaction_failed":
-					process.stdout.write(
-						dim(
-							event.aborted
-								? `[${event.reason} compaction aborted]\n`
-								: `[${event.reason} compaction failed${event.reason === "overflow" ? "" : ", continuing"}: ${firstLine(event.errorMessage ?? "", 120)}]\n`,
-						),
-					);
-					break;
-				case "auto_retry_start":
-					process.stdout.write(
-						dim(
-							`[retry ${event.attempt}/${event.maxAttempts} in ${Math.round(event.delayMs / 1000)}s: ${firstLine(event.errorMessage, 120)}]\n`,
-						),
-					);
-					break;
-				case "auto_retry_end":
-					if (!event.success && event.finalError !== undefined) {
-						process.stdout.write(dim(`[retry gave up after ${event.attempt}: ${firstLine(event.finalError, 120)}]\n`));
-					}
-					break;
-				case "tool_result": {
-					const marker = event.result.isError ? red("✗") : dim("✓");
-					process.stdout.write(`${marker} ${dim(firstLine(toolResultText(event.result), 120))}\n`);
-					break;
-				}
-				case "agent_end": {
-					const last = agent.messages.at(-1);
-					if (last?.role === "assistant" && last.usage.totalTokens > 0) {
-						// Cache hits are no longer part of `input` (P23d, pi usage).
-						const cached = last.usage.cacheRead > 0 ? ` (+${last.usage.cacheRead} cached)` : "";
-						process.stdout.write(dim(`[tokens: ${last.usage.input} in${cached}, ${last.usage.output} out]\n`));
-					}
-					break;
-				}
-			}
-		}
+		for await (const event of stream) show(event);
 	} catch (error) {
 		threw = true;
 		const message = error instanceof Error ? error.message : String(error);
 		process.stderr.write(`\n${red(`Error: ${message}`)}\n`);
 	} finally {
+		stopListening();
 		replStatus?.set(threw || lastStop === "error" ? "error" : "done", {
 			msg: threw || lastStop === "error" ? "Failed" : "Done",
 		});
@@ -493,11 +498,10 @@ export async function runRepl(context: ReplContext): Promise<void> {
 				hostTask = "compact";
 				hostTaskController = new AbortController();
 				try {
-					const result = await agent.compact(
-						instructions === "" ? undefined : instructions,
-						"manual",
-						hostTaskController.signal,
-					);
+					const result = await compactAgent(agent, {
+						...(instructions === "" ? {} : { customInstructions: instructions }),
+						signal: hostTaskController.signal,
+					});
 					console.log(
 						result ? dim(`Compacted: ~${result.tokensBefore} tokens summarized.`) : dim("Nothing to compact."),
 					);
@@ -554,7 +558,7 @@ export async function runRepl(context: ReplContext): Promise<void> {
 				try {
 					const result = await agent.navigateTo(target, {
 						signal: hostTaskController.signal,
-						...(noSummary ? { summarize: false } : {}),
+						...(noSummary ? { summarize: false } : branchSummarizer(agent)),
 					});
 					// Back before one of your messages (pi): its text is shown to send again.
 					console.log(

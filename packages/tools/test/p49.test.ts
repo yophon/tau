@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ExtensionToolContext, FileSystem, Tool } from "@yophon/tau-kernel";
-import { createCodingTools } from "../src/index.ts";
+import { createCodingTools, type ReadContextUsage } from "../src/index.ts";
 
 function memoryFs(files: Record<string, string>): FileSystem {
 	return {
@@ -26,14 +26,18 @@ const lines = (count: number, width = 40) =>
 	Array.from({ length: count }, (_, i) => `line ${i + 1} ${"x".repeat(width)}`).join("\n");
 
 function readTool(files: Record<string, string>): Tool {
-	const tool = createCodingTools({ fs: memoryFs(files) }).find((candidate) => candidate.name === "read");
+	// P74: how full the context is comes from the host (ext-compaction's usage); here the test's ctx carries it.
+	const tool = createCodingTools(
+		{ fs: memoryFs(files) },
+		{ contextUsage: (ctx) => (ctx as unknown as { usage?: ReadContextUsage } | undefined)?.usage },
+	).find((candidate) => candidate.name === "read");
 	assert.ok(tool);
 	return tool;
 }
 
 const ctxWith = (usage: { tokens: number; contextWindow?: number; reserveTokens?: number }) =>
 	({
-		getContextUsage: () => ({ usageTokens: 0, trailingTokens: 0, lastUsageIndex: null, ...usage }),
+		usage,
 	}) as unknown as ExtensionToolContext;
 
 const textOf = (result: Awaited<ReturnType<Tool["execute"]>>) =>

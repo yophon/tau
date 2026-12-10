@@ -1,4 +1,5 @@
-import { type AgentMessage, type Complete, estimateTokens, type SessionEntry, type Usage } from "@yophon/tau-kernel";
+import { type AgentMessage, estimateTokens, type SessionEntry, type Usage } from "@yophon/tau-kernel";
+import type { Complete } from "@yophon/tau-providers";
 import {
 	computeFileLists,
 	extractFileOpsFromMessage,
@@ -13,7 +14,7 @@ import {
  * (packages/agent/src/harness/compaction/branch-summarization.ts): budgeted
  * message selection with nested summary handling, and the structured summary
  * prompt (verbatim). Deviations: errors throw (TauError) instead of pi's Result
- * type, and summaries go through the kernel's Complete, as in compaction.ts.
+ * type, and summaries go through a Complete, as in compaction.ts.
  * Collecting the entries a navigation leaves behind stayed in the kernel
  * (collectEntriesForBranchSummary, navigation.ts; P67).
  */

@@ -1,4 +1,4 @@
-// P21-HF loop fixes: HF-8 (schemaless tools), HF-9 (loop compaction failure),
+// P21-HF loop fixes: HF-8 (schemaless tools), HF-9 (loop compaction failure: ext-compaction's tests since P74),
 // HF-10 (resume applies before_agent_start), HF-11 (start-window sendUserMessage),
 // HF-12 (notification handler isolation), HF-16 (lazy session file, --continue order).
 
@@ -7,7 +7,6 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { JsonlSessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
@@ -61,69 +60,6 @@ test("a schemaless tool that bypassed registration gets a paired error result, n
 	assert.equal(result.isError, true);
 	assert.match(JSON.stringify(result.content), /no parameters schema/);
 	assert.equal(agent.messages.at(-1)?.role, "assistant");
-});
-
-test("a failing threshold compaction is reported and the turn still runs to agent_end (HF-9)", async () => {
-	const failed: string[] = [];
-	const ends: string[] = [];
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.on("session_compact_failed", (event) => {
-				failed.push(`${event.reason}:${event.errorMessage}`);
-			});
-			api.on("turn_end", () => {
-				ends.push("turn_end");
-			});
-			api.on("agent_end", () => {
-				ends.push("agent_end");
-			});
-		},
-	]);
-	const bigUsageTurn = [
-		{ choices: [{ delta: { content: "big answer" }, finish_reason: "stop" }] },
-		{ choices: [], usage: { prompt_tokens: 60000, completion_tokens: 10, total_tokens: 60010 } },
-	];
-	const agent = new Agent(
-		withCompat({
-			config: { ...config, contextWindow: 50000 },
-			platform: fakePlatform([
-				makeSseResponse(bigUsageTurn),
-				{ ok: false, status: 500, text: async () => "summarizer down", body: null },
-				makeSseResponse(textTurn("answered anyway")),
-			]),
-			extensions: registry,
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-			retry: { enabled: false },
-		}),
-	);
-	await drain(agent.prompt("first"));
-	ends.length = 0;
-	const events = await drain(agent.prompt("second"));
-	const failure = events.find((event) => event.type === "compaction_failed");
-	assert.ok(failure && failure.type === "compaction_failed");
-	assert.equal(failure.reason, "threshold");
-	assert.equal(failed.length, 1);
-	assert.match(failed[0], /^threshold:.*500/);
-	assert.deepEqual(ends, ["turn_end", "agent_end"]);
-	assert.equal(events.at(-2)?.type, "agent_end");
-	const last = agent.messages.at(-1);
-	assert.ok(last && last.role === "assistant");
-	assert.match(JSON.stringify(last.content), /answered anyway/);
-});
-
-test("Agent.compact() called directly still rethrows provider failures (HF-9)", async () => {
-	const agent = new Agent(
-		withCompat({
-			config,
-			platform: fakePlatform([
-				makeSseResponse(textTurn("a")),
-				{ ok: false, status: 500, text: async () => "down", body: null },
-			]),
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
-		}),
-	);
-	await drain(agent.prompt("hello there, this is long enough to compact"));
-	await assert.rejects(agent.compact());
 });
 
 test("resume() applies before_agent_start like prompt() (HF-10)", async () => {

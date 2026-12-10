@@ -7,7 +7,6 @@
  */
 import {
 	type Agent,
-	type AgentEvent,
 	type AgentMessage,
 	type BackgroundShell,
 	commandPromptContent,
@@ -24,6 +23,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
+import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { uiOf } from "../ui-host.ts";
 
 /** What a workspace (workspace.ts openWorkspaceIn) gives a headless session. */
@@ -55,8 +55,8 @@ export type ModelSwitch =
 
 export interface HeadlessOptions {
 	workspace: HeadlessWorkspace;
-	/** Every AgentEvent of every run, in order. */
-	onEvent?: (event: AgentEvent) => void;
+	/** Every AgentEvent of every run, and the compactions the loop runs (P74), in order. */
+	onEvent?: (event: HostAgentEvent) => void;
 	/** Something the user should see that is not part of the conversation. */
 	onNotice?: (level: "info" | "warning" | "error", text: string) => void;
 	/** P57: an extension handler failed (the registry's error sink); default: stderr. */
@@ -94,6 +94,7 @@ export class HeadlessSession {
 	private readonly pending: (UserContent | null)[] = [];
 	private compacting = false;
 	private bashController: AbortController | undefined;
+	private compactController: AbortController | undefined;
 	private stopped = false;
 	/** P57: the extensions after a /reload (the workspace keeps the registry it opened with). */
 	private registry: ExtensionRegistry | undefined;
@@ -174,6 +175,8 @@ export class HeadlessSession {
 		const task = (async (): Promise<RunOutcome> => {
 			let last: AgentMessage | undefined;
 			let aborted = false;
+			// P74: the compactions the loop runs reach onEvent in order with the run's events.
+			const stopListening = listenToCompactions(this.agent, (event) => this.options.onEvent?.(event));
 			try {
 				const events =
 					content === null ? this.agent.resume(controller.signal) : this.agent.prompt(content, controller.signal);
@@ -186,6 +189,8 @@ export class HeadlessSession {
 				const message = error instanceof Error ? error.message : String(error);
 				this.options.onNotice?.("error", message);
 				return { stopReason: "error", aborted: controller.signal.aborted, errorMessage: message };
+			} finally {
+				stopListening();
 			}
 			const stopReason = last?.role === "assistant" ? last.stopReason : "stop";
 			const errorMessage = last?.role === "assistant" ? last.errorMessage : undefined;
@@ -224,15 +229,23 @@ export class HeadlessSession {
 	abort(): void {
 		this.controller?.abort();
 		this.bashController?.abort();
+		this.compactController?.abort();
 	}
 
 	async compact(instructions?: string): Promise<{ summary: string; tokensBefore: number } | undefined> {
 		this.compacting = true;
+		// P74: a compaction no longer holds the agent; abort() stops it through its own signal.
+		const controller = new AbortController();
+		this.compactController = controller;
 		try {
-			const result = await this.agent.compact(instructions, "manual");
+			const result = await compactAgent(this.agent, {
+				...(instructions !== undefined ? { customInstructions: instructions } : {}),
+				signal: controller.signal,
+			});
 			return result ? { summary: result.summary, tokensBefore: result.tokensBefore } : undefined;
 		} finally {
 			this.compacting = false;
+			if (this.compactController === controller) this.compactController = undefined;
 		}
 	}
 

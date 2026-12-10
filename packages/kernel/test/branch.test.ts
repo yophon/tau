@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BRANCH_SUMMARY_PREAMBLE, createCompactor } from "../../ext-compaction/src/index.ts";
+// P74: pi's branch summary straight from ext-compaction's branch.ts (its index merges event
+// declarations, which do not apply in a program rooted at the kernel's sources).
+import { BRANCH_SUMMARY_PREAMBLE, generateBranchSummary } from "../../ext-compaction/src/branch.ts";
+import { completeOver } from "../../providers/src/index.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { SessionError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry, type SessionTreeEvent, type TreePreparation } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
-import { collectEntriesForBranchSummary } from "../src/navigation.ts";
+import { type BranchSummarizer, collectEntriesForBranchSummary } from "../src/navigation.ts";
 import type { PlatformResponse } from "../src/platform.ts";
 import { InMemorySessionStore, type SessionEntry, SessionRecorder } from "../src/session.ts";
 import { withCompat } from "./compat.ts";
@@ -78,6 +81,23 @@ test("collectEntriesForBranchSummary: deepest common ancestor across forks, ance
 
 // ---------------------------------------------------------------------------
 // Agent.navigateTo integration on a fake platform.
+
+/** pi's branch summary over the agent's transport (what ext-compaction's summarizer runs, minus retries and hooks). */
+function piSummarizer(agent: Agent): BranchSummarizer {
+	return async (request) => {
+		const generated = await generateBranchSummary(completeOver(agent.transport, request.signal), [...request.entries], {
+			...(request.customInstructions !== undefined ? { customInstructions: request.customInstructions } : {}),
+			...(request.replaceInstructions !== undefined ? { replaceInstructions: request.replaceInstructions } : {}),
+			contextWindow: agent.modelInfo.contextWindow,
+			reserveTokens: 16_384,
+		});
+		return {
+			summary: generated.summary,
+			details: { readFiles: generated.readFiles, modifiedFiles: generated.modifiedFiles },
+			...(generated.usage ? { usage: generated.usage } : {}),
+		};
+	};
+}
 // ---------------------------------------------------------------------------
 
 async function drain(events: AsyncGenerator<AgentEvent>): Promise<void> {
@@ -102,8 +122,6 @@ async function twoTurnAgent(
 			platform,
 			session: await SessionRecorder.open(store),
 			extensions: extensionList.length > 0 ? await ExtensionRegistry.load(extensionList) : undefined,
-			// P67: branch summaries come from the compactor.
-			compactor: createCompactor(),
 		}),
 	);
 	await drain(agent.prompt("q1"));
@@ -128,7 +146,7 @@ test("navigateTo: summarizes the abandoned branch, records the entry at the new 
 	);
 	const [, a1, u2, a2] = await store.getEntries();
 
-	const result = await agent.navigateTo(a1.id);
+	const result = await agent.navigateTo(a1.id, { summarizer: piSummarizer(agent) });
 	assert.deepEqual(result, { cancelled: false });
 
 	// The summarization request serializes the abandoned branch with pi's prompt.

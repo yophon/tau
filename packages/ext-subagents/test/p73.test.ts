@@ -47,10 +47,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			select: async () => undefined,
 		};
 		const capabilities = { paths: { cwd: "/parent" } };
-		const compactor = {
-			prepare: () => undefined,
-			compact: async () => ({ summary: "", firstKeptEntryId: "x", tokensBefore: 0 }),
-		};
 		const pricing = { inputPerMTok: 1, outputPerMTok: 2 };
 		const imageProcessor = { process: async () => undefined } as unknown as AgentOptions["imageProcessor"];
 		const isProjectTrusted = () => true;
@@ -63,7 +59,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			tools: [echo("a")],
 			ui,
 			capabilities,
-			compactor,
 			pricing,
 			retry: { maxRetries: 7 },
 			steeringMode: "all",
@@ -88,7 +83,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		);
 		assert.equal(child.ui, ui);
 		assert.equal(child.capabilities, capabilities);
-		assert.equal(child.compactor, compactor);
 		assert.equal(child.pricing, pricing);
 		assert.deepEqual(child.retry, { maxRetries: 7 });
 		assert.equal(child.steeringMode, "all");

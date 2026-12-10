@@ -11,7 +11,8 @@
  * for the same reason. Committed blocks never change; /clear starts a new
  * epoch instead.
  */
-import type { AgentEvent, ApprovalRequest } from "@yophon/tau-kernel";
+import type { ApprovalRequest } from "@yophon/tau-kernel";
+import type { HostAgentEvent } from "../compaction-host.ts";
 import type { Tone } from "./format.ts";
 import type { EditorState } from "./input/editor.ts";
 import { EMPTY } from "./input/editor.ts";
@@ -276,7 +277,7 @@ export function initialState(status: StatusInfo, options: { showReasoning?: bool
 }
 
 export type UiAction =
-	| { type: "agent-event"; event: AgentEvent; at: number }
+	| { type: "agent-event"; event: HostAgentEvent; at: number }
 	| { type: "task-start"; task: TaskKind; activity: string; at: number }
 	| { type: "status-line"; lines: string[] | undefined; padding: number }
 	| { type: "task-end" }
@@ -651,7 +652,7 @@ export function reduce(state: UiState, action: UiAction): UiState {
 	}
 }
 
-function reduceEvent(previous: UiState, event: AgentEvent, at?: number): UiState {
+function reduceEvent(previous: UiState, event: HostAgentEvent, at?: number): UiState {
 	const state = countStreamed(previous, event);
 	switch (event.type) {
 		case "text_delta":

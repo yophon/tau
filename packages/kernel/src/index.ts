@@ -19,24 +19,6 @@ export type {
 	Shell,
 	ShellExecResult,
 } from "./capabilities.ts";
-export type {
-	BranchSummaryRequest,
-	CompactionResult,
-	Compactor,
-	CompactorRequest,
-	Complete,
-	CompleteRequest,
-} from "./compactor.ts";
-export { completeOver } from "./completion.ts";
-export {
-	type ContextUsage,
-	type ContextUsageEstimate,
-	calculateContextTokens,
-	estimateContextTokens,
-	estimateProjectedContextTokens,
-	estimateStringTokens,
-	estimateTokens,
-} from "./context-usage.ts";
 export {
 	describeError,
 	FileError,
@@ -70,7 +52,6 @@ export {
 	type CommandCompletion,
 	type CommandPromptEvent,
 	type CommandPromptEventResult,
-	type CompactionReason,
 	type ContextEvent,
 	type ContextEventResult,
 	type ContextWithSystemEvent,
@@ -116,16 +97,12 @@ export {
 	type ResultOf,
 	type SendMessageOptions,
 	type SendUserMessageOptions,
-	type SessionBeforeCompactEvent,
-	type SessionBeforeCompactResult,
 	type SessionBeforeForkEvent,
 	type SessionBeforeForkResult,
 	type SessionBeforeSwitchEvent,
 	type SessionBeforeSwitchResult,
 	type SessionBeforeTreeEvent,
 	type SessionBeforeTreeResult,
-	type SessionCompactEvent,
-	type SessionCompactFailedEvent,
 	type SessionInfoChangedEvent,
 	type SessionShutdownEvent,
 	type SessionStartEvent,
@@ -178,7 +155,7 @@ export {
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
-export { type CollectEntriesResult, collectEntriesForBranchSummary } from "./navigation.ts";
+export { type BranchSummarizer, type CollectEntriesResult, collectEntriesForBranchSummary } from "./navigation.ts";
 export {
 	type ExecuteToolOptions,
 	NESTED_CALL_LIMITS,
@@ -238,6 +215,7 @@ export {
 	retryDelayMs,
 } from "./retry.ts";
 export {
+	type CompactionResult,
 	type ContextEditableContent,
 	InMemorySessionStore,
 	messagesFromPath,
@@ -252,6 +230,13 @@ export {
 	type UsageEntryInput,
 } from "./session.ts";
 export { type SseEvent, SseParser, type SseParserOptions } from "./sse.ts";
+export {
+	type ContextUsageEstimate,
+	calculateContextTokens,
+	estimateContextTokens,
+	estimateStringTokens,
+	estimateTokens,
+} from "./token-estimate.ts";
 export { PreflightLock } from "./tool-batch.ts";
 export { normalizeToolResultImages } from "./tool-result-images.ts";
 export {

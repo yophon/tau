@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCompactor } from "../../ext-compaction/src/index.ts";
+import { createCompaction } from "../../ext-compaction/src/index.ts";
 import { Agent, type AgentEvent } from "../../kernel/src/agent.ts";
 import { describeError, TauError } from "../../kernel/src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../../kernel/src/extensions.ts";
@@ -297,7 +297,10 @@ function recording(requests: TransportRequest[], supportsHeaders = true): ChatTr
 
 test("before_provider_headers runs per request, summaries included; a transport without header support refuses", async () => {
 	const seen: number[] = [];
+	// P74: compaction is an extension; its summary requests run the header hook too.
+	const compaction = createCompaction({ settings: { keepRecentTokens: 1 } });
 	const registry = await ExtensionRegistry.load([
+		compaction.extension,
 		(api) => {
 			api.on("before_provider_headers", (event) => {
 				seen.push(seen.length);
@@ -322,13 +325,12 @@ test("before_provider_headers runs per request, summaries included; a transport 
 					content: [{ type: "text", text: "a ".repeat(40) }],
 				},
 			],
-			compactor: createCompactor({ settings: { keepRecentTokens: 1 } }),
 		}),
 	);
 	const events = await drain(agent.prompt("hi"));
 	assert.deepEqual(requests[0].headers, { "x-trace": "t1", authorization: null });
 	assert.ok(!events.some((event) => event.type === "text_delta" && event.delta === "AFTER-END"));
-	await agent.compact();
+	await compaction.compact(agent);
 	assert.ok(requests.length >= 2);
 	assert.equal(requests[1].cacheRetention, "none");
 	assert.deepEqual(requests[1].headers, { "x-trace": "t2", authorization: null });

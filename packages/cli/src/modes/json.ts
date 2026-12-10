@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Agent, ExtensionRegistry, SessionStore, UserContent } from "@yophon/tau-kernel";
+import { listenToCompactions } from "../compaction-host.ts";
 import { agentEventRecord, sessionEventStream } from "./events.ts";
 import type { RecordWriter } from "./jsonl.ts";
 
@@ -37,6 +38,11 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 	process.once("SIGINT", onSignal);
 	let stopReason = "stop";
 	let aborted = false;
+	// P74: the compactions the loop runs, as records in order with the run's (compaction-host.ts).
+	const stopListening = listenToCompactions(agent, (event) => {
+		const record = agentEventRecord(event);
+		if (record) out.write(record);
+	});
 	try {
 		await extensions.notifySessionStart(options.sessionReason, agent.extensionContext());
 		for await (const event of agent.prompt(options.prompt, controller.signal)) {
@@ -49,6 +55,7 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 		process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
 		stopReason = "error";
 	} finally {
+		stopListening();
 		process.off("SIGINT", onSignal);
 		await extensions.notifySessionShutdown("quit", agent.extensionContext());
 	}

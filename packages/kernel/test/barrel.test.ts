@@ -9,10 +9,6 @@ const SRC = join(import.meta.dirname, "..", "src");
 
 /** Module exports deliberately kept out of the public surface. */
 const INTERNAL = new Set([
-	// P67: the request channel's internals; compactors get a Complete (completeOver outside an Agent).
-	"completion.ts:completeText",
-	"completion.ts:getSummarizationFailure",
-	"completion.ts:SummarizationRetry",
 	// The agent's tool batch machinery (P23b split); tools and hooks are the public surface.
 	"tool-batch.ts:ToolBatchHost",
 	"tool-batch.ts:ToolBatch",
@@ -37,11 +33,7 @@ const INTERNAL = new Set([
 	"extension-events.ts:HandlerLists",
 	// The kernel's abort check (P62); hosts pass signals.
 	"abort.ts:throwIfAborted",
-	// Pieces of the agent loop (P62 split); hosts call agent.prompt / agent.compact.
-	"compaction-run.ts:CompactionOutcome",
-	"compaction-run.ts:CompactionRunHost",
-	"compaction-run.ts:runCompactionOperation",
-	"compaction-run.ts:compactWithEvents",
+	// Pieces of the agent loop (P62 split); hosts call agent.prompt.
 	"turn-recovery.ts:RecoveryState",
 	"turn-recovery.ts:RecoveryHost",
 	"turn-recovery.ts:recoverFromFailure",

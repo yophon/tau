@@ -21,15 +21,11 @@ import type {
 	ModelSelectEventResult,
 	ProviderStreamEvent,
 	ResultOf,
-	SessionBeforeCompactEvent,
-	SessionBeforeCompactResult,
 	SessionBeforeForkEvent,
 	SessionBeforeForkResult,
 	SessionBeforeSwitchEvent,
 	SessionBeforeTreeEvent,
 	SessionBeforeTreeResult,
-	SessionCompactEvent,
-	SessionCompactFailedEvent,
 	SessionShutdownEvent,
 	SessionStartEvent,
 	SessionTreeEvent,
@@ -119,9 +115,6 @@ const KERNEL_EVENTS = [
 	"session_start",
 	"session_shutdown",
 	"session_info_changed",
-	"session_before_compact",
-	"session_compact",
-	"session_compact_failed",
 	"session_before_fork",
 	"session_before_tree",
 	"session_tree",
@@ -545,13 +538,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		}
 	}
 
-	async notifySessionCompactFailed(
-		event: Omit<SessionCompactFailedEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<void> {
-		await this.dispatch(this.handlers.session_compact_failed, { type: "session_compact_failed", ...event }, ctx);
-	}
-
 	/** Run input handlers. Transforms chain; "handled" short-circuits. */
 	async runInput(
 		text: string,
@@ -792,22 +778,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	async notifySessionInfoChanged(name: string | undefined, ctx: ExtensionContext): Promise<void> {
 		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx);
-	}
-
-	/** Run session_before_compact handlers: cancel or takeover short-circuits. */
-	async runSessionBeforeCompact(
-		event: Omit<SessionBeforeCompactEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<NonNullable<SessionBeforeCompactResult>> {
-		for (const handler of [...this.handlers.session_before_compact]) {
-			const result = await handler({ type: "session_before_compact", ...event }, ctx);
-			if (result?.cancel || result?.result) return result;
-		}
-		return {};
-	}
-
-	async notifySessionCompact(event: Omit<SessionCompactEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.session_compact, { type: "session_compact", ...event }, ctx);
 	}
 
 	/** Run session_before_fork handlers: a cancel short-circuits. */

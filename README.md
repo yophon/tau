@@ -75,7 +75,7 @@ its boundaries.
 
 | Package | Role | May touch the runtime? |
 |---------|------|------------------------|
-| `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline, the policy and compactor seams, extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline, the policy seam, compaction entries (`appendCompaction`; compacting is ext-compaction's), extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
 | `@yophon/tau-tools` | The coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the capability interfaces: `createCodingTools()` or one factory per tool | **No** — pure ES |
 | `@yophon/tau-sessions` | Session repositories over the `FileSystem` capability: pi v3 JSONL session files (`JsonlSessionRepo`) and an in-memory repo — listing, creating, opening, forking | **No** — pure ES |
 | `@yophon/tau-host-ext` | Extension points of a host with a user interface (P71): shortcuts, message/entry/tool renderers, markdown transformers, widgets, header and footer items, diagnostics, flags, input completion, and the host events `user_bash`, `ui_prompt_*`, `project_trust` — `createUiHost().points` goes to `ExtensionRegistry.load` | **No** — pure ES |
@@ -92,7 +92,7 @@ its boundaries.
 | `@yophon/tau-providers` | The model protocols as `ChatTransport`s — OpenAI-compatible Chat Completions, Anthropic Messages (native thinking, prompt caching), OpenAI Responses (encrypted reasoning replayed statelessly), Gemini (thinking levels, thought signatures) — plus the shared wire toolkit, the fallback router and the prompt shim | **No** — pure `Platform` |
 | `@yophon/tau-ext-web` | `web_fetch` (HTML to markdown) and BYOK `web_search` (Brave, Tavily, Exa, SearXNG) | **No** — pure `Platform` |
 | `@yophon/tau-ext-memory` | Long-term memory (`memory_write` / `memory_edit` / `memory_read`, `/remember`, `/memory`) over a host-provided async store | **No** — pure `Platform` |
-| `@yophon/tau-ext-compaction` | Context compaction and branch summaries as a compactor (`createCompactor()` for `AgentOptions.compactor`), pi's algorithm | **No** — pure ES |
+| `@yophon/tau-ext-compaction` | Context compaction and branch summaries, entirely outside the kernel: `createCompaction()` (an extension plus `compact`/`usage`/`summarizer`), pi's algorithm | **No** — pure ES |
 | `@yophon/tau-ext-tool-search` | `tool_search`: BM25 over deferred tools, loading the matches | No — pure ES |
 | `@yophon/tau-ext-loop-detection` | Stops a run that keeps repeating the same tool call (Gemini CLI's check) | No — pure ES |
 | `@yophon/tau-ext-checkpoint` | Files kept before each prompt changes them; the TUI's `/rewind` restores them | No — pure ES over `FileSystem` |

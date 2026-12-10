@@ -1,6 +1,5 @@
 // The extension events and what their handlers may return (P62: split out of extensions.ts). They
 // mirror pi's extension events (pi coding-agent core/extensions/types.ts); see extensions.ts.
-import type { CompactionReason, CompactionResult } from "./compactor.ts";
 import type { ExtensionContext } from "./extension-types.ts";
 import type {
 	AgentMessage,
@@ -276,58 +275,6 @@ export interface SessionInfoChangedEvent {
 	name: string | undefined;
 }
 
-// P67: defined with the compactor seam (compactor.ts); exported here as before.
-export type { CompactionReason } from "./compactor.ts";
-
-/**
- * Fired before compaction runs, once the compactor found something to compact; may cancel it
- * or take it over entirely (a result skips the compactor's summary).
- */
-export interface SessionBeforeCompactEvent {
-	type: "session_before_compact";
-	/**
-	 * The compactor's own preparation, as it is (P67: the kernel does not shape it). For
-	 * createCompactor() it is @yophon/tau-ext-compaction's CompactionPreparation.
-	 */
-	preparation: unknown;
-	customInstructions?: string;
-	reason: CompactionReason;
-	/** True when the aborted turn is retried after this compaction (overflow recovery, pi). */
-	willRetry: boolean;
-	/** Aborts with the compaction (pi: required). Long-running handlers should observe it. */
-	signal: TauAbortSignal;
-}
-
-export type SessionBeforeCompactResult = { cancel?: boolean; result?: CompactionResult } | undefined;
-
-/** Fired after compaction completed. */
-export interface SessionCompactEvent {
-	type: "session_compact";
-	result: CompactionResult;
-	fromExtension: boolean;
-	reason: CompactionReason;
-	/** True when the aborted turn is retried after this compaction (overflow recovery, pi). */
-	willRetry: boolean;
-}
-
-/**
- * Fired when a compaction the agent loop started on its own (threshold, or a
- * queued ctx.compact()) fails. The turn continues uncompacted (pi 0.84.3
- * session_compact_failed; D14: provider failures never escape the loop).
- */
-/** Fired after a compaction failed or was aborted (pi 0.84.3 shape; willRetry: an overflow recovery's turn would have been retried). */
-export interface SessionCompactFailedEvent {
-	type: "session_compact_failed";
-	reason: CompactionReason;
-	/** Error text when it failed for a non-abort reason. */
-	errorMessage?: string;
-	/** True when the compaction was aborted or cancelled by a session_before_compact handler. */
-	aborted: boolean;
-	willRetry: boolean;
-	/** True when the failing compaction content came from a session_before_compact handler. */
-	fromExtension: boolean;
-}
-
 /**
  * Receives errors thrown by notification-style handlers (agent_start, turn_end,
  * session_start, …) once a host installs it; the remaining handlers still run.
@@ -574,9 +521,6 @@ export interface ExtensionEventMap {
 	session_start: { event: SessionStartEvent; result: undefined };
 	session_shutdown: { event: SessionShutdownEvent; result: undefined };
 	session_info_changed: { event: SessionInfoChangedEvent; result: undefined };
-	session_before_compact: { event: SessionBeforeCompactEvent; result: SessionBeforeCompactResult };
-	session_compact: { event: SessionCompactEvent; result: undefined };
-	session_compact_failed: { event: SessionCompactFailedEvent; result: undefined };
 	session_before_fork: { event: SessionBeforeForkEvent; result: SessionBeforeForkResult };
 	session_before_tree: { event: SessionBeforeTreeEvent; result: SessionBeforeTreeResult };
 	session_tree: { event: SessionTreeEvent; result: undefined };

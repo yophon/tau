@@ -4,6 +4,32 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P74: compaction is entirely outside the kernel) — breaking for `AgentOptions.compactor`, `agent.compact()`, `getContextUsage()` and the compaction events' types
+- Kernel: no compaction, context usage or summary requests. Removed `compactor.ts`, `compaction-run.ts`,
+  `completion.ts`; `AgentOptions.compactor`; `Agent.compact`/`getContextUsage`; `ctx.compact`/`getContextUsage`;
+  the `compaction`, `compaction_failed` and `summarization_retry_*` AgentEvents; the
+  `session_before_compact`/`session_compact`/`session_compact_failed` events and `CompactionReason` (now
+  ext-compaction's, same names and fields); `estimateProjectedContextTokens` and `ContextUsage` (ext-compaction).
+  `context-usage.ts` is `token-estimate.ts` (the pure estimators stay exported).
+- Kernel additions: `agent.appendCompaction(result)` / `ctx.appendCompaction` (checks the kept entry is on the
+  branch, checkpoints the system message, prices the usage), `agent.appendContextEdit(targetId, replacement)` /
+  `ctx.appendContextEdit`, `navigateTo(id, { summarizer })` (type `BranchSummarizer`; the `onEvent` option is
+  gone), `nextRequest({ model })`, and `CompactionResult` from the session types. An errored turn runs again when a
+  `turn_end` handler took the failed reply out of the context and returned `continue` (not counted against the
+  turn budget, before retries and fallbacks).
+- `@yophon/tau-ext-compaction`: `createCompaction(options)` returns `{ extension, compact, request, usage, summarizer }`;
+  the extension compacts at `turn_start` and recovers from a context overflow at `turn_end`; `onEvent` gets the old
+  AgentEvents field for field. `createCompactor()` is the default policy (`Compactor` moved here). Depends on
+  `@yophon/tau-providers`.
+- `@yophon/tau-providers`: `completeText`, `completeOver`, `getSummarizationFailure`, `Complete`, `CompleteRequest`,
+  `SummarizationRetry` (moved from the kernel).
+- `@yophon/tau-tools`: read's `allow_large` budget comes from the `contextUsage` option (was `ctx.getContextUsage`).
+- `@yophon/tau-ext-subagents`: `ParentAgentConfig.compactor` replaced by `childExtensions` (each child gets its own
+  compaction); `parentAgentConfig` and `childAgents().attach` take it as a third argument.
+- CLI: `compaction-host.ts` wires a compaction per extension load (first among the built-ins); `/compact`, auto and
+  overflow compaction, `/tree` summaries, PreCompact/PostCompact hooks and the JSON/ACP/server output are unchanged.
+  A manual `/compact` no longer holds the agent.
+
 ### Changed (P73: subagents and requests outside the conversation leave the kernel) — breaking for callers of `spawnAgent`, `sideRequest` and `Agent.completeText`
 - Kernel: no subagents, side requests or text requests outside the conversation. Removed `side-request.ts`,
   `spawn-agent.ts`, `Agent.sideRequest`/`spawnAgent`/`completeText`, `ctx.sideRequest`/`spawnAgent` and the

@@ -1,10 +1,9 @@
-// Token estimation and context usage (P67: split out of compaction.ts, which moved to
-// @yophon/tau-ext-compaction). Ported from pi 1.2.0 (packages/coding-agent/src/core/compaction/
-// compaction.ts), with tau's CJK-aware weighting (P14). The kernel keeps it: getContextUsage(),
-// read's allow_large and the footer read it whether or not a compactor is installed.
+// Token estimation (P67: split out of compaction.ts). Ported from pi 1.2.0
+// (packages/coding-agent/src/core/compaction/compaction.ts), with tau's CJK-aware weighting (P14).
+// P74 (D74): pure ES helpers the kernel keeps for every package, as SSE and UTF-8 — the kernel
+// itself no longer reads them. How full the context is (the projected estimate, the window, the
+// reserve) is @yophon/tau-ext-compaction's.
 import type { AgentMessage, Usage } from "./messages.ts";
-import { getCurrentSystemMessage, type SessionProjection } from "./projection.ts";
-import type { SessionEntry } from "./session.ts";
 
 export interface ContextUsageEstimate {
 	tokens: number;
@@ -127,51 +126,3 @@ export function estimateContextTokens(messages: readonly AgentMessage[]): Contex
 	for (let i = usageInfo.index + 1; i < messages.length; i++) trailingTokens += estimateTokens(messages[i]);
 	return { tokens: usageTokens + trailingTokens, usageTokens, trailingTokens, lastUsageIndex: usageInfo.index };
 }
-
-/**
- * Estimate the projected context without trusting usage captured before a
- * later context edit or compaction on the branch (pi 1.2.0
- * estimateProjectedContextTokens): the kept tail of a compaction still carries
- * assistant usage from the pre-compaction context, and a /compact right below
- * the threshold would otherwise compact again on the next turn.
- */
-export function estimateProjectedContextTokens(
-	projection: SessionProjection,
-	branchEntries: readonly SessionEntry[],
-): ContextUsageEstimate {
-	const estimate = estimateContextTokens(projection.messages);
-	if (estimate.lastUsageIndex !== null) {
-		let projectedMessageIndex = 0;
-		let usageEntryId: string | undefined;
-		for (const entry of projection.entries) {
-			const nextMessageIndex = projectedMessageIndex + entry.messages.length;
-			if (estimate.lastUsageIndex < nextMessageIndex) {
-				usageEntryId = entry.sourceEntry.id;
-				break;
-			}
-			projectedMessageIndex = nextMessageIndex;
-		}
-		const usageEntryIndex = usageEntryId ? branchEntries.findIndex((entry) => entry.id === usageEntryId) : -1;
-		let latestInvalidatingEntryIndex = -1;
-		for (let i = branchEntries.length - 1; i >= 0; i--) {
-			const entry = branchEntries[i];
-			if (entry.type === "context_edit" || entry.type === "compaction") {
-				latestInvalidatingEntryIndex = i;
-				break;
-			}
-		}
-		if (usageEntryIndex > latestInvalidatingEntryIndex) return estimate;
-	}
-	const currentSystem = getCurrentSystemMessage(projection.messages);
-	let tokens = currentSystem ? estimateTokens(currentSystem) : 0;
-	for (const message of projection.messages) {
-		if (message.role !== "system") tokens += estimateTokens(message);
-	}
-	return { tokens, usageTokens: 0, trailingTokens: tokens, lastUsageIndex: null };
-}
-
-/**
- * What Agent.getContextUsage() returns: the estimate, the model's window, and the tokens a
- * compaction keeps free at that window (the compactor's reserveTokens; absent without one).
- */
-export type ContextUsage = ContextUsageEstimate & { contextWindow?: number; reserveTokens?: number };

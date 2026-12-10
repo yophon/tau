@@ -5,6 +5,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import {
+	compactionChannels,
+	compactionEvents,
+	notifySessionCompact,
+	runSessionBeforeCompact,
+} from "@yophon/tau-ext-compaction";
 import { runSubagentStart, runSubagentStop, subagentEvents } from "@yophon/tau-ext-subagents";
 import {
 	type AssistantMessage,
@@ -75,7 +81,7 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 		...options,
 	});
 	runner.configure({ config, diagnostics: [] });
-	const registry = await ExtensionRegistry.load([subagentEvents(), createHooksExtension(runner)]);
+	const registry = await ExtensionRegistry.load([subagentEvents(), compactionEvents(), createHooksExtension(runner)]);
 	const notes: string[] = [];
 	const confirmations: string[] = [];
 	let confirmAnswer = true;
@@ -87,8 +93,16 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 				return confirmAnswer;
 			},
 		},
-		getContextUsage: () => ({ tokens: 1234 }),
-		sessionManager: { getSessionId: () => "s1", getSessionFile: () => undefined, getBranch: () => branch },
+		// P74: the hooks read how full the context is from ext-compaction's estimate (4936 characters ≈ 1234 tokens).
+		sessionManager: {
+			getSessionId: () => "s1",
+			getSessionFile: () => undefined,
+			getBranch: () => branch,
+			buildSessionProjection: () => ({
+				entries: [],
+				messages: [{ role: "user", content: "x".repeat(4936), timestamp: 0 }],
+			}),
+		},
 	} as unknown as ExtensionContext;
 	let branch: unknown[] = [];
 	return {
@@ -139,11 +153,13 @@ describe("P44 hook events", () => {
 		h.runner.notify("need you", "permission_prompt", h.ctx);
 		await until(() => note.calls().length === 1, "one notification hook");
 		assert.equal(note.calls()[0]?.notification_type, "permission_prompt");
-		await h.registry.runSessionBeforeCompact(
+		await runSessionBeforeCompact(
+			compactionChannels(h.registry.events)?.beforeCompact,
 			{ reason: "threshold", willRetry: false, signal: new AbortController().signal } as never,
 			h.ctx,
 		);
-		await h.registry.runSessionBeforeCompact(
+		await runSessionBeforeCompact(
+			compactionChannels(h.registry.events)?.beforeCompact,
 			{
 				reason: "manual",
 				customInstructions: "keep tests",
@@ -342,7 +358,8 @@ process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "User
 			PostCompact: [group(post.command, "auto")],
 			SessionStart: [group(start.command, "compact")],
 		});
-		await h.registry.notifySessionCompact(
+		await notifySessionCompact(
+			compactionChannels(h.registry.events)?.compact,
 			{
 				result: { summary: "the summary", firstKeptEntryId: "e1", tokensBefore: 10 },
 				fromExtension: false,

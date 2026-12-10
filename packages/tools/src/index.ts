@@ -34,6 +34,7 @@ export {
 	limitOutputBytes,
 	mutationQueueKey,
 	NON_VISION_IMAGE_NOTE,
+	type ReadContextUsage,
 	type ReadToolOptions,
 } from "./coding-tools.ts";
 export { editDiff, type LocatedEdit } from "./edit-diff.ts";

@@ -6,12 +6,11 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatTransport,
-	type CompleteRequest,
-	completeOver,
 	emptyUsage,
 	type SessionEntry,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { type CompleteRequest, completeOver } from "@yophon/tau-providers";
 import { compactionSettingsForWindow, createCompactor, DEFAULT_COMPACTION_SETTINGS } from "../src/index.ts";
 
 const assistant = (text: string): AssistantMessage => ({

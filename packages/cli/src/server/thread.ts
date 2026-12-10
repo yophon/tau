@@ -9,7 +9,6 @@ import { randomUUID } from "node:crypto";
 import type { CheckpointBackend } from "@yophon/tau-ext-checkpoint";
 import type { AutocompleteProviderFactory } from "@yophon/tau-host-ext";
 import {
-	type AgentEvent,
 	type AgentMessage,
 	type ExtensionRegistry,
 	type FileSystem,
@@ -39,6 +38,7 @@ import {
 	type ThreadState,
 	type ThreadStatus,
 } from "@yophon/tau-protocol";
+import type { HostAgentEvent } from "../compaction-host.ts";
 import { sessionEventStream } from "../modes/events.ts";
 import { HeadlessSession, type ModelSwitch, type RunOutcome } from "../modes/headless.ts";
 import { autoTitle } from "../session-title.ts";
@@ -782,7 +782,7 @@ export class HubThread {
 		this.finishTurn(outcome);
 	}
 
-	private onAgentEvent(event: AgentEvent): void {
+	private onAgentEvent(event: HostAgentEvent): void {
 		// A run the session started by itself (an extension's follow-up): a turn of its own.
 		if (!this.turn) this.beginTurn(`t${++this.turns}`, true);
 		this.emit({ method: "thread/event", params: { event: nativeEvent(event) } });
@@ -842,7 +842,7 @@ export class HubThread {
 }
 
 /** An AgentEvent as native clients get it: agent_end without its messages (they have them). */
-function nativeEvent(event: AgentEvent): NativeEvent {
+function nativeEvent(event: HostAgentEvent): NativeEvent {
 	return toWireEvent(event.type === "agent_end" ? { type: "agent_end" } : event);
 }
 

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-compaction",
 	"version": "0.2.0",
-	"description": "Context compaction and branch summaries for tau as a compactor (AgentOptions.compactor), ported from pi, pure ES",
+	"description": "Context compaction for tau, entirely outside the kernel: an extension that compacts before turns and after a context overflow, manual compaction, branch summaries, and pi's compaction policy; pure ES",
 	"type": "module",
 	"license": "MIT",
 	"repository": {
@@ -21,6 +21,7 @@
 	},
 	"dependencies": {
 		"@yophon/tau-kernel": "^0.2.0",
+		"@yophon/tau-providers": "^0.2.0",
 		"@yophon/tau-tools": "^0.2.0"
 	}
 }

@@ -2,7 +2,6 @@
 // notifications clients render. Codex's item model: a user message, the agent's text, its reasoning, a
 // tool call with its output, a compaction.
 import type {
-	AgentEvent,
 	AgentMessage,
 	AssistantMessage,
 	ToolCall,
@@ -10,8 +9,8 @@ import type {
 	ToolResultMessage,
 	UserContent,
 } from "@yophon/tau-kernel";
-
 import type { Item, ServerNotifications, UserInput } from "@yophon/tau-protocol";
+import type { HostAgentEvent } from "../compaction-host.ts";
 
 /** A notification before the thread stamps it with its id and seq. */
 export type PendingNotification = {
@@ -99,7 +98,7 @@ export class ItemTracker {
 		return [...this.closeReasoning(), ...this.closeText()];
 	}
 
-	translate(event: AgentEvent): PendingNotification[] {
+	translate(event: HostAgentEvent): PendingNotification[] {
 		switch (event.type) {
 			case "user_message": {
 				if (event.message.role !== "user") return [];
