@@ -294,7 +294,17 @@ try {
 	if (!protocolTarball) throw new Error("npm pack produced no tarball for protocol");
 	run(
 		"npm",
-		["install", "--ignore-scripts", "--no-audit", "--no-fund", tarball, join(workDir, protocolTarball), ...pinned],
+		// P74: session titles and /handoff send their request with providers' completeOver.
+		[
+			"install",
+			"--ignore-scripts",
+			"--no-audit",
+			"--no-fund",
+			tarball,
+			providersTarball,
+			join(workDir, protocolTarball),
+			...pinned,
+		],
 		{ cwd: tuiDir },
 	);
 	cpSync(join(packageDir("cli"), "dist", "tui"), join(tuiDir, "tui"), { recursive: true });
