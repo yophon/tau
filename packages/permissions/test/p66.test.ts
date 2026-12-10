@@ -10,7 +10,7 @@ import {
 	type ToolPolicyCall,
 	toolResultText,
 } from "@yophon/tau-kernel";
-import { runSubagent } from "../../ext-subagents/src/index.ts";
+import { childAgents, runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { childPolicy, createDefaultPolicy, isPermissionPolicy } from "../src/index.ts";
@@ -96,24 +96,28 @@ describe("P66 a subagent's mode through AgentSpawnOptions.policy", () => {
 	async function child(parentMode: "supervised" | "read-only", definition: "read-only" | "autonomous") {
 		const { tool, runs } = writeProbe();
 		let asked = 0;
-		const agent = new Agent(
-			withCompat({
-				config,
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("write", { path: "a.ts", content: "x" })),
-					makeSseResponse(textTurn("child done")),
-				]),
-				tools: [tool],
-				policy: createDefaultPolicy({ mode: parentMode }),
-				onApproval: async () => {
-					asked++;
-					return true;
-				},
-			}),
-		);
+		const options = withCompat({
+			config,
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("write", { path: "a.ts", content: "x" })),
+				makeSseResponse(textTurn("child done")),
+			]),
+			tools: [tool],
+			policy: createDefaultPolicy({ mode: parentMode }),
+			onApproval: async () => {
+				asked++;
+				return true;
+			},
+		});
+		const agent = new Agent(options);
+		// P73: the host builds the child (the kernel no longer spawns); ext-subagents' childAgents derives it.
+		const children = childAgents();
+		children.attach(agent, options);
 		const ctx = agent.extensionContext();
-		assert.ok(ctx.spawnAgent);
-		const result = await runSubagent(ctx, "delegate", { policy: (parent) => childPolicy(parent, definition) });
+		const result = await runSubagent(ctx, "delegate", {
+			createAgent: children.createAgent,
+			policy: (parent) => childPolicy(parent, definition),
+		});
 		const toolResult = result.messages.find((message) => message.role === "toolResult");
 		const text = toolResult && toolResult.role === "toolResult" ? toolResultText(toolResult) : "";
 		return { runs: runs.length, asked, text };

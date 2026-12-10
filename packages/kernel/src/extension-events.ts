@@ -543,7 +543,7 @@ export type ThinkingLevelSelectEventResult = { cancel?: boolean; reason?: string
  * merging — `declare module "@yophon/tau-kernel" { interface ExtensionEventMap { … } }` — and own
  * them at run time (`HostExtensionPoints.events`, `api.defineEvent`): @yophon/tau-host-ext adds
  * user_bash, ui_prompt_start, ui_prompt_end and project_trust; @yophon/tau-ext-resources adds
- * resources_discover; @yophon/tau-ext-subagents adds subagent_start and subagent_stop (P72).
+ * resources_discover; other packages add their own the same way.
  */
 export interface ExtensionEventMap {
 	agent_start: { event: AgentStartEvent; result: undefined };

@@ -1,5 +1,5 @@
-// The model channel (P16, D21; P70, D70): the agent loop, summaries and side questions speak to a
-// model through one injected function. The kernel speaks no protocol itself: the OpenAI-compatible
+// The model channel (P16, D21; P70, D70): the agent loop and summaries speak to a model through
+// one injected function. The kernel speaks no protocol itself: the OpenAI-compatible
 // client and the other protocols live in @yophon/tau-providers (or a host's own transport). A
 // transport owns its protocol config via closure — the kernel never sees baseUrl/apiKey.
 import type { TauError } from "./errors.ts";
@@ -110,4 +110,16 @@ export interface RunRoute {
 export interface RunRouter {
 	readonly transport: ChatTransport;
 	fallBack(failure: TauError): boolean;
+}
+
+/**
+ * What the next request would go out with (P73, D73; Agent.nextRequest): the channel and the request
+ * as the loop would build it now, without a signal. Who sends it, with what appended, and how the
+ * reply is read is the caller's (the CLI's /btw sends it with a side question appended).
+ */
+export interface NextRequest {
+	transport: ChatTransport;
+	request: Omit<TransportRequest, "signal">;
+	/** The provider and api labels this agent's assistant messages carry. */
+	labels: { provider: string; api: string };
 }

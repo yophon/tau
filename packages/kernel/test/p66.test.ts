@@ -122,17 +122,14 @@ describe("P66 the policy seam", () => {
 		});
 		const spawnWith = async (policy: ToolPolicy, narrow?: (parent: ToolPolicy) => ToolPolicy) => {
 			seen.length = 0;
-			const agent = new Agent(
-				withCompat({
-					config,
-					platform: scripted(toolCallTurn("t", {}), textTurn("child done")),
-					tools: [probe("t").tool],
-					policy,
-				}),
-			);
-			const ctx = agent.extensionContext();
-			assert.ok(ctx.spawnAgent);
-			await runSubagent(ctx, "delegate", narrow ? { policy: narrow } : undefined);
+			const options = withCompat({
+				config,
+				platform: scripted(toolCallTurn("t", {}), textTurn("child done")),
+				tools: [probe("t").tool],
+				policy,
+			});
+			const agent = new Agent(options);
+			await runSubagent(() => ({ agent, options }), "delegate", narrow ? { policy: narrow } : undefined);
 			return [...seen];
 		};
 		assert.deepEqual(await spawnWith(named("parent")), ["parent"], "no forChild: the child shares the parent's");

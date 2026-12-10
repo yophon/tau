@@ -25,14 +25,8 @@ const INTERNAL = new Set([
 	"tool-state.ts:ToolStateHost",
 	"tool-state.ts:ToolState",
 	"tool-state.ts:withoutHiddenDeclarations",
-	// Spawning a child agent (P72); hosts and extensions call agent.spawnAgent / ctx.spawnAgent.
-	"spawn-agent.ts:SpawnHost",
-	"spawn-agent.ts:spawnAgent",
 	// The agent's steering and follow-up queues (P53c split); hosts use steer/followUp.
 	"pending-queue.ts:PendingMessageQueue",
-	// The side request (P72; was the /btw request); hosts and extensions call agent.sideRequest / ctx.sideRequest.
-	"side-request.ts:SideRequestHost",
-	"side-request.ts:sideRequest",
 	// Session tree navigation (P50 split); hosts call agent.navigateTo.
 	"navigation.ts:NavigationHost",
 	"navigation.ts:runNavigation",

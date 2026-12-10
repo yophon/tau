@@ -4,6 +4,29 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P73: subagents and requests outside the conversation leave the kernel) — breaking for callers of `spawnAgent`, `sideRequest` and `Agent.completeText`
+- Kernel: no subagents, side requests or text requests outside the conversation. Removed `side-request.ts`,
+  `spawn-agent.ts`, `Agent.sideRequest`/`spawnAgent`/`completeText`, `ctx.sideRequest`/`spawnAgent` and the
+  types `SideRequestOptions`, `SideRequestResult`, `SpawnAgentOptions`. Added neutral reads and a write:
+  `agent.nextRequest(options?)` (the request the loop would send now — committed messages through the `context`
+  hook with hidden declarations filtered, the model, thinking level, `before_provider_headers` headers, provider
+  callbacks, the transport and labels; `{ context: false }` for the channel only), `agent.appendUsage(entry)` (a
+  `usage` entry priced from the host pricing, after the queued writes; type `UsageEntryInput`), and the
+  `agent.modelInfo` / `agent.transport` getters. The extension context has `nextRequest`, `appendUsage` and
+  `modelInfo`. New type `NextRequest`.
+- `@yophon/tau-ext-subagents`: children come from the host's `createAgent` (`createSubagentsExtension({ createAgent })`,
+  `runSubagent(ctx, prompt, { createAgent, … })`); without one, subagents are unavailable. The kernel's former
+  derivation moved here as it was (`spawn.ts`): `ParentAgentConfig`/`parentAgentConfig(agent, options)`,
+  `ChildAgentRequest` (the former `SpawnAgentOptions`), `childAgentOptions`, `createChildAgent`, and `childAgents()`
+  for hosts that load extensions before they build the agent (`attach(agent, options)` once built). A host shares a
+  `PreflightLock` between parent and children by passing it to the parent.
+- CLI: `/btw` (`aside.ts`) sends its request itself over `agent.nextRequest()` and logs it with `appendUsage`
+  (still a `side_question` entry); session titles and `/handoff` use `completeOver(agent.transport)`; every load of
+  the extensions gets a `childAgents()`, attached to the agent the workspace builds, which gets a new
+  `PreflightLock` shared with its children.
+- Kernel `packages/kernel/src` 10,004 → 9,712 lines, public exports 288 → 287, the Agent-only bundle 88.7 → 71.4 KB
+  (the extension registry class is no longer bundled with `Agent`: only `spawn-agent.ts` used it as a value).
+
 ### Changed (P72: subagents and /btw leave the kernel) — breaking for callers of `ctx.runSubagent` and `Agent.askAside`
 - Kernel: two mechanisms instead of the two features. `Agent.sideRequest` / `ctx.sideRequest` sends one request over
   the context the next request would send (committed messages, the `context` hook, hidden declarations filtered),

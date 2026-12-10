@@ -11,7 +11,7 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
-import { runSubagent } from "../../ext-subagents/src/index.ts";
+import { childAgents, runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import {
 	fakePlatform,
@@ -275,18 +275,19 @@ test("abort while waiting for approval counts as a rejection and ends the run", 
 
 test("subagents inherit the policy's mode and onApproval", async () => {
 	const { tool, executions } = probeTool("bash");
-	const agent = new Agent(
-		withCompat({
-			config,
-			platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("child done")),
-			tools: [tool],
-			policy: createDefaultPolicy({ mode: "supervised" }),
-			onApproval: async () => false,
-		}),
-	);
+	const options = withCompat({
+		config,
+		platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("child done")),
+		tools: [tool],
+		policy: createDefaultPolicy({ mode: "supervised" }),
+		onApproval: async () => false,
+	});
+	const agent = new Agent(options);
+	// P73: the host builds the child (the kernel no longer spawns); ext-subagents' childAgents derives it.
+	const children = childAgents();
+	children.attach(agent, options);
 	const ctx = agent.extensionContext();
-	assert.ok(ctx.spawnAgent);
-	const result = await runSubagent(ctx, "delegate");
+	const result = await runSubagent(ctx, "delegate", { createAgent: children.createAgent });
 	assert.equal(executions.length, 0); // denied inside the child too
 	assert.equal(result.text, "child done");
 	const childToolResult = result.messages.find((m) => m.role === "toolResult");

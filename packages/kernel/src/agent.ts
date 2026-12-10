@@ -60,9 +60,13 @@ import {
 	toToolDeclaration,
 } from "./projection.ts";
 import { DEFAULT_RETRY_SETTINGS, type RetrySettings } from "./retry.ts";
-import { InMemorySessionStore, type SessionEntry, type SessionMetadata, SessionRecorder } from "./session.ts";
-import { type SideRequestOptions, type SideRequestResult, sideRequest } from "./side-request.ts";
-import { type SpawnAgentOptions, spawnAgent } from "./spawn-agent.ts";
+import {
+	InMemorySessionStore,
+	type SessionEntry,
+	type SessionMetadata,
+	SessionRecorder,
+	type UsageEntryInput,
+} from "./session.ts";
 import {
 	normalizeToolOutcome,
 	PreflightLock,
@@ -81,7 +85,7 @@ import {
 	type ToolResult,
 	type ToolUpdateStream,
 } from "./tools.ts";
-import type { ChatTransport, ModelInfo, RunRoute, RunRouter, TransportRequest } from "./transport.ts";
+import type { ChatTransport, ModelInfo, NextRequest, RunRoute, RunRouter, TransportRequest } from "./transport.ts";
 import { type RecoveryState, recoverFromFailure } from "./turn-recovery.ts";
 import { pullResponse } from "./turn-stream.ts";
 import { uuidv7 } from "./uuid.ts";
@@ -110,7 +114,6 @@ export interface AgentOptions {
 	/**
 	 * What the host knows about the model (P70): its id, the context window and output limit, and
 	 * optional overrides of the provider/api labels messages carry (default: the transport's).
-	 * Not the same shape as SpawnAgentOptions.model, which is a model id for a child.
 	 */
 	model: ModelInfo;
 	/**
@@ -153,7 +156,6 @@ export interface AgentOptions {
 	 * default): the agent never compacts — an overflow ends the run, compact() rejects with
 	 * "unsupported", navigation moves without a summary. @yophon/tau-ext-compaction's
 	 * createCompactor() is pi's compaction (its settings, branch summary reserve and summary model).
-	 * Subagents inherit it.
 	 */
 	compactor?: Compactor;
 	/**
@@ -164,8 +166,8 @@ export interface AgentOptions {
 	/**
 	 * P54c (yo-agent, Claude Code's --fallback-model); P70: the router of each run. Called once when a
 	 * run starts with the run's primary route; the run's requests go to the router's transport, and
-	 * once retries on a failure are spent the agent asks the router to fall back. Subagents do not
-	 * inherit it. @yophon/tau-providers' createFallback makes one from a list of routes.
+	 * once retries on a failure are spent the agent asks the router to fall back.
+	 * @yophon/tau-providers' createFallback makes one from a list of routes.
 	 */
 	fallback?: (primary: RunRoute) => RunRouter;
 	/** Auto-retry policy for failed LLM requests (pi defaults: enabled, 3 attempts, 2s base). Requires Platform.sleep. */
@@ -198,9 +200,9 @@ export interface AgentOptions {
 	 */
 	toolExecution?: ToolExecutionMode;
 	/**
-	 * Lock serializing tool-call preflight (hooks, policy, approval). Subagents get
-	 * their parent's, so one agent tree never asks for two approvals at once (D22-2).
-	 * Hosts running several agents against one approval UI may share one too.
+	 * Lock serializing tool-call preflight (hooks, policy, approval; D22-2). Agents a host
+	 * gives the same lock (a host's child agents, several agents before one approval UI)
+	 * never ask for two approvals at once. Absent: the agent's own.
 	 */
 	preflightLock?: PreflightLock;
 	/**
@@ -213,12 +215,12 @@ export interface AgentOptions {
 	/**
 	 * Converts and shrinks the images tools return before they are logged (P43, pi
 	 * normalizeToolResultImages): MCP and extension tools hand back arbitrary images.
-	 * Absent: images are logged as the tools return them. Subagents inherit it.
+	 * Absent: images are logged as the tools return them.
 	 */
 	imageProcessor?: ImageProcessor;
 	/**
 	 * Whether the host trusts project-local resources (backs ctx.isProjectTrusted,
-	 * pi). Only an explicit true counts (D20-3); subagents inherit it.
+	 * pi). Only an explicit true counts (D20-3).
 	 */
 	isProjectTrusted?: () => boolean;
 	/**
@@ -319,8 +321,8 @@ export class Agent {
 	private readonlySessionManager: ReadonlySessionManager | undefined;
 	private readonly platform: Platform;
 	/** Replaced, not mutated, when setModel switches provider (P28; P70: AgentOptions.model). */
-	private modelInfo: ModelInfo;
-	private transport: ChatTransport;
+	private currentModelInfo: ModelInfo;
+	private currentTransport: ChatTransport;
 	private readonly systemPrompt: string | undefined;
 	private readonly baseTools: Tool[];
 	private readonly extensions: ExtensionRegistry | undefined;
@@ -342,7 +344,6 @@ export class Agent {
 	private readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
 	private readonly toolExecution: ToolExecutionMode;
 	private readonly verifyTranscript: boolean;
-	private readonly imageProcessor: ImageProcessor | undefined;
 	/** Custom instructions of a requested compaction, or null when none is pending. */
 	private pendingCompaction: string | null = null;
 	/** Custom messages held for the next run's context (sendMessage deliverAs:"nextTurn"). */
@@ -392,8 +393,8 @@ export class Agent {
 				"AgentOptions.transport is required: the kernel speaks no protocol itself (use a transport from @yophon/tau-providers or your own)",
 			);
 		}
-		this.modelInfo = options.model;
-		this.transport = options.transport;
+		this.currentModelInfo = options.model;
+		this.currentTransport = options.transport;
 		this.systemPrompt = options.systemPrompt;
 		this.baseTools = [...(options.tools ?? [])];
 		for (const tool of this.baseTools) assertToolSchema(tool);
@@ -436,7 +437,6 @@ export class Agent {
 		this.onApproval = options.onApproval;
 		this.toolExecution = options.toolExecution ?? "parallel";
 		this.verifyTranscript = options.verifyTranscript ?? true;
-		this.imageProcessor = options.imageProcessor;
 		this.finishTurn = options.finishTurn;
 		this.isProjectTrusted = options.isProjectTrusted;
 		this.preflightLock = options.preflightLock ?? new PreflightLock();
@@ -912,9 +912,15 @@ export class Agent {
 						},
 					}
 				: {}),
-			// P72: the two mechanisms extensions build subagents and side questions on.
-			spawnAgent: (options) => this.spawnAgent(options),
-			sideRequest: (options) => this.sideRequest(options),
+			// P73: neutral reads and a usage write (the CLI's /btw, ext-compaction's summaries build on them).
+			nextRequest: (options) => this.nextRequest(options),
+			appendUsage: (entry) => {
+				this.extensions?.assertActive();
+				return this.appendUsage(entry);
+			},
+			get modelInfo() {
+				return agent.modelInfo;
+			},
 			abort: () => {
 				this.extensions?.assertActive();
 				const hostAbort = this.extensions?.hostAction("abort");
@@ -945,17 +951,6 @@ export class Agent {
 
 	setUi(ui: UiCapability | undefined): void {
 		this.ui = ui;
-	}
-
-	/**
-	 * A child Agent from this one's configuration (P72): it inherits the transport, compactor,
-	 * pricing, platform, capabilities, preflight lock, retry settings and queue modes; its policy
-	 * may only be stricter; its approvals go through this agent's handler marked with the child;
-	 * this agent's extension rules guard its tool calls; its window may only narrow. What a
-	 * subagent is (prompt, lifecycle events, result) is @yophon/tau-ext-subagents' runSubagent.
-	 */
-	spawnAgent(options: SpawnAgentOptions = {}): Promise<Agent> {
-		return spawnAgent(this.internals, options);
 	}
 
 	/** A usage with its cost filled from the host pricing, when there is one (D19-3). */
@@ -1014,11 +1009,25 @@ export class Agent {
 		return this.labels().provider;
 	}
 
+	/**
+	 * What the host told this agent about its model (P73): AgentOptions.model, replaced by setModel
+	 * when it switches provider, transport, window or output limit. A plain setModel(id) changes
+	 * the model requests use (`model`), not this.
+	 */
+	get modelInfo(): ModelInfo {
+		return this.currentModelInfo;
+	}
+
+	/** This agent's model channel (P73): AgentOptions.transport, replaced by setModel({ transport }). */
+	get transport(): ChatTransport {
+		return this.currentTransport;
+	}
+
 	/** The provider and api labels messages carry (P70): AgentOptions.model's, else the transport's, else "unknown". */
 	private labels(): { provider: string; api: string } {
 		return {
-			provider: this.modelInfo.provider ?? this.transport.provider ?? "unknown",
-			api: this.modelInfo.api ?? this.transport.api ?? "unknown",
+			provider: this.currentModelInfo.provider ?? this.currentTransport.provider ?? "unknown",
+			api: this.currentModelInfo.api ?? this.currentTransport.api ?? "unknown",
 		};
 	}
 
@@ -1036,13 +1045,13 @@ export class Agent {
 	setModel(model: string, options: SetModelOptions = {}): void {
 		const switchesProvider =
 			options.transport !== undefined ||
-			(options.provider !== undefined && options.provider !== this.modelInfo.provider) ||
-			(options.api !== undefined && options.api !== this.modelInfo.api) ||
-			("contextWindow" in options && options.contextWindow !== this.modelInfo.contextWindow) ||
-			("maxOutputTokens" in options && options.maxOutputTokens !== this.modelInfo.maxOutputTokens);
+			(options.provider !== undefined && options.provider !== this.currentModelInfo.provider) ||
+			(options.api !== undefined && options.api !== this.currentModelInfo.api) ||
+			("contextWindow" in options && options.contextWindow !== this.currentModelInfo.contextWindow) ||
+			("maxOutputTokens" in options && options.maxOutputTokens !== this.currentModelInfo.maxOutputTokens);
 		if (model === this.currentModel && !switchesProvider) return;
 		if (switchesProvider) {
-			const next: ModelInfo = { ...this.modelInfo, id: model };
+			const next: ModelInfo = { ...this.currentModelInfo, id: model };
 			// P70: a new transport brings its own labels unless the options name them.
 			if (options.transport) {
 				delete next.provider;
@@ -1058,8 +1067,8 @@ export class Agent {
 				if (options.maxOutputTokens === undefined) delete next.maxOutputTokens;
 				else next.maxOutputTokens = options.maxOutputTokens;
 			}
-			this.modelInfo = next;
-			if (options.transport) this.transport = options.transport;
+			this.currentModelInfo = next;
+			if (options.transport) this.currentTransport = options.transport;
 		}
 		this.currentModel = model;
 		const { provider } = this.labels();
@@ -1108,7 +1117,7 @@ export class Agent {
 	 */
 	private async providerHeaders(ctx: ExtensionContext): Promise<Record<string, string | null> | undefined> {
 		if (!this.extensions?.hasProviderHeaderHandlers()) return undefined;
-		if (!this.transport.supportsHeaders) {
+		if (!this.currentTransport.supportsHeaders) {
 			throw new TauError(
 				"unsupported",
 				"before_provider_headers handlers are registered, but the transport does not declare supportsHeaders",
@@ -1129,7 +1138,7 @@ export class Agent {
 	): Pick<TransportRequest, "onPayload" | "onResponse" | "onStreamEvent"> | undefined {
 		const extensions = this.extensions;
 		if (!extensions?.hasProviderEventHandlers()) return undefined;
-		if (!this.transport.supportsProviderEvents) {
+		if (!this.currentTransport.supportsProviderEvents) {
 			throw new TauError(
 				"unsupported",
 				"before_provider_request / after_provider_response / provider_stream_event handlers are registered, but the transport does not declare supportsProviderEvents",
@@ -1162,7 +1171,7 @@ export class Agent {
 	 */
 	private summaryTransport(route?: CompleteRequest["route"]): ChatTransport {
 		const separate = route;
-		const inner = separate?.transport ?? this.transport;
+		const inner = separate?.transport ?? this.currentTransport;
 		const agent = this;
 		const transport: ChatTransport = (request) =>
 			(async function* () {
@@ -1192,7 +1201,7 @@ export class Agent {
 	 * allow_large reads what is left between them; P67: the compactor says how much).
 	 */
 	getContextUsage(): ContextUsage {
-		const window = this.modelInfo.contextWindow;
+		const window = this.currentModelInfo.contextWindow;
 		const reserveTokens = window !== undefined ? this.compactor?.reserveTokens?.(window) : undefined;
 		return {
 			...estimateProjectedContextTokens(this.activeProjection, this.activePath),
@@ -1269,22 +1278,6 @@ export class Agent {
 			);
 	}
 
-	/**
-	 * One request with the current model and transport, outside the conversation: nothing
-	 * is recorded or added to the context, and the agent is not held (P34f: session titles).
-	 * Throws on a failed or truncated reply.
-	 */
-	async completeText(
-		systemPrompt: string,
-		prompt: string,
-		options: { maxTokens?: number; signal?: TauAbortSignal } = {},
-	): Promise<string> {
-		const result = await completeText(this.transport, systemPrompt, prompt, options.maxTokens ?? 256, options.signal, {
-			label: "Request",
-		});
-		return result.text;
-	}
-
 	/** Name the session (pi setSessionName), in turn with the run's writes (P58: a host's recorder beside them forked the log). */
 	async setSessionName(name: string): Promise<void> {
 		await this.enqueueWrite(() => this.session.setName(name).then(() => this.refresh()));
@@ -1305,13 +1298,57 @@ export class Agent {
 	}
 
 	/**
-	 * One request over the conversation as the next request would send it (P72; was askAside):
-	 * the same prefix (so a warm prompt cache serves it), plus what `extend` appends, through the
-	 * same channel. Nothing joins the conversation and no tool runs; the usage is logged as a
-	 * `usage` entry. The CLI's /btw is built on it (packages/cli/src/aside.ts).
+	 * The next request as the loop would build it now (P73, D73): the committed messages through
+	 * the `context` hook with hidden tool declarations filtered out — the same prefix a request
+	 * sent now would carry, so a warm prompt cache serves a request that appends to it — the model,
+	 * thinking level, before_provider_headers headers and provider callbacks, and this agent's
+	 * transport. `{ context: false }` leaves the messages empty and runs no `context` handler: the
+	 * channel only, for requests that bring their own messages. Sends nothing, records nothing;
+	 * works while a run is in flight (it sees the committed messages, not the reply being written).
 	 */
-	sideRequest(options: SideRequestOptions = {}): Promise<SideRequestResult> {
-		return sideRequest(this.internals, options);
+	async nextRequest(options: { context?: boolean } = {}): Promise<NextRequest> {
+		const ctx = this.extensionContext();
+		let messages: AgentMessage[] = [];
+		if (options.context !== false) {
+			messages = [...this.messages];
+			if (this.extensions) messages = await this.extensions.runContext(messages, ctx);
+			messages = withoutHiddenDeclarations(messages, this.hiddenDeclarations);
+		}
+		const model = this.currentModel;
+		const headers = await this.providerHeaders(ctx);
+		const hooks = this.providerEventHooks(ctx, model);
+		return {
+			transport: this.currentTransport,
+			request: {
+				messages,
+				model,
+				...(this.currentThinkingLevel !== undefined ? { thinkingLevel: this.currentThinkingLevel } : {}),
+				...(headers ? { headers } : {}),
+				...hooks,
+			},
+			labels: this.labels(),
+		};
+	}
+
+	/**
+	 * Log a `usage` entry (P73, D73): a request made outside the conversation, counted in the
+	 * session totals and never in the context. The cost is filled from the host pricing for
+	 * `entry.model` when there is one. Written after every queued write.
+	 */
+	async appendUsage(entry: UsageEntryInput): Promise<void> {
+		const pricing = this.pricingFor(entry.model);
+		const usage = pricing ? { ...entry.usage, cost: computeUsageCost(entry.usage, pricing) } : entry.usage;
+		await this.enqueueWrite(async () => {
+			await this.session.append({
+				type: "usage",
+				kind: entry.kind,
+				provider: entry.provider,
+				model: entry.model,
+				usage,
+				...(entry.note !== undefined ? { note: entry.note } : {}),
+			});
+			await this.refresh();
+		});
 	}
 
 	/**
@@ -1689,12 +1726,12 @@ export class Agent {
 		let continuedReplies = 0;
 		// P54c; P70: the host's router for this run, starting from the run's model.
 		const primary: RunRoute = {
-			transport: this.transport,
+			transport: this.currentTransport,
 			model: this.currentModel,
 			label: `${this.provider}/${this.currentModel}`,
 		};
 		const router = this.fallback?.(primary);
-		const transport = router?.transport ?? this.transport;
+		const transport = router?.transport ?? this.currentTransport;
 		let explicitContinue = false;
 		// Check for steering at start: the user may have typed while the run was starting (pi).
 		let pending: (UserMessage | CustomMessage)[] = this.steeringQueue.drain();
@@ -2040,52 +2077,21 @@ export class Agent {
 			get baseTools() {
 				return agent.baseTools;
 			},
-			get capabilities() {
-				return agent.capabilities;
-			},
 			get compactor() {
 				return agent.compactor;
 			},
 			complete: (source, emit, signal) => agent.complete(source, emit, signal),
-			createAgent: (options) => new Agent(options),
-			get currentModel() {
-				return agent.currentModel;
-			},
-			get currentThinkingLevel() {
-				return agent.currentThinkingLevel;
-			},
-			currentTools: () => agent.toolState.currentTools(),
-			enqueueBackground: (write) => agent.enqueueBackground(write),
 			enqueueWrite: (write) => agent.enqueueWrite(write),
 			extensionContext: () => agent.extensionContext(),
 			get extensions() {
 				return agent.extensions;
 			},
 			flushWrites: () => agent.flushWrites(),
-			get followUpMode() {
-				return agent.followUpQueue.mode;
-			},
-			get hiddenDeclarations() {
-				return agent.hiddenDeclarations;
-			},
-			get imageProcessor() {
-				return agent.imageProcessor;
-			},
-			get isProjectTrusted() {
-				return agent.isProjectTrusted;
-			},
-			labels: () => agent.labels(),
-			get maxTurnsPerPrompt() {
-				return agent.maxTurnsPerPrompt;
-			},
 			get messages() {
 				return agent.messages;
 			},
 			get modelInfo() {
-				return agent.modelInfo;
-			},
-			get onApproval() {
-				return agent.onApproval;
+				return agent.currentModelInfo;
 			},
 			get platform() {
 				return agent.platform;
@@ -2093,16 +2099,8 @@ export class Agent {
 			get policy() {
 				return agent.policy;
 			},
-			get preflightLock() {
-				return agent.preflightLock;
-			},
 			priced: (usage) => agent.priced(usage),
-			get pricing() {
-				return agent.pricing;
-			},
 			pricingFor: (model) => agent.pricingFor(model),
-			providerEventHooks: (ctx, model) => agent.providerEventHooks(ctx, model),
-			providerHeaders: (ctx) => agent.providerHeaders(ctx),
 			refresh: () => agent.refresh(),
 			restoreToolsFromTranscript: () => agent.toolState.restoreToolsFromTranscript(),
 			get retrySettings() {
@@ -2110,21 +2108,6 @@ export class Agent {
 			},
 			get session() {
 				return agent.session;
-			},
-			get steeringMode() {
-				return agent.steeringQueue.mode;
-			},
-			get systemPrompt() {
-				return agent.systemPrompt;
-			},
-			get toolExecution() {
-				return agent.toolExecution;
-			},
-			get transport() {
-				return agent.transport;
-			},
-			get ui() {
-				return agent.ui;
 			},
 		};
 	}

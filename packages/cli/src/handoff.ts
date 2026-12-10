@@ -9,7 +9,7 @@ import {
 	DEFAULT_COMPACTION_SETTINGS,
 	serializeConversation,
 } from "@yophon/tau-ext-compaction";
-import type { AgentMessage } from "@yophon/tau-kernel";
+import { type AgentMessage, type ChatTransport, completeOver } from "@yophon/tau-kernel";
 
 export const HANDOFF_SYSTEM_PROMPT = `You are a context transfer assistant. Given a conversation history and the user's goal for a new thread, generate a focused prompt that:
 
@@ -48,20 +48,22 @@ function handoffRequest(messages: readonly AgentMessage[], goal: string): string
 
 export async function generateHandoffPrompt(
 	agent: {
-		completeText(
-			systemPrompt: string,
-			prompt: string,
-			options?: { maxTokens?: number; signal?: AbortSignal },
-		): Promise<string>;
+		readonly transport: ChatTransport;
 		getContextUsage(): { contextWindow?: number };
 	},
 	messages: readonly AgentMessage[],
 	goal: string,
 	signal?: AbortSignal,
 ): Promise<string> {
-	const text = await agent.completeText(HANDOFF_SYSTEM_PROMPT, handoffRequest(messages, goal), {
+	// P73: one request over the agent's channel, outside the conversation (was Agent.completeText).
+	const { text } = await completeOver(
+		agent.transport,
+		signal,
+	)({
+		systemPrompt: HANDOFF_SYSTEM_PROMPT,
+		prompt: handoffRequest(messages, goal),
 		maxTokens: handoffMaxTokens(agent.getContextUsage().contextWindow),
-		...(signal ? { signal } : {}),
+		label: "Request",
 	});
 	return text.trim();
 }

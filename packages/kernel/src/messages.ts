@@ -193,7 +193,7 @@ export interface ToolResultMessage {
 	toolName: string;
 	content: (TextContent | ImageContent)[];
 	details?: JsonValue;
-	/** Usage of the tool execution itself (e.g. a subagent's LLM calls); not part of context accounting. */
+	/** Usage of the tool execution itself (e.g. the LLM calls of an agent the tool ran); not part of context accounting. */
 	usage?: Usage;
 	/** Calls this tool made to other tools (ctx.executeTool). Kept for the session record; not sent to the model. */
 	nestedCalls?: NestedToolCalls;

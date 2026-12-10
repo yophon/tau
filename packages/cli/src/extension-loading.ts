@@ -3,9 +3,17 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { childAgents } from "@yophon/tau-ext-subagents";
 import type { UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
-import { type Extension, ExtensionRegistry, type InlineExtension, type UiCapability } from "@yophon/tau-kernel";
+import {
+	type Agent,
+	type AgentOptions,
+	type Extension,
+	ExtensionRegistry,
+	type InlineExtension,
+	type UiCapability,
+} from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
@@ -62,6 +70,11 @@ export function resolveExtensionFlags(
 export interface LoadedExtensions {
 	registry: ExtensionRegistry;
 	projectTrusted: boolean;
+	/**
+	 * P73: hand the subagents of this load the agent that runs them, with the options it was built
+	 * with (the kernel no longer spawns; ext-subagents' childAgents derives a child from them).
+	 */
+	attachAgent(agent: Agent, options: AgentOptions): void;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
 }
@@ -144,12 +157,14 @@ export async function loadExtensionRegistry(
 	const userSettingsExtensions = discovered
 		? (readSettings(join(userHome(), ".tau", "settings.json")).extensions ?? [])
 		: [];
+	// P73: subagents build their children from the agent the workspace attaches to this load.
+	const children = childAgents();
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
 	const registry = await ExtensionRegistry.load<UiHostApi>(
 		[
 			// P32c: the audit first, so it sees every call, including ones the guard blocks.
 			...(audit ? [audit] : []),
-			...builtinExtensions(),
+			...builtinExtensions(children.createAgent),
 			...hostExtensions,
 			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
 			...(await loadSettingsExtensions(userSettingsExtensions)),
@@ -242,7 +257,7 @@ export async function loadExtensionRegistry(
 		await registry.add([createHooksExtension(hooks)]);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp };
+	return { registry, projectTrusted, lsp, attachAgent: children.attach };
 }
 
 /**

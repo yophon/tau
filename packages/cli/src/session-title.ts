@@ -4,7 +4,14 @@
  * the background (Claude Code). The title is a session_info entry, as /name
  * writes, so pi reads it too; a name the user gave is never replaced.
  */
-import type { Agent, AgentMessage, SessionMetadata, SessionRecorder, TauAbortSignal } from "@yophon/tau-kernel";
+import {
+	type Agent,
+	type AgentMessage,
+	completeOver,
+	type SessionMetadata,
+	type SessionRecorder,
+	type TauAbortSignal,
+} from "@yophon/tau-kernel";
 
 const TITLE_SYSTEM_PROMPT =
 	"You name conversations. Reply with only a title for the conversation you are shown: in the language the user writes in, at most 12 characters for Chinese, Japanese or Korean, otherwise at most 6 words. No quotes, no trailing punctuation, nothing else.";
@@ -103,7 +110,12 @@ export async function autoTitle(
 	attempted.add(metadata.id);
 	try {
 		const title = titleFromReply(
-			await agent.completeText(TITLE_SYSTEM_PROMPT, prompt, { maxTokens: 200, ...(signal ? { signal } : {}) }),
+			(
+				await completeOver(
+					agent.transport,
+					signal,
+				)({ systemPrompt: TITLE_SYSTEM_PROMPT, prompt, maxTokens: 200, label: "Request" })
+			).text,
 		);
 		if (!title) return undefined;
 		// The user may have named it while the request ran.

@@ -10,7 +10,7 @@ import { createCompactor, SUMMARIZATION_SYSTEM_PROMPT } from "../../ext-compacti
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { createSubagentsExtension, parseAgentFile } from "../src/index.ts";
+import { childAgents, createSubagentsExtension, parseAgentFile } from "../src/index.ts";
 
 interface WireRequest {
 	messages: Array<{ role: string; content: unknown }>;
@@ -65,20 +65,25 @@ async function setup(answer: (request: WireRequest) => unknown[]) {
 		sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 	};
 	const fs = new NodeFileSystem(tmpdir());
+	const children = childAgents();
 	const registry = await ExtensionRegistry.load([
-		createSubagentsExtension({ directories: { user: [agentsDir()], project: [] }, persist: false }),
-	]);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "m" },
-			platform,
-			extensions: registry,
-			tools: [probe("read"), probe("write")],
-			capabilities: { fs, platform },
-			// P67: compaction comes with a compactor; the child inherits the parent's.
-			compactor: createCompactor(),
+		createSubagentsExtension({
+			createAgent: children.createAgent,
+			directories: { user: [agentsDir()], project: [] },
+			persist: false,
 		}),
-	);
+	]);
+	const options = withCompat({
+		config: { baseUrl: "https://fake.test/v1", model: "m" },
+		platform,
+		extensions: registry,
+		tools: [probe("read"), probe("write")],
+		capabilities: { fs, platform },
+		// P67: compaction comes with a compactor; the child inherits the parent's.
+		compactor: createCompactor(),
+	});
+	const agent = new Agent(options);
+	children.attach(agent, options);
 	return { agent, requests };
 }
 

@@ -1,6 +1,5 @@
 // The extension API, the context handlers get, and what extensions register (P62: split out of
 // extensions.ts; pi coding-agent core/extensions/types.ts). The events are in extension-events.ts.
-import type { Agent } from "./agent.ts";
 import type { FileSystem, Shell } from "./capabilities.ts";
 import type { ContextUsage } from "./context-usage.ts";
 import type {
@@ -18,10 +17,9 @@ import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { RiskLevel } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
-import type { SessionEntry } from "./session.ts";
-import type { SideRequestOptions, SideRequestResult } from "./side-request.ts";
-import type { SpawnAgentOptions } from "./spawn-agent.ts";
+import type { SessionEntry, UsageEntryInput } from "./session.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
+import type { ModelInfo, NextRequest } from "./transport.ts";
 import type { UiForm, UiFormResult } from "./ui-form.ts";
 
 /**
@@ -78,17 +76,14 @@ export interface ExtensionContext {
 	/** Request a compaction before the next LLM call (present when the agent has a compactor, P67). */
 	compact?: (customInstructions?: string) => void;
 	/**
-	 * A child Agent from the agent's configuration (P72): inherited transport, compactor and
-	 * pricing, a policy that may only be stricter, approvals through the parent's handler marked
-	 * with the child, the parent's extension rules on its tool calls. @yophon/tau-ext-subagents'
-	 * runSubagent (which was ctx.runSubagent) builds a subagent on it.
+	 * What the next request would go out with (P73, Agent.nextRequest): the channel and the
+	 * request as the loop would build it now. `{ context: false }`: the channel only, no messages.
 	 */
-	spawnAgent?: (options?: SpawnAgentOptions) => Promise<Agent>;
-	/**
-	 * One request over the conversation as the next request would send it, plus what `extend`
-	 * appends; nothing joins the conversation, the usage is logged (P72; the CLI's /btw uses it).
-	 */
-	sideRequest?: (options?: SideRequestOptions) => Promise<SideRequestResult>;
+	nextRequest?: (options?: { context?: boolean }) => Promise<NextRequest>;
+	/** Log a `usage` entry, priced from the host pricing (P73, Agent.appendUsage). */
+	appendUsage?: (entry: UsageEntryInput) => Promise<void>;
+	/** What the host told the agent about its model (P73, Agent.modelInfo). */
+	readonly modelInfo?: ModelInfo;
 	/**
 	 * Abort the current agent operation — a run with its retry backoff, a
 	 * compaction or a branch summary (pi AgentSession.abort). No-op when idle.

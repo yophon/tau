@@ -1,5 +1,5 @@
 // One request outside the conversation (P67: split out of compaction.ts): summaries a compactor
-// asks for, and Agent.completeText (session titles, /handoff). Ported from pi 1.2.0
+// asks for, and completeOver's requests over a bare transport (P73: the CLI's session titles and /handoff). Ported from pi 1.2.0
 // (completeSummarization + getSummarizationFailure): retried on transient errors, then judged; a
 // truncated or failed reply throws, as it must not become a session checkpoint.
 import type { Complete } from "./compactor.ts";

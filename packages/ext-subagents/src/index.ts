@@ -14,10 +14,11 @@
  * subagent's messages are saved next to the session (`<session>/subagents/`), so
  * a resumed session can still continue them.
  *
- * Deviation from pi: children run in-process through runSubagent (run.ts, on the
- * kernel's ctx.spawnAgent, P72) rather than as separate pi processes, so every host
- * can run them and their approvals use the parent's prompt. P72: this package owns
- * subagent_start and subagent_stop (they were kernel events).
+ * Deviation from pi: children run in-process through runSubagent (run.ts) rather than
+ * as separate pi processes, so every host can run them and their approvals use the
+ * parent's prompt. P72: this package owns subagent_start and subagent_stop (they were
+ * kernel events). P73 (D73): the kernel no longer spawns agents — the host gives
+ * `createAgent` (spawn.ts: childAgents, createChildAgent, childAgentOptions).
  */
 import type {
 	AgentEvent,
@@ -45,6 +46,7 @@ import {
 	discoverAgents,
 } from "./agents.ts";
 import { type AgentRunResult, defineSubagentEvents, runSubagent, type SubagentHandle } from "./run.ts";
+import type { CreateChildAgent } from "./spawn.ts";
 
 export {
 	AGENT_EFFORTS,
@@ -72,6 +74,15 @@ export {
 	subagentEvents,
 	subagentLifecycle,
 } from "./run.ts";
+export {
+	type ChildAgentRequest,
+	type CreateChildAgent,
+	childAgentOptions,
+	childAgents,
+	createChildAgent,
+	type ParentAgentConfig,
+	parentAgentConfig,
+} from "./spawn.ts";
 
 export const MAX_PARALLEL_TASKS = 8;
 export const MAX_CONCURRENCY = 4;
@@ -102,6 +113,12 @@ export interface SubagentsOptions {
 	 * with the worktree its last run kept, so it continues there.
 	 */
 	isolate?: (agentId: string, kept?: string) => Promise<IsolatedWorkspace>;
+	/**
+	 * Builds a child (P73, D73: the kernel no longer spawns agents). What it inherits and how its
+	 * permissions and approvals go is the host's: childAgents() / createChildAgent() derive it from
+	 * the parent as the kernel did until P73. Absent: subagents are unavailable in this host.
+	 */
+	createAgent?: CreateChildAgent;
 }
 
 /** Where an isolated subagent works: its own file and shell tools, and what to do when it ends. */
@@ -513,7 +530,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			onUpdate: ((line: string) => void) | undefined,
 			prefix: string,
 		): Promise<AgentRunResult> => {
-			if (!ctx.spawnAgent) throw new Error("Subagents are not available in this host.");
+			if (!options.createAgent) throw new Error("Subagents are not available in this host.");
 			record.status = "running";
 			record.stoppedBy = undefined;
 			delete record.endedAt;
@@ -530,6 +547,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					prompt,
 					{
 						lifecycle,
+						createAgent: options.createAgent,
 						appendSystemPrompt: isolated
 							? `${record.systemPrompt}\n\nYou work in a git worktree of your own at ${isolated.cwd}; your file tools and commands run there.`
 							: record.systemPrompt,
@@ -682,7 +700,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					promptSnippet: "Delegate focused or parallel work to subagents with their own context",
 					parameters: PARAMETERS,
 					execute: async (args, signal, onUpdate, ctx) => {
-						if (!ctx?.spawnAgent) {
+						if (!ctx || !options.createAgent) {
 							return { content: [{ type: "text", text: "Subagents are not available in this host." }], isError: true };
 						}
 						try {
@@ -829,7 +847,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					parameters: SEND_MESSAGE_PARAMETERS,
 					execute: async (args, _signal, _onUpdate, ctx) => {
 						const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
-						if (!ctx?.spawnAgent) return fail("Subagents are not available in this host.");
+						if (!ctx || !options.createAgent) return fail("Subagents are not available in this host.");
 						const to = typeof args.to === "string" ? args.to : "";
 						const message = typeof args.message === "string" ? args.message : "";
 						if (to.trim() === "" || message.trim() === "")

@@ -11,7 +11,7 @@ import { type CodemodeMode, createNodeCodemodeExtension } from "@yophon/tau-ext-
 import { createLoopDetectionExtension } from "@yophon/tau-ext-loop-detection";
 import { createMemoryExtension, fileSystemMemoryStore, type MemoryScope } from "@yophon/tau-ext-memory";
 import { createResourcesExtension } from "@yophon/tau-ext-resources";
-import { createSubagentsExtension, type SubagentsOptions } from "@yophon/tau-ext-subagents";
+import { type CreateChildAgent, createSubagentsExtension, type SubagentsOptions } from "@yophon/tau-ext-subagents";
 import { createToolSearchExtension } from "@yophon/tau-ext-tool-search";
 import { createWebExtension, type WebSearchConfig } from "@yophon/tau-ext-web";
 import { NodeFileSystem } from "@yophon/tau-host-node";
@@ -345,8 +345,12 @@ export function setSubagentIsolation(isolate: SubagentsOptions["isolate"]): void
 	state.isolate = isolate;
 }
 
-/** The built-ins for one workspace. */
-export function builtinExtensions(): CliExtension[] {
+/**
+ * The built-ins for one workspace. `createAgent` builds a subagent's child agent (P73: the kernel no
+ * longer spawns; the workspace attaches the agent it builds, extension-loading.ts); absent, the
+ * subagent tool says subagents are unavailable.
+ */
+export function builtinExtensions(createAgent?: CreateChildAgent): CliExtension[] {
 	return [
 		// P32b: first, so a blocked read never reaches another extension and results are masked early.
 		createSecretGuard({ home: state.home, envAllow: state.envAllow }),
@@ -376,6 +380,7 @@ export function builtinExtensions(): CliExtension[] {
 		// P26b: subagents (single, parallel, chain, background) over agent definitions; active by default.
 		// Its /tasks is replaced by the CLI's, which also lists background commands (P36a).
 		createSubagentsExtension({
+			...(createAgent ? { createAgent } : {}),
 			tasksCommand: false,
 			// P44: scheduled tasks and monitors belong to the session, not to a child that ends.
 			// P35 (Claude Code): a child does not ask the user; it puts its questions in its result.

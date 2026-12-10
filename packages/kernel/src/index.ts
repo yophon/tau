@@ -249,9 +249,8 @@ export {
 	type SessionMetadata,
 	SessionRecorder,
 	type SessionStore,
+	type UsageEntryInput,
 } from "./session.ts";
-export type { SideRequestOptions, SideRequestResult } from "./side-request.ts";
-export type { SpawnAgentOptions } from "./spawn-agent.ts";
 export { type SseEvent, SseParser, type SseParserOptions } from "./sse.ts";
 export { PreflightLock } from "./tool-batch.ts";
 export { normalizeToolResultImages } from "./tool-result-images.ts";
@@ -286,6 +285,7 @@ export type {
 	ChatTransport,
 	JsonSchema,
 	ModelInfo,
+	NextRequest,
 	RunRoute,
 	RunRouter,
 	ToolDefinition,

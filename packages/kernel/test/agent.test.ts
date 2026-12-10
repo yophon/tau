@@ -200,25 +200,25 @@ test("runSubagent facade completes a child run without polluting parent messages
 		description: "Delegate to a child agent",
 		parameters: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
 		execute: async (args, signal, _onUpdate, ctx) => {
-			const result = ctx ? await runSubagent(ctx, String(args.prompt), { maxTurnsPerPrompt: 3 }, signal) : undefined;
+			const result = ctx ? await runSubagent(parent, String(args.prompt), { maxTurnsPerPrompt: 3 }, signal) : undefined;
 			return { content: [{ type: "text", text: result?.text ?? "missing subagent" }], isError: result === undefined };
 		},
 	};
 	const requests: unknown[] = [];
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-			platform: fakePlatform(
-				[
-					makeSseResponse(toolCallTurnForArgs("task", { prompt: "child work" })),
-					makeSseResponse(textTurn("child answer")),
-					makeSseResponse(textTurn("parent final")),
-				],
-				requests,
-			),
-			tools: [taskTool],
-		}),
-	);
+	const options = withCompat({
+		config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
+		platform: fakePlatform(
+			[
+				makeSseResponse(toolCallTurnForArgs("task", { prompt: "child work" })),
+				makeSseResponse(textTurn("child answer")),
+				makeSseResponse(textTurn("parent final")),
+			],
+			requests,
+		),
+		tools: [taskTool],
+	});
+	const agent = new Agent(options);
+	const parent = () => ({ agent, options });
 
 	for await (const _event of agent.prompt("parent work")) {
 		// drain

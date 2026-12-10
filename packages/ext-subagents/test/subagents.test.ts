@@ -18,7 +18,7 @@ import { createDefaultPolicy, type PermissionMode } from "@yophon/tau-permission
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { builtinAgents, createSubagentsExtension, discoverAgents, parseAgentFile } from "../src/index.ts";
+import { builtinAgents, childAgents, createSubagentsExtension, discoverAgents, parseAgentFile } from "../src/index.ts";
 
 interface WireRequest {
 	model: string;
@@ -77,21 +77,25 @@ async function makeAgent(options: {
 	directories?: { user: string[]; project: string[] };
 }) {
 	const smart = smartPlatform(options.answer, options.delayMs);
+	const children = childAgents();
 	const registry = await ExtensionRegistry.load([
-		createSubagentsExtension({ directories: options.directories ?? { user: [], project: [] } }),
+		createSubagentsExtension({
+			createAgent: children.createAgent,
+			directories: options.directories ?? { user: [], project: [] },
+		}),
 		...(options.extensions ?? []),
 	]);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "parent-model" },
-			platform: smart.platform,
-			extensions: registry,
-			tools: [probe("read"), probe("bash")],
-			capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
-			...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
-			...(options.onApproval ? { onApproval: options.onApproval } : {}),
-		}),
-	);
+	const agentOptions = withCompat({
+		config: { baseUrl: "https://fake.test/v1", model: "parent-model" },
+		platform: smart.platform,
+		extensions: registry,
+		tools: [probe("read"), probe("bash")],
+		capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
+		...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
+		...(options.onApproval ? { onApproval: options.onApproval } : {}),
+	});
+	const agent = new Agent(agentOptions);
+	children.attach(agent, agentOptions);
 	return { agent, ...smart };
 }
 

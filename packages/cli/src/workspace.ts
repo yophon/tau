@@ -21,6 +21,7 @@ import {
 	type ExtensionRegistry,
 	type ModelPricing,
 	type Platform,
+	PreflightLock,
 	type SessionRecorder,
 	type ThinkingLevel,
 	textResult,
@@ -50,6 +51,7 @@ import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
 import {
 	type ClientMcpServer,
 	defaultSystemPrompt,
+	type LoadedExtensions,
 	loadExtensionRegistry,
 	resolveExtensionFlags,
 	systemPromptSources,
@@ -267,6 +269,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		spec.extraMcpServers ?? [],
 	);
 	const extensions = loaded.registry;
+	/** P73: how each load's subagents get the agent that runs them (a reload brings a new registry). */
+	const attachAgent = new WeakMap<ExtensionRegistry, LoadedExtensions["attachAgent"]>([
+		[loaded.registry, loaded.attachAgent],
+	]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -352,6 +358,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		);
 		projectTrusted = next.projectTrusted;
 		currentLsp = next.lsp;
+		attachAgent.set(next.registry, next.attachAgent);
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
@@ -537,7 +544,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				"You can inspect TAU_SESSION_* environment variables for current model and session details.",
 			];
 		}
-		const built = new Agent({
+		const agentOptions: AgentOptions = {
 			model: endpointModelInfo(endpoint.config),
 			transport: endpoint.transport,
 			platform,
@@ -604,7 +611,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				);
 				return { action: "end" as const };
 			},
-		});
+			// P73: shared with the subagents' children, so they never ask for two approvals at once (D22-2).
+			preflightLock: new PreflightLock(),
+		};
+		const built = new Agent(agentOptions);
+		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
+		attachAgent.get(agentExtensions)?.(built, agentOptions);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).
 		const active = selectActiveTools(
 			built.getAllTools(),

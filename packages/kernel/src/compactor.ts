@@ -4,7 +4,7 @@
 // and branch summary entries project. A compactor brings the policy: whether to compact, where
 // to cut, what the summary says. @yophon/tau-ext-compaction's createCompactor() is pi's
 // compaction and branch summarization. Shaped like ChatTransport and ToolPolicy: passed in
-// AgentOptions, inherited by subagents; absent, the agent never compacts. pi's agent loop has
+// AgentOptions; absent, the agent never compacts. pi's agent loop has
 // no compaction either (pi-agent-core transformContext; compaction lives in its coding-agent
 // session layer); tau keeps the timing and the events in the loop because compactions are
 // logged (D27).

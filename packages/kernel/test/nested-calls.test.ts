@@ -22,6 +22,7 @@ import {
 	NESTED_CALL_LIMITS,
 	NestedCallRecorder,
 	type Platform,
+	PreflightLock,
 	type Shell,
 	type Tool,
 	type ToolCallOutcome,
@@ -272,32 +273,33 @@ test("parallel subagents share the parent's preflight lock: their approvals neve
 		api.registerTool(
 			tool("spawn", {
 				execute: async (_args, signal, _onUpdate, ctx) => {
-					const run = ctx ? await runSubagent(ctx, "child task", {}, signal) : undefined;
+					const run = ctx ? await runSubagent(() => ({ agent, options }), "child task", {}, signal) : undefined;
 					return textResult(run?.text ?? "");
 				},
 			}),
 			{ risk: "low" },
 		);
 	};
-	const agent = new Agent(
-		withCompat({
-			config: CONFIG,
-			platform,
-			tools: [tool("danger")],
-			extensions: await ExtensionRegistry.load([spawn]),
-			policy: {
-				assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
-			},
-			onApproval: async () => {
-				approvals++;
-				open++;
-				maxOpen = Math.max(maxOpen, open);
-				await new Promise((resolve) => setTimeout(resolve, 15));
-				open--;
-				return true;
-			},
-		}),
-	);
+	const options = withCompat({
+		config: CONFIG,
+		platform,
+		tools: [tool("danger")],
+		extensions: await ExtensionRegistry.load([spawn]),
+		policy: {
+			assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
+		},
+		onApproval: async () => {
+			approvals++;
+			open++;
+			maxOpen = Math.max(maxOpen, open);
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			open--;
+			return true;
+		},
+		// P73: the host shares its lock with the children it builds (the kernel no longer spawns them).
+		preflightLock: new PreflightLock(),
+	});
+	const agent = new Agent(options);
 	await drain(agent.prompt("go"));
 	assert.equal(approvals, 2);
 	assert.equal(maxOpen, 1);

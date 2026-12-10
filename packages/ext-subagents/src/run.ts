@@ -1,7 +1,7 @@
 // What a subagent is (P72, D72; moved from the kernel's subagent-spawn.ts and registry): a child
-// Agent from ctx.spawnAgent with a composed system prompt, SubagentStart / SubagentStop (P44,
-// Claude Code's hooks) and the child's text, messages and usage. The kernel keeps how a child is
-// derived from its parent (what it inherits, a policy that may only be stricter); this package
+// Agent with a composed system prompt, SubagentStart / SubagentStop (P44, Claude Code's hooks) and
+// the child's text, messages and usage. P73 (D73): the kernel no longer spawns agents — the child
+// comes from the host's createAgent (spawn.ts has the derivation from the parent); this package
 // owns the lifecycle events (P71's non-kernel events: api.defineEvent, EventChannel).
 import type {
 	AgentEvent,
@@ -11,11 +11,11 @@ import type {
 	Extension,
 	ExtensionAPI,
 	ExtensionContext,
-	SpawnAgentOptions,
 	TauAbortSignal,
 	Usage,
 } from "@yophon/tau-kernel";
 import { messageText } from "@yophon/tau-kernel";
+import type { ChildAgentRequest, CreateChildAgent } from "./spawn.ts";
 
 declare module "@yophon/tau-kernel" {
 	interface ExtensionEventMap {
@@ -72,8 +72,13 @@ export interface SubagentLifecycle {
 	stop?: EventChannel<"subagent_stop">;
 }
 
-/** A subagent run: how the child differs from its parent (the kernel's SpawnAgentOptions) and what runs around it. */
-export interface AgentSpawnOptions extends Omit<SpawnAgentOptions, "systemPrompt"> {
+/** A subagent run: how the child differs from its parent (ChildAgentRequest) and what runs around it. */
+export interface AgentSpawnOptions extends Omit<ChildAgentRequest, "systemPrompt"> {
+	/**
+	 * Builds the child (P73: the kernel no longer spawns; createSubagentsExtension passes its
+	 * own). Absent: "Subagents are not available in this host.".
+	 */
+	createAgent?: CreateChildAgent;
 	/** Replaces the parent's system prompt. */
 	systemPrompt?: string;
 	/** Appended to the child's system prompt (the parent's unless systemPrompt replaces it), after a blank line. */
@@ -145,15 +150,18 @@ export async function runSubagentStop(
 	return undefined;
 }
 
-/** Run a prompt in a child agent (P72: was the kernel's ctx.runSubagent; same options and result). */
+/**
+ * Run a prompt in a child agent (P72: was the kernel's ctx.runSubagent; same options and result).
+ * P73: the child comes from `options.createAgent`.
+ */
 export async function runSubagent(
 	ctx: ExtensionContext,
 	prompt: string,
 	options: AgentSpawnOptions = {},
 	signal?: TauAbortSignal,
 ): Promise<AgentRunResult> {
-	if (!ctx.spawnAgent) throw new Error("Subagents are not available in this host.");
-	const { systemPrompt: replaced, appendSystemPrompt, onEvent, onSpawn, lifecycle, ...spawn } = options;
+	const { systemPrompt: replaced, appendSystemPrompt, onEvent, onSpawn, lifecycle, createAgent, ...spawn } = options;
+	if (!createAgent) throw new Error("Subagents are not available in this host.");
 	// P44: the parent's extensions hear the child start (Claude Code's SubagentStart) and may add context.
 	const agentId = `agent-${Math.random().toString(16).slice(2, 10)}`;
 	const label = options.label;
@@ -162,13 +170,16 @@ export async function runSubagent(
 		{ agentId, ...(label !== undefined ? { agentType: label } : {}), prompt },
 		ctx,
 	);
-	const child = await ctx.spawnAgent({
-		...spawn,
-		systemPrompt: (parent) =>
-			[replaced ?? parent, ...(appendSystemPrompt === undefined ? [] : [appendSystemPrompt]), ...startContext]
-				.filter((part) => part !== undefined && part !== "")
-				.join("\n\n"),
-	});
+	const child = await createAgent(
+		{
+			...spawn,
+			systemPrompt: (parent) =>
+				[replaced ?? parent, ...(appendSystemPrompt === undefined ? [] : [appendSystemPrompt]), ...startContext]
+					.filter((part) => part !== undefined && part !== "")
+					.join("\n\n"),
+		},
+		ctx,
+	);
 	onSpawn?.({
 		steer: (content) => {
 			void child.steer(content);

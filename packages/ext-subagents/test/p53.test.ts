@@ -6,7 +6,7 @@ import { Agent, ExtensionRegistry, type Platform, type Tool } from "@yophon/tau-
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { type BackgroundTask, createSubagentsExtension, SUBAGENT_TASK_CHANNEL } from "../src/index.ts";
+import { type BackgroundTask, childAgents, createSubagentsExtension, SUBAGENT_TASK_CHANNEL } from "../src/index.ts";
 
 interface WireRequest {
 	messages: Array<{ role: string; content: unknown }>;
@@ -67,22 +67,23 @@ describe("P53b subagent activity for /tasks", () => {
 			sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
 		};
 		const seen: BackgroundTask[] = [];
+		const children = childAgents();
 		const registry = await ExtensionRegistry.load([
-			createSubagentsExtension({ directories: { user: [], project: [] } }),
+			createSubagentsExtension({ createAgent: children.createAgent, directories: { user: [], project: [] } }),
 			(api) => {
 				api.events.on(SUBAGENT_TASK_CHANNEL, (data) => seen.push(data as BackgroundTask));
 			},
 		]);
 		const fs = new NodeFileSystem(tmpdir());
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform,
-				extensions: registry,
-				tools: [read],
-				capabilities: { fs, platform },
-			}),
-		);
+		const options = withCompat({
+			config: { baseUrl: "https://fake.test/v1", model: "m" },
+			platform,
+			extensions: registry,
+			tools: [read],
+			capabilities: { fs, platform },
+		});
+		const agent = new Agent(options);
+		children.attach(agent, options);
 		for await (const _event of agent.prompt("go")) {
 			// drain
 		}

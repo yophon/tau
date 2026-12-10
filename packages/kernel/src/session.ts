@@ -28,6 +28,19 @@ export interface SessionEntryBase {
 	timestamp: string;
 }
 
+/**
+ * A `usage` entry to log (P73, Agent.appendUsage): what a request outside the conversation used.
+ * Counted in session totals, never in context.
+ */
+export interface UsageEntryInput {
+	/** Arbitrary usage category, e.g. "side_question". */
+	kind: string;
+	provider: string;
+	model: string;
+	usage: Usage;
+	note?: string;
+}
+
 /** Content an append-only context edit may replace without changing message metadata (pi). */
 export type ContextEditableContent =
 	| UserMessage["content"]

@@ -647,16 +647,20 @@ test("a subagent's tool calls pass the parent's tool_call guards, and no agent e
 		description: "run a child",
 		parameters: { type: "object", properties: {} },
 		execute: async (_args, signal, _onUpdate, ctx) => {
-			const run = ctx ? await runSubagent(ctx, "child", {}, signal) : undefined;
+			const run = ctx ? await runSubagent(() => ({ agent, options }), "child", {}, signal) : undefined;
 			childResult = JSON.stringify(run?.messages);
 			return { content: [{ type: "text", text: run?.text ?? "" }] };
 		},
 	};
-	const agent = makeAgent(
-		scripted([callTool("delegate"), callTool("echo"), answer("child done"), answer("parent done")]),
-		registry,
-		{ tools: [delegate, echoTool()], retry: { enabled: false } },
-	);
+	const options = withCompat({
+		config,
+		transport: scripted([callTool("delegate"), callTool("echo"), answer("child done"), answer("parent done")]),
+		platform: fakePlatform([]),
+		extensions: registry,
+		tools: [delegate, echoTool()],
+		retry: { enabled: false },
+	});
+	const agent = new Agent(options);
 	await drain(agent.prompt("go"));
 	assert.deepEqual(seen, ["agent_start", "echo"]);
 	assert.match(childResult, /Tool call blocked: guarded/);

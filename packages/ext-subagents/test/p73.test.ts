@@ -1,0 +1,291 @@
+// P73 (D73): the kernel no longer spawns agents. What its spawnAgent derived from the parent is
+// childAgentOptions / createChildAgent here, item for item; the kernel's P72 spawn tests moved here
+// with their assertions. A host without createAgent has no subagents.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+	Agent,
+	type AgentOptions,
+	type ApprovalRequest,
+	type ChatTransport,
+	ExtensionRegistry,
+	PreflightLock,
+	type Tool,
+	type ToolPolicy,
+} from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
+import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import {
+	childAgentOptions,
+	childAgents,
+	createChildAgent,
+	createSubagentsExtension,
+	parentAgentConfig,
+} from "../src/index.ts";
+
+const config = { baseUrl: "https://fake.test/v1", model: "fake-model" };
+
+type WireRequest = { messages: Array<{ role: string; content: unknown }> };
+
+const echo = (name: string): Tool => ({
+	name,
+	description: name,
+	parameters: { type: "object", properties: {} },
+	execute: async () => ({ content: [{ type: "text", text: `${name} ran` }] }),
+});
+
+describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
+	it("inherits the parent's channel, model, thinking level and what the host passed", async () => {
+		const transport: ChatTransport = async function* () {
+			yield* [];
+		};
+		const preflightLock = new PreflightLock();
+		const ui = {
+			notify: () => undefined,
+			confirm: async () => true,
+			input: async () => undefined,
+			select: async () => undefined,
+		};
+		const capabilities = { paths: { cwd: "/parent" } };
+		const compactor = {
+			prepare: () => undefined,
+			compact: async () => ({ summary: "", firstKeptEntryId: "x", tokensBefore: 0 }),
+		};
+		const pricing = { inputPerMTok: 1, outputPerMTok: 2 };
+		const imageProcessor = { process: async () => undefined } as unknown as AgentOptions["imageProcessor"];
+		const isProjectTrusted = () => true;
+		const platform = fakePlatform([]);
+		const options: AgentOptions = {
+			model: { id: "parent-model", contextWindow: 10_000 },
+			transport,
+			platform,
+			systemPrompt: "base",
+			tools: [echo("a")],
+			ui,
+			capabilities,
+			compactor,
+			pricing,
+			retry: { maxRetries: 7 },
+			steeringMode: "all",
+			followUpMode: "all",
+			toolExecution: "sequential",
+			preflightLock,
+			imageProcessor,
+			isProjectTrusted,
+			maxTurnsPerPrompt: 9,
+			thinkingLevel: "low",
+		};
+		const parent = new Agent(options);
+		const child = await childAgentOptions(parentAgentConfig(parent, options), {});
+		assert.equal(child.transport, transport);
+		assert.deepEqual(child.model, { id: "parent-model", contextWindow: 10_000 });
+		assert.equal(child.thinkingLevel, "low");
+		assert.equal(child.platform, platform);
+		assert.equal(child.systemPrompt, "base");
+		assert.deepEqual(
+			child.tools?.map((tool) => tool.name),
+			["a"],
+		);
+		assert.equal(child.ui, ui);
+		assert.equal(child.capabilities, capabilities);
+		assert.equal(child.compactor, compactor);
+		assert.equal(child.pricing, pricing);
+		assert.deepEqual(child.retry, { maxRetries: 7 });
+		assert.equal(child.steeringMode, "all");
+		assert.equal(child.followUpMode, "all");
+		assert.equal(child.toolExecution, "sequential");
+		assert.equal(child.preflightLock, preflightLock);
+		assert.equal(child.imageProcessor, imageProcessor);
+		assert.equal(child.isProjectTrusted, isProjectTrusted);
+		assert.equal(child.maxTurnsPerPrompt, 9);
+		assert.equal(child.extensions, undefined, "no parent registry, no guards");
+		// The request wins where it says something; the window only narrows (P49).
+		const narrowed = await childAgentOptions(parentAgentConfig(parent, options), {
+			contextWindow: 5000,
+			maxTurnsPerPrompt: 2,
+			thinkingLevel: "high",
+			capabilities: { paths: { cwd: "/worktree" } },
+		});
+		assert.deepEqual(narrowed.model, { id: "parent-model", contextWindow: 5000 });
+		assert.equal(narrowed.maxTurnsPerPrompt, 2);
+		assert.equal(narrowed.thinkingLevel, "high");
+		assert.deepEqual(narrowed.capabilities, { paths: { cwd: "/worktree" } });
+		const wider = await childAgentOptions(parentAgentConfig(parent, options), { contextWindow: 50_000 });
+		assert.deepEqual(wider.model, { id: "parent-model", contextWindow: 10_000 });
+		// setModel later: the child reads the parent when it starts.
+		const other: ChatTransport = async function* () {
+			yield* [];
+		};
+		parent.setModel("switched", { transport: other });
+		const later = await childAgentOptions(parentAgentConfig(parent, options), {});
+		assert.equal(later.transport, other);
+		assert.equal(later.model.id, "switched");
+	});
+
+	it("gives the child forChild() of the parent's policy, or request.policy over it", async () => {
+		const named = (name: string, forChild?: () => ToolPolicy): ToolPolicy =>
+			({
+				assess: () => ({ action: "allow", risk: "low" }),
+				...(forChild ? { forChild } : {}),
+				name,
+			}) as ToolPolicy & { name: string };
+		const nameOf = (policy: ToolPolicy | undefined) => (policy as { name?: string } | undefined)?.name;
+		const build = async (policy: ToolPolicy | undefined, request: Parameters<typeof childAgentOptions>[1] = {}) => {
+			const options = withCompat({ config, platform: fakePlatform([]), ...(policy ? { policy } : {}) });
+			return (await childAgentOptions(parentAgentConfig(new Agent(options), options), request)).policy;
+		};
+		assert.equal(nameOf(await build(named("parent"))), "parent", "no forChild: the parent's own");
+		assert.equal(nameOf(await build(named("parent", () => named("snapshot")))), "snapshot");
+		let given: ToolPolicy | undefined;
+		const narrowed = await build(named("parent"), {
+			policy: (parent) => {
+				given = parent;
+				return named("narrowed");
+			},
+		});
+		assert.equal(nameOf(given), "parent");
+		assert.equal(nameOf(narrowed), "narrowed");
+		assert.ok(await build(undefined), "no parent policy: allow-all, as the kernel's default");
+	});
+
+	it("inherits the parent's system prompt, or gives it to a function; picks and overrides tools by name", async () => {
+		const requests: unknown[] = [];
+		const override: Tool = {
+			...echo("b"),
+			execute: async () => ({ content: [{ type: "text", text: "b (override)" }] }),
+		};
+		const options = withCompat({
+			config,
+			platform: fakePlatform(
+				[
+					makeSseResponse(textTurn("first child")),
+					makeSseResponse(toolCallTurn("b", {})),
+					makeSseResponse(textTurn("second child")),
+				],
+				requests,
+			),
+			systemPrompt: "base",
+			tools: [echo("a"), echo("b")],
+		});
+		const parent = new Agent(options);
+		const first = await createChildAgent(parentAgentConfig(parent, options), {});
+		for await (const _event of first.prompt("one")) {
+			// drain
+		}
+		assert.equal((requests[0] as WireRequest).messages[0]?.content, "base");
+		const second = await createChildAgent(parentAgentConfig(parent, options), {
+			systemPrompt: (prompt) => `${prompt}\n\nextra`,
+			toolNames: ["b", "missing"],
+			toolOverrides: [override],
+		});
+		assert.deepEqual(
+			second.getAllTools().map((tool) => tool.name),
+			["b"],
+		);
+		for await (const _event of second.prompt("two")) {
+			// drain
+		}
+		assert.equal((requests[1] as WireRequest).messages[0]?.content, "base\n\nextra");
+		const toolResult = second.messages.find((message) => message.role === "toolResult");
+		assert.ok(toolResult && toolResult.role === "toolResult");
+		assert.deepEqual(toolResult.content, [{ type: "text", text: "b (override)" }]);
+		// The parent is untouched.
+		assert.equal(parent.messages.length, 0);
+	});
+
+	it("picks the parent's extension tools by name too, and switches to request.model", async () => {
+		const registry = await ExtensionRegistry.load([(api) => api.registerTool(echo("ext"))]);
+		const options = withCompat({ config, platform: fakePlatform([]), tools: [echo("a")], extensions: registry });
+		const parent = new Agent(options);
+		const child = await createChildAgent(parentAgentConfig(parent, options), {
+			toolNames: ["ext", "a"],
+			model: "child-model",
+		});
+		assert.deepEqual(
+			child.getAllTools().map((tool) => tool.name),
+			["ext", "a"],
+		);
+		assert.equal(child.model, "child-model");
+	});
+
+	it("asks through the parent's approval handler, marked with the child", async () => {
+		const asked: ApprovalRequest[] = [];
+		const askAll: ToolPolicy = { assess: () => ({ action: "ask", risk: "medium" }) };
+		const options = withCompat({
+			config,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("a", {})), makeSseResponse(textTurn("done"))]),
+			tools: [echo("a")],
+			policy: askAll,
+			onApproval: async (request) => {
+				asked.push(request);
+				return true;
+			},
+		});
+		const parent = new Agent(options);
+		const child = await createChildAgent(parentAgentConfig(parent, options), { label: "scout", detached: true });
+		for await (const _event of child.prompt("go")) {
+			// drain
+		}
+		assert.deepEqual(
+			asked.map((request) => [request.toolName, request.subagent, request.detached]),
+			[["a", "scout", true]],
+		);
+	});
+
+	it("puts the parent's tool_call hooks on the child's calls, and no other parent event", async () => {
+		const seen: string[] = [];
+		const registry = await ExtensionRegistry.load([
+			(api) => {
+				api.on("tool_call", (event) => {
+					seen.push(`tool_call:${event.toolName}`);
+					return event.toolName === "a" ? { block: true, reason: "guarded" } : undefined;
+				});
+				api.on("agent_start", () => {
+					seen.push("agent_start");
+				});
+			},
+		]);
+		const options = withCompat({
+			config,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("a", {})), makeSseResponse(textTurn("done"))]),
+			tools: [echo("a")],
+			extensions: registry,
+		});
+		const parent = new Agent(options);
+		const child = await createChildAgent(parentAgentConfig(parent, options), {});
+		for await (const _event of child.prompt("go")) {
+			// drain
+		}
+		assert.deepEqual(seen, ["tool_call:a"]);
+		assert.match(JSON.stringify(child.messages), /Tool call blocked: guarded/);
+	});
+});
+
+describe("P73: a host without createAgent has no subagents", () => {
+	it("the subagent tool says so; childAgents fails the same way until an agent is attached", async () => {
+		const registry = await ExtensionRegistry.load([
+			createSubagentsExtension({ directories: { user: [], project: [] } }),
+		]);
+		const options = withCompat({
+			config,
+			platform: fakePlatform([
+				makeSseResponse(toolCallTurn("subagent", { agent: "worker", task: "x" })),
+				makeSseResponse(textTurn("ok")),
+			]),
+			extensions: registry,
+		});
+		const agent = new Agent(options);
+		for await (const _event of agent.prompt("go")) {
+			// drain
+		}
+		const result = agent.messages.find((message) => message.role === "toolResult");
+		assert.match(JSON.stringify(result), /Subagents are not available in this host\./);
+		const children = childAgents();
+		assert.throws(
+			() => children.createAgent({}, agent.extensionContext()),
+			/Subagents are not available in this host\./,
+		);
+		children.attach(agent, options);
+		assert.ok((await children.createAgent({}, agent.extensionContext())) instanceof Agent);
+	});
+});

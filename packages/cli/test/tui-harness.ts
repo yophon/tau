@@ -11,6 +11,7 @@ import { NodeFileSystem } from "@yophon/tau-host-node";
 import {
 	Agent,
 	type AgentMessage,
+	type AgentOptions,
 	type ApprovalRequest,
 	defaultPlatform,
 	ExtensionRegistry,
@@ -120,6 +121,8 @@ export interface HarnessOptions {
 	resident?: boolean;
 	/** P59 (with `socket` and `resident`): after a drop (`drop()`), the TUI connects again. */
 	reconnectable?: boolean;
+	/** P73: each agent built, with its options (ext-subagents' childAgents().attach, as the workspace does). */
+	onAgent?: (agent: Agent, options: AgentOptions) => void;
 }
 
 /** A client end on `hub` over a local socket (a named pipe on Windows), and how to take it down. */
@@ -198,32 +201,31 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				session: SessionRecorder | undefined,
 				registry: ExtensionRegistry,
 			): Agent =>
-				withMode(
-					permissionMode,
-					(policy) =>
-						new Agent(
-							withCompat({
-								config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
-								platform,
-								tools: options.tools ?? [],
-								extensions: registry,
-								policy,
-								...(spec.ui ? { ui: spec.ui } : {}),
-								...(messages !== undefined ? { initialMessages: messages } : {}),
-								...(session !== undefined ? { session } : {}),
-								onApproval: async (request) => {
-									if (!onApproval) return false;
-									const always = alwaysOption(request);
-									if (always) openAlwaysOptions.set(request.toolCallId, always);
-									try {
-										return await onApproval(request);
-									} finally {
-										openAlwaysOptions.delete(request.toolCallId);
-									}
-								},
-							}),
-						),
-				);
+				withMode(permissionMode, (policy) => {
+					const agentOptions = withCompat({
+						config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
+						platform,
+						tools: options.tools ?? [],
+						extensions: registry,
+						policy,
+						...(spec.ui ? { ui: spec.ui } : {}),
+						...(messages !== undefined ? { initialMessages: messages } : {}),
+						...(session !== undefined ? { session } : {}),
+						onApproval: async (request) => {
+							if (!onApproval) return false;
+							const always = alwaysOption(request);
+							if (always) openAlwaysOptions.set(request.toolCallId, always);
+							try {
+								return await onApproval(request);
+							} finally {
+								openAlwaysOptions.delete(request.toolCallId);
+							}
+						},
+					});
+					const agent = new Agent(agentOptions);
+					options.onAgent?.(agent, agentOptions);
+					return agent;
+				});
 			const workspace = {
 				// P58: a session opened in another directory works there.
 				cwd: spec.cwd,

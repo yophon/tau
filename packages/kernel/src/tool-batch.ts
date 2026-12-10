@@ -31,10 +31,9 @@ import {
 
 /**
  * FIFO lock held for a tool call's whole preflight — tool_call hooks, validation,
- * policy, approval, tool_execution_start — never across execution. One lock serves
- * an agent tree (the root agent's, shared with subagents), so nested calls from a
- * script's Promise.all and parallel subagents never prompt for approval at once
- * (D22-2: hooks and approvals run one at a time).
+ * policy, approval, tool_execution_start — never across execution. Nested calls from a
+ * script's Promise.all never prompt for approval at once, nor do agents a host gives
+ * the same lock (AgentOptions.preflightLock; D22-2: hooks and approvals run one at a time).
  */
 export class PreflightLock {
 	private tail: Promise<void> = Promise.resolve();

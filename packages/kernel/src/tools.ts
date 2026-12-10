@@ -22,7 +22,7 @@ export interface ToolResult {
 	 * early only when every finalized result of the batch sets it (pi).
 	 */
 	terminate?: boolean;
-	/** Usage of model calls the tool made itself (e.g. a subagent run); counted in session totals, not context (pi 0.81.0). */
+	/** Usage of model calls the tool made itself (e.g. an agent the tool ran); counted in session totals, not context (pi 0.81.0). */
 	usage?: Usage;
 	/**
 	 * Machine-readable result for tools that declare an `outputSchema` (pi 0.99.0). It

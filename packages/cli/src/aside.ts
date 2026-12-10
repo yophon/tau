@@ -1,7 +1,9 @@
-// /btw (P39c, Claude Code's /btw; P72, D72: moved from the kernel's aside.ts): a side question over
-// the conversation, on the kernel's side request (Agent.sideRequest) — the same prefix, so a warm
-// prompt cache serves it. What makes it /btw lives here: the newest 20 earlier side exchanges, a
-// placeholder for tool calls still running, the side-question prompt, and errors as exceptions.
+// /btw (P39c, Claude Code's /btw; P72, D72: moved from the kernel's aside.ts; P73, D73: sent here):
+// a side question over the conversation. Agent.nextRequest gives the request the next turn would
+// send — the same prefix, so a warm prompt cache serves it — and its channel; this module appends
+// the question, sends it, reads the reply and logs its usage (Agent.appendUsage). What makes it
+// /btw lives here too: the newest 20 earlier side exchanges, a placeholder for tool calls still
+// running, the side-question prompt, and errors as exceptions.
 import {
 	type Agent,
 	type AgentMessage,
@@ -13,8 +15,6 @@ import {
 	type ToolResultMessage,
 	toolCallsOf,
 } from "@yophon/tau-kernel";
-
-const NO_REPLY = "The side request got no reply";
 
 /**
  * A side question: the conversation as the next request would send it, the newest 20 earlier side
@@ -31,27 +31,30 @@ export async function askAside(
 		onText?: (delta: string) => void;
 	} = {},
 ): Promise<{ text: string; toolCalls: number; stopReason: AssistantMessage["stopReason"] }> {
-	let result: Awaited<ReturnType<Agent["sideRequest"]>>;
-	try {
-		result = await agent.sideRequest({
-			extend: (request, { model, provider, api }) =>
-				withQuestion(request, question, options.exchanges ?? [], model, provider, api),
-			...(options.signal ? { signal: options.signal } : {}),
-			...(options.onText ? { onText: options.onText } : {}),
-			usageKind: "side_question",
-		});
-	} catch (error) {
-		// The kernel's wording for a stream that ended without a reply, in /btw's words.
-		if (error instanceof TauError && error.message === NO_REPLY)
-			throw new TauError("stream_error", "The side question got no reply");
-		throw error;
+	const next = await agent.nextRequest();
+	const model = next.request.model ?? agent.model;
+	const { provider, api } = next.labels;
+	const messages = withQuestion([...next.request.messages], question, options.exchanges ?? [], model, provider, api);
+	const stream = next.transport({ ...next.request, messages, ...(options.signal ? { signal: options.signal } : {}) });
+	let text = "";
+	let reply: AssistantMessage | undefined;
+	for await (const event of stream) {
+		if (event.type === "text_delta") {
+			text += event.delta;
+			options.onText?.(event.delta);
+		} else if (event.type === "response_end") {
+			reply = event.message;
+			break;
+		}
 	}
-	const reply = result.message;
+	if (!reply) throw new TauError("stream_error", "The side question got no reply");
+	// Counted in the session totals, never in the context.
+	await agent.appendUsage({ kind: "side_question", provider: reply.provider, model: reply.model, usage: reply.usage });
 	if (reply.stopReason === "error")
 		throw new TauError("stream_error", reply.errorMessage ?? "The side question failed");
 	if (reply.stopReason === "aborted") throw new TauError("aborted", "The side question was cancelled");
 	return {
-		text: messageText(reply) || result.text,
+		text: messageText(reply) || text,
 		toolCalls: toolCallsOf(reply).length,
 		stopReason: reply.stopReason,
 	};

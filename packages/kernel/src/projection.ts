@@ -324,7 +324,7 @@ export function buildSessionProjection(path: readonly SessionEntry[]): SessionPr
 /**
  * Everything the session was billed for, folded over all entries of every
  * branch (pi getSessionStats / footer): assistant messages, tool results that
- * report usage (e.g. a subagent run), compaction and branch summaries, and
+ * report usage (e.g. an agent the tool ran), compaction and branch summaries, and
  * `usage` entries. Unlike the context, compaction never makes it smaller (D19).
  */
 export function sumSessionUsage(entries: readonly SessionEntry[]): Usage {

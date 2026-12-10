@@ -252,7 +252,21 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D73：内核没有子代理、旁路请求、对话外文本请求的概念，只给中性的读写；子 Agent 由宿主经 ext-subagents 的 `createAgent` 造（2026-12-10，P73，用户确认）
+
+用户：「我去你别扯没用的，我明确说了内核不牵扯什么安全机制，完全由外部负责；子代理也是；压缩当然也是，外部包实时读上下文占用状态之类的，压缩由外部控制」「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」；对 P73–P75 三份规格书：「同意」（三个设计选择按推荐：`completeText` 最终放进 `@yophon/tau-providers`、纯 token 估算留内核当纯 ES 工具、P75 新增通用钩子 `before_tool_execution`）。推翻 D72 留在内核的两个接口。约束不变：不删任何能力。
+
+- **为什么**：D72 把"读 Agent 私有状态"当成留在内核的理由，留下了 `sideRequest`（含发请求、记用量）与 `spawnAgent`（含"权限只能更严"的缺省、审批标记、父钩子转发）。更细的切法是内核只把私有状态只读地交出来，怎么用交给外面；"子 Agent 不能更宽"也只是派生时的缺省，扩展本来就能自己 `new Agent`，不该由内核替外部做。
+- **内核新增**（中性，不认识子代理和 `/btw`）：`agent.nextRequest(options?)`——下一次请求会怎么发：已提交的消息经 `context` 钩子、过滤隐藏工具声明（和原 `sideRequest` 的前缀逐字相同，所以 prompt cache 照样命中），加模型、思考档位、`before_provider_headers` 的请求头、provider 回调、通道和标签；`{ context: false }` 只要通道不要消息、不跑 `context` 钩子。`agent.appendUsage(entry)`——按宿主计价补 cost，经写队列记一条 `usage` 条目（外部原来没有任何公开办法写它）。`agent.modelInfo`、`agent.transport` 两个只读 getter。三样也在 `ExtensionContext` 上（`nextRequest`、`appendUsage`、`modelInfo`）。
+- **内核删掉**：`side-request.ts`、`spawn-agent.ts`；`Agent.sideRequest`/`spawnAgent`/`completeText`、`ctx.sideRequest`/`spawnAgent`；类型 `SideRequestOptions`、`SideRequestResult`、`SpawnAgentOptions`；`AgentInternals` 里只为派生存在的 22 个成员。
+- **子代理**：ext-subagents 的 `createSubagentsExtension({ createAgent })` 与 `runSubagent(ctx, …, { createAgent })` 经宿主给的工厂造子 Agent；不给就没有子代理（工具回 "Subagents are not available in this host."）。原内核的推导原样搬进 `spawn.ts`：`ParentAgentConfig`/`parentAgentConfig(agent, options)`、`ChildAgentRequest`（原 `SpawnAgentOptions`）、`childAgentOptions`、`createChildAgent`、`childAgents()`（宿主先加载扩展后建 Agent，建好再 `attach`）。预检锁原来由内核在父子间传，现在由宿主建一把同时给父子（CLI 每建一个 Agent 新建一把）。
+- **`/btw`、会话标题、`/handoff`**：CLI 的 `aside.ts` 用 `nextRequest()` 拿前缀和通道，自己发、读流、经 `appendUsage` 记 `side_question`；标题与交接用早已导出的 `completeOver(agent.transport)`（和原 `Agent.completeText` 一样不重试、不记录）。`completion.ts` 本阶段还给内核的压缩器发摘要请求，P74 随压缩搬出（最终进 providers）。
+- **结果**：`packages/kernel/src` 10,004 → 9,712 行（37 → 35 个文件），公开导出 288 → 287，只引入 `Agent` 的打包 88.7 → 71.4 KB——`ExtensionRegistry` 这个类原来只被 `spawn-agent.ts` 当值用（造守卫注册表），删掉后不装扩展的嵌入方不再打包注册表（`extensions.ts` 15.4 → 0.8 KB）。
+- **嵌入方**：gopan、tau-freehand 不用子代理和 `/btw`，不受影响（若有 `agent.completeText` 调用，改成 `completeOver(agent.transport)`）；第三方扩展 `ctx.spawnAgent` 改用宿主给的工厂或 ext-subagents 的 `runSubagent`，`ctx.sideRequest` 改成 `ctx.nextRequest` 加自己发、`ctx.appendUsage`。
+
 ## D72：内核只留"旁路请求"和"派生子 Agent"两个通用接口，`/btw` 归 CLI，子代理与生命周期事件归 ext-subagents（2026-12-09，P72，用户确认）
+
+> **部分推翻，见 D73**（2026-12-10）：`/btw` 归 CLI、子代理与生命周期事件归 ext-subagents 不变；内核留下的 `sideRequest`、`spawnAgent` 两个接口去掉——内核只给 `nextRequest()`、`appendUsage()`、`modelInfo`/`transport`，子 Agent 由宿主经 ext-subagents 的 `createAgent` 造，"权限只能更严"等推导搬进 ext-subagents 的 `spawn.ts`。
 
 用户：「同意」（子代理和 `/btw` 按层拆：`/btw` 的做法放进 CLI、内核留"以当前上下文为前缀发一次不进对话的请求"；子代理的做法放进 ext-subagents、内核留"派生子 Agent 的配置"、权限只能更严的保证留内核；`subagent_start`/`subagent_stop` 跟着去 ext-subagents）。约束同 D71：不删任何能力。
 

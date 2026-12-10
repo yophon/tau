@@ -374,15 +374,14 @@ describe("P67: the compactor contract", () => {
 
 	it("subagents inherit the compactor; its threshold check sees the child's narrower window", async () => {
 		const { compactor, seen } = fakeCompactor();
-		const agent = new Agent(
-			withCompat({
-				config: { ...config, contextWindow: 100_000 },
-				transport: scripted(["child answer"]),
-				platform: fakePlatform([]),
-				compactor,
-			}),
-		);
-		await runSubagent(agent.extensionContext(), "child work", { contextWindow: 5000 });
+		const options = withCompat({
+			config: { ...config, contextWindow: 100_000 },
+			transport: scripted(["child answer"]),
+			platform: fakePlatform([]),
+			compactor,
+		});
+		const agent = new Agent(options);
+		await runSubagent(() => ({ agent, options }), "child work", { contextWindow: 5000 });
 		assert.deepEqual(
 			seen.usages.map((usage) => (usage as { contextWindow?: number }).contextWindow),
 			[5000],

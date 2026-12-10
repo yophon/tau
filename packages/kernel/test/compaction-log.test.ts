@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCompactor } from "../../ext-compaction/src/index.ts";
-import { Agent } from "../src/agent.ts";
+import { Agent, type AgentOptions } from "../src/agent.ts";
 import { estimateProjectedContextTokens } from "../src/context-usage.ts";
 import { type AgentMessage, emptyUsage, type Usage } from "../src/messages.ts";
 import { buildSessionProjection } from "../src/projection.ts";
@@ -123,24 +123,23 @@ test("a subagent's usage is billed to the parent session through the tool result
 			yield { type: "response_end", message: reply([{ type: "text", text: `r${calls}` }], 100, "stop") };
 		}
 	};
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([]),
-			transport,
-			tools: [
-				{
-					name: "delegate",
-					description: "Run a subagent",
-					parameters: { type: "object", properties: {} },
-					execute: async (_args, signal, _onUpdate, ctx) => {
-						const run = ctx ? await runSubagent(ctx, "child work", {}, signal) : undefined;
-						return { content: [{ type: "text", text: run?.text ?? "" }], usage: run?.usage };
-					},
+	const options: AgentOptions = withCompat({
+		config: { baseUrl: "https://fake.test/v1", model: "fake" },
+		platform: fakePlatform([]),
+		transport,
+		tools: [
+			{
+				name: "delegate",
+				description: "Run a subagent",
+				parameters: { type: "object", properties: {} },
+				execute: async (_args, signal, _onUpdate, ctx) => {
+					const run = ctx ? await runSubagent(() => ({ agent, options }), "child work", {}, signal) : undefined;
+					return { content: [{ type: "text", text: run?.text ?? "" }], usage: run?.usage };
 				},
-			],
-		}),
-	);
+			},
+		],
+	});
+	const agent = new Agent(options);
 	for await (const _event of agent.prompt("parent work")) {
 		// drain
 	}
