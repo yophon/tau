@@ -253,3 +253,4 @@ export function createCompaction(options?: CompactionOptions): Compaction;
   6. 子 Agent 不再自动继承压缩：ext-subagents 的 `ParentAgentConfig.childExtensions`（规格书只说去掉 `compactor` 字段）；CLI 给每个子 Agent 一个新的压缩，P49 的 `autoCompactWindow` 照旧生效。
   7. `nextRequest` 多了 `model` 选项：摘要模型的 provider 回调按它命名，和原 `summaryTransport` 一样。
   8. headless 的 `compact` 有了自己的 AbortController，`abort()` 一并中止（原来靠 Agent 的运行槽）。
+- **提交与 CI**：提交 `9907cdd`（硬规则 6）已推送；CI run 48464104703 三路 gate 和 dialects 全绿，smoke 的 `smoke:pack` 红：打包冒烟的 TUI 消费者只装了内核与 protocol，而会话标题和 `/handoff` 改从 providers 引 `completeOver`。补提交 `2272e72` 让它也装 providers 的 tarball（本机 `smoke:pack` 通过），CI run 48465721565 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。
