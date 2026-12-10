@@ -1,6 +1,6 @@
 # Phase 73：子代理和对话外请求整个搬出内核 规格书
 
-> 状态：已完成（2026-12-10），提交与 CI 见文末实施记录。已确认（2026-12-10）：用户对 P73–P75 三份规格书回「同意」，三个设计选择按推荐定了（`completeText` 最终进 `@yophon/tau-providers`，P74 落实；纯 token 估算留内核当纯 ES 工具；P75 新增通用钩子 `before_tool_execution`）。用户原则：「内核不牵扯什么安全机制，完全由外部负责；子代理也是；压缩当然也是」「内核要保持纯净，就不该有什么安全、压缩、子代理的概念」。本阶段推翻 D72 的一半：P72 留在内核的"派生子 Agent"（`spawnAgent`，含"权限只能更严"的缺省）和"旁路请求"（`sideRequest`）都不再是内核接口。约束不变：不删任何能力，`/btw`、子代理（前台、后台、并行、链式、worktree、send_message、恢复）、会话标题、`/handoff` 都照原样能用。
+> 状态：已完成（2026-12-10），已提交 `26a19ad`，push 后 CI 全绿。已确认（2026-12-10）：用户对 P73–P75 三份规格书回「同意」，三个设计选择按推荐定了（`completeText` 最终进 `@yophon/tau-providers`，P74 落实；纯 token 估算留内核当纯 ES 工具；P75 新增通用钩子 `before_tool_execution`）。用户原则：「内核不牵扯什么安全机制，完全由外部负责；子代理也是；压缩当然也是」「内核要保持纯净，就不该有什么安全、压缩、子代理的概念」。本阶段推翻 D72 的一半：P72 留在内核的"派生子 Agent"（`spawnAgent`，含"权限只能更严"的缺省）和"旁路请求"（`sideRequest`）都不再是内核接口。约束不变：不删任何能力，`/btw`、子代理（前台、后台、并行、链式、worktree、send_message、恢复）、会话标题、`/handoff` 都照原样能用。
 > 对应 roadmap 阶段：Phase 73。精简内核第四轮的第一步，之后是 P74（压缩完全外置）、P75（权限和审批搬出内核）。
 
 ## 目标
@@ -195,3 +195,4 @@ createSubagentsExtension({
   4. 预检锁：父 Agent 没给锁时自己建的那把外面拿不到，所以共享要由宿主把同一把锁给父（`childAgentOptions` 再传给子）。CLI 每建一个 Agent 新建一把；测试 `nested-calls` 在父的选项里加了一把。
   5. 验收第一条"内核里 grep 不到 `subagent`"：还剩 `policy.ts` 里 `ApprovalRequest.subagent`/`detached`（审批标记），本阶段照规格书保留 `policy`/`onApproval`，P75 一起去掉。
   6. `agent.modelInfo` 是宿主给的模型信息，只在 `setModel` 换供应商、通道、窗口或输出上限时替换；单纯 `setModel(id)` 只改 `agent.model`。子 Agent 的 `model` 取它，和原 `spawnAgent` 一样。
+- **提交与 CI**：提交 `26a19ad`（硬规则 6）已推送；push 后 CI run 48456356735 全绿：三路 gate（Ubuntu Node 22/24、Windows Node 22）、smoke（含 `smoke:pack`）、dialects。
