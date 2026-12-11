@@ -1,18 +1,16 @@
 // P24c: tool calls made by tools (ctx.executeTool), pi 0.99.0 nested calls: one
-// pipeline with model-issued calls (hooks, policy, approval), a bounded record on
+// pipeline with model-issued calls (tool_call and before_tool_execution hooks; P75: approval is
+// @yophon/tau-permissions' handler on the latter, tested there), a bounded record on
 // the calling tool's result, one preflight lock per agent tree.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { prepareBranchEntries } from "../../ext-compaction/src/branch.ts";
 import { extractFileOpsFromMessage, type FileOperations } from "../../ext-compaction/src/compaction.ts";
-// P66: modes and the default policy live in the permissions package (test-only import).
-import { createDefaultPolicy } from "../../permissions/src/index.ts";
 // P68: the coding tools live in the tools package (test-only import).
 import { createCodingTools, limitOutputBytes } from "../../tools/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,
-	type ApprovalRequest,
 	type Extension,
 	ExtensionRegistry,
 	type ExtensionToolContext,
@@ -148,26 +146,30 @@ test("a nested call runs the pipeline, reports its parent, and is recorded on th
 	]);
 });
 
-test("nested calls get the same policy, approval and tool_call hooks as model calls (D20)", async () => {
-	const approvals: ApprovalRequest[] = [];
+test("nested calls get the same tool_call and before_tool_execution hooks as model calls (D20)", async () => {
+	const ruled: [string, string | undefined][] = [];
 	const said: string[] = [];
 	const registry = await ExtensionRegistry.load([
 		(api) => {
-			api.registerTool(tool("danger", { exposure: "codemode" }), { risk: "high" });
+			api.registerTool({ ...tool("danger", { exposure: "codemode" }) });
 			api.registerTool(tool("guarded", { exposure: "codemode" }));
-			api.registerTool(
-				scriptTool(async (ctx) => {
+			api.registerTool({
+				...scriptTool(async (ctx) => {
 					for (const name of ["danger", "guarded"]) {
 						const outcome = await ctx.executeTool?.(name, {});
 						said.push(`${name}:${outcome?.isError}:${outcome ? outcomeText(outcome) : ""}`);
 					}
 					return "ok";
 				}),
-				{ risk: "low" },
-			);
+			});
 			api.on("tool_call", (event) =>
 				event.toolName === "guarded" ? { block: true, reason: "not from scripts" } : undefined,
 			);
+			api.on("before_tool_execution", (event) => {
+				if (event.toolName !== "danger") return undefined;
+				ruled.push([event.toolName, event.parentToolCallId]);
+				return { block: true, reason: "Denied by policy: approval declined (high-risk tool call)" };
+			});
 		},
 	]);
 	const agent = new Agent(
@@ -175,51 +177,36 @@ test("nested calls get the same policy, approval and tool_call hooks as model ca
 			config: CONFIG,
 			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
 			extensions: registry,
-			policy: createDefaultPolicy({ mode: "supervised" }),
-			onApproval: async (request) => {
-				approvals.push(request);
-				return false;
-			},
 		}),
 	);
 	await drain(agent.prompt("go"));
-	assert.deepEqual(
-		approvals.map((request) => [request.toolName, request.parentToolCallId]),
-		[["danger", "call_1"]],
-	);
+	assert.deepEqual(ruled, [["danger", "call_1"]]);
 	assert.deepEqual(said, [
-		"danger:true:Denied by policy: approval declined (high-risk tool call in supervised mode)",
+		"danger:true:Denied by policy: approval declined (high-risk tool call)",
 		"guarded:true:Tool call blocked: not from scripts",
 	]);
-
-	// read-only: a non-low nested call is denied without asking.
-	const readOnly = new Agent(
-		withCompat({
-			config: CONFIG,
-			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
-			extensions: registry,
-			policy: createDefaultPolicy({ mode: "read-only" }),
-			onApproval: async () => true,
-		}),
-	);
-	said.length = 0;
-	await drain(readOnly.prompt("go"));
-	assert.match(said[0], /^danger:true:Denied by policy/);
 });
 
-test("nested preflights from Promise.all ask for approval one at a time", async () => {
+test("nested preflights from Promise.all run their before_tool_execution hooks one at a time", async () => {
 	let open = 0;
 	let maxOpen = 0;
 	const registry = await ExtensionRegistry.load([
 		(api) => {
-			api.registerTool(tool("risky", { exposure: "codemode" }), { risk: "high" });
-			api.registerTool(
-				scriptTool(async (ctx) => {
+			api.registerTool({ ...tool("risky", { exposure: "codemode" }) });
+			api.registerTool({
+				...scriptTool(async (ctx) => {
 					const outcomes = await Promise.all([1, 2, 3].map(() => ctx.executeTool?.("risky", {})));
 					return outcomes.map((outcome) => outcome?.isError).join(",");
 				}),
-				{ risk: "low" },
-			);
+			});
+			api.on("before_tool_execution", async (event) => {
+				if (event.toolName !== "risky") return undefined;
+				open++;
+				maxOpen = Math.max(maxOpen, open);
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				open--;
+				return undefined;
+			});
 		},
 	]);
 	const agent = new Agent(
@@ -227,14 +214,6 @@ test("nested preflights from Promise.all ask for approval one at a time", async 
 			config: CONFIG,
 			platform: fakePlatform([makeSseResponse(toolCallTurn("script", {})), makeSseResponse(textTurn("done"))]),
 			extensions: registry,
-			policy: createDefaultPolicy({ mode: "supervised" }),
-			onApproval: async () => {
-				open++;
-				maxOpen = Math.max(maxOpen, open);
-				await new Promise((resolve) => setTimeout(resolve, 10));
-				open--;
-				return true;
-			},
 		}),
 	);
 	await drain(agent.prompt("go"));
@@ -244,7 +223,7 @@ test("nested preflights from Promise.all ask for approval one at a time", async 
 	assert.equal((result.content[0] as { text: string }).text, "false,false,false");
 });
 
-test("parallel subagents share the parent's preflight lock: their approvals never overlap", async () => {
+test("parallel subagents share the parent's preflight lock: their tool_call hooks never overlap", async () => {
 	let open = 0;
 	let maxOpen = 0;
 	let approvals = 0;
@@ -267,32 +246,30 @@ test("parallel subagents share the parent's preflight lock: their approvals neve
 		},
 	};
 	const spawn: Extension = (api) => {
-		api.registerTool(
-			tool("spawn", {
+		// Forwarded to each child's calls (ext-subagents' guard); a hook that asks someone, as PreToolUse may.
+		api.on("tool_call", async (event) => {
+			if (event.toolName !== "danger") return undefined;
+			approvals++;
+			open++;
+			maxOpen = Math.max(maxOpen, open);
+			await new Promise((resolve) => setTimeout(resolve, 15));
+			open--;
+			return undefined;
+		});
+		api.registerTool({
+			...tool("spawn", {
 				execute: async (_args, signal, _onUpdate, ctx) => {
 					const run = ctx ? await runSubagent(() => ({ agent, options }), "child task", {}, signal) : undefined;
 					return textResult(run?.text ?? "");
 				},
 			}),
-			{ risk: "low" },
-		);
+		});
 	};
 	const options = withCompat({
 		config: CONFIG,
 		platform,
 		tools: [tool("danger")],
 		extensions: await ExtensionRegistry.load([spawn]),
-		policy: {
-			assess: (call) => ({ action: call.toolName === "danger" ? "ask" : "allow", risk: "high" }),
-		},
-		onApproval: async () => {
-			approvals++;
-			open++;
-			maxOpen = Math.max(maxOpen, open);
-			await new Promise((resolve) => setTimeout(resolve, 15));
-			open--;
-			return true;
-		},
 		// P73: the host shares its lock with the children it builds (the kernel no longer spawns them).
 		preflightLock: new PreflightLock(),
 	});

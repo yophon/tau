@@ -1,7 +1,7 @@
 // Tool calls that a tool makes while it runs (`ctx.executeTool()`), for example
 // from codemode scripts (pi coding-agent core/nested-tool-calls.ts). The loop does
 // not know about them: each runs through the agent's tool pipeline — tool_call
-// hooks, validation, policy and approval, tool_result hooks — with events that
+// hooks, validation, before_tool_execution hooks, tool_result hooks — with events that
 // carry `parentToolCallId`, and the calls and their usage are recorded on the
 // model-issued call's tool result message.
 //

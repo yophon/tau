@@ -78,52 +78,50 @@ export const todoExtension: CliExtension = (api) => {
 		written = undefined;
 	});
 
-	api.registerTool(
-		{
-			name: "todo_write",
-			description:
-				"Create or update the todo list for the current task. Send the complete list every time; each item has content and a status (pending, in_progress, completed).",
-			promptSnippet: "Plan and track multi-step work as a todo list",
-			promptGuidelines: [
-				"Use todo_write for tasks with three or more distinct steps; skip it for simple requests.",
-				"Send the whole list on every call, keep exactly one item in_progress while you work, and mark items completed as soon as they are done.",
-			],
-			parameters: {
-				type: "object",
-				properties: {
-					todos: {
-						type: "array",
-						description: "The complete todo list",
-						items: {
-							type: "object",
-							properties: {
-								content: { type: "string", description: "What to do, in a few words" },
-								status: { type: "string", enum: ["pending", "in_progress", "completed"] },
-							},
-							required: ["content", "status"],
+	api.registerTool({
+		name: "todo_write",
+		description:
+			"Create or update the todo list for the current task. Send the complete list every time; each item has content and a status (pending, in_progress, completed).",
+		promptSnippet: "Plan and track multi-step work as a todo list",
+		promptGuidelines: [
+			"Use todo_write for tasks with three or more distinct steps; skip it for simple requests.",
+			"Send the whole list on every call, keep exactly one item in_progress while you work, and mark items completed as soon as they are done.",
+		],
+		parameters: {
+			type: "object",
+			properties: {
+				todos: {
+					type: "array",
+					description: "The complete todo list",
+					items: {
+						type: "object",
+						properties: {
+							content: { type: "string", description: "What to do, in a few words" },
+							status: { type: "string", enum: ["pending", "in_progress", "completed"] },
 						},
+						required: ["content", "status"],
 					},
 				},
-				required: ["todos"],
 			},
-			execute: async (args) => {
-				let todos: TodoItem[];
-				try {
-					todos = parseTodos(args.todos);
-				} catch (error) {
-					return {
-						content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-						isError: true,
-					};
-				}
-				written = todos;
-				api.appendEntry("todos", { todos });
-				const text = todos.length === 0 ? "The todo list is empty." : `Todo list updated:\n${formatTodos(todos)}`;
-				return { content: [{ type: "text", text }] };
-			},
+			required: ["todos"],
 		},
-		{ risk: "low" },
-	);
+		execute: async (args) => {
+			let todos: TodoItem[];
+			try {
+				todos = parseTodos(args.todos);
+			} catch (error) {
+				return {
+					content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+					isError: true,
+				};
+			}
+			written = todos;
+			api.appendEntry("todos", { todos });
+			const text = todos.length === 0 ? "The todo list is empty." : `Todo list updated:\n${formatTodos(todos)}`;
+			return { content: [{ type: "text", text }] };
+		},
+		risk: "low",
+	});
 
 	api.registerCommand("todos", {
 		description: "Show the todo list",

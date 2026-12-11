@@ -4,6 +4,27 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P75: permissions and approvals are outside the kernel) — breaking for `AgentOptions.policy`/`onApproval`, `registerTool(tool, { risk })`, the `tool_call` result's `permission` and the policy types' import path
+- Kernel: no permission or approval concept. Removed `policy.ts` (`ToolPolicy`, `ALLOW_ALL_POLICY`, `PolicyDecision`,
+  `PolicyAction`, `ToolPolicyCall`, `RiskLevel`, `ApprovalRequest` — now `@yophon/tau-permissions`'),
+  `AgentOptions.policy`/`onApproval`, `Tool.risk`, `registerTool`'s second argument, `ToolCallEventResult.permission`
+  and the whole-tool-deny filter on the active tools. Without handlers every call runs (as without a policy since P66).
+- Kernel addition: the `before_tool_execution` event (`BeforeToolExecutionEvent`, `BeforeToolExecutionEventResult`):
+  after the `tool_call` handlers, the abort check and argument validation, before `tool_execution_start`, inside the
+  preflight lock; handlers get the final input, the registered tool and the `tool_call` event object, and may block
+  (`{ block: true, reason }`: the reason is the call's error result as it is).
+- `@yophon/tau-permissions`: `createToolPermissions({ policy, ask?, marks? })` is the approval step as an extension —
+  the same order and denial texts as the kernel's; `votePermission(event, "allow" | "ask")` / `permissionVote(event)`
+  replace the `permission` result; `risk` is added to the kernel's `Tool` by declaration merging; whole-tool-denied
+  tools are taken off each request's declarations (they now show in `getActiveTools()` and a call is
+  `Denied by policy: …` instead of `Unknown tool`). Without `ask`, approvals go to `ctx.ui.confirm`.
+- `@yophon/tau-ext-subagents`: `ChildAgentRequest.policy` is `mode` (the definition's permission mode);
+  `ParentAgentConfig.policy`/`onApproval` are gone and `childExtensions` takes the request — the host gives each
+  child its permissions there.
+- CLI: every extension load gets a `createToolPermissions` (deciding with the policy of the agent on it), children
+  get one narrowed to their definition's mode and marked with their name; modes, rules, protected paths, "always
+  allow", hooks' votes, the audit log and the hub's approvals are unchanged.
+
 ### Changed (P74: compaction is entirely outside the kernel) — breaking for `AgentOptions.compactor`, `agent.compact()`, `getContextUsage()` and the compaction events' types
 - Kernel: no compaction, context usage or summary requests. Removed `compactor.ts`, `compaction-run.ts`,
   `completion.ts`; `AgentOptions.compactor`; `Agent.compact`/`getContextUsage`; `ctx.compact`/`getContextUsage`;

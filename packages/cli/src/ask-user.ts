@@ -214,101 +214,99 @@ export function createAskUserExtension(host: AskUserHost): CliExtension {
 			return undefined;
 		});
 
-		api.registerTool(
-			{
-				name: "ask_user",
-				description:
-					"Ask the user one or more questions, each with options to pick from (the user can always answer in their own words instead). Use it when a decision is genuinely the user's to make.",
-				promptSnippet: "Ask the user questions with options",
-				promptGuidelines: [
-					"Use ask_user only when the decision is the user's and you cannot settle it from the request, the code or sensible defaults; never to ask whether to continue.",
-					'Put the option you recommend first and end its label with "(Recommended)"; ask related questions in one call.',
-					...(host.wait()
-						? []
-						: [
-								'ask_user does not wait for the answer: go on with work that does not depend on it, or end your turn if there is none. The answer arrives later as a message starting with "[Answer q<n>]".',
-							]),
-				],
-				parameters: {
-					type: "object",
-					properties: {
-						questions: {
-							type: "array",
-							description: "The questions, asked one after another",
-							items: {
-								type: "object",
-								properties: {
-									question: { type: "string", description: "The full question" },
-									header: { type: "string", description: 'A short label, e.g. "Scope"' },
-									options: {
-										type: "array",
-										description: "The choices",
-										items: {
-											type: "object",
-											properties: {
-												label: { type: "string" },
-												description: { type: "string", description: "What choosing it means" },
-											},
-											required: ["label"],
+		api.registerTool({
+			name: "ask_user",
+			description:
+				"Ask the user one or more questions, each with options to pick from (the user can always answer in their own words instead). Use it when a decision is genuinely the user's to make.",
+			promptSnippet: "Ask the user questions with options",
+			promptGuidelines: [
+				"Use ask_user only when the decision is the user's and you cannot settle it from the request, the code or sensible defaults; never to ask whether to continue.",
+				'Put the option you recommend first and end its label with "(Recommended)"; ask related questions in one call.',
+				...(host.wait()
+					? []
+					: [
+							'ask_user does not wait for the answer: go on with work that does not depend on it, or end your turn if there is none. The answer arrives later as a message starting with "[Answer q<n>]".',
+						]),
+			],
+			parameters: {
+				type: "object",
+				properties: {
+					questions: {
+						type: "array",
+						description: "The questions, asked one after another",
+						items: {
+							type: "object",
+							properties: {
+								question: { type: "string", description: "The full question" },
+								header: { type: "string", description: 'A short label, e.g. "Scope"' },
+								options: {
+									type: "array",
+									description: "The choices",
+									items: {
+										type: "object",
+										properties: {
+											label: { type: "string" },
+											description: { type: "string", description: "What choosing it means" },
 										},
+										required: ["label"],
 									},
-									multiSelect: { type: "boolean", description: "Let the user pick several options" },
 								},
-								required: ["question", "options"],
+								multiSelect: { type: "boolean", description: "Let the user pick several options" },
 							},
+							required: ["question", "options"],
 						},
 					},
-					required: ["questions"],
 				},
-				executionMode: "sequential",
-				execute: async (args, signal, _onUpdate, ctx): Promise<ToolResult> => {
-					let questions: AskQuestion[];
-					try {
-						questions = parseQuestions(args.questions);
-					} catch (error) {
-						return {
-							content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-							isError: true,
-						};
-					}
-					const ui = ctx?.ui;
-					if (!ui) {
-						return {
-							content: [{ type: "text", text: "No one can answer here. Decide yourself and say what you assumed." }],
-						};
-					}
-					if (host.wait()) {
-						const answers = await serial(async () => {
-							host.onAsk?.();
-							return askQuestions(ui, questions, { freeAnswer: host.freeAnswer, skip: false });
-						});
-						if (signal?.aborted) return { content: [{ type: "text", text: "The question was cancelled." }] };
-						if (!answers) {
-							return {
-								content: [{ type: "text", text: "The user dismissed the questions. Wait for their next message." }],
-								terminate: true,
-							};
-						}
-						return {
-							content: [{ type: "text", text: formatAnswers(questions, answers) }],
-							details: { questions: questions.map((q) => q.question), answered: true },
-						};
-					}
-					const pending: Pending = { id: `q${++counter}`, questions, ui, generation };
-					void open(pending);
-					return {
-						content: [
-							{
-								type: "text",
-								text: `Question ${pending.id} sent to the user; you are not waiting for it. Their answer will arrive later as a message starting with "${ANSWER_PREFIX}${pending.id}]". Go on with work that does not depend on it; if there is none, end your turn.`,
-							},
-						],
-						details: { id: pending.id, questions: questions.map((q) => q.question) },
-					};
-				},
+				required: ["questions"],
 			},
-			{ risk: "low" },
-		);
+			executionMode: "sequential",
+			execute: async (args, signal, _onUpdate, ctx): Promise<ToolResult> => {
+				let questions: AskQuestion[];
+				try {
+					questions = parseQuestions(args.questions);
+				} catch (error) {
+					return {
+						content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+						isError: true,
+					};
+				}
+				const ui = ctx?.ui;
+				if (!ui) {
+					return {
+						content: [{ type: "text", text: "No one can answer here. Decide yourself and say what you assumed." }],
+					};
+				}
+				if (host.wait()) {
+					const answers = await serial(async () => {
+						host.onAsk?.();
+						return askQuestions(ui, questions, { freeAnswer: host.freeAnswer, skip: false });
+					});
+					if (signal?.aborted) return { content: [{ type: "text", text: "The question was cancelled." }] };
+					if (!answers) {
+						return {
+							content: [{ type: "text", text: "The user dismissed the questions. Wait for their next message." }],
+							terminate: true,
+						};
+					}
+					return {
+						content: [{ type: "text", text: formatAnswers(questions, answers) }],
+						details: { questions: questions.map((q) => q.question), answered: true },
+					};
+				}
+				const pending: Pending = { id: `q${++counter}`, questions, ui, generation };
+				void open(pending);
+				return {
+					content: [
+						{
+							type: "text",
+							text: `Question ${pending.id} sent to the user; you are not waiting for it. Their answer will arrive later as a message starting with "${ANSWER_PREFIX}${pending.id}]". Go on with work that does not depend on it; if there is none, end your turn.`,
+						},
+					],
+					details: { id: pending.id, questions: questions.map((q) => q.question) },
+				};
+			},
+			risk: "low",
+		});
 
 		api.registerShortcut("ask_user", {
 			key: "ctrl+q",

@@ -1,22 +1,22 @@
 // How a child Agent is built from its parent (P73, D73; moved as it was from the kernel's
-// spawn-agent.ts, P72): what it inherits, a policy that may only be stricter (P26b, P66), approvals
-// through the parent's handler marked with the child, the parent's extension rules on its tool
-// calls, a window that may only narrow (P49). The kernel no longer spawns agents: a host gives
+// spawn-agent.ts, P72): what it inherits, the parent's extension rules on its tool calls, the
+// extensions the host gives every child (P74 compaction, P75 permissions: the host's
+// childExtensions decide a child's permissions from its request's mode and label), a window
+// that may only narrow (P49). The kernel no longer spawns agents: a host gives
 // createSubagentsExtension a `createAgent`, and this is the derivation it may use or change.
 // No declaration merging here: the kernel's tests build children with it (packages/kernel/test/child.ts).
 import {
 	Agent,
 	type AgentMessage,
 	type AgentOptions,
-	ALLOW_ALL_POLICY,
 	type Extension,
 	type ExtensionCapabilities,
 	type ExtensionContext,
 	ExtensionRegistry,
 	type ThinkingLevel,
 	type Tool,
-	type ToolPolicy,
 } from "@yophon/tau-kernel";
+import type { PermissionMode } from "@yophon/tau-permissions";
 
 /**
  * What a child is built from: the parent as the host built it. `agent` is read when a child
@@ -34,23 +34,23 @@ export interface ParentAgentConfig {
 	ui?: AgentOptions["ui"];
 	capabilities?: AgentOptions["capabilities"];
 	/**
-	 * Extensions every child runs besides the parent's tool guards, a fresh set per child (P74:
-	 * compaction is an extension now — a host passes `() => [createCompaction(…).extension]` so
-	 * children compact as their parent does, against their own window).
+	 * Extensions a child runs besides the parent's tool guards, a fresh set per child (P74:
+	 * compaction is an extension — a host passes `createCompaction(…).extension` so children
+	 * compact as their parent does, against their own window; P75: so are permissions — the
+	 * host's createToolPermissions for the child, narrowed to `request.mode`, marked with
+	 * `request.label`/`request.detached`). Without them a child runs no such extension.
 	 */
-	childExtensions?: () => readonly Extension[];
+	childExtensions?: (request: ChildAgentRequest) => readonly Extension[];
 	pricing?: AgentOptions["pricing"];
 	retry?: AgentOptions["retry"];
 	steeringMode?: AgentOptions["steeringMode"];
 	followUpMode?: AgentOptions["followUpMode"];
 	toolExecution?: AgentOptions["toolExecution"];
-	/** Shared with the child, so the two never ask for two approvals at once (D22-2). */
+	/** Shared with the child, so the two never run tool-call hooks (prompts) for two calls at once (D22-2). */
 	preflightLock?: AgentOptions["preflightLock"];
 	imageProcessor?: AgentOptions["imageProcessor"];
 	isProjectTrusted?: AgentOptions["isProjectTrusted"];
 	maxTurnsPerPrompt?: number;
-	policy?: AgentOptions["policy"];
-	onApproval?: AgentOptions["onApproval"];
 }
 
 /** How a child differs from its parent (the kernel's SpawnAgentOptions until P73, field for field). */
@@ -77,17 +77,15 @@ export interface ChildAgentRequest {
 	model?: string;
 	thinkingLevel?: ThinkingLevel;
 	/**
-	 * The child's policy from the parent's (P66); it may only make it stricter — a child can
-	 * never be more permissive (P26b). Absent: the parent's policy's forChild(), else the
-	 * parent's policy itself.
+	 * The permission mode the agent definition asks for (P66). This package does not apply it
+	 * (P75): the host's childExtensions do — the CLI narrows its policy to it, never loosens it.
 	 */
-	policy?: (parent: ToolPolicy) => ToolPolicy;
-	/** Names the child in approval requests (ApprovalRequest.subagent). */
+	mode?: PermissionMode;
+	/** Names the child (the agent's name); hosts put it on its approval requests (P75: childExtensions). */
 	label?: string;
 	/**
-	 * The child outlives the parent's current run (a background subagent): its approval
-	 * requests say so (ApprovalRequest.detached), so a host does not close them when the
-	 * parent's turn ends.
+	 * The child outlives the parent's current run (a background subagent); hosts mark its
+	 * approval requests so they are not closed when the parent's turn ends (P75: childExtensions).
 	 */
 	detached?: boolean;
 	/** P46: the child's file system, shell and paths (a child in its own worktree); the parent's otherwise. */
@@ -121,8 +119,6 @@ export function parentAgentConfig(
 		...(options.imageProcessor ? { imageProcessor: options.imageProcessor } : {}),
 		...(options.isProjectTrusted ? { isProjectTrusted: options.isProjectTrusted } : {}),
 		...(options.maxTurnsPerPrompt !== undefined ? { maxTurnsPerPrompt: options.maxTurnsPerPrompt } : {}),
-		...(options.policy ? { policy: options.policy } : {}),
-		...(options.onApproval ? { onApproval: options.onApproval } : {}),
 	};
 }
 
@@ -130,10 +126,10 @@ export function parentAgentConfig(
  * The AgentOptions a child runs with (the kernel's spawnAgent until P73): the parent's transport,
  * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74), pricing,
  * retry settings, queue modes, tool execution, preflight lock and image processor; the parent's
- * policy's forChild() (or `request.policy` over it); approvals through the parent's handler marked
- * with `label`/`detached`; the parent's tool_call and tool_result hooks on the child's calls (only
- * those: replaying agent, turn, context or message events would reset host state or leak the
- * parent's context into the child). `request.model` is not applied here (createChildAgent does).
+ * tool_call and tool_result hooks on the child's calls (only those: replaying agent, turn, context
+ * or message events would reset host state or leak the parent's context into the child; a vote a
+ * parent's tool_call hook leaves on the event lands on the child's call), then the host's
+ * childExtensions(request). `request.model` is not applied here (createChildAgent does).
  */
 export async function childAgentOptions(parent: ParentAgentConfig, request: ChildAgentRequest): Promise<AgentOptions> {
 	const registry = parent.registry;
@@ -142,12 +138,12 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 				api.on("tool_call", async (event, ctx) => {
 					const decision = await registry.runToolCall(event, ctx);
 					if (decision.blocked) return { block: true, reason: decision.reason, terminate: decision.terminate };
-					return decision.permission ? { permission: decision.permission } : undefined;
+					return undefined;
 				});
 				api.on("tool_result", (event, ctx) => registry.runToolResult(event, ctx));
 			}
 		: undefined;
-	const childExtensions = [...(guard ? [guard] : []), ...(parent.childExtensions?.() ?? [])];
+	const childExtensions = [...(guard ? [guard] : []), ...(parent.childExtensions?.(request) ?? [])];
 	const guards = childExtensions.length > 0 ? await ExtensionRegistry.load(childExtensions) : undefined;
 	const registered = new Map(parent.baseTools.map((tool) => [tool.name, tool]));
 	for (const [name, tool] of registry?.tools ?? []) registered.set(name, tool);
@@ -162,15 +158,9 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 		typeof request.systemPrompt === "function"
 			? request.systemPrompt(parent.systemPrompt)
 			: (request.systemPrompt ?? parent.systemPrompt);
-	const parentApproval = parent.onApproval;
-	const marks = {
-		...(request.label !== undefined ? { subagent: request.label } : {}),
-		...(request.detached ? { detached: true } : {}),
-	};
 	const model = parent.agent.modelInfo;
 	const window = request.contextWindow;
 	const narrower = window !== undefined && (model.contextWindow === undefined || window < model.contextWindow);
-	const parentPolicy = parent.policy ?? ALLOW_ALL_POLICY;
 	const thinkingLevel = request.thinkingLevel ?? parent.agent.thinkingLevel;
 	return {
 		...(guards ? { extensions: guards } : {}),
@@ -195,15 +185,6 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 			: {}),
 		...(parent.steeringMode ? { steeringMode: parent.steeringMode } : {}),
 		...(parent.followUpMode ? { followUpMode: parent.followUpMode } : {}),
-		// Children inherit the permission stance — spawning one must not be a policy escape
-		// hatch; a spawn may only make it stricter (P26b, P66).
-		policy: request.policy ? request.policy(parentPolicy) : (parentPolicy.forChild?.() ?? parentPolicy),
-		...(parentApproval
-			? {
-					onApproval:
-						Object.keys(marks).length > 0 ? (approval) => parentApproval({ ...approval, ...marks }) : parentApproval,
-				}
-			: {}),
 		// The child's calls are billed like the parent's (D19).
 		...(parent.pricing ? { pricing: parent.pricing } : {}),
 		...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

@@ -13,8 +13,8 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import type { ApprovalRequest } from "@yophon/tau-kernel";
 import {
+	type ApprovalRequest,
 	hostOf,
 	matchPermissionRules,
 	type PermissionMode,

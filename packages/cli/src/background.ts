@@ -258,96 +258,92 @@ export function createBackgroundExtension(
 
 		if (options.monitor) {
 			const maxTimeoutMs = options.monitor.maxTimeoutMs;
-			api.registerTool(
-				{
-					name: "monitor",
-					description: [
-						"Start a background monitor that streams events from a long-running script. Each stdout line is an event — you keep working and notifications arrive in the chat. Events arrive on their own schedule and are not replies from the user.",
-						"",
-						"Pick by how many notifications you need:",
-						'- One ("tell me when the server is ready / the build finishes") → use bash with run_in_background and a command that exits when the condition is true, e.g. `until grep -q "Ready in" dev.log; do sleep 0.5; done`.',
-						'- One per occurrence, until the monitor expires ("tell me every time an ERROR line appears") → monitor with an unbounded command (`tail -f`, `while true`).',
-						'- One per occurrence, until a known end ("emit each CI step result, stop when the run completes") → monitor with a command that emits lines and then exits.',
-						"",
-						"Your script's stdout is the event stream; exit ends the watch (the exit code is reported). Every pipe stage must flush per line (`grep --line-buffered`, awk with fflush()). Only stdout makes events: stderr goes to the output file — merge it with 2>&1 when its failures should reach your filter. Filter to the lines you would act on, covering failures as well as success: silence is not success. Lines within 200ms arrive as one notification; monitors that produce too many events are stopped — restart with a tighter filter. Poll remote APIs every 30s or more, local checks every 0.5–1s.",
-						"",
-						`Every monitor expires after timeout_ms (default 5 minutes, at most ${minutes(maxTimeoutMs)} minutes): it is stopped and you get one notice with the event count; re-arm it if you still need the watch. Use task_stop to cancel early. Write a specific description — it appears in every notification.`,
-					].join("\n"),
-					parameters: {
-						type: "object",
-						properties: {
-							command: {
-								type: "string",
-								description: "Shell command or script. Each stdout line is an event; exit ends the watch.",
-							},
-							description: {
-								type: "string",
-								description: "Short human-readable description of what you are monitoring (shown in notifications).",
-							},
-							timeout_ms: {
-								type: "number",
-								description: `Stop the monitor after this deadline. Default 300000ms; deadlines above ${maxTimeoutMs}ms are capped to ${maxTimeoutMs}ms. You are notified at expiry and can re-arm.`,
-							},
+			api.registerTool({
+				name: "monitor",
+				description: [
+					"Start a background monitor that streams events from a long-running script. Each stdout line is an event — you keep working and notifications arrive in the chat. Events arrive on their own schedule and are not replies from the user.",
+					"",
+					"Pick by how many notifications you need:",
+					'- One ("tell me when the server is ready / the build finishes") → use bash with run_in_background and a command that exits when the condition is true, e.g. `until grep -q "Ready in" dev.log; do sleep 0.5; done`.',
+					'- One per occurrence, until the monitor expires ("tell me every time an ERROR line appears") → monitor with an unbounded command (`tail -f`, `while true`).',
+					'- One per occurrence, until a known end ("emit each CI step result, stop when the run completes") → monitor with a command that emits lines and then exits.',
+					"",
+					"Your script's stdout is the event stream; exit ends the watch (the exit code is reported). Every pipe stage must flush per line (`grep --line-buffered`, awk with fflush()). Only stdout makes events: stderr goes to the output file — merge it with 2>&1 when its failures should reach your filter. Filter to the lines you would act on, covering failures as well as success: silence is not success. Lines within 200ms arrive as one notification; monitors that produce too many events are stopped — restart with a tighter filter. Poll remote APIs every 30s or more, local checks every 0.5–1s.",
+					"",
+					`Every monitor expires after timeout_ms (default 5 minutes, at most ${minutes(maxTimeoutMs)} minutes): it is stopped and you get one notice with the event count; re-arm it if you still need the watch. Use task_stop to cancel early. Write a specific description — it appears in every notification.`,
+				].join("\n"),
+				parameters: {
+					type: "object",
+					properties: {
+						command: {
+							type: "string",
+							description: "Shell command or script. Each stdout line is an event; exit ends the watch.",
 						},
-						required: ["command", "description"],
+						description: {
+							type: "string",
+							description: "Short human-readable description of what you are monitoring (shown in notifications).",
+						},
+						timeout_ms: {
+							type: "number",
+							description: `Stop the monitor after this deadline. Default 300000ms; deadlines above ${maxTimeoutMs}ms are capped to ${maxTimeoutMs}ms. You are notified at expiry and can re-arm.`,
+						},
 					},
-					execute: async (args) => {
-						const command = typeof args.command === "string" ? args.command : "";
-						if (command.trim() === "")
-							return { content: [{ type: "text", text: "command must not be empty." }], isError: true };
-						const description =
-							typeof args.description === "string" && args.description.trim() !== ""
-								? args.description.trim()
-								: command;
-						const asked =
-							typeof args.timeout_ms === "number" && Number.isFinite(args.timeout_ms)
-								? args.timeout_ms
-								: MONITOR_DEFAULT_MS;
-						const timeoutMs = Math.min(maxTimeoutMs, Math.max(1000, asked));
-						const state: MonitorState = { description, events: 0, pending: "", batch: [], sent: [] };
-						let id = "";
-						// Output that arrives before start() returns the task id.
-						const early: string[] = [];
-						try {
-							const task = await shell.start(command, {
-								description: `monitor: ${description}`,
-								onStdout: (chunk) => {
-									if (id === "") early.push(chunk);
-									else onMonitorOutput(id, chunk);
-								},
-							});
-							id = task.id;
-							monitors.set(id, state);
-							for (const chunk of early.splice(0)) onMonitorOutput(id, chunk);
-							state.deadline = setTimeout(() => {
-								if (!monitors.has(id)) return;
-								state.stopReason = `expired after ${minutes(timeoutMs)} min (re-arm it if you still need the watch)`;
-								void shell.stop(id).catch(() => undefined);
-							}, timeoutMs);
-							state.deadline.unref();
-							return {
-								content: [
-									{
-										type: "text",
-										text: `Monitor ${id} started: "${description}". Each stdout line arrives as a notification; it stops after ${minutes(timeoutMs)} min or when the command exits. Output: ${task.outputPath}`,
-									},
-								],
-							};
-						} catch (error) {
-							return {
-								content: [
-									{
-										type: "text",
-										text: `Could not start the monitor: ${error instanceof Error ? error.message : String(error)}`,
-									},
-								],
-								isError: true,
-							};
-						}
-					},
+					required: ["command", "description"],
 				},
-				{ risk: "high" },
-			);
+				execute: async (args) => {
+					const command = typeof args.command === "string" ? args.command : "";
+					if (command.trim() === "")
+						return { content: [{ type: "text", text: "command must not be empty." }], isError: true };
+					const description =
+						typeof args.description === "string" && args.description.trim() !== "" ? args.description.trim() : command;
+					const asked =
+						typeof args.timeout_ms === "number" && Number.isFinite(args.timeout_ms)
+							? args.timeout_ms
+							: MONITOR_DEFAULT_MS;
+					const timeoutMs = Math.min(maxTimeoutMs, Math.max(1000, asked));
+					const state: MonitorState = { description, events: 0, pending: "", batch: [], sent: [] };
+					let id = "";
+					// Output that arrives before start() returns the task id.
+					const early: string[] = [];
+					try {
+						const task = await shell.start(command, {
+							description: `monitor: ${description}`,
+							onStdout: (chunk) => {
+								if (id === "") early.push(chunk);
+								else onMonitorOutput(id, chunk);
+							},
+						});
+						id = task.id;
+						monitors.set(id, state);
+						for (const chunk of early.splice(0)) onMonitorOutput(id, chunk);
+						state.deadline = setTimeout(() => {
+							if (!monitors.has(id)) return;
+							state.stopReason = `expired after ${minutes(timeoutMs)} min (re-arm it if you still need the watch)`;
+							void shell.stop(id).catch(() => undefined);
+						}, timeoutMs);
+						state.deadline.unref();
+						return {
+							content: [
+								{
+									type: "text",
+									text: `Monitor ${id} started: "${description}". Each stdout line arrives as a notification; it stops after ${minutes(timeoutMs)} min or when the command exits. Output: ${task.outputPath}`,
+								},
+							],
+						};
+					} catch (error) {
+						return {
+							content: [
+								{
+									type: "text",
+									text: `Could not start the monitor: ${error instanceof Error ? error.message : String(error)}`,
+								},
+							],
+							isError: true,
+						};
+					}
+				},
+				risk: "high",
+			});
 		}
 
 		api.registerCommand("tasks", {

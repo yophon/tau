@@ -5,16 +5,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { Agent, type Extension, ExtensionRegistry, messageText, type Platform, type Tool } from "@yophon/tau-kernel";
 import {
-	Agent,
+	ALLOW_ALL_POLICY,
 	type ApprovalRequest,
-	type Extension,
-	ExtensionRegistry,
-	messageText,
-	type Platform,
-	type Tool,
-} from "@yophon/tau-kernel";
-import { createDefaultPolicy, type PermissionMode } from "@yophon/tau-permissions";
+	childPolicy,
+	createDefaultPolicy,
+	createToolPermissions,
+	type PermissionMode,
+	type ToolPolicy,
+} from "@yophon/tau-permissions";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
@@ -78,12 +78,20 @@ async function makeAgent(options: {
 }) {
 	const smart = smartPlatform(options.answer, options.delayMs);
 	const children = childAgents();
+	// P75: the approval step is an extension the host installs, on the parent and on every child.
+	const policy: ToolPolicy | undefined = options.permissionMode
+		? createDefaultPolicy({ mode: options.permissionMode })
+		: undefined;
+	const ask = options.onApproval ? { ask: options.onApproval } : {};
+	const guarded = policy !== undefined || options.onApproval !== undefined;
+	const parentPolicy = policy ?? ALLOW_ALL_POLICY;
 	const registry = await ExtensionRegistry.load([
 		createSubagentsExtension({
 			createAgent: children.createAgent,
 			directories: options.directories ?? { user: [], project: [] },
 		}),
 		...(options.extensions ?? []),
+		...(guarded ? [createToolPermissions({ policy: parentPolicy, ...ask })] : []),
 	]);
 	const agentOptions = withCompat({
 		config: { baseUrl: "https://fake.test/v1", model: "parent-model" },
@@ -91,11 +99,29 @@ async function makeAgent(options: {
 		extensions: registry,
 		tools: [probe("read"), probe("bash")],
 		capabilities: { fs: new NodeFileSystem(tmpdir()), platform: smart.platform },
-		...(options.permissionMode ? { policy: createDefaultPolicy({ mode: options.permissionMode }) } : {}),
-		...(options.onApproval ? { onApproval: options.onApproval } : {}),
 	});
 	const agent = new Agent(agentOptions);
-	children.attach(agent, agentOptions);
+	children.attach(
+		agent,
+		agentOptions,
+		guarded
+			? {
+					childExtensions: (request) => [
+						createToolPermissions({
+							policy:
+								request.mode !== undefined
+									? childPolicy(parentPolicy, request.mode)
+									: (parentPolicy.forChild?.() ?? parentPolicy),
+							...ask,
+							marks: {
+								...(request.label !== undefined ? { subagent: request.label } : {}),
+								...(request.detached ? { detached: true } : {}),
+							},
+						}),
+					],
+				}
+			: undefined,
+	);
 	return { agent, ...smart };
 }
 

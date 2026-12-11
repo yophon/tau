@@ -14,7 +14,6 @@ import type {
 import type { AgentMessage, ImageContent, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
-import type { RiskLevel } from "./policy.ts";
 import type { SessionProjection } from "./projection.ts";
 import type { CompactionResult, ContextEditableContent, SessionEntry, UsageEntryInput } from "./session.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
@@ -128,8 +127,7 @@ export interface ExtensionContext {
 /**
  * The context a tool's `execute` receives (pi ExtensionToolContext): the
  * extension context plus `executeTool()`, which runs another tool through the same
- * validation, hooks, policy and approval as a model-issued call (D20 — never a way
- * around them). Event and command handlers get the plain ExtensionContext, so a
+ * hooks and validation as a model-issued call (D20 — never a way around them). Event and command handlers get the plain ExtensionContext, so a
  * tool_call handler cannot recurse into tools. Both members are optional (D10):
  * a tool run outside an agent gets no nested calls.
  */
@@ -290,13 +288,10 @@ export interface KernelExtensionAPI {
 	/**
 	 * Register a tool the model can call. Across extensions the first registration of
 	 * a name wins (later ones become warnings); the same extension registering a name
-	 * again replaces its tool. `risk` self-declares the tool's risk for the tool
-	 * policy (P15; the kernel only passes it on, P66). With @yophon/tau-permissions'
-	 * default policy, low skips approval in supervised mode and high forces it in
-	 * autonomous mode; undeclared tools default to medium, and built-in tool names
-	 * (read/write/edit/bash) keep their built-in classification.
+	 * again replaces its tool. Fields other packages add to Tool by declaration merging
+	 * (@yophon/tau-permissions' `risk`, P75) ride along as they are.
 	 */
-	registerTool(tool: Tool, options?: { risk?: RiskLevel }): void;
+	registerTool(tool: Tool): void;
 
 	/** The registry's event bus, shared with the other extensions (pi `pi.events`). */
 	readonly events: EventBus;
@@ -366,8 +361,8 @@ export interface HostExtensionPoints<H extends object> {
 	/** Called once with the registry these points serve (to dispatch the host's events later). */
 	attach?(registry: ExtensionRegistryHandle): void;
 	/**
-	 * Wrap the ctx.ui extensions get (not the one approvals use). `ctx` builds the current
-	 * extension context lazily.
+	 * Wrap the ctx.ui extensions get (every prompt an extension opens).
+	 * `ctx` builds the current extension context lazily.
 	 */
 	decorateUi?(ui: UiCapability, ctx: () => ExtensionContext): UiCapability;
 }

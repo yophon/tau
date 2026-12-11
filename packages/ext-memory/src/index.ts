@@ -15,6 +15,15 @@
  */
 import { type Extension, type FileSystem, utf8ByteLength } from "@yophon/tau-kernel";
 
+// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
+// field, declared here the same way it declares it, so this package needs no dependency on it.
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/** Self-declared risk for @yophon/tau-permissions' default policy. */
+		risk?: "low" | "medium" | "high";
+	}
+}
+
 /**
  * Where the memory files are kept. A file is a string the host chooses (an absolute
  * path in the terminal, a name like "USER.md" elsewhere); it also shows in tool
@@ -290,113 +299,107 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 			description: "Project only: a topic file for details (lowercase, dashes), e.g. deploy",
 		};
 
-		api.registerTool(
-			{
-				name: "memory_write",
-				description:
-					"Save one fact to long-term memory: target user for the person (preferences, how they like answers, who they are), project for this project (conventions, decisions). One self-contained sentence per call; repeats are ignored. Details go in a project topic file.",
-				promptSnippet: "Save a fact to long-term memory",
-				promptGuidelines: [
-					"Save what will matter in later sessions: the user's preferences and corrections (target user), project conventions and decisions (target project). Skip what is trivial, easy to look up again, or only about this task.",
-					"Keep USER.md and MEMORY.md concise: one line per entry, details in project topic files; only their first 200 lines load at session start. Saved memory is in the next session's prompt; memory_read shows the current state.",
-				],
-				parameters: {
-					type: "object",
-					properties: {
-						target: targetParameter,
-						content: { type: "string", description: "The fact, as one self-contained sentence" },
-						topic: topicParameter,
-					},
-					required: ["target", "content"],
+		api.registerTool({
+			name: "memory_write",
+			description:
+				"Save one fact to long-term memory: target user for the person (preferences, how they like answers, who they are), project for this project (conventions, decisions). One self-contained sentence per call; repeats are ignored. Details go in a project topic file.",
+			promptSnippet: "Save a fact to long-term memory",
+			promptGuidelines: [
+				"Save what will matter in later sessions: the user's preferences and corrections (target user), project conventions and decisions (target project). Skip what is trivial, easy to look up again, or only about this task.",
+				"Keep USER.md and MEMORY.md concise: one line per entry, details in project topic files; only their first 200 lines load at session start. Saved memory is in the next session's prompt; memory_read shows the current state.",
+			],
+			parameters: {
+				type: "object",
+				properties: {
+					target: targetParameter,
+					content: { type: "string", description: "The fact, as one self-contained sentence" },
+					topic: topicParameter,
 				},
-				execute: async (args) => {
-					const scope = getScope();
-					if (!scope) return text("Memory is not available here.", true);
-					try {
-						const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
-						const result = await append(file, str(args.content) ?? "");
-						const reminder = loaded && !result.deduped ? loadLimitReminder(file, result.content) : undefined;
-						return text(
-							(result.deduped ? `Already remembered: ${result.line}` : `Remembered in ${file}: ${result.line}`) +
-								(reminder ? `\n${reminder}` : ""),
-						);
-					} catch (error) {
-						return failureText(error);
-					}
-				},
+				required: ["target", "content"],
 			},
-			{ risk: "low" },
-		);
+			execute: async (args) => {
+				const scope = getScope();
+				if (!scope) return text("Memory is not available here.", true);
+				try {
+					const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
+					const result = await append(file, str(args.content) ?? "");
+					const reminder = loaded && !result.deduped ? loadLimitReminder(file, result.content) : undefined;
+					return text(
+						(result.deduped ? `Already remembered: ${result.line}` : `Remembered in ${file}: ${result.line}`) +
+							(reminder ? `\n${reminder}` : ""),
+					);
+				} catch (error) {
+					return failureText(error);
+				}
+			},
+			risk: "low",
+		});
 
-		api.registerTool(
-			{
-				name: "memory_edit",
-				description:
-					"Change or remove an entry in long-term memory: old must appear exactly once in that file; new replaces it, an empty new removes it.",
-				parameters: {
-					type: "object",
-					properties: {
-						target: targetParameter,
-						topic: topicParameter,
-						old: { type: "string", description: "The exact text to change, unique in the file" },
-						new: { type: "string", description: "The replacement; empty removes the entry" },
-					},
-					required: ["target", "old", "new"],
+		api.registerTool({
+			name: "memory_edit",
+			description:
+				"Change or remove an entry in long-term memory: old must appear exactly once in that file; new replaces it, an empty new removes it.",
+			parameters: {
+				type: "object",
+				properties: {
+					target: targetParameter,
+					topic: topicParameter,
+					old: { type: "string", description: "The exact text to change, unique in the file" },
+					new: { type: "string", description: "The replacement; empty removes the entry" },
 				},
-				execute: async (args) => {
-					const scope = getScope();
-					if (!scope) return text("Memory is not available here.", true);
-					try {
-						const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
-						const next = await serial(file, async () => {
-							const edited = replaceOnce(await store.read(file), str(args.old) ?? "", str(args.new) ?? "", file);
-							await store.write(file, tidyWhole(edited));
-							return edited;
-						});
-						const reminder = loaded ? loadLimitReminder(file, next) : undefined;
-						return text(
-							(str(args.new) ? `Updated ${file}.` : `Removed from ${file}.`) + (reminder ? `\n${reminder}` : ""),
-						);
-					} catch (error) {
-						return failureText(error);
-					}
-				},
+				required: ["target", "old", "new"],
 			},
-			{ risk: "low" },
-		);
+			execute: async (args) => {
+				const scope = getScope();
+				if (!scope) return text("Memory is not available here.", true);
+				try {
+					const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
+					const next = await serial(file, async () => {
+						const edited = replaceOnce(await store.read(file), str(args.old) ?? "", str(args.new) ?? "", file);
+						await store.write(file, tidyWhole(edited));
+						return edited;
+					});
+					const reminder = loaded ? loadLimitReminder(file, next) : undefined;
+					return text(
+						(str(args.new) ? `Updated ${file}.` : `Removed from ${file}.`) + (reminder ? `\n${reminder}` : ""),
+					);
+				} catch (error) {
+					return failureText(error);
+				}
+			},
+			risk: "low",
+		});
 
-		api.registerTool(
-			{
-				name: "memory_read",
-				description:
-					"Read long-term memory as it is now: target user or project; for project, a topic reads that topic file and no topic lists the topics too.",
-				parameters: {
-					type: "object",
-					properties: { target: targetParameter, topic: topicParameter },
-					required: ["target"],
-				},
-				execute: async (args) => {
-					const scope = getScope();
-					if (!scope) return text("Memory is not available here.", true);
-					try {
-						const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
-						const content = (await serial(file, () => store.read(file))).trimEnd();
-						const loads = loaded
-							? `; the first ${MEMORY_LOAD_LIMITS.lines} lines or ${MEMORY_LOAD_LIMITS.bytes / 1024} KB load at session start`
-							: "";
-						const lines = [`${file} (${describeSize(content)}${loads})`, content === "" ? "(empty)" : content];
-						if (args.target === "project" && !args.topic && scope.project) {
-							const topics = await listTopics(scope.project.topicsDir);
-							lines.push(`Topics: ${topics.length > 0 ? topics.join(", ") : "(none)"}`);
-						}
-						return text(lines.join("\n"));
-					} catch (error) {
-						return failureText(error);
-					}
-				},
+		api.registerTool({
+			name: "memory_read",
+			description:
+				"Read long-term memory as it is now: target user or project; for project, a topic reads that topic file and no topic lists the topics too.",
+			parameters: {
+				type: "object",
+				properties: { target: targetParameter, topic: topicParameter },
+				required: ["target"],
 			},
-			{ risk: "low" },
-		);
+			execute: async (args) => {
+				const scope = getScope();
+				if (!scope) return text("Memory is not available here.", true);
+				try {
+					const { file, loaded } = resolveMemoryFile(scope, args.target, args.topic);
+					const content = (await serial(file, () => store.read(file))).trimEnd();
+					const loads = loaded
+						? `; the first ${MEMORY_LOAD_LIMITS.lines} lines or ${MEMORY_LOAD_LIMITS.bytes / 1024} KB load at session start`
+						: "";
+					const lines = [`${file} (${describeSize(content)}${loads})`, content === "" ? "(empty)" : content];
+					if (args.target === "project" && !args.topic && scope.project) {
+						const topics = await listTopics(scope.project.topicsDir);
+						lines.push(`Topics: ${topics.length > 0 ? topics.join(", ") : "(none)"}`);
+					}
+					return text(lines.join("\n"));
+				} catch (error) {
+					return failureText(error);
+				}
+			},
+			risk: "low",
+		});
 
 		api.registerCommand("remember", {
 			description: "Save a fact to project memory; start it with ! for memory about you (#text and #!text in the TUI)",

@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createMcpOAuth, McpOAuthFileStore, type McpServerConfig } from "@yophon/tau-ext-mcp";
-import type { RiskLevel } from "@yophon/tau-kernel";
+import type { RiskLevel } from "@yophon/tau-permissions";
 import { CredentialStore, credentialsPath, expandRefs } from "./credentials.ts";
 import { stdioServer } from "./secrets.ts";
 

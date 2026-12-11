@@ -18,6 +18,7 @@ import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { createCodingTools } from "@yophon/tau-tools";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { withPermissions } from "../../permissions/test/with-permissions.ts";
 import { backgroundTasksText, createBackgroundExtension, readTail, taskEndMessage } from "../src/background.ts";
 import { initialContent, processFileArguments } from "../src/file-args.ts";
 import {
@@ -46,18 +47,20 @@ describe("P36a: background commands in the CLI", () => {
 		writeFileSync(job, `for (let i = 1; i <= 30; i++) console.log("line " + i); process.exit(2);`);
 		const background = new NodeBackgroundShell(dir, { dir: join(dir, "tasks") });
 		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "fake" },
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("bash", { command: `${node} "${job}"`, run_in_background: true })),
-					makeSseResponse(textTurn("started it")),
-				]),
-				tools: createCodingTools({ shell: new NodeShell(dir), background }),
-				extensions: await ExtensionRegistry.load([createBackgroundExtension(background)], {
-					host: createUiHost().points,
+			withCompat(
+				await withPermissions({
+					config: { baseUrl: "https://fake.test/v1", model: "fake" },
+					platform: fakePlatform([
+						makeSseResponse(toolCallTurn("bash", { command: `${node} "${job}"`, run_in_background: true })),
+						makeSseResponse(textTurn("started it")),
+					]),
+					tools: createCodingTools({ shell: new NodeShell(dir), background }),
+					extensions: await ExtensionRegistry.load([createBackgroundExtension(background)], {
+						host: createUiHost().points,
+					}),
+					policy: createDefaultPolicy({ mode: "autonomous" }),
 				}),
-				policy: createDefaultPolicy({ mode: "autonomous" }),
-			}),
+			),
 		);
 		const events = await drain(agent, "build");
 		const started = events.find((event) => event.type === "tool_result");

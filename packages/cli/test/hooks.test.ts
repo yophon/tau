@@ -8,6 +8,7 @@ import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } 
 import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { withPermissions } from "../../permissions/test/with-permissions.ts";
 import { type HookConfig, HookRunner, loadHookConfig, matcherMatches, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
 
@@ -146,16 +147,18 @@ describe("hooks at the kernel's events", () => {
 		const { hooks } = runner({ PreToolUse: [group(block, {}, "bash")] }, dir);
 		const { tool, runs } = probe();
 		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "fake" },
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
-					makeSseResponse(textTurn("ok")),
-				]),
-				tools: [tool],
-				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-				policy: createDefaultPolicy({ mode: "bypass" }),
-			}),
+			withCompat(
+				await withPermissions({
+					config: { baseUrl: "https://fake.test/v1", model: "fake" },
+					platform: fakePlatform([
+						makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
+						makeSseResponse(textTurn("ok")),
+					]),
+					tools: [tool],
+					extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+					policy: createDefaultPolicy({ mode: "bypass" }),
+				}),
+			),
 		);
 		const events = await drain(agent, "push");
 		assert.equal(runs.length, 0);
@@ -175,20 +178,22 @@ describe("hooks at the kernel's events", () => {
 			const { tool, runs } = probe();
 			let asked = 0;
 			const agent = new Agent(
-				withCompat({
-					config: { baseUrl: "https://fake.test/v1", model: "fake" },
-					platform: fakePlatform([
-						makeSseResponse(toolCallTurn("bash", { command: "deploy" })),
-						makeSseResponse(textTurn("ok")),
-					]),
-					tools: [tool],
-					extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-					policy: createDefaultPolicy({ mode: mode }),
-					onApproval: async () => {
-						asked++;
-						return false;
-					},
-				}),
+				withCompat(
+					await withPermissions({
+						config: { baseUrl: "https://fake.test/v1", model: "fake" },
+						platform: fakePlatform([
+							makeSseResponse(toolCallTurn("bash", { command: "deploy" })),
+							makeSseResponse(textTurn("ok")),
+						]),
+						tools: [tool],
+						extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+						policy: createDefaultPolicy({ mode: mode }),
+						onApproval: async () => {
+							asked++;
+							return false;
+						},
+					}),
+				),
 			);
 			await drain(agent, "go");
 			return { runs, asked };
@@ -211,16 +216,18 @@ describe("hooks at the kernel's events", () => {
 		const { hooks } = runner({ PostToolUse: [group(tsc, {}, "bash"), group(note, {}, "edit|bash")] }, dir);
 		const { tool } = probe();
 		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "fake" },
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("bash", { command: "x" })),
-					makeSseResponse(textTurn("ok")),
-				]),
-				tools: [tool],
-				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-				policy: createDefaultPolicy({ mode: "bypass" }),
-			}),
+			withCompat(
+				await withPermissions({
+					config: { baseUrl: "https://fake.test/v1", model: "fake" },
+					platform: fakePlatform([
+						makeSseResponse(toolCallTurn("bash", { command: "x" })),
+						makeSseResponse(textTurn("ok")),
+					]),
+					tools: [tool],
+					extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+					policy: createDefaultPolicy({ mode: "bypass" }),
+				}),
+			),
 		);
 		const text = results(await drain(agent, "go"))[0];
 		assert.match(text, /^ran x\nPostToolUse hook:\nsrc\/a\.ts\(1,1\): error TS2322\n\nsaw ran x$/);

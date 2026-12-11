@@ -3,7 +3,7 @@
  * surface-cli tui-format.ts).
  */
 import { homedir } from "node:os";
-import type { RiskLevel } from "@yophon/tau-kernel";
+import type { RiskLevel } from "@yophon/tau-permissions";
 
 export { errorText, firstLine } from "../text.ts";
 

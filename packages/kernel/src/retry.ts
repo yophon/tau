@@ -128,7 +128,7 @@ const OVERFLOW_PATTERNS = [
 // Verbatim from pi ai/utils/overflow.ts: throttling that also matches an overflow pattern.
 const NON_OVERFLOW_PATTERNS = [/^(Throttling error|Service unavailable):/i, /rate limit/i, /too many requests/i];
 
-/** Retry policy knobs (defaults mirror pi's settings-manager: enabled, 3 attempts, 2s base). */
+/** Retry knobs (defaults mirror pi's settings-manager: enabled, 3 attempts, 2s base). */
 export interface RetrySettings {
 	enabled: boolean;
 	maxRetries: number;

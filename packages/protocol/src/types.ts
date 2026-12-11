@@ -605,7 +605,7 @@ export interface ServerRequests {
 			alwaysKind?: "rules" | "edits";
 			/** The subagent that asks, if any. */
 			subagent?: string;
-			// P57, the rest of the kernel's ApprovalRequest:
+			// P57, the rest of ApprovalRequest (@yophon/tau-permissions' since P75):
 			/** The ask rule that forced the approval. */
 			rule?: { kind: string; text: string; source?: string };
 			/** The protected path a write touches (no "always" for it). */

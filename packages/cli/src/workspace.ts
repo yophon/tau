@@ -17,7 +17,6 @@ import type { AgentOptions, ToolExecutionMode } from "@yophon/tau-kernel";
 import {
 	Agent,
 	type AgentMessage,
-	type ApprovalRequest,
 	type ExtensionRegistry,
 	type ModelPricing,
 	type Platform,
@@ -27,7 +26,13 @@ import {
 	textResult,
 	type UiCapability,
 } from "@yophon/tau-kernel";
-import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import {
+	type ApprovalRequest,
+	createDefaultPolicy,
+	createToolPermissions,
+	type PermissionMode,
+	type PermissionPolicy,
+} from "@yophon/tau-permissions";
 import { createFallback, type FallbackRoute } from "@yophon/tau-providers";
 import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
 import { createCodingTools } from "@yophon/tau-tools";
@@ -365,6 +370,18 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		withHookApprovals(withAlwaysOption(spec.onApproval), hookRunner),
 		approvals,
 	);
+	/** P75: the policy of the agent last built on each registry (one agent per registry at a time, as attachAgent). */
+	const policyOf = new WeakMap<ExtensionRegistry, PermissionPolicy>();
+	/**
+	 * P75 (D75): the approval step is an extension now; every registry the workspace loads gets one,
+	 * deciding with the policy of the agent running on it (before any agent: the mode the next gets).
+	 */
+	const toolPermissions = (registry: ExtensionRegistry) =>
+		createToolPermissions({
+			policy: () => policyOf.get(registry) ?? policyFor(workspaceMode ?? run.permissionMode),
+			ask: onWorkspaceApproval,
+		});
+	await extensions.add([toolPermissions(extensions)]);
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
 	const reloadExtensions = async (reloadUi: UiCapability | undefined): Promise<ExtensionRegistry> => {
 		// /reload also re-reads AGENTS.md / CLAUDE.md, as pi's resource loader does.
@@ -387,7 +404,11 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
-		await next.registry.add([createPermissionsExtension(permissions), createStatusLineExtension(userHome())]);
+		await next.registry.add([
+			createPermissionsExtension(permissions),
+			createStatusLineExtension(userHome()),
+			toolPermissions(next.registry),
+		]);
 		uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
 		return next.registry;
 	};
@@ -620,8 +641,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			pricing,
 			thinkingLevel: run.thinkingLevel,
 			toolExecution,
-			onApproval: onWorkspaceApproval,
-			policy,
 			// P44 (Claude Code): PostToolBatch after each batch of tool calls.
 			finishTurn: async (turn, signal) => {
 				const batch = await postToolBatch(hookRunner, turn, signal);
@@ -642,8 +661,20 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		const built = new Agent(agentOptions);
 		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
 		// P74: children compact as their parent does, each with a compaction of its own.
+		// P75: children decide with a policy narrowed to their definition's mode (never looser than the
+		// parent's), approvals marked with the subagent; the parent's tool_call votes reach them through the guard.
 		attachAgent.get(agentExtensions)?.(built, agentOptions, {
-			childExtensions: () => [createCompaction(compactionOptions).extension],
+			childExtensions: (request) => [
+				createCompaction(compactionOptions).extension,
+				createToolPermissions({
+					policy: policy.forChild(request.mode),
+					ask: onWorkspaceApproval,
+					marks: {
+						...(request.label !== undefined ? { subagent: request.label } : {}),
+						...(request.detached ? { detached: true } : {}),
+					},
+				}),
+			],
 		});
 		if (compaction) attachCompaction(built, compaction);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).
@@ -664,6 +695,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		else if (active) built.setDefaultTools(active, options.tools ?? []);
 		attachPromptAgent(built, promptSources.system === undefined);
 		attachPermissionPolicy(built, policy);
+		policyOf.set(agentExtensions, policy);
 		currentAgent = built;
 		sessionAgent = built;
 		return built;

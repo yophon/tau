@@ -9,6 +9,15 @@ import { GitignoreFilter } from "./gitignore.ts";
 import type { LspManager } from "./manager.ts";
 import { displayPath, resolvePath, uriToPath } from "./paths.ts";
 
+// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
+// field, declared here the same way it declares it, so this package needs no dependency on it.
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/** Self-declared risk for @yophon/tau-permissions' default policy. */
+		risk?: "low" | "medium" | "high";
+	}
+}
+
 export const LSP_OPERATIONS = [
 	"goToDefinition",
 	"findReferences",

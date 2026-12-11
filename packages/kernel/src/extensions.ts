@@ -5,6 +5,7 @@ import type {
 	AutoRetryEndEvent,
 	AutoRetryStartEvent,
 	BeforeProviderHeadersEvent,
+	BeforeToolExecutionEvent,
 	BoundaryDraft,
 	BoundaryResult,
 	BoundaryState,
@@ -106,6 +107,7 @@ const KERNEL_EVENTS = [
 	"message_update",
 	"message_end",
 	"tool_call",
+	"before_tool_execution",
 	"tool_execution_start",
 	"tool_execution_update",
 	"tool_execution_end",
@@ -379,7 +381,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				return this.channel(event);
 			},
 			events: this.events,
-			registerTool: (tool, options) => {
+			registerTool: (tool) => {
 				assertToolSchema(tool);
 				// First registration wins across extensions; a later one is reported, not applied
 				// (pi detectExtensionConflicts). The same extension registering the name again
@@ -390,7 +392,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 					return;
 				}
 				this.toolOwners.set(tool.name, name);
-				this.tools.set(tool.name, options?.risk !== undefined ? { ...tool, risk: options.risk } : tool);
+				this.tools.set(tool.name, tool);
 			},
 			registerCommand: (commandName, options) => {
 				if (typeof commandName !== "string" || commandName === "") {
@@ -565,20 +567,25 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return { handled: false, text: current, ...(images ? { images } : {}) };
 	}
 
-	/** Run tool_call handlers. Handlers may mutate event.input; a block short-circuits; "ask" beats "allow". */
+	/** Run tool_call handlers. Handlers may mutate event.input; a block short-circuits. */
 	async runToolCall(
 		event: ToolCallEvent,
 		ctx: ExtensionContext,
-	): Promise<{ blocked: boolean; reason?: string; terminate?: boolean; permission?: "allow" | "ask" }> {
-		let permission: "allow" | "ask" | undefined;
+	): Promise<{ blocked: boolean; reason?: string; terminate?: boolean }> {
 		for (const handler of [...this.handlers.tool_call]) {
 			const result = await handler(event, ctx);
 			if (result?.block) return { blocked: true, reason: result.reason, terminate: result.terminate === true };
-			if (result?.permission === "ask" || (result?.permission === "allow" && permission === undefined)) {
-				permission = result.permission;
-			}
 		}
-		return { blocked: false, ...(permission ? { permission } : {}) };
+		return { blocked: false };
+	}
+
+	/** Run before_tool_execution handlers in order (P75); the first block's reason, or undefined when none blocks. */
+	async runBeforeToolExecution(event: BeforeToolExecutionEvent, ctx: ExtensionContext): Promise<string | undefined> {
+		for (const handler of [...this.handlers.before_tool_execution]) {
+			const result = await handler(event, ctx);
+			if (result?.block) return result.reason;
+		}
+		return undefined;
 	}
 
 	/** Run tool_result handlers. Partial overrides chain onto the event. */

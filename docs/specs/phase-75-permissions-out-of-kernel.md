@@ -1,6 +1,6 @@
 # Phase 75：权限接缝和审批通道搬出内核 规格书
 
-> 状态：已确认，待实施（2026-12-10）。用户对 P73–P75 三份规格书回「同意」（2026-12-10），设计选择都按推荐定了。用户原话：「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」「内核不牵扯什么安全机制，完全由外部负责」。本阶段推翻 D66 里"内核留 `ToolPolicy` 接缝和审批通道（allow/ask/deny、`onApproval`、没有处理器时用 `ui.confirm`、都没有就拒绝）"的部分：内核里不再有"允许/询问/拒绝""风险""审批"的概念，工具执行流程只剩通用钩子。约束：不删能力——CLI 的权限档位（read-only、supervised、ci、accept-edits、autonomous、bypass）、`/permissions` 与 Shift+Tab、规则文件、保护路径、危险命令、"总是允许"、审批弹框、PreToolUse/PermissionRequest 用户钩子的投票、审计日志、常驻服务和手机端的审批、子代理的权限（按定义收紧、审批标出是哪个子代理）都照原样，在外部实现。
+> 状态：已完成（2026-12-10）。规格书确认于 2026-12-10。用户对 P73–P75 三份规格书回「同意」（2026-12-10），设计选择都按推荐定了。用户原话：「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」「内核不牵扯什么安全机制，完全由外部负责」。本阶段推翻 D66 里"内核留 `ToolPolicy` 接缝和审批通道（allow/ask/deny、`onApproval`、没有处理器时用 `ui.confirm`、都没有就拒绝）"的部分：内核里不再有"允许/询问/拒绝""风险""审批"的概念，工具执行流程只剩通用钩子。约束：不删能力——CLI 的权限档位（read-only、supervised、ci、accept-edits、autonomous、bypass）、`/permissions` 与 Shift+Tab、规则文件、保护路径、危险命令、"总是允许"、审批弹框、PreToolUse/PermissionRequest 用户钩子的投票、审计日志、常驻服务和手机端的审批、子代理的权限（按定义收紧、审批标出是哪个子代理）都照原样，在外部实现。
 > 对应 roadmap 阶段：Phase 75。依赖 P73（子 Agent 由宿主经 ext-subagents 造）。和 P73 分开：P73 只动"谁造子 Agent"，本阶段动"工具调用怎么被放行"，两者各自能独立验证；P73 里 `ChildAgentRequest.policy` 等字段照原样过渡，本阶段替换。
 
 ## 目标
@@ -125,13 +125,13 @@ export function createToolPermissions(options: ToolPermissionsOptions): Extensio
 
 ## 验收清单
 
-- [ ] 内核源码（注释除外）grep 不到 `ToolPolicy`、`onApproval`、`ApprovalRequest`、`RiskLevel`、`Tool` 上的 `risk`、`deniesTool`、`tool_call` 结果里的 `permission`。
-- [ ] 内核 `p75.test.ts`：`before_tool_execution` 的位置（`tool_call` 改写之后、校验之后、`tool_execution_start` 之前）、拦下理由原样成为错误结果、不拦就执行、嵌套调用带 `parentToolCallId`、并发嵌套调用的处理器串行（预检锁）。
-- [ ] tau-permissions：搬来的用例断言不改；六个档位各跑一遍代表性调用的决定与文字；PreToolUse 投票（allow 跳过风险询问、跳不过 ask 规则；ask 强制询问）；ci 的"approval required … and …"；没有 `ask` 时走 `ctx.ui.confirm`，都没有时拒绝；等待审批时中止算拒绝；整工具拒绝的工具不出现在请求声明里、调用被拒；子 Agent 按 `mode` 收紧、审批带 `subagent`/`detached`。
-- [ ] CLI 审批相关测试断言不改；`/permissions`、Shift+Tab 切档立刻生效于下一个调用。
-- [ ] e2e（真 CLI，mock 模型，临时 HOME）：supervised 下写文件弹审批、拒绝后模型拿到原文字；accept-edits 下工作区内编辑不问、保护路径仍问；ci 下要问的直接拒；bypass 全放行；hub（`tau serve`）里审批请求经 `thread/approve` 往返；子代理（定义 `mode: read-only`）写文件被拒。
-- [ ] 数字记入实施记录。
-- [ ] DoD 通用项（见 development.md）。
+- [x] 内核源码（注释除外）grep 不到 `ToolPolicy`、`onApproval`、`ApprovalRequest`、`RiskLevel`、`Tool` 上的 `risk`、`deniesTool`、`tool_call` 结果里的 `permission`。
+- [x] 内核 `p75.test.ts`：`before_tool_execution` 的位置（`tool_call` 改写之后、校验之后、`tool_execution_start` 之前）、拦下理由原样成为错误结果、不拦就执行、嵌套调用带 `parentToolCallId`、并发嵌套调用的处理器串行（预检锁）。
+- [x] tau-permissions：搬来的用例断言不改；六个档位各跑一遍代表性调用的决定与文字；PreToolUse 投票（allow 跳过风险询问、跳不过 ask 规则；ask 强制询问）；ci 的"approval required … and …"；没有 `ask` 时走 `ctx.ui.confirm`，都没有时拒绝；等待审批时中止算拒绝；整工具拒绝的工具不出现在请求声明里、调用被拒；子 Agent 按 `mode` 收紧、审批带 `subagent`/`detached`。
+- [x] CLI 审批相关测试断言不改；`/permissions`、Shift+Tab 切档立刻生效于下一个调用。
+- [x] e2e（真 CLI，mock 模型，临时 HOME）：supervised 下写文件弹审批、拒绝后模型拿到原文字；accept-edits 下工作区内编辑不问、保护路径仍问；ci 下要问的直接拒；bypass 全放行；hub（`tau serve`）里审批请求经 `thread/approve` 往返；子代理（定义 `mode: read-only`）写文件被拒。
+- [x] 数字记入实施记录。
+- [x] DoD 通用项（见 development.md）。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -148,6 +148,12 @@ export function createToolPermissions(options: ToolPermissionsOptions): Extensio
 - 第三方扩展原来用 `registerTool(tool, { risk })`、`tool_call` 返回 `permission` 的要改（迁移表见 CLI 一节）；类型上 `risk` 字段要 import 过 tau-permissions 才有。仓库内只有 CLI 在用。
 - 权限扩展必须注册进每个要受控的 Agent 的注册表；漏了就是全放行。CLI 的每个 Agent（含常驻服务的线程、子代理）都在装配处加，验收清单逐一覆盖。
 
+## 项目信任（2026-12-10 追加范围，没做，留给下一阶段）
+
+实施中追加：内核里还有"项目信任"——`AgentOptions.isProjectTrusted`、`ctx.isProjectTrusted()`，内核只把宿主的判断透传给扩展（ext-resources 决定加不加载项目资源、ext-subagents 决定读不读项目的 agent 定义），按"内核不该有安全概念"也该搬到宿主层。
+
+这次没做，原因：宿主插口（P71 的 `HostExtensionPoints`）只能在扩展 setup 时往它的 api 上加成员，`decorateUi` 只能包 `ctx.ui`；`isProjectTrusted` 是运行时读的（`/reload` 会重新判定），要么给插口加"往 ctx 上加宿主成员"的新机制，要么改成宿主事件或 setup 时交给扩展的读取函数，两个读它的扩展跟着改、要不要依赖 tau-host-ext 也得定。这是一个独立的设计，塞进 P75 会拖长它，单独立项。
+
 ## 估算（未实测，接 P74 的估算）
 
 | | P74 后（估） | P75 后（估） |
@@ -157,3 +163,20 @@ export function createToolPermissions(options: ToolPermissionsOptions): Extensio
 | 只引入 `Agent` 的打包 | 约 79 KB | 约 77 KB |
 
 三个阶段合计（估）：内核 10,004 → 约 8,800 行，公开导出 288 → 约 268，只引 Agent 的打包 88.7 → 约 77 KB。
+
+## 实施记录（2026-12-10）
+
+- **内核**：删掉 `policy.ts`；`AgentOptions.policy`/`onApproval`、`Tool.risk`、`registerTool` 的第二个参数、`ToolCallEventResult.permission`、`tool-state` 里整工具拒绝对激活工具的过滤、`tool-batch` 里的判定与询问（`uiApprovalHandler`、`awaitApproval`）一并去掉。新增 `before_tool_execution`（`BeforeToolExecutionEvent`、`BeforeToolExecutionEventResult`，`ExtensionRegistry.runBeforeToolExecution` 取第一个拦下的理由），在校验之后、`tool_execution_start` 之前，在预检锁里；拦下时理由原样成为错误结果，不发执行事件，不带 terminate。`preflightLock` 留在内核。
+- **tau-permissions**：新文件 `types.ts`（从内核搬来的 `ToolPolicy`、`ToolPolicyCall`、`PolicyDecision`、`PolicyAction`、`ApprovalRequest`、`RiskLevel`、`ALLOW_ALL_POLICY`，以及 `Tool.risk` 的声明合并）和 `extension.ts`（`createToolPermissions({ policy, ask, marks })`、`votePermission`/`permissionVote`、`ToolPermissionsOptions`）。判定、询问、`ctx.ui.confirm` 回退、无处理器时的拒绝、等待时中止算拒绝，逐行照搬原内核，文字不变；整工具拒绝改在 `context_with_system` 上把被拒工具从系统消息的声明里去掉。`policy` 可以是函数，每次调用时读。
+- **ext-subagents**：`ChildAgentRequest.policy` → `mode`；`ParentAgentConfig.policy`/`onApproval` 去掉，子 Agent 的权限由宿主经 `childExtensions(request)` 给；父注册表的 `tool_call` 钩子照旧转给子 Agent（投票落在子 Agent 的事件对象上）。
+- **CLI**：`workspace.ts` 给初始注册表和每次 `/reload` 的新注册表装 `createToolPermissions`（策略按注册表在 `WeakMap` 里查，`/permissions`、Shift+Tab 换档下一个调用就生效），子 Agent 装 `createToolPermissions({ policy: policy.forChild(request.mode), ask, marks })`；用户钩子（PreToolUse）和 worktree 工具的投票改用 `votePermission`。其余从内核 import 的类型改从权限包 import。
+- **测试**：内核新增 `p75.test.ts`（6 个：没有处理器全执行；顺序 `tool_call` → `before_tool_execution` → `tool_execution_start`，看到改写后的参数；参数不合法或已被拦的调用不触发；拦下理由原样、不发执行事件、run 继续；第一个拦下的生效；嵌套调用带 `parentToolCallId` 且被预检锁串行）；内核 `p66.test.ts` 删除，`abort-preflight`、`nested-calls`、`loop-steps`、`p53`、`p71` 改用通用钩子。权限包新增 `p75.test.ts`（12 个）和测试辅助 `with-permissions.ts`；`p66`、`permissions`、`permission-rules`、`policy` 的用例套上权限扩展，断言不改。ext-subagents 的 `p73`、`subagents` 测试和 CLI 的审批相关测试（hooks、p36、p40、p46、p49、hub、remote、resident、TUI 夹具）改装配方式，断言不改。
+- **数字**：`packages/kernel/src` 9,044 → 8,839 行（32 → 31 个文件）；公开导出 275 → 270；只引入 `Agent` 的打包 63.2 → 61.5 KB。
+- **e2e**（真 CLI，mock 模型，临时 HOME，脚本不入库）：`-p` 下 supervised 写文件 → `Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available`；accept-edits 下工作区内写文件直接执行、写 `.git/config` 仍要问（无界面 → 拒）；ci 下 `curl … | sh` → `… and ci mode never asks`；bypass 写文件执行；`~/.tau/settings.json` 里 `deny: ["Bash"]` 时请求的工具声明里没有 bash（powershell、monitor 也没有），调用 bash 被拒（`Denied by policy: Bash (deny rule in ~/.tau/settings.json)`），对照组声明里有 bash 且执行；autonomous 父 Agent 下定义了 `mode: read-only` 的子代理写文件被拒（`… in read-only mode`）。交互审批走 `--mode rpc`：supervised 写文件时客户端收到审批 `select`（标题 `write wants to run: out.txt (medium risk). "Always allow" = Allow all edits this session`），回 Deny → 模型拿到 `Denied by policy: approval declined (medium-risk tool call in supervised mode)`、文件没写；回 Allow once → 写入。hub 的 `thread/approve` 往返由 `smoke:web`（"approved a write"）和 hub 测试覆盖。没装权限扩展时全放行由内核和权限包的 `p75.test.ts` 覆盖。
+- **DoD**：`npm run check` 通过（biome、类型、纯度、结构、依赖钉版本、shrinkwrap）。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web` 通过；`smoke:quickjs:mcp` 打印 passed 后退出时报 libuv 断言、退出码 127，两次都这样，即技术债 #40（Windows 上 `process.exit` 时的 `UV_HANDLE_CLOSING`），与本阶段无关。`npm test` 1576 个：1561 过、4 跳过、11 失败——TUI 的等待超时（技术债 #41：todo-memory 2、tui-app 1、tui-p34-view 1、tui-p34 1、tui-p38-review 1、tui-p55 4）和 `p44-loop` 一个计时断言（"the deadline stops it with one notice"）；这 7 个文件单独重跑全部通过（15 + 10 + 14 + 10 + 18 + 18 + 5）。
+- **和规格书的出入**：
+  1. `Tool.risk` 的声明合并不止权限包一处：tools、ext-codemode、ext-lsp、ext-memory、ext-tool-search、ext-web、ext-mcp-http 都给自己的工具标了 `risk`，而它们不依赖权限包（tools 还会成环，权限包依赖 tools），所以各自带一份同样的 `declare module "@yophon/tau-kernel"` 声明。规格书以为仓库里只有 CLI 在用。
+  2. CLI 的 `server/thread.ts` 没改：审批处理器照旧经 `WorkspaceSpec.onApproval` 交给 workspace，由 workspace 装进权限扩展。
+  3. CLI 按注册表查策略（`WeakMap<ExtensionRegistry, PermissionPolicy>`），因为 `/reload` 会换注册表和策略；规格书只写了"每个 Agent 的装配处加"。
+  4. `createToolPermissions` 的 `policy` 可以是函数（每次调用读），规格书写的是对象。
+  5. 项目信任没做，见上面"项目信任"一节。

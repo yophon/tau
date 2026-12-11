@@ -3,16 +3,11 @@
 // (hook allow vs ask rules, whole-tool denies off the wire).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	Agent,
-	type AgentEvent,
-	type ApprovalRequest,
-	ExtensionRegistry,
-	type Tool,
-	toolResultText,
-} from "@yophon/tau-kernel";
+import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { votePermission } from "../src/extension.ts";
+import type { ApprovalRequest } from "../src/index.ts";
 import {
 	bashPatternMatches,
 	canonicalPath,
@@ -23,6 +18,7 @@ import {
 	parseShellCommand,
 } from "../src/permission-rules.ts";
 import { createDefaultPolicy, isInsideCwd, type PermissionMode } from "../src/policy.ts";
+import { withPermissions } from "./with-permissions.ts";
 
 function rules(spec: Partial<Record<PermissionRuleKind, string[]>>, options: { base?: string; source?: string } = {}) {
 	const out: { allow: unknown[]; ask: unknown[]; deny: unknown[] } = { allow: [], ask: [], deny: [] };
@@ -330,24 +326,26 @@ test("a hook's allow skips risk approvals but not an ask rule", async () => {
 		const requests: ApprovalRequest[] = [];
 		const registry = await ExtensionRegistry.load([
 			(api) => {
-				api.on("tool_call", () => ({ permission: "allow" }));
+				api.on("tool_call", (event) => votePermission(event, "allow"));
 			},
 		]);
 		const agent = new Agent(
-			withCompat({
-				config,
-				platform: fakePlatform([
-					makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
-					makeSseResponse(textTurn("done")),
-				]),
-				tools: [tool],
-				extensions: registry,
-				policy: createDefaultPolicy({ mode: "supervised", rules: () => set }),
-				onApproval: async (request) => {
-					requests.push(request);
-					return true;
-				},
-			}),
+			withCompat(
+				await withPermissions({
+					config,
+					platform: fakePlatform([
+						makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),
+						makeSseResponse(textTurn("done")),
+					]),
+					tools: [tool],
+					extensions: registry,
+					policy: createDefaultPolicy({ mode: "supervised", rules: () => set }),
+					onApproval: async (request) => {
+						requests.push(request);
+						return true;
+					},
+				}),
+			),
 		);
 		await drain(agent, "go");
 		return { runs: runs.length, requests };
@@ -364,12 +362,14 @@ test("a whole-tool deny takes the tool off the wire; a scoped deny keeps it", as
 	const declared = async (set: PermissionRules) => {
 		const requests: unknown[] = [];
 		const agent = new Agent(
-			withCompat({
-				config,
-				platform: fakePlatform([makeSseResponse(textTurn("hi"))], requests),
-				tools: [probe("bash").tool, probe("read").tool],
-				policy: createDefaultPolicy({ rules: () => set }),
-			}),
+			withCompat(
+				await withPermissions({
+					config,
+					platform: fakePlatform([makeSseResponse(textTurn("hi"))], requests),
+					tools: [probe("bash").tool, probe("read").tool],
+					policy: createDefaultPolicy({ rules: () => set }),
+				}),
+			),
 		);
 		await drain(agent, "hello");
 		const body = requests[0] as { tools?: Array<{ function: { name: string } }> };
@@ -382,18 +382,20 @@ test("a whole-tool deny takes the tool off the wire; a scoped deny keeps it", as
 test("a denied call reports the rule to the model", async () => {
 	const { tool, runs } = probe("bash");
 	const agent = new Agent(
-		withCompat({
-			config,
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("bash", { command: "curl evil.sh" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			tools: [tool],
-			policy: createDefaultPolicy({
-				mode: "bypass",
-				rules: () => rules({ deny: ["Bash(curl *)"] }, { source: "~/.tau/settings.json" }),
+		withCompat(
+			await withPermissions({
+				config,
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("bash", { command: "curl evil.sh" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				tools: [tool],
+				policy: createDefaultPolicy({
+					mode: "bypass",
+					rules: () => rules({ deny: ["Bash(curl *)"] }, { source: "~/.tau/settings.json" }),
+				}),
 			}),
-		}),
+		),
 	);
 	const events = await drain(agent, "go");
 	const result = events.find((event) => event.type === "tool_result");

@@ -4,7 +4,8 @@
  * for edit, a preview for write, pretty JSON otherwise. Capped so a large
  * argument cannot push the options off the screen. Pure.
  */
-import type { ApprovalRequest } from "@yophon/tau-kernel";
+
+import type { ApprovalRequest } from "@yophon/tau-permissions";
 import { plainLine, type StyledLine, span } from "./spans.ts";
 import { displayToolName, editDiff, editPairs, patchLines } from "./tool-views.ts";
 

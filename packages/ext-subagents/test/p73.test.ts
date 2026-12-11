@@ -6,16 +6,17 @@ import { describe, it } from "node:test";
 import {
 	Agent,
 	type AgentOptions,
-	type ApprovalRequest,
 	type ChatTransport,
 	ExtensionRegistry,
 	PreflightLock,
 	type Tool,
-	type ToolPolicy,
 } from "@yophon/tau-kernel";
+import { type ApprovalRequest, createToolPermissions, type ToolPolicy } from "@yophon/tau-permissions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { withPermissions } from "../../permissions/test/with-permissions.ts";
 import {
+	type ChildAgentRequest,
 	childAgentOptions,
 	childAgents,
 	createChildAgent,
@@ -116,30 +117,51 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		assert.equal(later.model.id, "switched");
 	});
 
-	it("gives the child forChild() of the parent's policy, or request.policy over it", async () => {
-		const named = (name: string, forChild?: () => ToolPolicy): ToolPolicy =>
-			({
-				assess: () => ({ action: "allow", risk: "low" }),
-				...(forChild ? { forChild } : {}),
-				name,
-			}) as ToolPolicy & { name: string };
-		const nameOf = (policy: ToolPolicy | undefined) => (policy as { name?: string } | undefined)?.name;
-		const build = async (policy: ToolPolicy | undefined, request: Parameters<typeof childAgentOptions>[1] = {}) => {
-			const options = withCompat({ config, platform: fakePlatform([]), ...(policy ? { policy } : {}) });
-			return (await childAgentOptions(parentAgentConfig(new Agent(options), options), request)).policy;
-		};
-		assert.equal(nameOf(await build(named("parent"))), "parent", "no forChild: the parent's own");
-		assert.equal(nameOf(await build(named("parent", () => named("snapshot")))), "snapshot");
-		let given: ToolPolicy | undefined;
-		const narrowed = await build(named("parent"), {
-			policy: (parent) => {
-				given = parent;
-				return named("narrowed");
+	it("hands the host's childExtensions the request; what they return runs after the parent's guards (P75)", async () => {
+		const seen: ChildAgentRequest[] = [];
+		const order: string[] = [];
+		const registry = await ExtensionRegistry.load([
+			(api) => {
+				api.on("tool_call", () => {
+					order.push("parent guard");
+					return undefined;
+				});
 			},
+		]);
+		const options = withCompat({
+			config,
+			platform: fakePlatform([makeSseResponse(toolCallTurn("a", {})), makeSseResponse(textTurn("done"))]),
+			tools: [echo("a")],
+			extensions: registry,
 		});
-		assert.equal(nameOf(given), "parent");
-		assert.equal(nameOf(narrowed), "narrowed");
-		assert.ok(await build(undefined), "no parent policy: allow-all, as the kernel's default");
+		const parent = new Agent(options);
+		const request: ChildAgentRequest = { mode: "read-only", label: "scout", detached: true };
+		const child = await createChildAgent(
+			parentAgentConfig(parent, options, {
+				childExtensions: (given) => {
+					seen.push(given);
+					return [
+						(api) => {
+							api.on("tool_call", () => {
+								order.push("child extension");
+								return undefined;
+							});
+						},
+					];
+				},
+			}),
+			request,
+		);
+		for await (const _event of child.prompt("go")) {
+			// drain
+		}
+		assert.equal(seen.length, 1);
+		assert.equal(seen[0]?.mode, "read-only");
+		assert.equal(seen[0]?.label, "scout");
+		assert.equal(seen[0]?.detached, true);
+		assert.deepEqual(order, ["parent guard", "child extension"]);
+		const bare = await childAgentOptions(parentAgentConfig(parent, options), {});
+		assert.ok(bare.extensions, "the parent's guards alone");
 	});
 
 	it("inherits the parent's system prompt, or gives it to a function; picks and overrides tools by name", async () => {
@@ -202,21 +224,38 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		assert.equal(child.model, "child-model");
 	});
 
-	it("asks through the parent's approval handler, marked with the child", async () => {
+	it("a permission extension the host gives the child asks through the host's handler, marked with the child", async () => {
 		const asked: ApprovalRequest[] = [];
 		const askAll: ToolPolicy = { assess: () => ({ action: "ask", risk: "medium" }) };
-		const options = withCompat({
-			config,
-			platform: fakePlatform([makeSseResponse(toolCallTurn("a", {})), makeSseResponse(textTurn("done"))]),
-			tools: [echo("a")],
-			policy: askAll,
-			onApproval: async (request) => {
-				asked.push(request);
-				return true;
-			},
-		});
+		const ask = async (request: ApprovalRequest) => {
+			asked.push(request);
+			return true;
+		};
+		const options = withCompat(
+			await withPermissions({
+				config,
+				platform: fakePlatform([makeSseResponse(toolCallTurn("a", {})), makeSseResponse(textTurn("done"))]),
+				tools: [echo("a")],
+				policy: askAll,
+				onApproval: ask,
+			}),
+		);
 		const parent = new Agent(options);
-		const child = await createChildAgent(parentAgentConfig(parent, options), { label: "scout", detached: true });
+		const child = await createChildAgent(
+			parentAgentConfig(parent, options, {
+				childExtensions: (request) => [
+					createToolPermissions({
+						policy: askAll,
+						ask,
+						marks: {
+							...(request.label !== undefined ? { subagent: request.label } : {}),
+							...(request.detached ? { detached: true } : {}),
+						},
+					}),
+				],
+			}),
+			{ label: "scout", detached: true },
+		);
 		for await (const _event of child.prompt("go")) {
 			// drain
 		}

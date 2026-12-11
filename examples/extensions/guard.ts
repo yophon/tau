@@ -1,10 +1,11 @@
 import type { Extension } from "@yophon/tau-kernel";
 
 /**
- * Example: project-specific rules layered ON TOP of the kernel permission
- * policy (P15). The kernel already classifies risk (rm -rf, sudo, protected
+ * Example: project-specific rules layered ON TOP of the permission policy
+ * (P15; P75: @yophon/tau-permissions' createToolPermissions, which the CLI
+ * installs). That policy already classifies risk (rm -rf, sudo, protected
  * paths, …) and gates medium/high-risk calls behind the permission mode — an
- * extension no longer needs to provide baseline safety. What an extension can
+ * extension does not need to provide baseline safety. What an extension can
  * still add: house rules the generic policy cannot know. This one blocks
  * history-rewriting git commands outright and demonstrates confirm-based
  * escalation for a custom pattern.
@@ -19,14 +20,14 @@ const guard: Extension = (api) => {
 		if (event.toolName !== "bash") return undefined;
 		const command = String(event.input.command ?? "");
 		const rule = HOUSE_RULES.find(({ pattern }) => pattern.test(command));
-		if (!rule) return undefined; // everything else: the kernel policy decides
+		if (!rule) return undefined; // everything else: the permission policy decides
 		if (!ctx.ui) return { block: true, reason: rule.reason };
 		const approved = await ctx.ui.confirm("House rule — allow anyway?", `${command}\n(${rule.reason})`);
 		return approved ? undefined : { block: true, reason: rule.reason };
 	});
 
 	api.registerCommand("guard", {
-		description: "Show this project's house rules (on top of the kernel policy)",
+		description: "Show this project's house rules (on top of the permission policy)",
 		handler: () => HOUSE_RULES.map(({ pattern, reason }) => `${pattern.source} — ${reason}`).join("\n"),
 	});
 };

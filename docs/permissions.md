@@ -2,7 +2,7 @@
 
 在 `settings.json` 里写规则，决定哪些工具调用直接放行、哪些一律要问、哪些一律拒绝（P37a）。格式与 Claude Code 的 `permissions` 相同，现成的规则复制过来就能用。
 
-这些都在 CLI 里，背后是权限包 `@yophon/tau-permissions`（P66 从内核搬出）：档位、档位×风险的表、规则、保护路径、危险命令都在包里。把内核嵌进自己的程序时，不传策略就**全部放行**；要这一套，就把 `createDefaultPolicy({ mode, rules, … })` 作为 `AgentOptions.policy` 传进去，切档用它的 `setMode`（见 [architecture.md](architecture.md) 的扩展包一节）。
+这些都在 CLI 里，背后是权限包 `@yophon/tau-permissions`（P66 从内核搬出，P75 连审批步骤一起）：档位、档位×风险的表、规则、保护路径、危险命令、审批都在包里，内核没有权限的概念。把内核嵌进自己的程序时，不装权限扩展就**全部放行**；要这一套，就把 `createToolPermissions({ policy: createDefaultPolicy({ mode, rules, … }), ask })` 放进 Agent 的扩展注册表（每个要受控的 Agent 都装，子 Agent 经 ext-subagents 的 `childExtensions` 装），切档用策略的 `setMode`（见 [architecture.md](architecture.md) 的扩展包一节）。
 
 规则不是安全边界：`sh -c '…'`、`/usr/bin/curl`、`git -C . push` 这类写法能绕过 bash 的拒绝规则（Claude Code 文档同样这么说）。它用来少点审批、防手滑，不用来防恶意。
 

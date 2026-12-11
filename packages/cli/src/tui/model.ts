@@ -11,7 +11,6 @@
  * for the same reason. Committed blocks never change; /clear starts a new
  * epoch instead.
  */
-import type { ApprovalRequest } from "@yophon/tau-kernel";
 import type { HostAgentEvent } from "../compaction-host.ts";
 import type { Tone } from "./format.ts";
 import type { EditorState } from "./input/editor.ts";
@@ -35,6 +34,7 @@ import {
 
 export { diagnosticsBlock, LSP_DIAGNOSTICS_CUSTOM_TYPE, readableError, resultDiff } from "./model-blocks.ts";
 
+import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { StyledLine } from "./render/spans.ts";
 import type { Selection } from "./transcript.ts";
 

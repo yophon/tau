@@ -32,7 +32,7 @@ import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import { type CliExtension, createUiHost } from "../src/ui-host.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
-import { withMode } from "./agent-mode.ts";
+import { installPermissions, withMode } from "./agent-mode.ts";
 
 /** P74: the workspace records each agent's compaction (compaction-host.ts). */
 function withCompactionOf(compaction: ReturnType<typeof createHostCompaction>, agent: Agent): Agent {
@@ -76,11 +76,11 @@ function testHost(options: {
 			if (spec.ui) counts.workspaces++;
 			// P74: compaction is an extension the workspace registers first (compaction-host.ts).
 			const compaction = createHostCompaction(() => ({ settings: { keepRecentTokens: 1 }, retry: { enabled: false } }));
-			const extensions = await ExtensionRegistry.load(
-				[compaction.compaction.extension, ...(options.extensions ?? [])],
-				{
+			const extensions = await installPermissions(
+				await ExtensionRegistry.load([compaction.compaction.extension, ...(options.extensions ?? [])], {
 					host: createUiHost().points,
-				},
+				}),
+				spec.onApproval,
 			);
 			const buildAgent = (
 				messages: AgentMessage[] | undefined,
@@ -91,16 +91,15 @@ function testHost(options: {
 					compaction,
 					withMode(
 						"supervised",
-						(policy) =>
+						registry,
+						() =>
 							new Agent(
 								withCompat({
 									config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
 									platform,
 									tools: [probe],
 									extensions: registry,
-									policy,
 									retry: { enabled: false },
-									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),
@@ -118,7 +117,10 @@ function testHost(options: {
 				reloadExtensions: async () => {
 					counts.reloads++;
 					if (options.reloadFails) throw new Error("bad extension");
-					return ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
+					return installPermissions(
+						await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points }),
+						spec.onApproval,
+					);
 				},
 				consumeReload: () => false,
 			};

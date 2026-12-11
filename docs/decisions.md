@@ -107,6 +107,7 @@ P14 对 pi 照抄内容做了两处有意偏离、新增一处 pi 无参照的�
 ## D20：权限与审批是内核机制，不是可选扩展（2026-07-19，P15）
 
 > **部分推翻，见 D66**（2026-12-09）：审批通道仍在内核；档位、表、规则搬进 `@yophon/tau-permissions`，内核不传策略时全部放行（不再缺省 autonomous）。
+> **全部推翻，见 D75**（2026-12-10）：审批也不再是内核机制，内核没有权限概念；"要问的不静默放行"由权限包的 `createToolPermissions` 守。
 
 pi 没有权限/审批系统（grep 全库证毕，仅 `permission_denied` 错误字符串两处提及）——pi 的哲学是把审批留给扩展（tau 的 guard demo 即此模式）。tau 在此**有意偏离 pi**：作为可分发内核，"敢给别人用"的安全底线不能依赖用户记得安装某个扩展。这是继 utf8.ts（D16 语境）、移动宿主（P13）之后的第三块原创面；概念形状参照 yo-agent 的 PolicyEngine/assessRisk（allow/ask/deny 三值裁决、静态风险分级、保护路径/危险命令正则），实现按 tau 哲学纯 ES 重写并简化（无 ToolKind/approval 元数据，按工具名 + 参数探测分级；四档矩阵见 architecture.md）。
 
@@ -137,6 +138,8 @@ D3 预留的"扩展层协议适配"口子兑现为内核 `ChatTransport` 注入�
 > **部分推翻，见 D70**（2026-12-09）：注入缝照旧是 `AgentOptions.transport`，但它现在必传、内核没有缺省实现；`config: OpenAICompatConfig` 换成 `model: ModelInfo`。
 
 ## D22：并行工具执行照抄 pi 到默认值与分派语义，写冲突走内核版 mutation queue（2026-07-20，P18）
+
+> **P75 注**（2026-12-10，D75）：第 2 条的"preflight（tool_call/审批）恒串行"现在是"tool_call 与 before_tool_execution 钩子恒串行"——内核没有审批了，权限包的询问在 before_tool_execution 里，照样一次一个。
 
 立项时曾误判"并行工具属 tau 原创偏离"，重读快照证实 pi v0.80.3 本就有 `ToolExecutionMode`（默认 **parallel**）+ per-tool `executionMode` + 双实现——tau 只移植了 sequential 路径，属漏登 parity 缺口。P18 照抄补齐，三个关键裁决：
 
@@ -254,6 +257,19 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D75：内核没有权限和审批的概念，工具预检只剩通用钩子；审批步骤是权限包的扩展（2026-12-10，P75，用户确认）
+
+用户：「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」「内核不牵扯什么安全机制，完全由外部负责」；P75 规格书「同意」（外部权限挂在新的通用钩子 `before_tool_execution` 上）
+
+- **内核删掉**：`policy.ts`（`ToolPolicy`、`ALLOW_ALL_POLICY`、`PolicyDecision`、`PolicyAction`、`ToolPolicyCall`、`RiskLevel`、`ApprovalRequest`）、`AgentOptions.policy`/`onApproval`、工具批次里的策略判定/询问/ci 拒绝/界面确认回退/等待审批、`tool_call` 结果的 `permission` 投票、`Tool.risk` 与 `registerTool(tool, { risk })` 的第二个参数、整工具拒绝（`deniesTool`）对激活工具的过滤。
+- **内核新增**：`before_tool_execution`——参数校验之后、`tool_execution_start` 之前，处理器拿到最终参数、注册的工具和 tool_call 事件对象，可以拦（`{ block: true, reason }`，理由原样成为错误结果，不触发执行事件、不带 terminate）；按注册顺序 await，第一个拦下的胜；全程在预检锁里。预检顺序：未知工具 → 参数解析失败 → `tool_call` → 中止检查 → 校验 → `before_tool_execution` → `tool_execution_start`（pi 的 `beforeToolCall` 也在校验之后）。
+- **`preflightLock` 留在内核**：它串的是钩子，不只为审批——codemode 脚本 `Promise.all` 发出的嵌套调用、共用锁的子 Agent，它们的钩子（包括会弹界面的 PreToolUse 用户钩子）都靠它排队。
+- **`@yophon/tau-permissions`**：`createToolPermissions({ policy, ask?, marks? })` 把原内核那一段逐行搬到 `before_tool_execution` 上，判定顺序和拒绝文字一字不改；投票改成 `votePermission(event, "allow" | "ask")` 记在事件对象上（WeakMap，父 Agent 的 tool_call 钩子经 ext-subagents 的守卫在子 Agent 的事件上投票照样生效）；整工具拒绝改由 `context_with_system` 处理器从请求声明里去掉。`Tool.risk` 经声明合并加在内核的 `Tool` 上；工具包（权限包依赖它，不能反向依赖）和各扩展包各写同样一段声明，不为一个类型去依赖权限包。
+- **子代理**：ext-subagents 不再推导子 Agent 的权限：`ChildAgentRequest.policy` 换成 `mode`（agent 定义的档位），`ParentAgentConfig.childExtensions(request)` 由宿主按请求给子 Agent 装权限扩展（CLI：`policy.forChild(request.mode)`，审批标上 `subagent`/`detached`）。
+- **行为变化**：整工具拒绝的工具会出现在 `getActiveTools()` 里、会话的 system 消息记着它的声明，模型硬调时拿到 `Denied by policy: …` 而不是 `Unknown tool`；没有宿主 `ask` 时的界面确认走 `ctx.ui.confirm`（宿主装饰过的 ui）。
+- **取代**：D66 中"内核留策略缝与审批通道"的部分；D20 余下的"审批是内核机制"；D22 第 2 条里"preflight（tool_call/审批）恒串行"的措辞改为"tool_call/before_tool_execution 钩子恒串行"。
+- **没做（留给下一阶段）**：项目信任 `AgentOptions.isProjectTrusted`/`ctx.isProjectTrusted` 还在内核（只透传给扩展）。宿主插口目前只能在 setup 时给扩展的 api 加成员，给 `ctx` 加运行时成员要新机制，ext-resources、ext-subagents 两个读它的扩展也要跟着改，放进 P75 会拖长，单独做。
+
 ## D74：压缩完全由外部控制，内核没有压缩、上下文占用、摘要请求的概念（2026-12-10，P74，用户确认）
 
 用户：「压缩当然也是，外部包实时读上下文占用状态之类的，压缩由外部控制」「内核要保持纯净，就不该有什么安全、压缩、子代理的概念」；P74 规格书「同意」（`completeText` 进 providers，token 估算函数留内核当纯 ES 工具）。取代 D67 中"什么时候压缩（轮前、手动、溢出后）、压缩的事件、请求通道、写入留在内核"那一半。
@@ -354,6 +370,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **以后**："给模型调用的改上下文工具"建在同一套条目与写入路径上，另立阶段。
 
 ## D66：权限搬出内核，内核只留策略缝与审批通道，不传策略全部放行（2026-12-09，P66，用户确认）
+
+> **部分推翻，见 D75**（2026-12-10）：策略缝与审批通道也搬出内核——内核只剩通用钩子 `before_tool_execution`，审批步骤是权限包的 `createToolPermissions`。
 
 用户：「直接全放行，用户想要权限就用分出去的权限包或自己搞」；「2独立拆包」；档位整个搬进权限包（「可以，那就按你的建议来」）；整套搬家顺序「可以，按你建议来，直接开干」。
 

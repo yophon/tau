@@ -4,7 +4,6 @@
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
 import type { Platform } from "./platform.ts";
-import type { ToolPolicy } from "./policy.ts";
 import type { RetrySettings } from "./retry.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
 import type { Tool } from "./tools.ts";
@@ -24,8 +23,6 @@ export interface AgentInternals {
 	/** What the host told the agent about its model (P70, AgentOptions.model; setModel replaces it). */
 	readonly modelInfo: ModelInfo;
 	readonly platform: Platform;
-	/** For whole-tool deny rules (P37a). */
-	readonly policy: ToolPolicy;
 	priced(usage: Usage): Usage;
 	pricingFor(model: string): ModelPricing | undefined;
 	refresh(): Promise<void>;

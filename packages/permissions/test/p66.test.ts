@@ -2,18 +2,13 @@
 // parent policies keep their say under an agent definition's mode.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	Agent,
-	type PolicyDecision,
-	type Tool,
-	type ToolPolicy,
-	type ToolPolicyCall,
-	toolResultText,
-} from "@yophon/tau-kernel";
+import { Agent, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { childAgents, runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { childPolicy, createDefaultPolicy, isPermissionPolicy } from "../src/index.ts";
+import type { PolicyDecision, ToolPolicy, ToolPolicyCall } from "../src/index.ts";
+import { childPolicy, createDefaultPolicy, createToolPermissions, isPermissionPolicy } from "../src/index.ts";
+import { withPermissions } from "./with-permissions.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 const write: ToolPolicyCall = { toolName: "write", args: { path: "src/a.ts", content: "x" }, cwd: "/work" };
@@ -96,27 +91,39 @@ describe("P66 a subagent's mode through AgentSpawnOptions.policy", () => {
 	async function child(parentMode: "supervised" | "read-only", definition: "read-only" | "autonomous") {
 		const { tool, runs } = writeProbe();
 		let asked = 0;
-		const options = withCompat({
-			config,
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("write", { path: "a.ts", content: "x" })),
-				makeSseResponse(textTurn("child done")),
-			]),
-			tools: [tool],
-			policy: createDefaultPolicy({ mode: parentMode }),
-			onApproval: async () => {
-				asked++;
-				return true;
-			},
-		});
+		const parentPolicy = createDefaultPolicy({ mode: parentMode });
+		const ask = async () => {
+			asked++;
+			return true;
+		};
+		const options = withCompat(
+			await withPermissions({
+				config,
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("write", { path: "a.ts", content: "x" })),
+					makeSseResponse(textTurn("child done")),
+				]),
+				tools: [tool],
+				policy: parentPolicy,
+				onApproval: ask,
+			}),
+		);
 		const agent = new Agent(options);
 		// P73: the host builds the child (the kernel no longer spawns); ext-subagents' childAgents derives it.
 		const children = childAgents();
-		children.attach(agent, options);
+		// P75: the host gives each child its permissions, narrowed to the definition's mode (as the CLI does).
+		children.attach(agent, options, {
+			childExtensions: (request) => [
+				createToolPermissions({
+					policy: request.mode !== undefined ? childPolicy(parentPolicy, request.mode) : parentPolicy,
+					ask,
+				}),
+			],
+		});
 		const ctx = agent.extensionContext();
 		const result = await runSubagent(ctx, "delegate", {
 			createAgent: children.createAgent,
-			policy: (parent) => childPolicy(parent, definition),
+			mode: definition,
 		});
 		const toolResult = result.messages.find((message) => message.role === "toolResult");
 		const text = toolResult && toolResult.role === "toolResult" ? toolResultText(toolResult) : "";

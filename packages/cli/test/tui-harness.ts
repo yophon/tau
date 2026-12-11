@@ -12,7 +12,6 @@ import {
 	Agent,
 	type AgentMessage,
 	type AgentOptions,
-	type ApprovalRequest,
 	defaultPlatform,
 	ExtensionRegistry,
 	type SessionEntry,
@@ -22,7 +21,7 @@ import {
 	type Tool,
 	type ToolResult,
 } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
 import { createMemoryTransportPair, type MessageTransport, TauClient } from "@yophon/tau-protocol";
 import { InMemorySessionRepo, JsonlSessionRepo } from "@yophon/tau-sessions";
 import { render } from "ink-testing-library";
@@ -42,7 +41,7 @@ import { TuiSession } from "../src/tui/session-client.ts";
 import type { RunTuiOptions, TuiDeps } from "../src/tui/types.ts";
 import { type CliExtension, createUiHost } from "../src/ui-host.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
-import { withMode } from "./agent-mode.ts";
+import { installPermissions, withMode } from "./agent-mode.ts";
 
 export type Response = Parameters<typeof fakePlatform>[0][number];
 
@@ -194,33 +193,36 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 		...(checkpoints ? { checkpoints } : {}),
 		...(options.sessions ? {} : { noSession: true }),
 		openWorkspace: async (spec: WorkspaceSpec) => {
-			const extensions = await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points });
 			const onApproval = spec.onApproval;
+			// P75: the approval step is an extension in each registry (as the workspace's toolPermissions).
+			const ask = async (request: ApprovalRequest): Promise<boolean> => {
+				if (!onApproval) return false;
+				const always = alwaysOption(request);
+				if (always) openAlwaysOptions.set(request.toolCallId, always);
+				try {
+					return await onApproval(request);
+				} finally {
+					openAlwaysOptions.delete(request.toolCallId);
+				}
+			};
+			const extensions = await installPermissions(
+				await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points }),
+				ask,
+			);
 			const buildAgent = (
 				messages: AgentMessage[] | undefined,
 				session: SessionRecorder | undefined,
 				registry: ExtensionRegistry,
 			): Agent =>
-				withMode(permissionMode, (policy) => {
+				withMode(permissionMode, registry, () => {
 					const agentOptions = withCompat({
 						config: { baseUrl: "http://mock/v1", apiKey: "k", model: "test-model" },
 						platform,
 						tools: options.tools ?? [],
 						extensions: registry,
-						policy,
 						...(spec.ui ? { ui: spec.ui } : {}),
 						...(messages !== undefined ? { initialMessages: messages } : {}),
 						...(session !== undefined ? { session } : {}),
-						onApproval: async (request) => {
-							if (!onApproval) return false;
-							const always = alwaysOption(request);
-							if (always) openAlwaysOptions.set(request.toolCallId, always);
-							try {
-								return await onApproval(request);
-							} finally {
-								openAlwaysOptions.delete(request.toolCallId);
-							}
-						},
 					});
 					const agent = new Agent(agentOptions);
 					options.onAgent?.(agent, agentOptions);
@@ -236,7 +238,12 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				setPermissionMode: () => undefined,
 				buildAgent,
 				reloadExtensions: async () =>
-					ExtensionRegistry.load(options.reloadExtensions ?? options.extensions ?? [], { host: createUiHost().points }),
+					installPermissions(
+						await ExtensionRegistry.load(options.reloadExtensions ?? options.extensions ?? [], {
+							host: createUiHost().points,
+						}),
+						ask,
+					),
 				consumeReload: () => consumeReload?.() ?? false,
 			};
 			return workspace as unknown as Workspace;

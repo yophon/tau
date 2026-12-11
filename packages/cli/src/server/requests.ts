@@ -2,7 +2,8 @@
 // every subscriber, and to those who join while they wait; the first answer counts and the others
 // are withdrawn and told (Codex's serverRequest/resolved). P57: a signal or a timeout closes one
 // with its fallback.
-import type { ApprovalRequest } from "@yophon/tau-kernel";
+
+import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { JsonRpcId, ServerRequestMethod, ServerRequests } from "@yophon/tau-protocol";
 import { openAlwaysOptions } from "../permissions.ts";
 import type { PendingNotification } from "./items.ts";

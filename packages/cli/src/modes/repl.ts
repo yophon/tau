@@ -5,7 +5,6 @@
 import {
 	type Agent,
 	type AgentMessage,
-	type ApprovalRequest,
 	commandPromptContent,
 	type ExtensionRegistry,
 	messageText,
@@ -19,6 +18,7 @@ import {
 	type UserContent,
 	userContentText,
 } from "@yophon/tau-kernel";
+import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { SessionRepo } from "@yophon/tau-sessions";
 import { branchSummarizer, compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";

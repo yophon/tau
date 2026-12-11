@@ -6,7 +6,6 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 import {
-	type ApprovalRequest,
 	defaultPlatform,
 	restoreSession,
 	type SessionEntry,
@@ -14,7 +13,7 @@ import {
 	type SessionStore,
 	type ThinkingLevel,
 } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
 import {
 	envInt,
 	isPermissionMode,
@@ -357,10 +356,10 @@ async function main(): Promise<void> {
 		platform,
 		defaults: endpointDefaults,
 	});
-	// Approval plumbing (P15): the kernel decides *when* to ask, the host owns
-	// *how*. REPL and TUI install their prompt into approvalPromptRef below;
-	// with no UI at all onApproval stays undefined so the kernel's headless
-	// degradation (ask → deny) applies.
+	// Approval plumbing (P15; P75: the approval step is @yophon/tau-permissions'
+	// createToolPermissions, installed by the workspace): the policy decides *when* to ask,
+	// the host owns *how*. REPL and TUI install their prompt into approvalPromptRef below;
+	// with no UI at all onApproval stays undefined and a call that would ask is denied.
 	const approvalPromptRef: { current?: (request: HostApprovalRequest) => Promise<ApprovalChoice> } = {};
 	const onApproval =
 		ui === undefined

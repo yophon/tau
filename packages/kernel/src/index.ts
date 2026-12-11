@@ -46,6 +46,8 @@ export {
 	type BeforeProviderHeadersEvent,
 	type BeforeProviderRequestEvent,
 	type BeforeProviderRequestEventResult,
+	type BeforeToolExecutionEvent,
+	type BeforeToolExecutionEventResult,
 	type BoundaryDraft,
 	type BoundaryResult,
 	type BoundaryState,
@@ -175,15 +177,6 @@ export {
 	type TauAbortSignal,
 	type Utf8Decoder,
 } from "./platform.ts";
-export {
-	ALLOW_ALL_POLICY,
-	type ApprovalRequest,
-	type PolicyAction,
-	type PolicyDecision,
-	type RiskLevel,
-	type ToolPolicy,
-	type ToolPolicyCall,
-} from "./policy.ts";
 export {
 	buildContextEntries,
 	buildSessionProjection,

@@ -12,7 +12,7 @@ import type {
 } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { SessionEntry } from "./session.ts";
-import type { ToolResult } from "./tools.ts";
+import type { Tool, ToolResult } from "./tools.ts";
 import type { ChatStreamEvent } from "./transport.ts";
 
 /** Handler signature, as in pi: returning undefined/void means "no opinion". */
@@ -414,17 +414,35 @@ export interface ToolCallEventResult {
 	/**
 	 * With `block`: hint that the agent should stop after the current tool batch
 	 * (pi 0.84.1). The run ends early only when every finalized result of the
-	 * batch asks for it; policy and approval denials never do (D20).
+	 * batch asks for it; before_tool_execution blocks never do (D20).
 	 */
 	terminate?: boolean;
-	/**
-	 * Settle the approval step (tau, P35; Claude Code's PreToolUse permissionDecision):
-	 * "allow" runs the call without asking where the policy would ask, "ask" asks where
-	 * it would allow. The policy's own denials (read-only mode, deny rules) still deny.
-	 * Across handlers "ask" wins over "allow".
-	 */
-	permission?: "allow" | "ask";
 }
+
+/**
+ * Fired once a call's arguments are final and valid, before it starts (P75, D75; pi's
+ * beforeToolCall): after every tool_call handler, the abort check and argument validation,
+ * inside the preflight lock. Handlers run in registration order and may block the call;
+ * the first block wins. A package that rules on calls hooks it here (@yophon/tau-permissions does).
+ */
+export interface BeforeToolExecutionEvent {
+	type: "before_tool_execution";
+	toolCallId: string;
+	toolName: string;
+	/** The arguments the tool will get: tool_call handlers' rewrites applied, validated. */
+	input: Readonly<Record<string, unknown>>;
+	/** The registered tool (fields other packages add to Tool by declaration merging included). */
+	tool: Tool;
+	/** The tool_call event its handlers saw, as they left it (packages may annotate it, keyed by the object). */
+	call: ToolCallEvent;
+	/** Set when another tool (for example a codemode script) issued this call. */
+	parentToolCallId?: string;
+	/** The run's signal: a handler waiting on someone should give up when it fires. */
+	signal?: TauAbortSignal;
+}
+
+/** A block: `reason` becomes the call's error result as it is (no terminate, no execution events). */
+export type BeforeToolExecutionEventResult = { block: true; reason: string } | undefined;
 
 /** Fired after a tool executed, before the result enters the conversation. */
 export interface ToolResultEvent {
@@ -512,6 +530,7 @@ export interface ExtensionEventMap {
 	message_update: { event: MessageUpdateEvent; result: undefined };
 	message_end: { event: MessageEndEvent; result: MessageEndEventResult };
 	tool_call: { event: ToolCallEvent; result: ToolCallEventResult };
+	before_tool_execution: { event: BeforeToolExecutionEvent; result: BeforeToolExecutionEventResult };
 	tool_execution_start: { event: ToolExecutionStartEvent; result: undefined };
 	tool_execution_update: { event: ToolExecutionUpdateEvent; result: undefined };
 	tool_execution_end: { event: ToolExecutionEndEvent; result: undefined };

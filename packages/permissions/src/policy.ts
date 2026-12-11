@@ -1,8 +1,9 @@
 /**
- * Permission modes and the default policy (P15; P66: out of the kernel). The kernel
- * keeps the mechanism — ToolPolicy and the approval channel — and allows everything
- * when no policy is given; this package is the stance: modes, the mode × risk
- * matrix, permission rules, protected paths, dangerous commands, accept-edits and ci.
+ * Permission modes and the default policy (P15; P66: out of the kernel). Since P75 the
+ * kernel has no permission concept at all: the policy shapes (types.ts) and the approval
+ * step (extension.ts, createToolPermissions) live here too, and an agent without them
+ * allows everything. This file is the stance: modes, the mode × risk matrix, permission
+ * rules, protected paths, dangerous commands, accept-edits and ci.
  * Concept shapes follow yo-agent's PolicyEngine/assessRisk, rewritten pure-ES (D20).
  *
  * The static rules reduce accidents; they do not defend against a malicious
@@ -10,9 +11,9 @@
  * pattern exhaustiveness.
  */
 
-import type { PolicyAction, PolicyDecision, RiskLevel, ToolPolicy, ToolPolicyCall } from "@yophon/tau-kernel";
 import { patchTargets } from "@yophon/tau-tools";
 import { canonicalPath, deniesWholeTool, matchPermissionRules, type PermissionRules } from "./permission-rules.ts";
+import type { PolicyAction, PolicyDecision, RiskLevel, ToolPolicy, ToolPolicyCall } from "./types.ts";
 
 /** How much the host trusts the agent. createDefaultPolicy starts in supervised. */
 export type PermissionMode = "read-only" | "supervised" | "ci" | "accept-edits" | "autonomous" | "bypass";

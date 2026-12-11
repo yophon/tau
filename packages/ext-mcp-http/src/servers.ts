@@ -36,7 +36,6 @@ import type {
 	JsonSchema,
 	JsonValue,
 	Platform,
-	RiskLevel,
 	TauAbortSignal,
 	Tool,
 	ToolNamespace,
@@ -89,6 +88,15 @@ import { createMcpResourceTools, mcpResourceServer, RESOURCE_TOOL_NAMES } from "
 import { convertMcpResult, limitMcpContent, type McpContentOptions, toModelContent } from "./result.ts";
 import type { McpTransport } from "./transport.ts";
 import { aborted, createWaitTool } from "./wait-tool.ts";
+
+/** A tool risk as @yophon/tau-permissions grades it (P32b; out of the kernel since P75). */
+type RiskLevel = "low" | "medium" | "high";
+// P75 (D75): the field @yophon/tau-permissions reads, declared as it declares it (no dependency on it).
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		risk?: RiskLevel;
+	}
+}
 
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** For calls made without a signal: an elicitation then waits for the user alone. */
@@ -601,7 +609,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 			const destructive = state.config.riskFromAnnotations === true && info.annotations?.destructiveHint === true;
 			const declared = declaredToolRisk(state.config.toolRisk, info.name);
 			const risk = destructive ? "high" : declared;
-			target.registerTool(definition, risk ? { risk } : undefined);
+			target.registerTool(risk ? { ...definition, risk } : definition);
 		}
 		state.tools = current;
 		// Tools cannot be unregistered: tools the server dropped become hidden. Offered again,
@@ -669,7 +677,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 			where,
 		});
 		// Read only, like reading a file (pi readOnlyHint).
-		for (const tool of tools) target.registerTool(tool, { risk: "low" });
+		for (const tool of tools) target.registerTool({ ...tool, risk: "low" });
 		if (wasDirect) target.setActiveTools(target.getActiveTools().filter((name) => !RESOURCE_TOOL_NAMES.has(name)));
 	};
 
@@ -812,7 +820,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const registerWaitTool = (target: ExtensionAPI): void => {
 		if (waitToolRegistered || options.waitTool === false) return;
 		waitToolRegistered = true;
-		target.registerTool(createWaitTool(states, lastStatus, options.platform.sleep), { risk: "low" });
+		target.registerTool({ ...createWaitTool(states, lastStatus, options.platform.sleep), risk: "low" });
 	};
 
 	/** Wait for these servers' connections in flight, until `signal` aborts. */

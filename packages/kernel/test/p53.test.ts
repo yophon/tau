@@ -1,13 +1,11 @@
 // P53c (yo-agent): continuing a reply the output cap cut off, a separate model for summaries,
-// and the ci permission mode.
+// and the ci permission mode (its agent-level test moved to permissions/test/p75.test.ts in P75).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { createDefaultPolicy, resolvePolicyAction, stricterMode } from "../../permissions/src/index.ts";
 import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage, messageText } from "../src/messages.ts";
-import type { Tool } from "../src/tools.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
@@ -85,45 +83,5 @@ describe("P53c continuing a reply the output cap cut off", () => {
 		const always = Array.from({ length: 5 }, () => reply("more", "length"));
 		await drain(agentWith(scriptedTransport(always, capped), { continueAfterLength: 2 }), "go");
 		assert.equal(capped.length, 3, "the reply, then two continuations");
-	});
-});
-
-describe("P53c the ci permission mode", () => {
-	it("allows what accept-edits allows and denies what would ask, without asking", async () => {
-		assert.equal(resolvePolicyAction("ci", "low"), "allow");
-		assert.equal(resolvePolicyAction("ci", "medium"), "ask");
-		assert.equal(stricterMode("accept-edits", "ci"), "ci");
-		assert.equal(stricterMode("ci", "supervised"), "supervised");
-
-		const tool = (name: string, risk: Tool["risk"]): Tool => ({
-			name,
-			description: name,
-			parameters: { type: "object", properties: {} },
-			risk,
-			execute: async () => ({ content: [{ type: "text", text: `${name} ran` }] }),
-		});
-		const call = (name: string) => ({ type: "toolCall" as const, id: `call_${name}`, name, arguments: {} });
-		const turns: ChatStreamEvent[][] = [
-			[
-				{ type: "tool_call", toolCall: call("deploy") },
-				{ type: "tool_call", toolCall: call("look") },
-				{ type: "response_end", message: assistantMessage([call("deploy"), call("look")], "toolUse") },
-			],
-			reply("done"),
-		];
-		let asked = 0;
-		const agent = agentWith(scriptedTransport(turns, []), {
-			tools: [tool("deploy", "medium"), tool("look", "low")],
-			policy: createDefaultPolicy({ mode: "ci" }),
-			onApproval: async () => {
-				asked++;
-				return true;
-			},
-		});
-		await drain(agent, "ship it");
-		const results = agent.messages.filter((m) => m.role === "toolResult").map((m) => messageText(m));
-		assert.equal(asked, 0, "ci never asks");
-		assert.match(results[0] ?? "", /Denied by policy: approval required .*ci mode never asks/);
-		assert.equal(results[1], "look ran");
 	});
 });

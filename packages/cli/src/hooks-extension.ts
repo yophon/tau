@@ -4,7 +4,6 @@
 
 import { contextUsage } from "@yophon/tau-ext-compaction";
 import type {
-	ApprovalRequest,
 	AssistantMessage,
 	ExtensionAPI,
 	ExtensionContext,
@@ -13,6 +12,7 @@ import type {
 	TextContent,
 	ToolResultMessage,
 } from "@yophon/tau-kernel";
+import { type ApprovalRequest, votePermission } from "@yophon/tau-permissions";
 import { noteApprovalSource } from "./audit.ts";
 import { approvalDecision, blockingReason, contextText, type HookRunner, permissionDecision } from "./hooks.ts";
 
@@ -130,7 +130,9 @@ export function createHooksExtension(runner: HookRunner): (api: ExtensionAPI) =>
 			}
 			const permission = permissionDecision(outcomes);
 			if (permission === "allow") runner.options.onHookApproval?.(event.toolCallId);
-			return permission ? { permission } : undefined;
+			// P75: the vote rides on the event for @yophon/tau-permissions' approval step (was the kernel's `permission` result).
+			if (permission) votePermission(event, permission);
+			return undefined;
 		});
 
 		// Claude Code: PostToolUse after a tool succeeds, PostToolUseFailure after it fails (P44).

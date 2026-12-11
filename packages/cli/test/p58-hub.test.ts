@@ -28,7 +28,7 @@ import {
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
-import { withMode } from "./agent-mode.ts";
+import { installPermissions, withMode } from "./agent-mode.ts";
 
 type Scripted = Parameters<typeof fakePlatform>[0][number];
 
@@ -78,14 +78,14 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 				: { error: `No model ${ref}` },
 		...(options.isolate ? { isolateModels: true } : {}),
 		openWorkspace: async (spec: WorkspaceSpec) => {
-			const extensions = await ExtensionRegistry.load([]);
+			const extensions = await installPermissions(await ExtensionRegistry.load([]), spec.onApproval);
 			const workspace = {
 				cwd: spec.cwd,
 				extensions,
 				sessionRepo: repoFor(spec.cwd),
 				shell: { exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }) },
 				setPermissionMode: () => undefined,
-				reloadExtensions: async () => ExtensionRegistry.load([]),
+				reloadExtensions: async () => installPermissions(await ExtensionRegistry.load([]), spec.onApproval),
 				buildAgent: (
 					messages: AgentMessage[] | undefined,
 					session: SessionRecorder | undefined,
@@ -93,16 +93,15 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 				) =>
 					withMode(
 						"supervised",
-						(policy) =>
+						registry,
+						() =>
 							new Agent(
 								withCompat({
 									config: { baseUrl: "http://mock/v1", apiKey: "k", model: endpoint.model },
 									platform,
 									tools: [probe],
 									extensions: registry,
-									policy,
 									retry: { enabled: false },
-									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),

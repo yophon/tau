@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import type { ApprovalRequest } from "@yophon/tau-kernel";
+import type { ApprovalRequest } from "@yophon/tau-permissions";
 import {
 	ApprovalLog,
 	AuditLedger,

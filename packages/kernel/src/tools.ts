@@ -2,7 +2,6 @@ import { TauError } from "./errors.ts";
 import type { ExtensionToolContext } from "./extensions.ts";
 import type { ImageContent, JsonValue, TextContent, Usage } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
-import type { RiskLevel } from "./policy.ts";
 import type { JsonSchema, ToolDefinition } from "./transport.ts";
 import { utf8CodePointLength } from "./utf8.ts";
 
@@ -111,13 +110,11 @@ export type ToolUpdateStream = "stdout" | "stderr";
 /** Mirrors pi's ToolExecutionMode (agent/types.ts). */
 export type ToolExecutionMode = "sequential" | "parallel";
 
+/**
+ * A tool the agent can run. Packages may add fields by declaration merging (P75:
+ * @yophon/tau-permissions' `risk`); the kernel passes the object on as it is.
+ */
 export interface Tool extends ToolDefinition {
-	/**
-	 * Self-declared risk consulted by the default policy for tools without
-	 * built-in rules (extension tools default to medium when absent). Built-in
-	 * tool names (read/write/edit/bash) are classified by the policy itself.
-	 */
-	risk?: RiskLevel;
 	/**
 	 * pi semantics: "sequential" means this tool must execute one at a time —
 	 * any such tool in a batch downgrades the whole batch to sequential

@@ -123,14 +123,14 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 	const registerTool = (): void => {
 		if (toolRegistered || !api || Object.keys(servers).length === 0) return;
 		toolRegistered = true;
-		api.registerTool(
-			createLspTool({
+		api.registerTool({
+			...createLspTool({
 				manager: () => manager,
 				fs: () => fs,
 				cwd: currentCwd,
 			}),
-			{ risk: "low" },
-		);
+			risk: "low",
+		});
 	};
 
 	/** Everything waiting, as one message, or undefined. */

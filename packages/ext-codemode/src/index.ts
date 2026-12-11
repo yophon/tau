@@ -38,6 +38,15 @@ import {
 	type ToolResult,
 } from "@yophon/tau-kernel";
 
+// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
+// field, declared here the same way it declares it, so this package needs no dependency on it.
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/** Self-declared risk for @yophon/tau-permissions' default policy. */
+		risk?: "low" | "medium" | "high";
+	}
+}
+
 export const CODEMODE_TOOL_NAME = "codemode";
 /** Custom entry type holding one script's `store()` writes: {@link CodemodeStoreEntryData}. */
 export const CODEMODE_STORE_ENTRY_TYPE = "codemode-store";
@@ -783,9 +792,9 @@ export function createCodemodeTool(
  */
 export function createCodemodeExtension(options: CodemodeExtensionOptions): Extension {
 	return (api: ExtensionAPI) => {
-		api.registerTool(
-			createCodemodeTool(options, (customType, data) => api.appendEntry(customType, data)),
-			{ risk: "low" },
-		);
+		api.registerTool({
+			...createCodemodeTool(options, (customType, data) => api.appendEntry(customType, data)),
+			risk: "low",
+		});
 	};
 }

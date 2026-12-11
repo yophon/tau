@@ -13,7 +13,7 @@
 import { existsSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import type { Extension, SessionEntry } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import { type PermissionMode, votePermission } from "@yophon/tau-permissions";
 import { comparablePath, gitQuiet, mainCheckoutOf } from "./git-paths.ts";
 import {
 	openWorktree,
@@ -169,171 +169,168 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 			tell(`Back in worktree ${reopened.session.name} (${reopened.session.path}).`);
 		});
 
-		api.registerTool(
-			{
-				name: "enter_worktree",
-				description: ENTER_DESCRIPTION,
-				promptSnippet: "Move the session into a git worktree",
-				parameters: {
-					type: "object",
-					properties: {
-						name: {
-							type: "string",
-							description: "Name of a new worktree (generated when neither name nor path is given)",
-						},
-						path: { type: "string", description: "Path of an existing worktree to move into instead" },
+		api.registerTool({
+			name: "enter_worktree",
+			description: ENTER_DESCRIPTION,
+			promptSnippet: "Move the session into a git worktree",
+			parameters: {
+				type: "object",
+				properties: {
+					name: {
+						type: "string",
+						description: "Name of a new worktree (generated when neither name nor path is given)",
 					},
+					path: { type: "string", description: "Path of an existing worktree to move into instead" },
 				},
-				execute: async (args, _signal, _onUpdate, ctx) => {
-					const name = typeof args.name === "string" && args.name.trim() !== "" ? args.name.trim() : undefined;
-					const path = typeof args.path === "string" && args.path.trim() !== "" ? args.path.trim() : undefined;
-					if (name && path) return fail("Give name or path, not both.");
-					const now = host.current();
-					const mainRoot = now?.session.mainRoot ?? mainRootOf(host.cwd());
-					if (!mainRoot) return fail("enter_worktree needs a git repository.");
-					const original = now?.original ?? host.cwd();
-					if (path === undefined) {
-						if (now) {
-							return fail(
-								`The session is already in worktree ${now.session.name}; pass the path of another worktree under ${worktreesDirectory(mainRoot)} to switch to it.`,
-							);
-						}
-						let session: WorktreeSession;
-						try {
-							session = openWorktree({ cwd: mainRoot, ...(name ? { name } : {}), settings: host.settings() });
-						} catch (error) {
-							return fail(`Could not create the worktree: ${error instanceof Error ? error.message : String(error)}`);
-						}
-						await move(session.path, { session, original });
-						return {
-							content: [
-								{
-									type: "text",
-									text: `${session.created ? "Created" : "Opened"} worktree ${session.name} on branch ${session.branch} at ${session.path}. The session now works there.`,
-								},
-							],
-							details: { worktreePath: session.path, worktreeBranch: session.branch },
-						};
-					}
-					const target = resolve(host.cwd(), path);
-					if (!listedWorktrees(mainRoot).some((listed) => samePath(listed, target))) {
-						return fail(`${target} is not a worktree of ${mainRoot} (see git worktree list).`);
-					}
-					if (samePath(target, mainRoot)) return fail("That is the main checkout; use exit_worktree to go back to it.");
-					if (now && samePath(target, now.session.path)) return fail(`The session is already in ${target}.`);
-					const inside = isUnder(target, worktreesDirectory(mainRoot));
-					if (now && !inside) {
-						return fail(`From a worktree only worktrees under ${worktreesDirectory(mainRoot)} can be entered.`);
-					}
-					if (!inside && host.permissionMode() !== "bypass") {
-						// Claude Code: a rule or "don't ask again" never waives this; only bypass mode does.
-						if (!ctx?.ui) return fail(`Entering ${target} needs the user's approval, and no one can be asked here.`);
-						const yes = await ctx.ui.confirm(
-							`Enter the worktree at ${target}?`,
-							"The session's working directory, write access and project settings move there.",
+			},
+			execute: async (args, _signal, _onUpdate, ctx) => {
+				const name = typeof args.name === "string" && args.name.trim() !== "" ? args.name.trim() : undefined;
+				const path = typeof args.path === "string" && args.path.trim() !== "" ? args.path.trim() : undefined;
+				if (name && path) return fail("Give name or path, not both.");
+				const now = host.current();
+				const mainRoot = now?.session.mainRoot ?? mainRootOf(host.cwd());
+				if (!mainRoot) return fail("enter_worktree needs a git repository.");
+				const original = now?.original ?? host.cwd();
+				if (path === undefined) {
+					if (now) {
+						return fail(
+							`The session is already in worktree ${now.session.name}; pass the path of another worktree under ${worktreesDirectory(mainRoot)} to switch to it.`,
 						);
-						if (!yes) return fail(`The user did not let the session enter ${target}.`);
 					}
 					let session: WorktreeSession;
-					if (inside) {
-						try {
-							session = openWorktree({ cwd: mainRoot, name: basename(target), settings: host.settings() });
-						} catch (error) {
-							return fail(`Could not open the worktree: ${error instanceof Error ? error.message : String(error)}`);
-						}
-					} else {
-						const reopened = reopenBinding({ path: target, mainRoot, name: basename(target) });
-						if (typeof reopened === "string") return fail(`Could not enter ${target}: ${reopened}.`);
-						session = reopened.session;
+					try {
+						session = openWorktree({ cwd: mainRoot, ...(name ? { name } : {}), settings: host.settings() });
+					} catch (error) {
+						return fail(`Could not create the worktree: ${error instanceof Error ? error.message : String(error)}`);
 					}
 					await move(session.path, { session, original });
 					return {
 						content: [
 							{
 								type: "text",
-								text: `Entered worktree ${session.name} on branch ${session.branch} at ${session.path}. The session now works there.`,
+								text: `${session.created ? "Created" : "Opened"} worktree ${session.name} on branch ${session.branch} at ${session.path}. The session now works there.`,
 							},
 						],
 						details: { worktreePath: session.path, worktreeBranch: session.branch },
 					};
-				},
+				}
+				const target = resolve(host.cwd(), path);
+				if (!listedWorktrees(mainRoot).some((listed) => samePath(listed, target))) {
+					return fail(`${target} is not a worktree of ${mainRoot} (see git worktree list).`);
+				}
+				if (samePath(target, mainRoot)) return fail("That is the main checkout; use exit_worktree to go back to it.");
+				if (now && samePath(target, now.session.path)) return fail(`The session is already in ${target}.`);
+				const inside = isUnder(target, worktreesDirectory(mainRoot));
+				if (now && !inside) {
+					return fail(`From a worktree only worktrees under ${worktreesDirectory(mainRoot)} can be entered.`);
+				}
+				if (!inside && host.permissionMode() !== "bypass") {
+					// Claude Code: a rule or "don't ask again" never waives this; only bypass mode does.
+					if (!ctx?.ui) return fail(`Entering ${target} needs the user's approval, and no one can be asked here.`);
+					const yes = await ctx.ui.confirm(
+						`Enter the worktree at ${target}?`,
+						"The session's working directory, write access and project settings move there.",
+					);
+					if (!yes) return fail(`The user did not let the session enter ${target}.`);
+				}
+				let session: WorktreeSession;
+				if (inside) {
+					try {
+						session = openWorktree({ cwd: mainRoot, name: basename(target), settings: host.settings() });
+					} catch (error) {
+						return fail(`Could not open the worktree: ${error instanceof Error ? error.message : String(error)}`);
+					}
+				} else {
+					const reopened = reopenBinding({ path: target, mainRoot, name: basename(target) });
+					if (typeof reopened === "string") return fail(`Could not enter ${target}: ${reopened}.`);
+					session = reopened.session;
+				}
+				await move(session.path, { session, original });
+				return {
+					content: [
+						{
+							type: "text",
+							text: `Entered worktree ${session.name} on branch ${session.branch} at ${session.path}. The session now works there.`,
+						},
+					],
+					details: { worktreePath: session.path, worktreeBranch: session.branch },
+				};
 			},
-			{ risk: "low" },
-		);
+			risk: "low",
+		});
 
-		api.registerTool(
-			{
-				name: "exit_worktree",
-				description: EXIT_DESCRIPTION,
-				promptSnippet: "Leave the worktree, keeping or removing it",
-				parameters: {
-					type: "object",
-					properties: {
-						action: {
-							type: "string",
-							enum: ["keep", "remove"],
-							description: "Keep the worktree and its branch, or remove both",
-						},
-						discard_changes: {
-							type: "boolean",
-							description: "Required to remove a worktree that has uncommitted changes or new commits",
-						},
+		api.registerTool({
+			name: "exit_worktree",
+			description: EXIT_DESCRIPTION,
+			promptSnippet: "Leave the worktree, keeping or removing it",
+			parameters: {
+				type: "object",
+				properties: {
+					action: {
+						type: "string",
+						enum: ["keep", "remove"],
+						description: "Keep the worktree and its branch, or remove both",
 					},
-					required: ["action"],
+					discard_changes: {
+						type: "boolean",
+						description: "Required to remove a worktree that has uncommitted changes or new commits",
+					},
 				},
-				execute: async (args) => {
-					const action = args.action;
-					if (action !== "keep" && action !== "remove") return fail('action must be "keep" or "remove".');
-					const now = host.current();
-					if (!now) return fail("The session is not in a worktree.");
-					const { session, original } = now;
-					const state = worktreeState(session);
-					const holdsWork = state.unknown !== undefined || state.changedFiles > 0 || state.newCommits > 0;
-					if (action === "remove" && holdsWork && args.discard_changes !== true) {
-						const what = state.unknown
-							? `its ${state.unknown} could not be checked`
-							: `it has ${state.changedFiles} changed file${state.changedFiles === 1 ? "" : "s"} and ${state.newCommits} new commit${state.newCommits === 1 ? "" : "s"}`;
+				required: ["action"],
+			},
+			execute: async (args) => {
+				const action = args.action;
+				if (action !== "keep" && action !== "remove") return fail('action must be "keep" or "remove".');
+				const now = host.current();
+				if (!now) return fail("The session is not in a worktree.");
+				const { session, original } = now;
+				const state = worktreeState(session);
+				const holdsWork = state.unknown !== undefined || state.changedFiles > 0 || state.newCommits > 0;
+				if (action === "remove" && holdsWork && args.discard_changes !== true) {
+					const what = state.unknown
+						? `its ${state.unknown} could not be checked`
+						: `it has ${state.changedFiles} changed file${state.changedFiles === 1 ? "" : "s"} and ${state.newCommits} new commit${state.newCommits === 1 ? "" : "s"}`;
+					return fail(
+						`Not removed: ${what}. Use action "keep", or pass discard_changes: true to throw that work away.`,
+					);
+				}
+				// Out of the directory first: Windows will not remove the directory a process stands in.
+				await move(original, undefined);
+				let message: string;
+				if (action === "remove") {
+					try {
+						removeWorktree(session);
+					} catch (error) {
 						return fail(
-							`Not removed: ${what}. Use action "keep", or pass discard_changes: true to throw that work away.`,
+							`Back in ${original}, but the worktree could not be removed: ${error instanceof Error ? error.message : String(error)}`,
 						);
 					}
-					// Out of the directory first: Windows will not remove the directory a process stands in.
-					await move(original, undefined);
-					let message: string;
-					if (action === "remove") {
-						try {
-							removeWorktree(session);
-						} catch (error) {
-							return fail(
-								`Back in ${original}, but the worktree could not be removed: ${error instanceof Error ? error.message : String(error)}`,
-							);
-						}
-						message = `Removed worktree ${session.name} and branch ${session.branch}${holdsWork ? `, discarding ${state.changedFiles} changed file(s) and ${state.newCommits} commit(s)` : ""}. The session is back in ${original}.`;
-					} else {
-						message = `Kept worktree ${session.name} (branch ${session.branch}) at ${session.path}. The session is back in ${original}.`;
-					}
-					return {
-						content: [{ type: "text", text: message }],
-						details: {
-							action,
-							originalCwd: original,
-							worktreePath: session.path,
-							worktreeBranch: session.branch,
-							...(action === "remove" && holdsWork
-								? { discardedFiles: state.changedFiles, discardedCommits: state.newCommits }
-								: {}),
-						},
-					};
-				},
+					message = `Removed worktree ${session.name} and branch ${session.branch}${holdsWork ? `, discarding ${state.changedFiles} changed file(s) and ${state.newCommits} commit(s)` : ""}. The session is back in ${original}.`;
+				} else {
+					message = `Kept worktree ${session.name} (branch ${session.branch}) at ${session.path}. The session is back in ${original}.`;
+				}
+				return {
+					content: [{ type: "text", text: message }],
+					details: {
+						action,
+						originalCwd: original,
+						worktreePath: session.path,
+						worktreeBranch: session.branch,
+						...(action === "remove" && holdsWork
+							? { discardedFiles: state.changedFiles, discardedCommits: state.newCommits }
+							: {}),
+					},
+				};
 			},
-			{ risk: "low" },
-		);
+			risk: "low",
+		});
 
 		// Removing a worktree that holds work throws it away: the user decides (not in bypass mode).
 		api.on("tool_call", (event) => {
 			if (event.toolName !== "exit_worktree") return undefined;
 			if (event.input.action !== "remove" || event.input.discard_changes !== true) return undefined;
-			return host.permissionMode() === "bypass" ? undefined : { permission: "ask" as const };
+			if (host.permissionMode() !== "bypass") votePermission(event, "ask");
+			return undefined;
 		});
 	};
 }

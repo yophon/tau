@@ -32,11 +32,10 @@ import type {
 	TauAbortSignal,
 	ThinkingLevel,
 	Tool,
-	ToolPolicy,
 	Usage,
 } from "@yophon/tau-kernel";
 import { messageText } from "@yophon/tau-kernel";
-import { childPolicy, type PermissionMode } from "@yophon/tau-permissions";
+import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	AGENT_EFFORTS,
 	type AgentDefinition,
@@ -558,10 +557,8 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 						label: record.agent,
 						...(record.background ? { detached: true } : {}),
 						...(record.model !== undefined ? { model: record.model } : {}),
-						// P66: a definition's mode narrows the parent's policy (never loosens it).
-						...(record.mode !== undefined
-							? { policy: (parent: ToolPolicy) => childPolicy(parent, record.mode as PermissionMode) }
-							: {}),
+						// P66: a definition's mode; the host's childExtensions narrow the child's permissions to it (P75).
+						...(record.mode !== undefined ? { mode: record.mode } : {}),
 						...(record.effort !== undefined ? { thinkingLevel: record.effort } : {}),
 						...(record.contextWindow !== undefined ? { contextWindow: record.contextWindow } : {}),
 						...((record.maxTurns ?? options.maxTurnsPerPrompt) !== undefined
@@ -693,202 +690,195 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 		});
 
 		const register = (agents: readonly AgentDefinition[]): void => {
-			api.registerTool(
-				{
-					name: toolName,
-					description: describe(toolName, agents),
-					promptSnippet: "Delegate focused or parallel work to subagents with their own context",
-					parameters: PARAMETERS,
-					execute: async (args, signal, onUpdate, ctx) => {
-						if (!ctx || !options.createAgent) {
-							return { content: [{ type: "text", text: "Subagents are not available in this host." }], isError: true };
-						}
-						try {
-							const available = await discoverAgents(
-								ctx.capabilities?.fs,
-								options.directories ?? defaultDirectories(ctx),
-							);
-							const byName = new Map(available.map((agent) => [agent.name, agent]));
-							const parentOnly = new Set(options.parentOnlyTools ?? []);
-							const parentTools = api
-								.getActiveTools()
-								.filter((name) => name !== toolName && name !== SEND_MESSAGE_TOOL && !parentOnly.has(name));
-							const tasks = steps(args.tasks, "tasks");
-							const chain = steps(args.chain, "chain");
-							const single =
-								typeof args.task === "string" && args.task.trim() !== ""
-									? [
-											{
-												agent:
-													typeof args.agent === "string" && args.agent.trim() !== ""
-														? args.agent.trim()
-														: DEFAULT_AGENT,
-												task: args.task,
-												...(typeof args.name === "string" && args.name.trim() !== "" ? { name: args.name.trim() } : {}),
-												...(args.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
-												...effortOf(args.effort, "effort"),
-											},
-										]
-									: undefined;
-							const plan = tasks ?? chain ?? single;
-							if (!plan || plan.length === 0) throw new Error("Give task (with optional agent), tasks, or chain");
-							if (tasks && tasks.length > MAX_PARALLEL_TASKS) {
-								throw new Error(`Too many parallel tasks (${tasks.length}). Max is ${MAX_PARALLEL_TASKS}.`);
-							}
-							for (const step of plan) {
-								if (!byName.has(step.agent)) {
-									throw new Error(`Unknown agent "${step.agent}". Available: ${[...byName.keys()].join(", ")}`);
-								}
-								if (step.name !== undefined && !NAME_RE.test(step.name)) {
-									throw new Error(
-										`Invalid name "${step.name}": letters, digits, dots, dashes and underscores, at most 64`,
-									);
-								}
-							}
-
-							// P49: an agent with `background: true` makes every call with it a background one (Claude Code).
-							const background =
-								args.background === true || plan.some((step) => byName.get(step.agent)?.background === true);
-							const recordFor = (step: Step): SubagentRecord => {
-								const agent = byName.get(step.agent) as AgentDefinition;
-								const disallowed = new Set(agent.disallowedTools ?? []);
-								const toolNames = (agent.tools ?? parentTools).filter(
-									(name) => name !== toolName && name !== SEND_MESSAGE_TOOL && !disallowed.has(name),
-								);
-								return newRecord(agent, step, toolNames, background);
-							};
-							const label = (record: SubagentRecord): string =>
-								record.name ? `${record.id} "${record.name}"` : record.id;
-
-							let usage: Usage | undefined;
-							const runStep = async (record: SubagentRecord, prompt: string, prefix: string): Promise<string> => {
-								const result = await runRecord(record, prompt, ctx, signal, onUpdate, prefix);
-								usage = addUsage(usage, result.usage);
-								return record.result ?? "(no answer)";
-							};
-
-							if (background) {
-								const started: string[] = [];
-								for (const step of plan) {
-									const record = recordFor(step);
-									started.push(`${label(record)} (${step.agent})`);
-									runInBackground(record, step.task, ctx, false);
-								}
-								return {
-									content: [
+			api.registerTool({
+				name: toolName,
+				description: describe(toolName, agents),
+				promptSnippet: "Delegate focused or parallel work to subagents with their own context",
+				parameters: PARAMETERS,
+				execute: async (args, signal, onUpdate, ctx) => {
+					if (!ctx || !options.createAgent) {
+						return { content: [{ type: "text", text: "Subagents are not available in this host." }], isError: true };
+					}
+					try {
+						const available = await discoverAgents(
+							ctx.capabilities?.fs,
+							options.directories ?? defaultDirectories(ctx),
+						);
+						const byName = new Map(available.map((agent) => [agent.name, agent]));
+						const parentOnly = new Set(options.parentOnlyTools ?? []);
+						const parentTools = api
+							.getActiveTools()
+							.filter((name) => name !== toolName && name !== SEND_MESSAGE_TOOL && !parentOnly.has(name));
+						const tasks = steps(args.tasks, "tasks");
+						const chain = steps(args.chain, "chain");
+						const single =
+							typeof args.task === "string" && args.task.trim() !== ""
+								? [
 										{
-											type: "text",
-											text: `Started ${started.length} background subagent${started.length === 1 ? "" : "s"}: ${started.join(", ")}. Each result arrives as a follow-up message; there is no need to wait for it.`,
+											agent:
+												typeof args.agent === "string" && args.agent.trim() !== "" ? args.agent.trim() : DEFAULT_AGENT,
+											task: args.task,
+											...(typeof args.name === "string" && args.name.trim() !== "" ? { name: args.name.trim() } : {}),
+											...(args.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
+											...effortOf(args.effort, "effort"),
 										},
-									],
-								};
-							}
-
-							let text: string;
-							if (chain) {
-								let previous = "";
-								const parts: string[] = [];
-								for (const [index, step] of chain.entries()) {
-									const record = recordFor(step);
-									previous = await runStep(
-										record,
-										step.task.replace(/\{previous\}/g, previous),
-										`[${index + 1}/${chain.length} ${step.agent}] `,
-									);
-									parts.push(`## Step ${index + 1}/${chain.length}: ${step.agent} (${label(record)})\n${previous}`);
-								}
-								text = parts.join("\n\n");
-							} else if (tasks) {
-								const records = tasks.map(recordFor);
-								const results = await mapWithConcurrency(tasks, MAX_CONCURRENCY, async (step, index) => {
-									try {
-										return await runStep(
-											records[index] as SubagentRecord,
-											step.task,
-											`[${index + 1}/${tasks.length} ${step.agent}] `,
-										);
-									} catch (error) {
-										return `(failed: ${error instanceof Error ? error.message : String(error)})`;
-									}
-								});
-								text = results
-									.map(
-										(result, index) =>
-											`## [${index + 1}/${tasks.length}] ${tasks[index]?.agent} (${label(records[index] as SubagentRecord)}): ${firstLine(tasks[index]?.task ?? "")}\n${result}`,
-									)
-									.join("\n\n");
-							} else {
-								const record = recordFor(plan[0] as Step);
-								text = `${await runStep(record, record.task, "")}\n\n[agent id: ${record.id}${record.name ? `, name: ${record.name}` : ""}]`;
-							}
-							// The children's LLM calls are billed to the session through the tool result (pi 0.81.0).
-							return { content: [{ type: "text", text }], ...(usage ? { usage } : {}) };
-						} catch (error) {
-							return {
-								content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-								isError: true,
-							};
+									]
+								: undefined;
+						const plan = tasks ?? chain ?? single;
+						if (!plan || plan.length === 0) throw new Error("Give task (with optional agent), tasks, or chain");
+						if (tasks && tasks.length > MAX_PARALLEL_TASKS) {
+							throw new Error(`Too many parallel tasks (${tasks.length}). Max is ${MAX_PARALLEL_TASKS}.`);
 						}
-					},
-				},
-				// Spawning only delegates: every call a subagent makes passes the same policy and
-				// approval gate, in a mode no more permissive than the parent's.
-				{ risk: "low" },
-			);
-		};
-
-		register([]);
-		if (options.sendMessage !== false) {
-			api.registerTool(
-				{
-					name: SEND_MESSAGE_TOOL,
-					description: SEND_MESSAGE_DESCRIPTION,
-					promptSnippet: "Continue a finished subagent or steer a running one",
-					parameters: SEND_MESSAGE_PARAMETERS,
-					execute: async (args, _signal, _onUpdate, ctx) => {
-						const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
-						if (!ctx || !options.createAgent) return fail("Subagents are not available in this host.");
-						const to = typeof args.to === "string" ? args.to : "";
-						const message = typeof args.message === "string" ? args.message : "";
-						if (to.trim() === "" || message.trim() === "")
-							return fail('Give "to" (an agent ID or name) and "message".');
-						const found = await resolve(to);
-						if (typeof found === "string") return fail(found.startsWith("No subagent") ? `${found} ${known()}` : found);
-						const record = found;
-						const label = record.name ? `${record.id} "${record.name}"` : record.id;
-						if (record.status === "cancelled") {
-							return fail(`${label} was cancelled by the user; it cannot be resumed.`);
+						for (const step of plan) {
+							if (!byName.has(step.agent)) {
+								throw new Error(`Unknown agent "${step.agent}". Available: ${[...byName.keys()].join(", ")}`);
+							}
+							if (step.name !== undefined && !NAME_RE.test(step.name)) {
+								throw new Error(
+									`Invalid name "${step.name}": letters, digits, dots, dashes and underscores, at most 64`,
+								);
+							}
 						}
-						if (record.status === "running") {
-							if (record.handle) record.handle.steer(message);
-							else record.pendingSteer.push(message);
+
+						// P49: an agent with `background: true` makes every call with it a background one (Claude Code).
+						const background =
+							args.background === true || plan.some((step) => byName.get(step.agent)?.background === true);
+						const recordFor = (step: Step): SubagentRecord => {
+							const agent = byName.get(step.agent) as AgentDefinition;
+							const disallowed = new Set(agent.disallowedTools ?? []);
+							const toolNames = (agent.tools ?? parentTools).filter(
+								(name) => name !== toolName && name !== SEND_MESSAGE_TOOL && !disallowed.has(name),
+							);
+							return newRecord(agent, step, toolNames, background);
+						};
+						const label = (record: SubagentRecord): string =>
+							record.name ? `${record.id} "${record.name}"` : record.id;
+
+						let usage: Usage | undefined;
+						const runStep = async (record: SubagentRecord, prompt: string, prefix: string): Promise<string> => {
+							const result = await runRecord(record, prompt, ctx, signal, onUpdate, prefix);
+							usage = addUsage(usage, result.usage);
+							return record.result ?? "(no answer)";
+						};
+
+						if (background) {
+							const started: string[] = [];
+							for (const step of plan) {
+								const record = recordFor(step);
+								started.push(`${label(record)} (${step.agent})`);
+								runInBackground(record, step.task, ctx, false);
+							}
 							return {
 								content: [
 									{
 										type: "text",
-										text: `Sent to ${label} (${record.agent}), which is still running; it reads the message before its next step.`,
+										text: `Started ${started.length} background subagent${started.length === 1 ? "" : "s"}: ${started.join(", ")}. Each result arrives as a follow-up message; there is no need to wait for it.`,
 									},
 								],
-								details: { id: record.id, delivered: "steer" },
 							};
 						}
-						// A stopped run winds down first (Claude Code resumes it once it has exited).
-						if (record.run) await record.run;
-						record.background = true;
-						runInBackground(record, message, ctx, true);
+
+						let text: string;
+						if (chain) {
+							let previous = "";
+							const parts: string[] = [];
+							for (const [index, step] of chain.entries()) {
+								const record = recordFor(step);
+								previous = await runStep(
+									record,
+									step.task.replace(/\{previous\}/g, previous),
+									`[${index + 1}/${chain.length} ${step.agent}] `,
+								);
+								parts.push(`## Step ${index + 1}/${chain.length}: ${step.agent} (${label(record)})\n${previous}`);
+							}
+							text = parts.join("\n\n");
+						} else if (tasks) {
+							const records = tasks.map(recordFor);
+							const results = await mapWithConcurrency(tasks, MAX_CONCURRENCY, async (step, index) => {
+								try {
+									return await runStep(
+										records[index] as SubagentRecord,
+										step.task,
+										`[${index + 1}/${tasks.length} ${step.agent}] `,
+									);
+								} catch (error) {
+									return `(failed: ${error instanceof Error ? error.message : String(error)})`;
+								}
+							});
+							text = results
+								.map(
+									(result, index) =>
+										`## [${index + 1}/${tasks.length}] ${tasks[index]?.agent} (${label(records[index] as SubagentRecord)}): ${firstLine(tasks[index]?.task ?? "")}\n${result}`,
+								)
+								.join("\n\n");
+						} else {
+							const record = recordFor(plan[0] as Step);
+							text = `${await runStep(record, record.task, "")}\n\n[agent id: ${record.id}${record.name ? `, name: ${record.name}` : ""}]`;
+						}
+						// The children's LLM calls are billed to the session through the tool result (pi 0.81.0).
+						return { content: [{ type: "text", text }], ...(usage ? { usage } : {}) };
+					} catch (error) {
+						return {
+							content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+							isError: true,
+						};
+					}
+				},
+				// Spawning only delegates: every call a subagent makes passes the permissions the
+				// host gives children (P75: childExtensions), in a mode no more permissive than the parent's.
+				risk: "low",
+			});
+		};
+
+		register([]);
+		if (options.sendMessage !== false) {
+			api.registerTool({
+				name: SEND_MESSAGE_TOOL,
+				description: SEND_MESSAGE_DESCRIPTION,
+				promptSnippet: "Continue a finished subagent or steer a running one",
+				parameters: SEND_MESSAGE_PARAMETERS,
+				execute: async (args, _signal, _onUpdate, ctx) => {
+					const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
+					if (!ctx || !options.createAgent) return fail("Subagents are not available in this host.");
+					const to = typeof args.to === "string" ? args.to : "";
+					const message = typeof args.message === "string" ? args.message : "";
+					if (to.trim() === "" || message.trim() === "") return fail('Give "to" (an agent ID or name) and "message".');
+					const found = await resolve(to);
+					if (typeof found === "string") return fail(found.startsWith("No subagent") ? `${found} ${known()}` : found);
+					const record = found;
+					const label = record.name ? `${record.id} "${record.name}"` : record.id;
+					if (record.status === "cancelled") {
+						return fail(`${label} was cancelled by the user; it cannot be resumed.`);
+					}
+					if (record.status === "running") {
+						if (record.handle) record.handle.steer(message);
+						else record.pendingSteer.push(message);
 						return {
 							content: [
 								{
 									type: "text",
-									text: `Resumed ${label} (${record.agent}) in the background with your message; its result arrives as a follow-up message.`,
+									text: `Sent to ${label} (${record.agent}), which is still running; it reads the message before its next step.`,
 								},
 							],
-							details: { id: record.id, delivered: "resume" },
+							details: { id: record.id, delivered: "steer" },
 						};
-					},
+					}
+					// A stopped run winds down first (Claude Code resumes it once it has exited).
+					if (record.run) await record.run;
+					record.background = true;
+					runInBackground(record, message, ctx, true);
+					return {
+						content: [
+							{
+								type: "text",
+								text: `Resumed ${label} (${record.agent}) in the background with your message; its result arrives as a follow-up message.`,
+							},
+						],
+						details: { id: record.id, delivered: "resume" },
+					};
 				},
-				{ risk: "low" },
-			);
+				risk: "low",
+			});
 		}
 
 		api.on("session_start", async (_event, ctx) => {

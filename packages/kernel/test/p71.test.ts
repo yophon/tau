@@ -226,7 +226,7 @@ describe("P71: non-kernel events", () => {
 });
 
 describe("P71: decorateUi", () => {
-	it("wraps the ui extensions get, not the one approvals use", async () => {
+	it("wraps the ui extensions get (P75: the kernel has no approvals of its own to leave out)", async () => {
 		const seen: string[] = [];
 		const ui: UiCapability = {
 			confirm: async (title) => {
@@ -271,15 +271,12 @@ describe("P71: decorateUi", () => {
 				platform: fakePlatform([makeSseResponse(toolCallTurn("risky", {})), makeSseResponse(textTurn("ok"))]),
 				extensions: registry,
 				ui,
-				policy: { assess: () => ({ risk: "high", action: "ask" }) },
 			}),
 		);
 		assert.equal(await registry.commands.get("ask")?.handler("", agent.extensionContext()), "true");
 		for await (const _event of agent.prompt("go")) {
 			// drain
 		}
-		assert.deepEqual(seen.slice(0, 2), ["decorated From extension?", "confirm From extension?"]);
-		assert.equal(seen.length, 3, "the approval asked once");
-		assert.match(seen[2] ?? "", /^confirm /, "the approval went to the plain ui");
+		assert.deepEqual(seen, ["decorated From extension?", "confirm From extension?"], "the tool ran unasked");
 	});
 });

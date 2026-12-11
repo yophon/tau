@@ -10,14 +10,13 @@
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
-	type ApprovalRequest,
 	askFormStepByStep,
 	type ImageContent,
 	messageText,
 	type UiCapability,
 	type UserContent,
 } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, type JsonRpcError, type ServerRequests } from "@yophon/tau-protocol";
 import { sessionHtml } from "../tui/export-html.ts";
 import { type TuiSession, usageOf } from "../tui/session-client.ts";

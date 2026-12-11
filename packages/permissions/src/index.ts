@@ -1,7 +1,14 @@
-// @yophon/tau-permissions (P66): permission modes, the default policy, permission rules
-// and the shell / PowerShell command parsing behind them. The kernel keeps ToolPolicy and
-// the approval channel and allows everything without a policy; pass createDefaultPolicy()
-// as AgentOptions.policy for the stance the CLI has. Pure ES (no host APIs).
+// @yophon/tau-permissions (P66, P75): permission modes, the default policy, permission rules
+// and the shell / PowerShell command parsing behind them, the policy and approval shapes and
+// the approval step itself. The kernel has no permission concept (D75) and allows everything;
+// register createToolPermissions({ policy: createDefaultPolicy(), ask }) for the stance the
+// CLI has. Pure ES (no host APIs).
+export {
+	createToolPermissions,
+	permissionVote,
+	type ToolPermissionsOptions,
+	votePermission,
+} from "./extension.ts";
 export {
 	bashPatternMatches,
 	canonicalPath,
@@ -37,3 +44,12 @@ export {
 	type ParsedPowerShellCommand,
 	parsePowerShellCommand,
 } from "./powershell-command.ts";
+export {
+	ALLOW_ALL_POLICY,
+	type ApprovalRequest,
+	type PolicyAction,
+	type PolicyDecision,
+	type RiskLevel,
+	type ToolPolicy,
+	type ToolPolicyCall,
+} from "./types.ts";

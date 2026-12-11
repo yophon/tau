@@ -19,6 +19,15 @@ import { applyPatch, PatchApplyError, patchTargets } from "./apply-patch.ts";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
 import { createFindTool, createGrepTool, createLsTool } from "./search-tools.ts";
 
+// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
+// field, declared here the same way it declares it, so this package needs no dependency on it.
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/** Self-declared risk for @yophon/tau-permissions' default policy. */
+		risk?: "low" | "medium" | "high";
+	}
+}
+
 const MAX_READ_LINES = 2000;
 const MAX_OUTPUT_CHARS = 50_000;
 /**

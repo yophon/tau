@@ -17,6 +17,15 @@ import {
 } from "@yophon/tau-kernel";
 import { htmlToMarkdown } from "./html.ts";
 
+// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
+// field, declared here the same way it declares it, so this package needs no dependency on it.
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/** Self-declared risk for @yophon/tau-permissions' default policy. */
+		risk?: "low" | "medium" | "high";
+	}
+}
+
 export { decodeEntities, type HtmlToMarkdownResult, htmlToMarkdown, resolveUrl } from "./html.ts";
 
 export type WebSearchProvider = "brave" | "tavily" | "exa" | "searxng";
@@ -348,8 +357,8 @@ export function createWebSearchTool(config: WebSearchConfig, options: WebExtensi
  */
 export function createWebExtension(options: WebExtensionOptions = {}): Extension {
 	return (api) => {
-		api.registerTool(createWebFetchTool(options), { risk: "medium" });
-		if (options.search) api.registerTool(createWebSearchTool(options.search, options), { risk: "low" });
+		api.registerTool({ ...createWebFetchTool(options), risk: "medium" });
+		if (options.search) api.registerTool({ ...createWebSearchTool(options.search, options), risk: "low" });
 	};
 }
 

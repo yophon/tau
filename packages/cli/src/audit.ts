@@ -8,8 +8,8 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AssistantMessage, Extension, PolicyDecision, RiskLevel, ToolPolicyCall } from "@yophon/tau-kernel";
-import { createDefaultPolicy } from "@yophon/tau-permissions";
+import type { AssistantMessage, Extension } from "@yophon/tau-kernel";
+import { createDefaultPolicy, type PolicyDecision, type RiskLevel, type ToolPolicyCall } from "@yophon/tau-permissions";
 import { maskSecrets } from "./secrets.ts";
 
 const AUDIT_KEEP_DAYS = 30;
@@ -494,7 +494,7 @@ export function noteApprovalSource(toolCallId: string, source: DecisionSource): 
  * old ledgers; nothing writes them since the gateway was archived (P62).
  */
 export function auditedApproval(
-	handler: ((request: import("@yophon/tau-kernel").ApprovalRequest) => Promise<boolean>) | undefined,
+	handler: ((request: import("@yophon/tau-permissions").ApprovalRequest) => Promise<boolean>) | undefined,
 	log: ApprovalLog,
 ): typeof handler {
 	if (!handler) return undefined;

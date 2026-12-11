@@ -1,13 +1,10 @@
 /**
- * The tool policy seam (P15; P66: only the mechanism stays in the kernel). Before a
- * tool runs, the agent asks its ToolPolicy: allow, ask or deny. Ask goes to the
- * approval channel (AgentOptions.onApproval, else ui.confirm); with neither, the
- * call is denied — never silently allowed (D20). Without a policy the agent allows
- * everything. Modes, the mode × risk matrix, permission rules, protected paths and
- * dangerous commands are a stance, in @yophon/tau-permissions (D66).
+ * The policy and approval shapes (P15; P75, D75: moved here from the kernel's policy.ts,
+ * field for field). The kernel has no notion of permissions any more: its tool preflight
+ * only has hooks, and createToolPermissions (extension.ts) is the approval step as an
+ * extension on `before_tool_execution`. Without it installed every call runs.
  */
-
-/** A tool's self-declared risk (registerTool(tool, { risk })); the kernel passes it to the policy. */
+/** A tool's self-declared risk (`risk` on the tool, below); the default policy reads it for tools it does not classify itself. */
 export type RiskLevel = "low" | "medium" | "high";
 
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -23,16 +20,16 @@ export interface PolicyDecision {
 	protectedPath?: string;
 	/**
 	 * How denial texts name the call when there is no reason; default
-	 * `${risk}-risk tool call` (the permissions package adds the mode).
+	 * `${risk}-risk tool call` (the default policy adds the mode).
 	 */
 	riskText?: string;
 }
 
-/** A tool call as the policy sees it: name, (hook-rewritten) arguments, and any registration-time risk. */
+/** A tool call as the policy sees it: name, (hook-rewritten) arguments, and any self-declared risk. */
 export interface ToolPolicyCall {
 	toolName: string;
 	args: Record<string, unknown>;
-	/** Risk self-declared via registerTool(tool, { risk }). */
+	/** Risk the tool declares (`risk` on the tool). */
 	declaredRisk?: RiskLevel;
 	/** The working directory edits are relative to. */
 	cwd?: string;
@@ -46,17 +43,17 @@ export interface ToolPolicy {
 	deniesTool?(toolName: string): boolean;
 	/**
 	 * When it returns a reason, every call that would ask — by the policy, an ask
-	 * rule or a tool_call hook — is denied with it instead (the permissions package's ci).
+	 * rule or a tool_call hook's vote — is denied with it instead (the default policy's ci).
 	 */
 	deniesAsks?(): string | undefined;
 	/**
-	 * The policy a spawned child runs under when the spawn gives none; absent, the
+	 * The policy a child agent runs under when the host gives none; absent, the
 	 * child shares this one. A stateful policy hands out a snapshot (P26b, P66).
 	 */
 	forChild?(): ToolPolicy;
 }
 
-/** Handed to AgentOptions.onApproval (and, by default, UiCapability.confirm) when a call needs approval. */
+/** Handed to the `ask` of createToolPermissions (and, without one, ctx.ui.confirm) when a call needs approval. */
 export interface ApprovalRequest {
 	toolCallId: string;
 	toolName: string;
@@ -69,13 +66,23 @@ export interface ApprovalRequest {
 	protectedPath?: string;
 	/** Set for a call another tool made (ctx.executeTool), e.g. from a codemode script. */
 	parentToolCallId?: string;
-	/** The subagent that made the call (AgentSpawnOptions.label, P26b). */
+	/** The subagent that made the call (createToolPermissions' marks, P26b). */
 	subagent?: string;
-	/** Made by a child that outlives the parent's run (AgentSpawnOptions.detached). */
+	/** Made by a child that outlives the parent's run (createToolPermissions' marks). */
 	detached?: boolean;
 }
 
-/** The kernel's default (P66, D66): no policy given, every call is allowed. */
+/** Allows every call (what an agent without createToolPermissions does anyway). */
 export const ALLOW_ALL_POLICY: ToolPolicy = {
 	assess: (call) => ({ risk: call.declaredRisk ?? "medium", action: "allow" }),
 };
+
+declare module "@yophon/tau-kernel" {
+	interface Tool {
+		/**
+		 * Self-declared risk the default policy reads for tools it does not classify itself
+		 * (P15; was the kernel's Tool.risk and registerTool(tool, { risk }) until P75).
+		 */
+		risk?: RiskLevel;
+	}
+}

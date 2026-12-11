@@ -8,8 +8,14 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { type ExtensionContext, ExtensionRegistry, type SessionEntry, type UiCapability } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import {
+	type ExtensionContext,
+	ExtensionRegistry,
+	type SessionEntry,
+	type ToolCallEvent,
+	type UiCapability,
+} from "@yophon/tau-kernel";
+import { type PermissionMode, permissionVote } from "@yophon/tau-permissions";
 import {
 	type MockTurnResponse,
 	mockTextTurn,
@@ -196,10 +202,12 @@ describe("P46c enter_worktree / exit_worktree", () => {
 	it("removing a worktree with discard_changes asks for approval, except in bypass mode", async () => {
 		const repo = repository();
 		const supervised = await load(setup(repo).host, []);
-		const decide = (registry: ExtensionRegistry, input: Record<string, unknown>) =>
-			registry.runToolCall({ type: "tool_call", toolCallId: "t", toolName: "exit_worktree", input }, {
-				messages: [],
-			} as unknown as ExtensionContext);
+		// P75: the vote rides on the event for @yophon/tau-permissions (was the tool_call result's `permission`).
+		const decide = async (registry: ExtensionRegistry, input: Record<string, unknown>) => {
+			const event: ToolCallEvent = { type: "tool_call", toolCallId: "t", toolName: "exit_worktree", input };
+			await registry.runToolCall(event, { messages: [] } as unknown as ExtensionContext);
+			return { permission: permissionVote(event) };
+		};
 		assert.equal((await decide(supervised, { action: "remove", discard_changes: true })).permission, "ask");
 		assert.equal((await decide(supervised, { action: "remove" })).permission, undefined);
 		assert.equal((await decide(supervised, { action: "keep" })).permission, undefined);

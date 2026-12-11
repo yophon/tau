@@ -44,41 +44,39 @@ export function createPushNotificationExtension(
 	const env = options.env ?? process.env;
 	const now = options.now ?? Date.now;
 	return (api) => {
-		api.registerTool(
-			{
-				name: "push_notification",
-				description: DESCRIPTION,
-				promptSnippet: "Send the user a desktop notification",
-				parameters: {
-					type: "object",
-					properties: {
-						message: { type: "string", description: `The notification text, under ${PUSH_MESSAGE_MAX} characters` },
-						status: { type: "string", enum: ["proactive"], description: 'Always "proactive"' },
-					},
-					required: ["message", "status"],
+		api.registerTool({
+			name: "push_notification",
+			description: DESCRIPTION,
+			promptSnippet: "Send the user a desktop notification",
+			parameters: {
+				type: "object",
+				properties: {
+					message: { type: "string", description: `The notification text, under ${PUSH_MESSAGE_MAX} characters` },
+					status: { type: "string", enum: ["proactive"], description: 'Always "proactive"' },
 				},
-				execute: async (args) => {
-					const raw = typeof args.message === "string" ? args.message.trim() : "";
-					if (raw === "") return { content: [{ type: "text", text: "Give a message." }], isError: true };
-					const message = raw.length > PUSH_MESSAGE_MAX ? `${raw.slice(0, PUSH_MESSAGE_MAX - 1)}…` : raw;
-					const skipped = (reason: "config_off" | "user_present", text: string) =>
-						textResult(text, { message, localSent: false, pushSent: false, disabledReason: reason });
-					if (!presence.notifications)
-						return skipped("config_off", "Not sent: notifications are turned off (tui.notify).");
-					if (env.TAU_DISABLE_NOTIFICATION_PRESENCE_CHECK !== "1" && userPresent(now())) {
-						return skipped("user_present", "Not sent: the user is at the terminal and will see your reply.");
-					}
-					presence.send("tau", message);
-					return textResult("Desktop notification sent (tau has no phone push).", {
-						message,
-						localSent: true,
-						pushSent: false,
-						disabledReason: "no_transport",
-						sentAt: new Date(now()).toISOString(),
-					});
-				},
+				required: ["message", "status"],
 			},
-			{ risk: "low" },
-		);
+			execute: async (args) => {
+				const raw = typeof args.message === "string" ? args.message.trim() : "";
+				if (raw === "") return { content: [{ type: "text", text: "Give a message." }], isError: true };
+				const message = raw.length > PUSH_MESSAGE_MAX ? `${raw.slice(0, PUSH_MESSAGE_MAX - 1)}…` : raw;
+				const skipped = (reason: "config_off" | "user_present", text: string) =>
+					textResult(text, { message, localSent: false, pushSent: false, disabledReason: reason });
+				if (!presence.notifications)
+					return skipped("config_off", "Not sent: notifications are turned off (tui.notify).");
+				if (env.TAU_DISABLE_NOTIFICATION_PRESENCE_CHECK !== "1" && userPresent(now())) {
+					return skipped("user_present", "Not sent: the user is at the terminal and will see your reply.");
+				}
+				presence.send("tau", message);
+				return textResult("Desktop notification sent (tau has no phone push).", {
+					message,
+					localSent: true,
+					pushSent: false,
+					disabledReason: "no_transport",
+					sentAt: new Date(now()).toISOString(),
+				});
+			},
+			risk: "low",
+		});
 	};
 }

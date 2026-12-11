@@ -31,7 +31,7 @@ import {
 import { SessionHub } from "../src/server/hub.ts";
 import type { HubHost } from "../src/server/thread.ts";
 import type { Workspace, WorkspaceSpec } from "../src/workspace.ts";
-import { withMode } from "./agent-mode.ts";
+import { installPermissions, withMode } from "./agent-mode.ts";
 
 type Scripted = Parameters<typeof fakePlatform>[0][number];
 
@@ -54,7 +54,7 @@ function testHost(responses: Scripted[], executions: string[] = []) {
 		modelDisplay: () => "mock-model",
 		modelChoices: ["mock-model"],
 		openWorkspace: async (spec: WorkspaceSpec) => {
-			const extensions = await ExtensionRegistry.load([]);
+			const extensions = await installPermissions(await ExtensionRegistry.load([]), spec.onApproval);
 			const workspace = {
 				cwd: spec.cwd,
 				extensions,
@@ -68,16 +68,15 @@ function testHost(responses: Scripted[], executions: string[] = []) {
 				) =>
 					withMode(
 						"supervised",
-						(policy) =>
+						registry,
+						() =>
 							new Agent(
 								withCompat({
 									config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
 									platform,
 									tools: [probe],
 									extensions: registry,
-									policy,
 									retry: { enabled: false },
-									...(spec.onApproval ? { onApproval: spec.onApproval } : {}),
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),

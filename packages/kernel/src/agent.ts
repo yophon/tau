@@ -39,7 +39,6 @@ import { type BranchSummarizer, runNavigation } from "./navigation.ts";
 import { type ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
-import { ALLOW_ALL_POLICY, type ApprovalRequest, type ToolPolicy } from "./policy.ts";
 import {
 	buildContextEntries,
 	buildSessionProjection,
@@ -160,7 +159,7 @@ export interface AgentOptions {
 	 * @yophon/tau-providers' createFallback makes one from a list of routes.
 	 */
 	fallback?: (primary: RunRoute) => RunRouter;
-	/** Auto-retry policy for failed LLM requests (pi defaults: enabled, 3 attempts, 2s base). Requires Platform.sleep. */
+	/** Auto-retry settings for failed LLM requests (pi defaults: enabled, 3 attempts, 2s base). Requires Platform.sleep. */
 	retry?: Partial<RetrySettings>;
 	/**
 	 * Host-supplied unit prices; fills usage.cost on assistant messages and
@@ -171,28 +170,18 @@ export interface AgentOptions {
 	/** Initial thinking level sent with every request (P23d); undefined = the endpoint's default. */
 	thinkingLevel?: ThinkingLevel;
 	/**
-	 * Tool policy consulted before every tool execution (P15). Default: every call
-	 * is allowed (P66, D66); modes and rules come with @yophon/tau-permissions'
-	 * createDefaultPolicy.
-	 */
-	policy?: ToolPolicy;
-	/**
-	 * Handler for policy "ask" decisions. Defaults to ui.confirm; when both
-	 * are absent, "ask" degrades to deny (D10 headless semantics).
-	 */
-	onApproval?: (request: ApprovalRequest) => Promise<boolean>;
-	/**
 	 * Tool batch execution mode (P18, mirrors pi AgentLoopConfig.toolExecution).
-	 * Default "parallel" — pi's default: preflight (hooks/policy/approval) stays
+	 * Default "parallel" — pi's default: preflight (tool_call, before_tool_execution) stays
 	 * sequential in source order, then allowed tools execute concurrently. Any
 	 * tool marked executionMode:"sequential" in a batch downgrades that whole
 	 * batch to sequential (pi dispatch semantics).
 	 */
 	toolExecution?: ToolExecutionMode;
 	/**
-	 * Lock serializing tool-call preflight (hooks, policy, approval; D22-2). Agents a host
-	 * gives the same lock (a host's child agents, several agents before one approval UI)
-	 * never ask for two approvals at once. Absent: the agent's own.
+	 * Lock serializing tool-call preflight (the tool_call and before_tool_execution hooks;
+	 * D22-2, P75). Agents a host gives the same lock (a host's child agents, several agents
+	 * before one prompt UI) never run those hooks for two calls at once — a hook that asks
+	 * the user never opens two prompts. Absent: the agent's own.
 	 */
 	preflightLock?: PreflightLock;
 	/**
@@ -317,8 +306,6 @@ export class Agent {
 	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
-	private readonly policy: ToolPolicy;
-	private readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
 	private readonly toolExecution: ToolExecutionMode;
 	private readonly verifyTranscript: boolean;
 	/** Custom messages held for the next run's context (sendMessage deliverAs:"nextTurn"). */
@@ -343,7 +330,7 @@ export class Agent {
 	private readonly deferredStarts: (() => void)[] = [];
 	private readonly finishTurn: AgentOptions["finishTurn"];
 	private readonly isProjectTrusted: (() => boolean) | undefined;
-	/** Runs tool batches: preflight (hooks, validation, policy, approval), execution, result hooks. */
+	/** Runs tool batches: preflight (hooks, validation), execution, result hooks. */
 	private readonly toolRunner: ToolBatchRunner;
 	private readonly preflightLock: PreflightLock;
 	/** Calls tools make through ctx.executeTool(), and their record per model-issued call. */
@@ -407,8 +394,6 @@ export class Agent {
 		this.pricing = options.pricing;
 		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
-		this.policy = options.policy ?? ALLOW_ALL_POLICY;
-		this.onApproval = options.onApproval;
 		this.toolExecution = options.toolExecution ?? "parallel";
 		this.verifyTranscript = options.verifyTranscript ?? true;
 		this.finishTurn = options.finishTurn;
@@ -416,13 +401,6 @@ export class Agent {
 		this.preflightLock = options.preflightLock ?? new PreflightLock();
 		this.toolRunner = new ToolBatchRunner({
 			extensions: this.extensions,
-			policy: this.policy,
-			// Read on every call: a host may move the session's working directory (P46, worktrees).
-			get cwd() {
-				return options.capabilities?.fs?.cwd;
-			},
-			onApproval: this.onApproval,
-			ui: () => this.ui,
 			preflightLock: this.preflightLock,
 			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
 			commit: (toolCall, outcome, ctx, batch) => this.commitToolResult(toolCall, outcome, ctx, batch),
@@ -556,7 +534,7 @@ export class Agent {
 	/**
 	 * Set the active tools by name (pi setActiveTools): unknown and `hidden` tools are
 	 * ignored, and the change applies from the next request. Only registered tools can
-	 * be activated, so a permission mode that never registered a tool keeps it out
+	 * be activated, so a host that never registered a tool keeps it out
 	 * (D20). Deactivating any tool drops the names still pending from the transcript;
 	 * a change that only adds tools (tool_search loading some) keeps them (pi).
 	 */
@@ -867,7 +845,7 @@ export class Agent {
 	extensionContext(): ExtensionContext {
 		const agent = this;
 		return {
-			// P71: a host may wrap the ui extensions get (the CLI brackets prompts with ui_prompt_*); approvals use this.ui.
+			// P71: a host may wrap the ui extensions get (the CLI brackets prompts with ui_prompt_*).
 			ui: this.extensions ? this.extensions.decorateUi(this.ui, () => this.extensionContext()) : this.ui,
 			get messages() {
 				return agent.messages;
@@ -1973,9 +1951,6 @@ export class Agent {
 			},
 			get platform() {
 				return agent.platform;
-			},
-			get policy() {
-				return agent.policy;
 			},
 			priced: (usage) => agent.priced(usage),
 			pricingFor: (model) => agent.pricingFor(model),

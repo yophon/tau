@@ -1,16 +1,9 @@
 import type { AgentEvent } from "./agent.ts";
 import type { ImageProcessor } from "./capabilities.ts";
 import { toError } from "./errors.ts";
-import type {
-	ExtensionContext,
-	ExtensionRegistry,
-	ExtensionToolContext,
-	ToolCallEvent,
-	UiCapability,
-} from "./extensions.ts";
+import type { ExtensionContext, ExtensionRegistry, ExtensionToolContext, ToolCallEvent } from "./extensions.ts";
 import type { ToolCall, ToolResultMessage } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
-import type { ApprovalRequest, ToolPolicy } from "./policy.ts";
 import { normalizeToolResultImages } from "./tool-result-images.ts";
 import {
 	errorResult,
@@ -24,16 +17,17 @@ import {
 /**
  * Tool batch execution, split out of the agent loop (P23b). Structure mirrors
  * pi agent-loop.ts executeToolCalls: a serial preflight per call (tool_call
- * hook, argument validation, policy and approval, tool_execution_start), then
+ * hook, argument validation, before_tool_execution hook, tool_execution_start), then
  * sequential or concurrent execution, then tool_result hooks; the agent commits
  * each result through `host.commit` in source order.
  */
 
 /**
  * FIFO lock held for a tool call's whole preflight — tool_call hooks, validation,
- * policy, approval, tool_execution_start — never across execution. Nested calls from a
- * script's Promise.all never prompt for approval at once, nor do agents a host gives
- * the same lock (AgentOptions.preflightLock; D22-2: hooks and approvals run one at a time).
+ * before_tool_execution hooks, tool_execution_start — never across execution. The hooks of
+ * nested calls from a script's Promise.all never run at once (one that asks the user never
+ * opens two prompts), nor do those of agents a host gives the same lock
+ * (AgentOptions.preflightLock; D22-2, P75: the hooks run one call at a time).
  */
 export class PreflightLock {
 	private tail: Promise<void> = Promise.resolve();
@@ -56,11 +50,6 @@ export class PreflightLock {
 /** What the runner needs from its agent. */
 export interface ToolBatchHost {
 	readonly extensions: ExtensionRegistry | undefined;
-	readonly policy: ToolPolicy;
-	/** The filesystem's working directory, for the accept-edits rule (P26d). */
-	readonly cwd?: string;
-	readonly onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
-	ui(): UiCapability | undefined;
 	readonly preflightLock: PreflightLock;
 	/** The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call. */
 	toolContext(ctx: ExtensionContext, toolCallId: string, signal: TauAbortSignal | undefined): ExtensionToolContext;
@@ -149,7 +138,7 @@ export class ToolBatchRunner {
 	/**
 	 * Parallel batch (P18, structure mirrors pi executeToolCallsParallel):
 	 * phase 1 — preflight serially in source order (tool_call hook, validation,
-	 * policy/approval, tool_execution_start; immediate outcomes settle here);
+	 * before_tool_execution, tool_execution_start; immediate outcomes settle here);
 	 * phase 2 — execute prepared tools concurrently, tool_execution_end and
 	 * tool_update stream in completion/arrival order; phase 3 — tool results
 	 * commit to messages/session in assistant source order (stable wire order).
@@ -238,7 +227,7 @@ export class ToolBatchRunner {
 
 	/**
 	 * A call another tool made (ctx.executeTool): the same preflight and execution as
-	 * a model-issued call, with `parentToolCallId` on its events and approval request.
+	 * a model-issued call, with `parentToolCallId` on its events.
 	 */
 	async runNested(
 		toolCall: ToolCall,
@@ -260,9 +249,9 @@ export class ToolBatchRunner {
 
 	/**
 	 * Serial preflight of one tool call: tool_call hook (block/rewrite),
-	 * argument validation, policy gate, approval, and — for calls that will
-	 * execute — the tool_execution_start notification. Immediate outcomes
-	 * (unknown tool, block, invalid args, deny) never see execution hooks.
+	 * argument validation, before_tool_execution hook (block), and — for calls
+	 * that will execute — the tool_execution_start notification. Immediate outcomes
+	 * (unknown tool, block, invalid args) never see execution hooks.
 	 */
 	private preflightToolCall(
 		toolCall: ToolCall,
@@ -286,7 +275,7 @@ export class ToolBatchRunner {
 		if (!tool) {
 			return { kind: "immediate", toolCall, result: errorResult(`Unknown tool: ${toolCall.name}`) };
 		}
-		// Arguments that did not parse fail before hooks or approval see `{}` (pi 1.3 validateToolArguments).
+		// Arguments that did not parse fail before hooks see `{}` (pi 1.3 validateToolArguments).
 		if (toolCall.argumentsError) {
 			return {
 				kind: "immediate",
@@ -299,32 +288,30 @@ export class ToolBatchRunner {
 		// Deep copy: a handler rewriting nested arguments in place must not reach the
 		// logged assistant message (P22: the log is what the model saw).
 		let args: Record<string, unknown> = JSON.parse(JSON.stringify(toolCall.arguments)) as Record<string, unknown>;
-		// An extension's say on the approval step (P35): skip it or force it.
-		let permission: "allow" | "ask" | undefined;
+		let call: ToolCallEvent | undefined;
 		if (this.host.extensions) {
-			const event: ToolCallEvent = {
+			call = {
 				type: "tool_call",
 				toolCallId: toolCall.id,
 				toolName: toolCall.name,
 				input: args,
 				...parent,
 			};
-			const decision = await this.host.extensions.runToolCall(event, ctx);
+			const decision = await this.host.extensions.runToolCall(call, ctx);
 			if (decision.blocked) {
 				const blocked = errorResult(`Tool call blocked: ${decision.reason ?? "blocked by extension"}`);
 				return { kind: "immediate", toolCall, result: decision.terminate ? { ...blocked, terminate: true } : blocked };
 			}
-			args = event.input;
-			permission = decision.permission;
+			args = call.input;
 		}
 
 		// Abort check (pi v0.80.3 prepareToolCall): once the run is aborted, no further
-		// call is validated, approved or started. The call still gets a result so the
+		// call is validated or started. The call still gets a result so the
 		// wire's call/result pairing stays complete.
 		if (signal?.aborted) return { kind: "immediate", toolCall, result: abortedResult() };
 
-		// Argument validation before the policy (P15): malformed calls fail fast
-		// so the model can self-correct, and policy rules never fire on junk.
+		// Argument validation before before_tool_execution (P15): malformed calls fail fast
+		// so the model can self-correct, and those hooks never see junk.
 		// Preflight guard for schemaless tools that slipped past registration (a host
 		// mutating extensions.tools directly): an error result keeps call/result paired.
 		if (!hasToolSchema(tool)) {
@@ -343,70 +330,25 @@ export class ToolBatchRunner {
 			};
 		}
 
-		// Policy gate (P15): extensions ruled above, the static policy rules here.
-		// A denial is a normal error tool result — the loop continues and the
-		// model can change course; tool_execution_start never fires for it.
-		const policyDecision = this.host.policy.assess({
-			toolName: toolCall.name,
-			args,
-			declaredRisk: tool.risk,
-			toolCallId: toolCall.id,
-			...(this.host.cwd !== undefined ? { cwd: this.host.cwd } : {}),
-		});
-		const riskText = policyDecision.reason ?? policyDecision.riskText ?? `${policyDecision.risk}-risk tool call`;
-		if (policyDecision.action === "deny") {
-			return { kind: "immediate", toolCall, result: errorResult(`Denied by policy: ${riskText}`) };
-		}
-		// A hook's "allow" skips risk-based approvals but not an ask rule (Claude Code, P37a).
-		const askRule = policyDecision.rule?.kind === "ask";
-		const ask = askRule || (permission === undefined ? policyDecision.action === "ask" : permission === "ask");
-		// P53c (yo-agent's ci, Claude Code's dontAsk): a policy may refuse to ask; what would ask is denied.
-		const refusal = ask ? this.host.policy.deniesAsks?.() : undefined;
-		if (refusal !== undefined) {
-			return {
-				kind: "immediate",
-				toolCall,
-				result: errorResult(`Denied by policy: approval required (${riskText}), and ${refusal}`),
-			};
-		}
-		if (ask) {
-			const handler = this.host.onApproval ?? this.uiApprovalHandler();
-			if (!handler) {
-				return {
-					kind: "immediate",
-					toolCall,
-					result: errorResult(
-						`Denied by policy: approval required (${riskText}), but no approval handler is available`,
-					),
-				};
-			}
-			const request: ApprovalRequest = {
-				toolCallId: toolCall.id,
-				toolName: toolCall.name,
-				args,
-				risk: policyDecision.risk,
-				reason: policyDecision.reason,
-				...(policyDecision.rule ? { rule: policyDecision.rule } : {}),
-				...(policyDecision.protectedPath ? { protectedPath: policyDecision.protectedPath } : {}),
-				...parent,
-			};
-			let approved: boolean;
-			try {
-				approved = await this.awaitApproval(handler, request, signal);
-			} catch (cause) {
-				return {
-					kind: "immediate",
-					toolCall,
-					result: errorResult(`Denied by policy: approval failed (${toError(cause).message})`),
-				};
-			}
-			if (!approved) {
-				return {
-					kind: "immediate",
-					toolCall,
-					result: errorResult(`Denied by policy: approval declined (${riskText})`),
-				};
-			}
+		// P75 (D75): the last word before a call runs, on its final, valid arguments — what a
+		// permission package decides on (pi's beforeToolCall). A block is a normal error tool
+		// result: the loop continues and the model can change course; tool_execution_start never
+		// fires for it, and it never carries terminate (D20).
+		if (this.host.extensions && call) {
+			const reason = await this.host.extensions.runBeforeToolExecution(
+				{
+					type: "before_tool_execution",
+					toolCallId: toolCall.id,
+					toolName: toolCall.name,
+					input: args,
+					tool,
+					call,
+					...parent,
+					...(signal ? { signal } : {}),
+				},
+				ctx,
+			);
+			if (reason !== undefined) return { kind: "immediate", toolCall, result: errorResult(reason) };
 		}
 
 		await this.host.extensions?.notifyToolExecutionStart(
@@ -449,10 +391,10 @@ export class ToolBatchRunner {
 		let durationMs: number | undefined;
 		if (signal?.aborted) {
 			// Prepared before the abort (e.g. while a later call of the parallel batch was
-			// waiting for approval): never start it, report it like any aborted call.
+			// waiting in a hook): never start it, report it like any aborted call.
 			result = abortedResult();
 		} else {
-			// durationMs covers tool.execute only: preflight and approval ran before (pi 1.1.0).
+			// durationMs covers tool.execute only: the preflight ran before (pi 1.1.0).
 			const startedAt = Date.now();
 			try {
 				result = await tool.execute(args, signal, emitUpdate, this.host.toolContext(ctx, toolCall.id, signal));
@@ -507,54 +449,6 @@ export class ToolBatchRunner {
 			if (content !== result.content) result = { ...result, content };
 		}
 		return durationMs !== undefined ? { ...result, durationMs } : result;
-	}
-
-	/** Default approval handler over the host UI; no UI means no handler (ask degrades to deny). */
-	private uiApprovalHandler(): ((request: ApprovalRequest) => Promise<boolean>) | undefined {
-		const ui = this.host.ui();
-		if (!ui) return undefined;
-		return (request) => {
-			const summary = JSON.stringify(request.args) ?? "{}";
-			const detail = summary.length > 400 ? `${summary.slice(0, 400)}…` : summary;
-			return ui.confirm(
-				`Allow ${request.toolName}? (${request.risk} risk${request.parentToolCallId === undefined ? "" : ", called by another tool"})`,
-				request.reason ? `${request.reason}\n${detail}` : detail,
-			);
-		};
-	}
-
-	/** Wait for an approval decision; an abort while waiting counts as a rejection. */
-	private awaitApproval(
-		handler: (request: ApprovalRequest) => Promise<boolean>,
-		request: ApprovalRequest,
-		signal?: TauAbortSignal,
-	): Promise<boolean> {
-		if (signal?.aborted) return Promise.resolve(false);
-		const decision = handler(request);
-		if (!signal) return decision;
-		return new Promise<boolean>((resolve, reject) => {
-			let settled = false;
-			const onAbort = (): void => {
-				if (settled) return;
-				settled = true;
-				resolve(false);
-			};
-			signal.addEventListener("abort", onAbort, { once: true });
-			decision.then(
-				(value) => {
-					if (settled) return;
-					settled = true;
-					signal.removeEventListener("abort", onAbort);
-					resolve(value);
-				},
-				(cause) => {
-					if (settled) return;
-					settled = true;
-					signal.removeEventListener("abort", onAbort);
-					reject(cause);
-				},
-			);
-		});
 	}
 }
 

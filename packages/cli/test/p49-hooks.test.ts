@@ -9,6 +9,7 @@ import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } 
 import { createDefaultPolicy } from "@yophon/tau-permissions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { withPermissions } from "../../permissions/test/with-permissions.ts";
 import { type HookConfig, HookRunner, parseHooks } from "../src/hooks.ts";
 import { createHooksExtension, withHookApprovals } from "../src/hooks-extension.ts";
 
@@ -77,16 +78,18 @@ async function preToolUse(
 	const { hooks, logs } = runner({ PreToolUse: [group(handler, "bash")] }, dir);
 	const state = probe();
 	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([
-				makeSseResponse(toolCallTurn("bash", { command: "ls" })),
-				makeSseResponse(textTurn("ok")),
-			]),
-			tools: [state.tool],
-			extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
-			policy: createDefaultPolicy({ mode: "bypass" }),
-		}),
+		withCompat(
+			await withPermissions({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([
+					makeSseResponse(toolCallTurn("bash", { command: "ls" })),
+					makeSseResponse(textTurn("ok")),
+				]),
+				tools: [state.tool],
+				extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+				policy: createDefaultPolicy({ mode: "bypass" }),
+			}),
+		),
 	);
 	const events: AgentEvent[] = [];
 	for await (const event of agent.prompt("go")) events.push(event);

@@ -75,7 +75,7 @@ its boundaries.
 
 | Package | Role | May touch the runtime? |
 |---------|------|------------------------|
-| `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline, the policy seam, compaction entries (`appendCompaction`; compacting is ext-compaction's), extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
+| `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline (hooks: `tool_call`, `before_tool_execution`), compaction entries (`appendCompaction`; compacting is ext-compaction's), extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
 | `@yophon/tau-tools` | The coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the capability interfaces: `createCodingTools()` or one factory per tool | **No** — pure ES |
 | `@yophon/tau-sessions` | Session repositories over the `FileSystem` capability: pi v3 JSONL session files (`JsonlSessionRepo`) and an in-memory repo — listing, creating, opening, forking | **No** — pure ES |
 | `@yophon/tau-host-ext` | Extension points of a host with a user interface (P71): shortcuts, message/entry/tool renderers, markdown transformers, widgets, header and footer items, diagnostics, flags, input completion, and the host events `user_bash`, `ui_prompt_*`, `project_trust` — `createUiHost().points` goes to `ExtensionRegistry.load` | **No** — pure ES |
@@ -85,7 +85,7 @@ its boundaries.
 | `@yophon/tau-host-rn` | React Native (Expo) `Platform` adapter over `expo/fetch` | Yes |
 | `@yophon/tau-protocol` | tau's client protocol (tau/1): types, a JSON-RPC peer, transports and a typed client | **No** — pure ES |
 | `@yophon/tau-cli` | Terminal frontend: TUI, REPL, one-shot, JSON / RPC / ACP modes | Yes |
-| `@yophon/tau-permissions` | Permission modes, the default tool policy, Claude Code style rules, bash / PowerShell command parsing | No — pure ES |
+| `@yophon/tau-permissions` | Permission modes, the default tool policy, Claude Code style rules, bash / PowerShell command parsing, the approval step as an extension (`createToolPermissions`) | No — pure ES |
 | `@yophon/tau-ext-subagents` | The `subagent` tool and `send_message` over Markdown agent definitions | No direct runtime API |
 | `@yophon/tau-ext-mcp` | MCP for Node: the ext-mcp-http core plus stdio servers and OAuth sign-in | Yes — child processes |
 | `@yophon/tau-ext-mcp-http` | Pure-ES MCP client and extension core (Streamable HTTP), zero dependencies | **No** — pure `Platform` |
@@ -161,8 +161,9 @@ file writes ask for approval in a terminal and are denied in headless runs.
 `autonomous` (or `TAU_PERMISSION_MODE=autonomous`) runs without asking,
 `read-only` strips mutating tools, `ci` never asks (edits in the project run, the
 rest is denied — for unattended runs), `bypass` turns the gate off. The modes
-and rules live in `@yophon/tau-permissions`; the kernel library allows every
-call unless given a policy (`createDefaultPolicy()` from that package).
+and rules live in `@yophon/tau-permissions`; the kernel has no permission
+concept and allows every call unless an extension blocks it — register
+`createToolPermissions({ policy: createDefaultPolicy(), ask })` from that package.
 
 ### Models
 
