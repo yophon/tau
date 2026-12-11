@@ -292,6 +292,13 @@ try {
 	});
 	const protocolTarball = readdirSync(workDir).find((file) => file.endsWith(".tgz") && !protocolBefore.has(file));
 	if (!protocolTarball) throw new Error("npm pack produced no tarball for protocol");
+	// P77b: the TUI's form dialog takes the form helpers from @yophon/tau-host-ext (they left the kernel).
+	const hostExtBefore = new Set(readdirSync(workDir));
+	await withPublishManifest(packageDir("host-ext"), "host-ext", async () => {
+		run("npm", ["pack", "--ignore-scripts", "--pack-destination", workDir], { cwd: packageDir("host-ext") });
+	});
+	const hostExtTarball = readdirSync(workDir).find((file) => file.endsWith(".tgz") && !hostExtBefore.has(file));
+	if (!hostExtTarball) throw new Error("npm pack produced no tarball for host-ext");
 	run(
 		"npm",
 		// P74: session titles and /handoff send their request with providers' completeOver.
@@ -303,6 +310,7 @@ try {
 			tarball,
 			providersTarball,
 			join(workDir, protocolTarball),
+			join(workDir, hostExtTarball),
 			...pinned,
 		],
 		{ cwd: tuiDir },
