@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	Agent,
-	type AgentEvent,
-	ExtensionRegistry,
-	type Tool,
-	toolResultText,
-	type UiCapability,
-} from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext/ui";
+import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
 import { childAgents, runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";

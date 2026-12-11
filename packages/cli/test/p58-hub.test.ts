@@ -2,9 +2,11 @@
 // thread/list and thread/resume by directory, thread/loaded/list with clients and waiting requests),
 // sessions that are not saved, a model switch that stays the session's own while each client's later
 // sessions start from it, and server/shutdown letting running turns finish within the grace period.
+
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { hostUiContext, uiHostOf } from "@yophon/tau-host-ext";
 import {
 	Agent,
 	type AgentMessage,
@@ -101,7 +103,8 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									...(spec.ui ? { ui: spec.ui } : {}),
+									// P77b: ctx.ui is a host member, bracketed by ui_prompt_* as the CLI's workspace does.
+									hostContext: hostUiContext(spec.ui, uiHostOf(registry)),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),
 								}),

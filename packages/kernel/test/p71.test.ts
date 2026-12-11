@@ -1,10 +1,9 @@
 // P71 (D71): the registry's host extension points and non-kernel events — host members join an
 // extension's api, roll back with its setup and go stale with the registry; any extension may
-// subscribe to any name; hosts and packages define events and dispatch them through a channel;
-// decorateUi wraps only the ui extensions get.
+// subscribe to any name; hosts and packages define events and dispatch them through a channel.
+// (P77b: decorateUi left the registry; hostUiContext's bracketing is tested in packages/host-ext.)
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Agent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import {
 	type EventChannel,
@@ -13,10 +12,7 @@ import {
 	type ExtensionRegistryHandle,
 	type HostExtensionPoints,
 	isKernelEvent,
-	type UiCapability,
 } from "../src/extensions.ts";
-import { withCompat } from "./compat.ts";
-import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
 
 declare module "../src/extension-events.ts" {
 	interface ExtensionEventMap {
@@ -222,61 +218,5 @@ describe("P71: non-kernel events", () => {
 		});
 		assert.equal(guarded, undefined);
 		assert.deepEqual(errors.at(-1), "p71_host_event: guarded failure");
-	});
-});
-
-describe("P71: decorateUi", () => {
-	it("wraps the ui extensions get (P75: the kernel has no approvals of its own to leave out)", async () => {
-		const seen: string[] = [];
-		const ui: UiCapability = {
-			confirm: async (title) => {
-				seen.push(`confirm ${title}`);
-				return true;
-			},
-			input: async () => undefined,
-			select: async () => undefined,
-			notify: () => undefined,
-		};
-		const registry = await ExtensionRegistry.load(
-			[
-				(api) => {
-					api.registerTool({
-						name: "risky",
-						description: "needs approval",
-						parameters: { type: "object", properties: {} },
-						execute: async () => ({ content: [{ type: "text", text: "done" }] }),
-					});
-					api.registerCommand("ask", {
-						description: "ask",
-						handler: async (_args, context) => String(await context.ui?.confirm("From extension?")),
-					});
-				},
-			],
-			{
-				host: {
-					api: () => ({}),
-					decorateUi: (inner) => ({
-						...inner,
-						confirm: async (title) => {
-							seen.push(`decorated ${title}`);
-							return inner.confirm(title);
-						},
-					}),
-				},
-			},
-		);
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform: fakePlatform([makeSseResponse(toolCallTurn("risky", {})), makeSseResponse(textTurn("ok"))]),
-				extensions: registry,
-				ui,
-			}),
-		);
-		assert.equal(await registry.commands.get("ask")?.handler("", agent.extensionContext()), "true");
-		for await (const _event of agent.prompt("go")) {
-			// drain
-		}
-		assert.deepEqual(seen, ["decorated From extension?", "confirm From extension?"], "the tool ran unasked");
 	});
 });

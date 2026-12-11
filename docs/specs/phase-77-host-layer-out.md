@@ -1,6 +1,6 @@
 # Phase 77：provider 事件桥、计价、图片处理、界面契约搬出内核 规格书
 
-> 状态：**P77a 已完成（2026-12-11）**，实施记录见 P77a 一节末尾；P77b 已确认方向，细节待审（2026-12-11）。用户原话：先是「3、4、5、6我觉得可以处理」（2026-12-10，对"内核里还剩下的概念"清单），听完第 7、8 项的解释后回「可以，按你的推荐来，选B，可以」（2026-12-11）。本阶段管其中四项：第 5 项计价、第 6 项图片处理、第 7 项方案 B（整个界面契约搬出，不只是表单）、第 8 项里的 provider 事件桥。第 3、4 项和第 8 项里的重试事件是 P76（`phase-76-retry-fallback-out.md`）。
+> 状态：**P77a 已完成（2026-12-11）**、**P77b 已完成（2026-12-11）**，实施记录分别见两节末尾。用户原话：先是「3、4、5、6我觉得可以处理」（2026-12-10，对"内核里还剩下的概念"清单），听完第 7、8 项的解释后回「可以，按你的推荐来，选B，可以」（2026-12-11）。本阶段管其中四项：第 5 项计价、第 6 项图片处理、第 7 项方案 B（整个界面契约搬出，不只是表单）、第 8 项里的 provider 事件桥。第 3、4 项和第 8 项里的重试事件是 P76（`phase-76-retry-fallback-out.md`）。
 > **拆分已定**（2026-12-11 用户按推荐定）：**P77a**（provider 事件桥 + 计价 + 图片处理）先做，**P77b**（界面契约）后做，各自单独提交、单独验收。斜杠命令的解析和分发与 `/tree` 导航策略合成 P78（`phase-78-commands-navigation-out.md`）。
 > 约束：**不删任何能力**，只按层定去向（用户定的原则：去留看属于哪一层，不看现在有没有人用）。内核只留机制（数据格式、执行流程、钩子），不留协议、计价、编解码、界面的概念。
 > 对应 roadmap 阶段：Phase 77a、Phase 77b。依赖 P75（权限和审批外置）、P76（重试和备用模型外置）：都改 `agent.ts`、`extensions.ts`、`extension-types.ts`、`index.ts`，顺序实施（P75 → P76 → P77a → P77b → P78）。本文的代码位置、行数、导出数都按 HEAD `5cdff94`（P74 之后）读，**凡和 P75/P76 交叉的地方以 P75/P76 落地后的代码为准**。
@@ -369,16 +369,16 @@ export function hostUiContext(ui: UiCapability | undefined, host?: UiHost): Agen
 
 ## 验收清单
 
-- [ ] 内核源码（注释除外）grep 不到：`UiCapability`、`UiDialogOptions`、`UiForm`、`decorateUi`、`setUi`、`ctx.ui`、`.notify(`。
-- [ ] host-ext 收下的表单用例断言不改。
-- [ ] `hostUiContext` 带 UiHost 时，对话框前后发 `ui_prompt_start/end`；`notify` 不发。
-- [ ] ext-mcp-http 的表单 elicitation 在 TUI、RPC、常驻服务（`ui/request` 往返）三种模式下照旧。
-- [ ] `ask_user`、`/memory` 的编辑器、`/subagents` 的选择、权限扩展没有 `ask` 时的 `ctx.ui.confirm` 都照旧。
-- [ ] 子 Agent 的扩展拿到父 Agent 的 `ui`。
-- [ ] 内核源码（注释除外）grep 不到 `isProjectTrusted`；项目信任经 `hostContext` 交给扩展，CLI 的信任提示和项目资源加载照旧。
-- [ ] 扩展用 `sendUserMessage("/cmd", { expandPromptTemplates: true })` 触发的命令返回文字，CLI 照旧显示成 info 通知。
-- [ ] 数字记入实施记录。
-- [ ] DoD 通用项（见 development.md）。
+- [x] 内核源码（注释除外）grep 不到：`UiCapability`、`UiDialogOptions`、`UiForm`、`decorateUi`、`setUi`、`ctx.ui`、`.notify(`。
+- [x] host-ext 收下的表单用例断言不改。
+- [x] `hostUiContext` 带 UiHost 时，对话框前后发 `ui_prompt_start/end`；`notify` 不发。
+- [x] ext-mcp-http 的表单 elicitation 在 TUI、RPC、常驻服务（`ui/request` 往返）三种模式下照旧。
+- [x] `ask_user`、`/memory` 的编辑器、`/subagents` 的选择、权限扩展没有 `ask` 时的 `ctx.ui.confirm` 都照旧。
+- [x] 子 Agent 的扩展拿到父 Agent 的 `ui`。
+- [x] 内核源码（注释除外）grep 不到 `isProjectTrusted`；项目信任经 `hostContext` 交给扩展，CLI 的信任提示和项目资源加载照旧。
+- [x] 扩展用 `sendUserMessage("/cmd", { expandPromptTemplates: true })` 触发的命令返回文字，CLI 照旧显示成 info 通知。
+- [x] 数字记入实施记录。
+- [x] DoD 通用项（见 development.md）。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -405,6 +405,35 @@ export function hostUiContext(ui: UiCapability | undefined, host?: UiHost): Agen
 | 内核源码 | 约 −290 行（`ui-form.ts` 245、契约约 35、装饰和接线约 30，加回 `hostContext` 等约 25），少 1 个文件（`ui-form.ts`） |
 | 内核公开导出 | −15（`UiCapability`、`UiDialogOptions`、表单 13），不新增导出名 |
 | 只引入 `Agent` 的打包 | 约 −0.2 KB（表单本来就不进这个打包） |
+
+## 实施记录（P77b，2026-12-11）
+
+- **内核**：`ui-form.ts` 整个 `git mv` 到 host-ext；`extension-types.ts` 删掉 `UiDialogOptions`、`UiCapability`、`ExtensionContext.ui`/`isProjectTrusted`、`HostExtensionPoints.decorateUi`，`ExtensionHostActions` 加 `commandOutput?(text, command)`；`extensions.ts` 删掉 `decorateUi()`；`agent.ts` 删掉 `ui`/`isProjectTrusted` 选项与字段、`setUi`，加 `hostContext` 选项、`setHostContext()`——`extensionContext()` 先建内核的上下文，再把 `hostContext(() => ctx)` 返回的成员按属性描述符并上去（getter 照旧是 getter），和内核成员重名抛 `TauError("invalid_options")`；`runSentCommand` 把命令返回的文字交给 `hostAction("commandOutput")`（命令名取 `invocationName ?? name`）；`index.ts` 删掉 15 个导出。
+- **host-ext**：新文件 `ui.ts`（`UiDialogOptions`、`UiCapability` 原样搬来；声明合并给 `ExtensionContext` 补 `ui?`、`isProjectTrusted?`）；`ui-form.ts`（原样，引入改成 `./ui.ts` 和内核的 `TauAbortSignal`）；`index.ts` 转出两者，`decorateUi` 从 `points` 里拿出来成为模块私有函数（一字不改），按 `points` 记在模块级 `WeakMap`，新增 `hostUiContext(ui, uiHost?)`：没有 `ui` 给空对象，没有 UiHost 或没人订阅 `ui_prompt_*` 给 `ui` 本身，否则给括上事件的那份；`package.json` 加子路径 `./ui`。
+- **使用方**：
+  - CLI：`workspace.ts` 建 Agent 时 `hostContext: (ctx) => ({ ...hostUiContext(spec.ui, uiHostOf(agentExtensions))(ctx), isProjectTrusted: () => projectTrusted })`，`isProjectTrusted` 选项去掉，建完在 Agent 的注册表上挂 `commandOutput: (text) => spec.ui?.notify(text, "info")`；15 个源文件的 `UiCapability`/表单引入改从 host-ext（脚本搬，biome 排序）。常驻服务的线程、RPC、ACP、TUI 都经工作区建 Agent，一处覆盖。
+  - ext-subagents：`ParentAgentConfig.ui`/`isProjectTrusted` → `hostContext`，`parentAgentConfig`、`childAgentOptions` 原样转交；读项目 agent 定义的条件从 `ctx.isProjectTrusted?.() !== false` 改成 `=== true`（内核原来总给一个返回布尔的函数，两者等价；搬出后没给就是 `undefined`，要保持"不信任"）。
+  - ext-mcp-http：`UiCapability`、表单类型和 `askFormStepByStep` 改从 host-ext 引（它本来就依赖 host-ext）。
+  - ext-loop-detection、ext-memory、ext-resources、ext-subagents、tau-permissions、`examples/extensions/guard.ts`：加 `import type {} from "@yophon/tau-host-ext/ui"` 拿声明合并，五个包的 `package.json` 加 host-ext 依赖；逻辑不改。CLI 的 shrinkwrap 重新生成。
+  - protocol、web：只有注释提到"内核的 UiForm"，改成 host-ext 的。
+- **测试**：
+  - 内核新增 `p77b.test.ts`（6 个）：宿主成员出现在事件处理器、命令、工具的上下文里，`ctx` 就是它并进去的那个上下文；`setHostContext` 对下一个上下文生效，不给时没有 `ui`、没有 `isProjectTrusted`；和内核成员重名报 `invalid_options`；getter 在扩展读时才取值；`commandOutput` 收到命令文字和命令名；不挂 `commandOutput` 时文字不去任何地方、不报错。
+  - 内核 `p44.test.ts` 的两个表单用例搬到 host-ext 新建的 `ui-form.test.ts`（断言不改）；`p71.test.ts` 的 decorateUi 用例改写成 host-ext 的 `hostUiContext` 用例；`registry.test.ts` 的项目信任用例去掉（内核没有这个概念了，"没给就不信任"由 `p77b.test.ts` 和 ext-resources/ext-subagents 的用例守着）；`p43.test.ts` 的命令输出改用 `commandOutput` 收（断言不改）。
+  - host-ext 新增 `hostUiContext` 两例（没有 UiHost、没人订阅、没有 ui 三种情况；括号事件拿到的是成员所在的那个上下文），`host-ext.test.ts` 的 P40d 用例改装配（`hostContext: hostUiContext(ui, registry.ui)`，断言不改）。
+  - 其余只改 import 和装配、断言不改：ext-subagents `p73.test.ts`（`hostContext` 原样交给子 Agent，另断言子 Agent 的上下文里 `ui`、`isProjectTrusted` 就是父的）、ext-resources（信任两种情况）、ext-loop-detection、ext-mcp-http `p44`、tau-permissions（`with-permissions.ts` 把旧的 `ui` 选项转成 `hostContext`）、CLI `ask-user`、`p37`、`p44`、`p45-lsp`、`p46-worktree`；CLI 测试里自己建 Agent 的四处桩（`p56-hub`、`p57-hub`、`p58-hub`、`tui-harness.ts`）原来写的是 `...(spec.ui ? { ui: spec.ui } : {})`——展开的对象逃过了多余属性检查，类型检查不报，靠 `p44` 的输入补全用例跑出来（`ctx.ui` 没了），改成和工作区一样的 `hostContext: hostUiContext(spec.ui, uiHostOf(registry))`。
+- **数字**（同一个测量脚本在 `45db295` 上量出 8,052 / 27 / 249 / 54.1 KB，和 P77a 记录一致）：`packages/kernel/src` 8,052 → 7,763 行（27 → 26 个文件）；公开导出 249 → 234（−15，和估算一致）；只引入 `Agent` 54.1 → 54.3 KB（估算约 −0.2 KB：表单本来就不进这个打包，`decorateUi` 的调用只有一行，加回来的 `hostContext` 合并、重名检查和 `commandOutput` 调用多出几十字节）。
+- **输出基线**（脚本在临时目录，不入库）：改动前在 `45db295` 上录 6 个场景，归一化后改动后逐文件比对，6 个全部一致——RPC 下信任提示答"是"（模型看到项目 skill）和答"否"（看不到，stderr 照旧提示忽略）；一个 `-e` 扩展的命令依次弹 confirm/select/input/editor/selectMany/notify（RPC 的 `extension_ui_request` 原样、`ui_prompt_start/end` 括号照旧、`isProjectTrusted` 为 true），`/trigger` 经 `sendUserMessage("/echo hi there", { expandPromptTemplates: true })` 触发的命令文字照旧是 info 通知，扩展工具在执行时 `ctx.ui.confirm`；supervised 档位写文件的审批选择框；`--json` 和 REPL（没有界面）下不受信任的项目、扩展看到 `ui` 为 undefined、`isProjectTrusted` 为 false。
+- **e2e**（真 CLI，mock 模型和一个 Streamable HTTP 的 MCP 服务器，临时 HOME，脚本不入库）：模型调 MCP 工具，服务器在调用的 SSE 流里发 `elicitation/create`（必填文本 + 单选），RPC 没有表单对话框，经 `askFormStepByStep` 逐项问（"Fill in/Decline"、输入、选择），服务器收到 `{"action":"accept","content":{"name":"Ada","color":"blue"}}`，模型拿到工具结果；改前（`git stash` 回到 `45db295`）改后输出逐字一致。TUI 的表单、常驻服务 `ui/request` 的表单往返、ACP 的 `elicitation/create` 由原有的 `cli/test/p44`、`p57-hub`、`p60-acp` 覆盖，断言不改、全部通过。
+- **DoD**：`npm run check` 通过（biome、类型、纯度、结构、依赖钉版本、shrinkwrap）。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`（退出码 0，没碰到技术债 #40）、`smoke:web` 通过。`npm test` 1623 个：1614 过、4 跳过、5 失败——全是 TUI 的等待超时（技术债 #41：todo-memory 1、tui-app 2、tui-p34-view 1、tui-p55 2 个用例里的 5 个），这 4 个文件单独重跑全部通过（10 + 14 + 10 + 5）。
+- **和规格书的出入**：
+  1. **只读 `ctx.ui` 的包引 `@yophon/tau-host-ext/ui`**，不引 host-ext 的主入口。内核测试经 tau-permissions 引到 host-ext 时，host-ext 的 `index.ts` 在内核测试工程里有九处类型错误（技术债 #42：那个工程看不到 `ExtensionEventMap` 的声明合并）；子路径只带契约和 `ExtensionContext` 的声明合并（这一种合并在那里看得见），内核测试工程就不碰 `index.ts`。ext-mcp-http、CLI 用得多，照旧引主入口。
+  2. **`hostUiContext` 总返回一个函数**（`(ctx) => { ui? }`，没有 `ui` 时给空对象），不是 `AgentOptions["hostContext"]`，宿主好把它和自己的成员合在一起（CLI 加 `isProjectTrusted`）。
+  3. **重名的错误码是 `invalid_options`**：规格书写的 `invalid_argument` 内核没有。
+  4. **`commandOutput` 由工作区建 Agent 时挂在它的注册表上**，和 Agent 在构造时挂自己的 `sendMessage`/`sendUserMessage` 同一个时机；同一个注册表给常驻服务的多个线程共用时，命令输出和 `sendUserMessage` 一样落到最后建的那个 Agent 的界面上（以前每个 Agent 用自己的 `ui`，而 `sendUserMessage` 本来就只认最后建的 Agent）。
+  5. **子 Agent 里扩展打开的对话框现在也括上父 Agent 注册表的 `ui_prompt_start/end`**：父 Agent 的 `hostContext` 原样交给子 Agent（规格书的做法），里面的括号按父注册表的 UiHost 派发；以前子 Agent 的守卫注册表没有宿主插口，`decorateUi` 不起作用。只有订阅了 `ui_prompt_*` 的扩展看得出区别，CLI 自己不订阅。
+  6. **打包大小 +0.2 KB**，估算是 −0.2 KB（见数字）。
+  7. **查到一个老问题，没改（技术债 #43）**：有扩展订阅 `ui_prompt_*` 时，括号包装后的 `ui` 只有 confirm/input/select/notify/editor/selectMany，丢了 `form` 和 HostUi 的 `addAutocompleteProvider`——MCP 表单退回逐项问、扩展的输入补全加不上。P40d 起就这样，本阶段按"一字不改"搬。
+- **嵌入方**（只写影响，不改）：gopan、tau-freehand 都不传 `ui`、`isProjectTrusted`，P77b 不影响它们（tau-freehand 对着 P77b 之后的 tau 跑了类型检查，通过）。
 
 ---
 

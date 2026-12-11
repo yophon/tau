@@ -1,12 +1,13 @@
 // P37a: permission rules in the CLI — settings files and trust, flags, "always allow"
 // saving rules, the old permissions.json, /permissions and /add-dir.
+
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import type { UiCapability } from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
 import { type ApprovalRequest, matchPermissionRules } from "@yophon/tau-permissions";
 import { createPermissionsExtension, permissionsText } from "../src/permission-commands.ts";
 import {

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { CompactionOptions } from "@yophon/tau-ext-compaction";
 import { childAgents, type ParentAgentConfig } from "@yophon/tau-ext-subagents";
-import type { UiHostApi } from "@yophon/tau-host-ext";
+import type { UiCapability, UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
 import {
 	type Agent,
@@ -13,7 +13,6 @@ import {
 	type Extension,
 	ExtensionRegistry,
 	type InlineExtension,
-	type UiCapability,
 } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { createProviderEvents, type ProviderEvents } from "@yophon/tau-providers";

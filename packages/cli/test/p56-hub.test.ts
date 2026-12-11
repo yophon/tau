@@ -1,8 +1,10 @@
 // P56: the session hub — several clients on one session over the in-process transport: the same
 // notifications with the same seq, joining later (replay or snapshot), approvals to everyone with the
 // first answer winning, approvals waiting for someone to connect, queued and steered turns, interrupt.
+
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { hostUiContext, uiHostOf } from "@yophon/tau-host-ext";
 import {
 	Agent,
 	type AgentMessage,
@@ -76,7 +78,8 @@ function testHost(responses: Scripted[], executions: string[] = []) {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									...(spec.ui ? { ui: spec.ui } : {}),
+									// P77b: ctx.ui is a host member, bracketed by ui_prompt_* as the CLI's workspace does.
+									hostContext: hostUiContext(spec.ui, uiHostOf(registry)),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),
 								}),

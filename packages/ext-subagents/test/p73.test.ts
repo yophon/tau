@@ -49,6 +49,8 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		};
 		const capabilities = { paths: { cwd: "/parent" } };
 		const isProjectTrusted = () => true;
+		// P77b: the ui and the trust decision are host members, handed to the child as they are.
+		const hostContext = () => ({ ui, isProjectTrusted });
 		const platform = fakePlatform([]);
 		const options: AgentOptions = {
 			model: { id: "parent-model", contextWindow: 10_000 },
@@ -56,13 +58,12 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			platform,
 			systemPrompt: "base",
 			tools: [echo("a")],
-			ui,
+			hostContext,
 			capabilities,
 			steeringMode: "all",
 			followUpMode: "all",
 			toolExecution: "sequential",
 			preflightLock,
-			isProjectTrusted,
 			maxTurnsPerPrompt: 9,
 			thinkingLevel: "low",
 		};
@@ -77,7 +78,10 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			child.tools?.map((tool) => tool.name),
 			["a"],
 		);
-		assert.equal(child.ui, ui);
+		assert.equal(child.hostContext, hostContext);
+		const childContext = new Agent(child).extensionContext();
+		assert.equal(childContext.ui, ui);
+		assert.equal(childContext.isProjectTrusted, isProjectTrusted);
 		assert.equal(child.capabilities, capabilities);
 		// P76: no retry option to inherit; a child retries with the host's childExtensions (createRetry).
 		// P77a: no prices or image processor either — the transport prices, childExtensions shrink images.
@@ -85,7 +89,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		assert.equal(child.followUpMode, "all");
 		assert.equal(child.toolExecution, "sequential");
 		assert.equal(child.preflightLock, preflightLock);
-		assert.equal(child.isProjectTrusted, isProjectTrusted);
 		assert.equal(child.maxTurnsPerPrompt, 9);
 		assert.equal(child.extensions, undefined, "no parent registry, no guards");
 		// P77a: the host's childTransport picks the channel under the parent's provider events.

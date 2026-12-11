@@ -48,7 +48,6 @@ import type {
 	KernelExtensionAPI,
 	NoHostApi,
 	RegisteredCommand,
-	UiCapability,
 } from "./extension-types.ts";
 import type { AgentMessage, AssistantMessage, ImageContent, UserContent } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
@@ -478,11 +477,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return Object.keys(this.handlers).filter(
 			(event) => !isKernelEvent(event) && !this.eventOwners.has(event) && (this.handlers[event]?.length ?? 0) > 0,
 		);
-	}
-
-	/** The ctx.ui extensions get (P71): the host's wrapping when it has one, else `ui` itself. */
-	decorateUi(ui: UiCapability | undefined, ctx: () => ExtensionContext): UiCapability | undefined {
-		return ui && this.host?.decorateUi ? this.host.decorateUi(ui, ctx) : ui;
 	}
 
 	/**

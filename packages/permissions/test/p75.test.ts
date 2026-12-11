@@ -5,6 +5,7 @@
 // declaration filter, a policy read on every call.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { UiCapability } from "@yophon/tau-host-ext/ui";
 import {
 	Agent,
 	type AgentEvent,
@@ -12,7 +13,6 @@ import {
 	ExtensionRegistry,
 	type Tool,
 	toolResultText,
-	type UiCapability,
 } from "@yophon/tau-kernel";
 import { createChildAgent, parentAgentConfig } from "../../ext-subagents/src/spawn.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
@@ -58,7 +58,8 @@ async function agentWith(
 				extra.requests,
 			),
 			tools,
-			...(extra.ui ? { ui: extra.ui } : {}),
+			// P77b: ctx.ui is a host member (AgentOptions.hostContext).
+			...(extra.ui ? { hostContext: () => ({ ui: extra.ui }) } : {}),
 			...(extensions.length > 0 ? { extensions: await ExtensionRegistry.load(extensions) } : {}),
 		}),
 	);

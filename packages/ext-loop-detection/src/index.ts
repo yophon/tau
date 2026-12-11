@@ -5,6 +5,8 @@
 // one reply count once (a model sending the same call twice in one reply means it in parallel),
 // and the model is reminded once before the stop. Gemini CLI's other two detectors (repeated
 // text, a model asked to judge) are not ported (P55 spec).
+// P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+import type {} from "@yophon/tau-host-ext/ui";
 import type { Extension, ExtensionAPI } from "@yophon/tau-kernel";
 
 /** Gemini CLI's TOOL_CALL_LOOP_THRESHOLD: repetitions that make a loop. */

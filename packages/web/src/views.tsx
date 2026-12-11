@@ -315,7 +315,7 @@ interface FormField {
 	default?: string | number | boolean | string[];
 }
 
-/** An extension's or MCP server's form (the kernel's UiForm): each field by its type. */
+/** An extension's or MCP server's form (@yophon/tau-host-ext's UiForm): each field by its type. */
 function FormCard({
 	params,
 	resolve,

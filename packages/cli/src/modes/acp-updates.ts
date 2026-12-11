@@ -2,8 +2,10 @@
 // and its conversation as ACP session updates, ACP prompts and MCP servers as tau's, the session's
 // settings as Session Config Options (and the older session modes), and tau's dialogs as
 // elicitation forms. Pure functions: modes/acp.ts holds the connections.
+
 import { isAbsolute, resolve } from "node:path";
-import type { AgentMessage, ToolCall, ToolResult, UiFormField } from "@yophon/tau-kernel";
+import type { UiFormField } from "@yophon/tau-host-ext";
+import type { AgentMessage, ToolCall, ToolResult } from "@yophon/tau-kernel";
 import type { InputBlock, McpServerSpec, ServerRequests, ThreadState, UserInput } from "@yophon/tau-protocol";
 import { editPairs } from "../tui/render/tool-views.ts";
 import { fromWireForm } from "../wire.ts";

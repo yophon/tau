@@ -1,6 +1,7 @@
 // P45 in the CLI: lsp.json loading (user and trusted project, expansion, credentials),
 // the recommendation dialog, Read rules on the lsp tool, the TUI's diagnostics line,
 // and the whole path through a real CLI against the fake language server.
+
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,13 +12,8 @@ import process from "node:process";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { LSP_DIAGNOSTICS_TYPE } from "@yophon/tau-ext-lsp";
-import {
-	defaultPlatform,
-	type ExtensionContext,
-	ExtensionRegistry,
-	type UiCapability,
-	type UiDialogOptions,
-} from "@yophon/tau-kernel";
+import type { UiCapability, UiDialogOptions } from "@yophon/tau-host-ext";
+import { defaultPlatform, type ExtensionContext, ExtensionRegistry } from "@yophon/tau-kernel";
 import { matchPermissionRules, type PermissionRules, parsePermissionRule } from "@yophon/tau-permissions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
 import {

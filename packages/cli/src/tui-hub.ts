@@ -4,9 +4,10 @@
 // the startup dialogs before the TUI is on screen. What the TUI needs of the session's workspace it
 // reads through the protocol (thread/state) or works out here (settings files, images); only a hub
 // in this process gives the extensions' --flags and a --worktree's background commands.
+
 import { join } from "node:path";
+import type { UiCapability } from "@yophon/tau-host-ext";
 import { NodeImageProcessor } from "@yophon/tau-host-node";
-import type { UiCapability } from "@yophon/tau-kernel";
 import type { ServerRequests } from "@yophon/tau-protocol";
 import { initialContent, type ProcessedFiles, processFileArguments } from "./file-args.ts";
 import { type LocalHubContext, openFirstSession } from "./local-hub.ts";

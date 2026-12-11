@@ -4,7 +4,7 @@
 // widgets, dialogs) worked out server-side and sent as data.
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import type { HostUi } from "@yophon/tau-host-ext";
+import { type HostUi, hostUiContext, uiHostOf } from "@yophon/tau-host-ext";
 import {
 	Agent,
 	type AgentMessage,
@@ -99,7 +99,8 @@ function testHost(options: {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									...(spec.ui ? { ui: spec.ui } : {}),
+									// P77b: ctx.ui is a host member, bracketed by ui_prompt_* as the CLI's workspace does.
+									hostContext: hostUiContext(spec.ui, uiHostOf(registry)),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),
 								}),

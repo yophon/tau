@@ -1,5 +1,6 @@
 // P46c (Claude Code's EnterWorktree / ExitWorktree): the tools over a real repository, with a
 // host that records the moves; then the whole path through a real CLI.
+
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -8,13 +9,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-	type ExtensionContext,
-	ExtensionRegistry,
-	type SessionEntry,
-	type ToolCallEvent,
-	type UiCapability,
-} from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
+import { type ExtensionContext, ExtensionRegistry, type SessionEntry, type ToolCallEvent } from "@yophon/tau-kernel";
 import { type PermissionMode, permissionVote } from "@yophon/tau-permissions";
 import {
 	type MockTurnResponse,

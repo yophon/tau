@@ -1,14 +1,9 @@
 // P35: ask_user — questions with options; by default the model does not wait for the answer.
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-	Agent,
-	type AgentEvent,
-	ExtensionRegistry,
-	toolResultText,
-	type UiCapability,
-	type UserContent,
-} from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
+import { Agent, type AgentEvent, ExtensionRegistry, toolResultText, type UserContent } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
@@ -112,7 +107,8 @@ function agentWith(host: AskUserHost, ui: UiCapability, extraTurns: unknown[][] 
 					requests,
 				),
 				extensions: registry,
-				ui,
+				// P77b: ctx.ui is a host member (AgentOptions.hostContext).
+				hostContext: () => ({ ui }),
 			}),
 		);
 		return { agent, registry, requests };

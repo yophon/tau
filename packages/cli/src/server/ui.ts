@@ -13,8 +13,9 @@ import type {
 	RegisteredMessageRenderer,
 	RegisteredToolRenderEvent,
 	RegisteredToolRenderer,
+	UiForm,
 } from "@yophon/tau-host-ext";
-import { type AgentMessage, commandPromptContent, type SessionEntry, type UiForm } from "@yophon/tau-kernel";
+import { type AgentMessage, commandPromptContent, type SessionEntry } from "@yophon/tau-kernel";
 import {
 	type ClientRequests,
 	type CommandInfo,

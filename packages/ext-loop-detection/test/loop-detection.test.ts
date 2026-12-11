@@ -25,7 +25,8 @@ async function run(turns: unknown[][], options?: Parameters<typeof createLoopDet
 			platform: fakePlatform(turns.map((turn) => makeSseResponse(turn))),
 			extensions: registry,
 			tools: [probe(executions)],
-			ui: { notify: (message: string) => notices.push(message) } as never,
+			// P77b: ctx.ui is a host member (AgentOptions.hostContext).
+			hostContext: () => ({ ui: { notify: (message: string) => notices.push(message) } as never }),
 		}),
 	);
 	const events: AgentEvent[] = [];

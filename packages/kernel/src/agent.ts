@@ -14,7 +14,6 @@ import {
 	type ReadonlySessionManager,
 	type RegisteredCommand,
 	type ThinkingLevel,
-	type UiCapability,
 } from "./extensions.ts";
 import {
 	type AgentMessage,
@@ -121,8 +120,13 @@ export interface AgentOptions {
 	tools?: Tool[];
 	/** Pre-loaded extensions (ExtensionRegistry.load). Extension tools override same-name base tools. */
 	extensions?: ExtensionRegistry;
-	/** Host UI capability, exposed to extensions via ctx.ui. */
-	ui?: UiCapability;
+	/**
+	 * Members a host adds to every ExtensionContext this agent builds (P77b, D77b: the CLI's `ui` and
+	 * `isProjectTrusted`, with @yophon/tau-host-ext's hostUiContext). The kernel only passes them on.
+	 * `ctx` returns the context being built (a member may need it, e.g. to dispatch an event around a
+	 * dialog). A member named like a kernel member is a TauError("invalid_options").
+	 */
+	hostContext?: (ctx: () => ExtensionContext) => object;
 	/** Host capabilities exposed to extensions through ctx.capabilities. */
 	capabilities?: Omit<ExtensionCapabilities, "platform"> & { platform?: Platform };
 	/**
@@ -171,11 +175,6 @@ export interface AgentOptions {
 	 * TauError("invalid_state"). Default true.
 	 */
 	verifyTranscript?: boolean;
-	/**
-	 * Whether the host trusts project-local resources (backs ctx.isProjectTrusted,
-	 * pi). Only an explicit true counts (D20-3).
-	 */
-	isProjectTrusted?: () => boolean;
 	/**
 	 * Called after each turn's assistant message and tool results are final,
 	 * before turn_end (pi AgentLoopConfig.finishTurn). Returning { action: "end" }
@@ -265,7 +264,7 @@ export class Agent {
 	private readonly systemPrompt: string | undefined;
 	private readonly baseTools: Tool[];
 	private readonly extensions: ExtensionRegistry | undefined;
-	private ui: UiCapability | undefined;
+	private hostContext: AgentOptions["hostContext"];
 	private readonly capabilities: ExtensionCapabilities;
 	private readonly maxTurnsPerPrompt: number;
 	private readonly steeringQueue: PendingMessageQueue;
@@ -298,7 +297,6 @@ export class Agent {
 	private settling = false;
 	private readonly deferredStarts: (() => void)[] = [];
 	private readonly finishTurn: AgentOptions["finishTurn"];
-	private readonly isProjectTrusted: (() => boolean) | undefined;
 	/** Runs tool batches: preflight (hooks, validation), execution, result hooks. */
 	private readonly toolRunner: ToolBatchRunner;
 	private readonly preflightLock: PreflightLock;
@@ -330,7 +328,7 @@ export class Agent {
 		this.baseTools = [...(options.tools ?? [])];
 		for (const tool of this.baseTools) assertToolSchema(tool);
 		this.extensions = options.extensions;
-		this.ui = options.ui;
+		this.hostContext = options.hostContext;
 		this.capabilities = { ...options.capabilities, platform: this.platform };
 		const seed = (options.initialMessages ?? []).map(normalizeMessageContent);
 		this.projection = Object.freeze(seed);
@@ -363,7 +361,6 @@ export class Agent {
 		this.toolExecution = options.toolExecution ?? "parallel";
 		this.verifyTranscript = options.verifyTranscript ?? true;
 		this.finishTurn = options.finishTurn;
-		this.isProjectTrusted = options.isProjectTrusted;
 		this.preflightLock = options.preflightLock ?? new PreflightLock();
 		this.toolRunner = new ToolBatchRunner({
 			extensions: this.extensions,
@@ -809,9 +806,7 @@ export class Agent {
 	/** Context handed to extension handlers; also usable by hosts to dispatch extension commands. */
 	extensionContext(): ExtensionContext {
 		const agent = this;
-		return {
-			// P71: a host may wrap the ui extensions get (the CLI brackets prompts with ui_prompt_*).
-			ui: this.extensions ? this.extensions.decorateUi(this.ui, () => this.extensionContext()) : this.ui,
+		const ctx: ExtensionContext = {
 			get messages() {
 				return agent.messages;
 			},
@@ -848,7 +843,6 @@ export class Agent {
 				this.extensions?.assertActive();
 				this.extensions?.hostAction("shutdown")?.();
 			},
-			isProjectTrusted: () => this.isProjectTrusted?.() === true,
 			cwd: this.capabilities.paths?.cwd ?? this.capabilities.fs?.cwd ?? "",
 			get model() {
 				return agent.currentModel;
@@ -859,10 +853,26 @@ export class Agent {
 			sessionManager: this.sessionManager(),
 			getSystemPrompt: () => getCurrentSystemPrompt(this.messages),
 		};
+		// P77b (D77b): the host's members (the CLI's ui, isProjectTrusted), passed on as given.
+		const members = this.hostContext?.(() => ctx);
+		if (members) {
+			for (const key of Object.keys(members)) {
+				if (key in ctx) {
+					throw new TauError("invalid_options", `hostContext member "${key}" is named like a kernel member`);
+				}
+				Object.defineProperty(ctx, key, {
+					...Object.getOwnPropertyDescriptor(members, key),
+					enumerable: true,
+					configurable: true,
+				});
+			}
+		}
+		return ctx;
 	}
 
-	setUi(ui: UiCapability | undefined): void {
-		this.ui = ui;
+	/** Replace the host's context members (P77b; was setUi): the next extension context has them. */
+	setHostContext(hostContext: AgentOptions["hostContext"]): void {
+		this.hostContext = hostContext;
 	}
 
 	/** The extension command a sent message names, with its arguments (P43, as hosts parse typed input). */
@@ -886,8 +896,10 @@ export class Agent {
 	): Promise<void> {
 		try {
 			const output = await found.command.handler(found.args, this.extensionContext());
-			if (typeof output === "string") this.ui?.notify(output, "info");
-			else if (output?.action === "prompt") {
+			// P77b: the host shows it (was ui.notify(output, "info")); P78 moves the dispatch to the host.
+			if (typeof output === "string") {
+				this.extensions?.hostAction("commandOutput")?.(output, found.command.invocationName ?? found.command.name);
+			} else if (output?.action === "prompt") {
 				const images = [
 					...(output.images ?? []),
 					...(typeof content === "string" ? [] : content.filter((part) => part.type === "image")),

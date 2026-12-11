@@ -202,7 +202,8 @@ test("project skills reach the prompt only from a trusted project (P23c)", async
 					platform: fakePlatform([makeSseResponse(textTurn("ok"))], requests),
 					extensions: registry,
 					capabilities: { fs: new NodeFileSystem(dir), paths: { cwd: dir, projectTauDir } },
-					isProjectTrusted: () => trusted,
+					// P77b: the trust decision is a host member (AgentOptions.hostContext).
+					hostContext: () => ({ isProjectTrusted: () => trusted }),
 				}),
 			);
 			await registry.notifySessionStart("startup", agent.extensionContext());

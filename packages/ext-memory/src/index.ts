@@ -13,6 +13,8 @@
  * All memory tools are low risk: saving needs no approval (user ruling, P32).
  * tau-original: pi has no model-writable memory (D36).
  */
+// P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+import type {} from "@yophon/tau-host-ext/ui";
 import { type Extension, type FileSystem, utf8ByteLength } from "@yophon/tau-kernel";
 
 // P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this

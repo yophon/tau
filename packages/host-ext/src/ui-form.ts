@@ -4,9 +4,10 @@
  * 2025-11-25: strings with formats, numbers, booleans, single and multi select).
  * Hosts with a form dialog implement UiCapability.form; askFormStepByStep asks the
  * same fields one at a time through select/input for hosts without one. Pure ES.
+ * P77b (D77b): moved from the kernel with UiCapability, unchanged.
  */
-import type { UiCapability } from "./extensions.ts";
-import type { TauAbortSignal } from "./platform.ts";
+import type { TauAbortSignal } from "@yophon/tau-kernel";
+import type { UiCapability } from "./ui.ts";
 
 export interface UiFormOption {
 	value: string;

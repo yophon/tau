@@ -20,6 +20,9 @@
  * kernel events). P73 (D73): the kernel no longer spawns agents — the host gives
  * `createAgent` (spawn.ts: childAgents, createChildAgent, childAgentOptions).
  */
+
+// P77b: ctx.ui and ctx.isProjectTrusted are typed by the host-ext declaration merge (types only).
+import type {} from "@yophon/tau-host-ext/ui";
 import type {
 	AgentEvent,
 	AgentMessage,
@@ -287,7 +290,8 @@ function defaultDirectories(ctx: ExtensionContext): AgentDirectories {
 		user.push(`${home}/.pi/agent/agents`, `${paths.userTauDir}/agents`);
 	}
 	// The host gives project paths only for a trusted project; ask again anyway (pi confirms project agents).
-	if (ctx.isProjectTrusted?.() !== false) {
+	// P77b: only an explicit true counts, as the kernel's ctx.isProjectTrusted answered until P77b.
+	if (ctx.isProjectTrusted?.() === true) {
 		if (paths?.projectPiDir) project.push(`${paths.projectPiDir}/agents`);
 		if (paths?.projectTauDir) project.push(`${paths.projectTauDir}/agents`);
 	}

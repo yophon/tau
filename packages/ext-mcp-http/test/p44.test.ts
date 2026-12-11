@@ -7,10 +7,8 @@ import {
 	type ExtensionContext,
 	ExtensionRegistry,
 	type ExtensionToolContext,
-	type UiCapability,
-	type UiForm,
 } from "@yophon/tau-kernel";
-import type { AutocompleteProvider, HostUi } from "../../host-ext/src/index.ts";
+import type { AutocompleteProvider, HostUi, UiCapability, UiForm } from "../../host-ext/src/index.ts";
 import {
 	createMcpServers,
 	createMentionProvider,

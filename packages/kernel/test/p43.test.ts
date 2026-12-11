@@ -60,17 +60,18 @@ test("sendUserMessage with expandPromptTemplates runs the extension command it n
 			});
 		},
 	]);
-	registry.attachHostActions({ submitPrompt: (content) => submitted.push(userContentText(content)) });
+	// P77b: a command's text reaches the host through commandOutput (was ui.notify).
+	registry.attachHostActions({
+		submitPrompt: (content) => submitted.push(userContentText(content)),
+		commandOutput: (text) => {
+			notices.push(text);
+		},
+	});
 	const agent = new Agent(
 		withCompat({
 			config: CONFIG,
 			platform: fakePlatform([]),
 			extensions: registry,
-			ui: {
-				notify: (message: string) => {
-					notices.push(message);
-				},
-			} as never,
 		}),
 	);
 	const send = registry.hostAction("sendUserMessage");

@@ -1,16 +1,16 @@
 // MCP elicitation (P44; MCP 2025-11-25 client/elicitation, Claude Code's dialogs):
 // a server asks the user for input during a request. Form mode carries a flat
-// schema of primitive fields, turned here into a kernel UiForm; URL mode asks
+// schema of primitive fields, turned here into a UiForm (@yophon/tau-host-ext since P77b); URL mode asks
 // to open a link in the browser. The host decides how to ask (McpElicitHandler);
 // elicitWithUi is the plain dialog flow over UiCapability. Pure ES.
 import {
 	askFormStepByStep,
-	type TauAbortSignal,
 	type UiCapability,
 	type UiForm,
 	type UiFormField,
 	type UiFormValue,
-} from "@yophon/tau-kernel";
+} from "@yophon/tau-host-ext";
+import type { TauAbortSignal } from "@yophon/tau-kernel";
 import { isObject, JSON_RPC_ERROR_CODES, McpError } from "./jsonrpc.ts";
 
 /** What the client declares: both modes (MCP 2025-11-25). */

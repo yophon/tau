@@ -2,11 +2,13 @@
 // the extensions and the project trust decision, settings, the file system and shells,
 // permissions, hooks, the audit, project context, the session repo, and building agents.
 // The CLI opens one for its working directory; the session hub one per session.
+
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { type CompactionOptions, createCompaction, type SummaryModel } from "@yophon/tau-ext-compaction";
 import { createRetry, type FallbackRoute, type RetryOptions } from "@yophon/tau-ext-retry";
 import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
+import { hostUiContext, type UiCapability, uiHostOf } from "@yophon/tau-host-ext";
 import {
 	findPowerShell,
 	NodeBackgroundShell,
@@ -25,7 +27,6 @@ import {
 	type SessionRecorder,
 	type ThinkingLevel,
 	textResult,
-	type UiCapability,
 } from "@yophon/tau-kernel";
 import {
 	type ApprovalRequest,
@@ -671,7 +672,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				.join("\n\n"),
 			tools: codingTools,
 			extensions: agentExtensions,
-			ui: spec.ui,
+			// P77b (D77b): the dialogs and the trust decision reach extensions as ctx members the kernel
+			// only passes on (were AgentOptions.ui and isProjectTrusted); prompts bracketed by ui_prompt_*.
+			hostContext: (ctx) => ({
+				...hostUiContext(spec.ui, uiHostOf(agentExtensions))(ctx),
+				isProjectTrusted: () => projectTrusted,
+			}),
 			capabilities: {
 				fs,
 				shell: toolShell,
@@ -684,7 +690,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 					...(projectTrusted ? { projectTauDir: join(cwd, ".tau"), projectPiDir: join(cwd, ".pi") } : {}),
 				},
 			},
-			isProjectTrusted: () => projectTrusted,
 			initialMessages: messages,
 			session,
 			// P40c (pi): settings' queue modes and turn cap (P76: retries are the retry extension's).
@@ -711,6 +716,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			preflightLock: new PreflightLock(),
 		};
 		const built = new Agent(agentOptions);
+		// P77b: a command an extension sends (sendUserMessage "/cmd") shows its text as before (ui.notify).
+		agentExtensions.attachHostActions({ commandOutput: (text) => spec.ui?.notify(text, "info") });
 		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
 		// P74: children compact as their parent does, each with a compaction of its own.
 		// P75: children decide with a policy narrowed to their definition's mode (never looser than the

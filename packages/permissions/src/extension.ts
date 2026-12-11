@@ -8,6 +8,9 @@
  * denial text is the kernel's, so the model reads the same tool results. A `context_with_system`
  * handler takes whole-tool-denied tools off each request's declarations.
  */
+
+// P77b: ctx.ui is typed by the host-ext declaration merge (types only).
+import type {} from "@yophon/tau-host-ext/ui";
 import type {
 	AgentMessage,
 	BeforeToolExecutionEvent,

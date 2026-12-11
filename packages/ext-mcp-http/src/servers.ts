@@ -26,7 +26,7 @@
 // changes arrive on a subscriptions/listen stream, reopened when it drops; tools with
 // invalid x-mcp-header marks are left out and reported.
 
-import type { HostUi } from "@yophon/tau-host-ext";
+import type { HostUi, UiCapability } from "@yophon/tau-host-ext";
 import type {
 	Extension,
 	ExtensionAPI,
@@ -40,7 +40,6 @@ import type {
 	Tool,
 	ToolNamespace,
 	ToolResult,
-	UiCapability,
 } from "@yophon/tau-kernel";
 import { AbortHandle } from "@yophon/tau-kernel";
 import {

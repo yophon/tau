@@ -1,3 +1,5 @@
+// P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+import type {} from "@yophon/tau-host-ext/ui";
 import type { EventChannel, Extension, ExtensionContext, FileInfo, FileSystem } from "@yophon/tau-kernel";
 
 // P71 (D71): resources_discover belongs to this package. It defines the event (api.defineEvent)

@@ -117,8 +117,6 @@ export {
 	type TreePreparation,
 	type TurnEndEvent,
 	type TurnStartEvent,
-	type UiCapability,
-	type UiDialogOptions,
 } from "./extensions.ts";
 export type { UserContent } from "./messages.ts";
 export {
@@ -248,20 +246,5 @@ export type {
 	ToolDefinition,
 	TransportRequest,
 } from "./transport.ts";
-export {
-	askFormStepByStep,
-	formErrors,
-	formFieldError,
-	formFieldTitle,
-	formValueText,
-	hasFormValue,
-	initialFormValues,
-	parseFormText,
-	type UiForm,
-	type UiFormField,
-	type UiFormOption,
-	type UiFormResult,
-	type UiFormValue,
-} from "./ui-form.ts";
 export { createIncrementalUtf8Decoder, utf8ByteLength, utf8CodePointLength } from "./utf8.ts";
 export { uuidv7 } from "./uuid.ts";

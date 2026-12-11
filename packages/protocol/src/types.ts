@@ -628,7 +628,7 @@ export interface ServerRequests {
 			options?: string[];
 			placeholder?: string;
 			prefill?: string;
-			/** kind "form" (P57): the kernel UiForm (title, fields and their types). */
+			/** kind "form" (P57): @yophon/tau-host-ext's UiForm (title, fields and their types). */
 			form?: Record<string, unknown>;
 			/** P57: the dialog closes by itself after this long (the server then sends serverRequest/resolved). */
 			timeoutMs?: number;
@@ -640,7 +640,7 @@ export interface ServerRequests {
 			confirmed?: boolean;
 			value?: string;
 			values?: string[];
-			/** kind "form": the kernel UiFormResult. */
+			/** kind "form": @yophon/tau-host-ext's UiFormResult. */
 			form?: Record<string, unknown>;
 			cancelled?: boolean;
 		};

@@ -4,8 +4,8 @@
 // since @yophon/tau-protocol has no dependencies. The shapes match by construction, so each
 // conversion is a cast; this is the only place it is written.
 
-import type { RegisteredToolRenderEvent } from "@yophon/tau-host-ext";
-import type { AgentMessage, SessionEntry, UiForm, UiFormResult, Usage } from "@yophon/tau-kernel";
+import type { RegisteredToolRenderEvent, UiForm, UiFormResult } from "@yophon/tau-host-ext";
+import type { AgentMessage, SessionEntry, Usage } from "@yophon/tau-kernel";
 import type { NativeEntry, NativeEvent, NativeMessage } from "@yophon/tau-protocol";
 import type { HostAgentEvent } from "./compaction-host.ts";
 

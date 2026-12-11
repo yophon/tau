@@ -8,7 +8,8 @@
  * Shapes from pi's question/questionnaire examples and Claude Code's
  * AskUserQuestion; not waiting is tau's own (the user asked for it).
  */
-import type { ToolResult, UiCapability } from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
+import type { ToolResult } from "@yophon/tau-kernel";
 import type { CliExtension } from "./ui-host.ts";
 
 /** The last item of every question: answer in your own words. */

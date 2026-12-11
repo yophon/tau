@@ -11,6 +11,7 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
+		"./ui": "./src/ui.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [

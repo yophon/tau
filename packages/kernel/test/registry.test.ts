@@ -1,6 +1,7 @@
 // P23c: extension registration fails closed — staged per extension and rolled back on
 // failure, first registration wins, malformed registrations rejected at load, stale
-// api/ctx refused; on() unsubscribes; user_bash fails closed; ctx.isProjectTrusted.
+// api/ctx refused; on() unsubscribes; user_bash fails closed. (P77b: ctx.isProjectTrusted is a host
+// member now, packages/kernel/test/p77b.test.ts.)
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -155,22 +156,4 @@ test("getCommands and getSessionName mirror pi", async () => {
 	await agent.flush();
 	assert.deepEqual(api.getCommands(), [{ name: "hello", description: "say hi", source: "cmds.ts" }]);
 	assert.equal(api.getSessionName(), "named");
-});
-
-test("ctx.isProjectTrusted is true only on an explicit host decision, and subagents inherit it", async () => {
-	const untrusted = new Agent(withCompat({ config, platform: fakePlatform([]) }));
-	assert.equal(untrusted.extensionContext().isProjectTrusted?.(), false);
-	const trusted = new Agent(
-		withCompat({
-			config,
-			platform: fakePlatform([]),
-			isProjectTrusted: () => true,
-			capabilities: { paths: { cwd: "/repo" } },
-		}),
-	);
-	const trustedCtx = trusted.extensionContext();
-	assert.equal(trustedCtx.isProjectTrusted?.(), true);
-	assert.equal(trustedCtx.cwd, "/repo");
-	const notBoolean = new Agent(withCompat({ config, platform: fakePlatform([]), isProjectTrusted: () => 1 as never }));
-	assert.equal(notBoolean.extensionContext().isProjectTrusted?.(), false);
 });

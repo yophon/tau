@@ -2,11 +2,13 @@
 // sessions in a temp dir, rendered with ink-testing-library and driven through stdin like a
 // terminal. P57: the TUI is a client of an in-process session hub, as in tau itself; the
 // harness's workspace stands in for the CLI's.
+
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hostUiContext, uiHostOf } from "@yophon/tau-host-ext";
 import { NodeFileSystem } from "@yophon/tau-host-node";
 import {
 	Agent,
@@ -220,7 +222,8 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 						platform,
 						tools: options.tools ?? [],
 						extensions: registry,
-						...(spec.ui ? { ui: spec.ui } : {}),
+						// P77b: ctx.ui is a host member, bracketed by ui_prompt_* as the CLI's workspace does.
+						hostContext: hostUiContext(spec.ui, uiHostOf(registry)),
 						...(messages !== undefined ? { initialMessages: messages } : {}),
 						...(session !== undefined ? { session } : {}),
 					});

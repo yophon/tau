@@ -1,12 +1,14 @@
 // Project trust (P50: split out of main.ts, like pi's cli/project-trust.ts). Project resources
 // are arbitrary code, so they load only from a directory the user trusted; the record pins a
 // digest of what was reviewed, and changed content asks again (P15, D20).
+
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import type { UiCapability } from "@yophon/tau-host-ext";
 import { digestDirectory, listExtensionFiles } from "@yophon/tau-host-node";
-import type { ExtensionRegistry, UiCapability } from "@yophon/tau-kernel";
+import type { ExtensionRegistry } from "@yophon/tau-kernel";
 import { localSettingsIsRepoFile } from "./permissions.ts";
 import { uiOf } from "./ui-host.ts";
 import { dim, userHome } from "./util.ts";

@@ -18,36 +18,6 @@ import type { SessionProjection } from "./projection.ts";
 import type { CompactionResult, ContextEditableContent, SessionEntry, UsageEntryInput } from "./session.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
 import type { ModelInfo, NextRequest } from "./transport.ts";
-import type { UiForm, UiFormResult } from "./ui-form.ts";
-
-/**
- * Optional UI capability a host may provide to extensions. Terminal hosts back
- * it with readline/TUI, web hosts with dialogs; headless hosts omit it and
- * extensions must degrade gracefully.
- */
-/** pi ExtensionUIDialogOptions: dismiss a dialog from code, or after `timeout` ms (it then resolves undefined). */
-export interface UiDialogOptions {
-	signal?: TauAbortSignal;
-	timeout?: number;
-}
-
-export interface UiCapability {
-	confirm(title: string, message?: string): Promise<boolean>;
-	input(title: string, placeholder?: string): Promise<string | undefined>;
-	/** `options` (pi, P45): hosts that cannot dismiss a dialog ignore it. */
-	select(title: string, options: string[], dialog?: UiDialogOptions): Promise<string | undefined>;
-	notify(message: string, level?: "info" | "warning" | "error"): void;
-	/** Edit text in a full editor (pi ui.editor); undefined when cancelled. Hosts without one omit it. */
-	editor?(title: string, prefill?: string): Promise<string | undefined>;
-	/** Pick any number of options (tau, P35); undefined when cancelled. Hosts without one omit it. */
-	selectMany?(title: string, options: string[]): Promise<string[] | undefined>;
-	/**
-	 * Fill in a form in one dialog (tau, P44; MCP elicitation); undefined when cancelled,
-	 * also when `signal` aborts. Hosts without one omit it: askFormStepByStep asks field by field.
-	 */
-	form?(form: UiForm, options?: { signal?: TauAbortSignal }): Promise<UiFormResult | undefined>;
-	// P71: input completion (addAutocompleteProvider) is a host extension point: @yophon/tau-host-ext HostUi.
-}
 
 /** Host capabilities exposed to extensions through a facade. Every host capability is optional. */
 export interface ExtensionPaths {
@@ -64,9 +34,12 @@ export interface ExtensionCapabilities {
 	paths?: ExtensionPaths;
 }
 
-/** Context passed to every extension handler. */
+/**
+ * Context passed to every extension handler. A host adds members of its own through
+ * AgentOptions.hostContext (P77b, D77b: the CLI's `ui` and `isProjectTrusted`, typed by
+ * @yophon/tau-host-ext's declaration merge); the kernel only passes them on.
+ */
 export interface ExtensionContext {
-	ui?: UiCapability;
 	messages: readonly AgentMessage[];
 	capabilities?: ExtensionCapabilities;
 	/**
@@ -106,12 +79,6 @@ export interface ExtensionContext {
 	hasPendingMessages?: () => boolean;
 	/** Ask the host to shut down gracefully (pi ctx.shutdown); no-op without a host that supports it (D10). */
 	shutdown?: () => void;
-	/**
-	 * Whether project-local resources are trusted (pi). Only an explicit host
-	 * decision counts (D20-3): read project settings, skills or prompts only when
-	 * this returns true.
-	 */
-	isProjectTrusted?: () => boolean;
 	/** Working directory of the session (pi ctx.cwd). */
 	cwd?: string;
 	/** Current model id (pi ctx.model, an id here — no model registry, D21). */
@@ -360,11 +327,6 @@ export interface HostExtensionPoints<H extends object> {
 	events?: readonly EventName[];
 	/** Called once with the registry these points serve (to dispatch the host's events later). */
 	attach?(registry: ExtensionRegistryHandle): void;
-	/**
-	 * Wrap the ctx.ui extensions get (every prompt an extension opens).
-	 * `ctx` builds the current extension context lazily.
-	 */
-	decorateUi?(ui: UiCapability, ctx: () => ExtensionContext): UiCapability;
 }
 
 /** The registry as its host's extension points see it. */
@@ -402,6 +364,11 @@ export interface ExtensionHostActions {
 	submitPrompt?(content: UserContent): void;
 	/** Host-run continuation without new user input (backs sendMessage triggerTurn while idle). */
 	resumeTurn?(): void;
+	/**
+	 * Text a command named by sendUserMessage returned, for the host to show (P77b, D77b: the kernel
+	 * called ui.notify(text, "info") until then; P78 takes it away with the command dispatch).
+	 */
+	commandOutput?(text: string, command: string): void;
 }
 
 /**

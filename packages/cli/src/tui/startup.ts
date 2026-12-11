@@ -6,7 +6,7 @@
  * the TUI (the P8 TUI dropped them, debt #15).
  */
 
-import type { UiCapability } from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
 import { Box, Text, useInput } from "ink";
 import React, { useState } from "react";
 import * as ed from "./input/editor.ts";

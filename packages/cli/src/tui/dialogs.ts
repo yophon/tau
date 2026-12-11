@@ -10,11 +10,11 @@ import {
 	hasFormValue,
 	initialFormValues,
 	parseFormText,
-	type TauAbortSignal,
 	type UiForm,
 	type UiFormResult,
 	type UiFormValue,
-} from "@yophon/tau-kernel";
+} from "@yophon/tau-host-ext";
+import type { TauAbortSignal } from "@yophon/tau-kernel";
 import type { ServerRequests } from "@yophon/tau-protocol";
 import { fromWireForm, toWireObject } from "../wire.ts";
 import type { TuiController } from "./controller.ts";

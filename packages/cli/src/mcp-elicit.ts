@@ -2,8 +2,9 @@
 // the user; otherwise the dialog asks (a form, or consent to open a link) and the
 // Notification hooks hear about it; ElicitationResult hooks may then change or
 // block the answer before it goes back to the server.
+
 import { elicitWithUi, type McpElicitHandler, type McpElicitResult } from "@yophon/tau-ext-mcp";
-import type { UiFormValue } from "@yophon/tau-kernel";
+import type { UiFormValue } from "@yophon/tau-host-ext";
 import { elicitationDecision, type HookRunner } from "./hooks.ts";
 
 export function createElicitHandler(hooks: HookRunner | undefined, openUrl: (url: string) => void): McpElicitHandler {

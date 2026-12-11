@@ -1,3 +1,5 @@
+// ctx.ui is the host's (P77b): typed by @yophon/tau-host-ext's declaration merge.
+import type {} from "@yophon/tau-host-ext/ui";
 import type { Extension } from "@yophon/tau-kernel";
 
 /**

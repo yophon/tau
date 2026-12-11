@@ -2,7 +2,8 @@
 // ExtensionRegistry. These tests moved with them from packages/kernel/test (extensions, hooks,
 // registry and p40 tests); only the assembly changed — the registry is loaded with
 // createUiHost().points and the host members are read from the UiHost. The assertions are as
-// they were.
+// they were. P77b (D77b): ctx.ui reaches extensions through AgentOptions.hostContext (hostUiContext),
+// whose bracketing was the registry's decorateUi; the kernel's decorateUi case moved here.
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 import {
@@ -14,11 +15,10 @@ import {
 	type InlineExtension,
 	TauError,
 	type Tool,
-	type UiCapability,
 } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
-import { createUiHost, type UiHost, type UiHostApi } from "../src/index.ts";
+import { createUiHost, hostUiContext, type UiCapability, type UiHost, type UiHostApi } from "../src/index.ts";
 
 type UiExtension = Extension<UiHostApi>;
 
@@ -377,7 +377,11 @@ describe("P40d: ui_prompt_start / ui_prompt_end (pi)", () => {
 			},
 		]);
 		const agent = new Agent(
-			withCompat({ config: { baseUrl: "https://fake.test/v1", model: "m" }, extensions: registry, ui }),
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				extensions: registry,
+				hostContext: hostUiContext(ui, registry.ui),
+			}),
 		);
 		const result = await registry.commands.get("ask")?.handler("", agent.extensionContext());
 		assert.equal(result, "true a,b");
@@ -408,5 +412,59 @@ describe("P40d: registerMarkdownTransformer (pi)", () => {
 			transformers.reduce((text, transform) => transform(text, context), "x"),
 			"x A B:assistant",
 		);
+	});
+});
+
+describe("P77b: hostUiContext", () => {
+	const plain: UiCapability = {
+		confirm: async () => true,
+		input: async () => undefined,
+		select: async () => undefined,
+		notify: () => undefined,
+		form: async () => undefined,
+	};
+
+	it("without a UiHost, or with one nobody listens on, extensions get the ui itself", async () => {
+		const registry = await loadWithUi([]);
+		const ctx = { messages: [] };
+		assert.equal(hostUiContext(plain)(() => ctx).ui, plain);
+		assert.equal(hostUiContext(plain, registry.ui)(() => ctx).ui, plain, "no ui_prompt handlers: unwrapped");
+		assert.deepEqual(
+			hostUiContext(undefined, registry.ui)(() => ctx),
+			{},
+			"no ui: no member",
+		);
+	});
+
+	it("wraps only the ui extensions get: the prompt's context is the one the member was built for (was the kernel's decorateUi)", async () => {
+		const seen: string[] = [];
+		const ui: UiCapability = {
+			...plain,
+			confirm: async (title) => {
+				seen.push(`confirm ${title}`);
+				return true;
+			},
+		};
+		const registry = await loadWithUi([
+			(api) => {
+				api.on("ui_prompt_start", (event, ctx) => {
+					seen.push(`start ${event.title} ${(ctx as { marker?: string }).marker}`);
+				});
+				api.registerCommand("ask", {
+					description: "ask",
+					handler: async (_args, context) => String(await context.ui?.confirm("From extension?")),
+				});
+			},
+		]);
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "m" },
+				platform: fakePlatform([]),
+				extensions: registry,
+				hostContext: (ctx) => ({ ...hostUiContext(ui, registry.ui)(ctx), marker: "this agent" }),
+			}),
+		);
+		assert.equal(await registry.commands.get("ask")?.handler("", agent.extensionContext()), "true");
+		assert.deepEqual(seen, ["start From extension? this agent", "confirm From extension?"]);
 	});
 });

@@ -2,6 +2,7 @@
 // stdin and steering while a turn runs, the [y]/[a]/[N] approval question, the REPL's own slash
 // commands (/compact, /tree, /fork, /name, /sessions), and OSC 7501 status (P49).
 
+import type { UiCapability } from "@yophon/tau-host-ext";
 import {
 	type Agent,
 	type AgentMessage,
@@ -14,7 +15,6 @@ import {
 	TauError,
 	thinkingText,
 	toolResultText,
-	type UiCapability,
 	type UserContent,
 	userContentText,
 } from "@yophon/tau-kernel";

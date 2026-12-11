@@ -7,15 +7,11 @@
  * `approval` field (D20 has no pi counterpart). Closing stdin shuts down.
  * P57: an adapter over tau's protocol — the session lives in an in-process hub (rpc-hub.ts).
  */
+
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import {
-	askFormStepByStep,
-	type ImageContent,
-	messageText,
-	type UiCapability,
-	type UserContent,
-} from "@yophon/tau-kernel";
+import { askFormStepByStep, type UiCapability } from "@yophon/tau-host-ext";
+import { type ImageContent, messageText, type UserContent } from "@yophon/tau-kernel";
 import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, type JsonRpcError, type ServerRequests } from "@yophon/tau-protocol";
 import { sessionHtml } from "../tui/export-html.ts";

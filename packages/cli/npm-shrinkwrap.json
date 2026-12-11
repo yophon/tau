@@ -79,6 +79,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-loop-detection/-/tau-ext-loop-detection-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0"
 			}
 		},
@@ -107,6 +108,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-memory/-/tau-ext-memory-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0"
 			}
 		},
@@ -115,6 +117,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-resources/-/tau-ext-resources-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0"
 			}
 		},
@@ -132,6 +135,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-subagents/-/tau-ext-subagents-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-permissions": "^0.2.0"
 			}
@@ -179,6 +183,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-permissions/-/tau-permissions-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-tools": "^0.2.0"
 			}

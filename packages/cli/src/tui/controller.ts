@@ -4,12 +4,13 @@
  * plain TypeScript with no Ink, so tests drive it directly and the Ink tree stays a thin view
  * (the logic the P8 TUI kept in one closure).
  */
-import { spawnSync } from "node:child_process";
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { ThinkingLevel, UiCapability } from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
+import type { ThinkingLevel } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { dirtyRepoQuestion, type SwitchAction, uncommittedFiles } from "../dirty-repo.ts";
 import { readGitBranch } from "../git-paths.ts";

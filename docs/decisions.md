@@ -263,6 +263,20 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D77b：内核没有界面和项目信任的概念；对话框与表单的契约在 host-ext，宿主经 `hostContext` 往扩展上下文里加成员（2026-12-11，P77b，用户确认）
+
+用户：「可以，按你的推荐来，选B，可以」（第 7 项表单选方案 B：整个界面契约搬出）；P77 按推荐拆成 P77a、P77b，P77b 的 4 条设计选择按推荐定。P75 没做的项目信任按协调方安排并进本阶段（`hostContext` 正是它缺的机制）。
+
+- **内核删掉**：`UiCapability`、`UiDialogOptions`、`ui-form.ts`（13 个导出）、`AgentOptions.ui`、`Agent.setUi`、`ExtensionContext.ui`、`HostExtensionPoints.decorateUi` 与 `registry.decorateUi`、`AgentOptions.isProjectTrusted` 与 `ExtensionContext.isProjectTrusted`。公开导出少 15 个，没有新增导出名。
+- **内核新增（中性）**：`AgentOptions.hostContext(ctx)` / `Agent.setHostContext()`——宿主给每个扩展上下文（事件处理器、命令、工具的）加的成员，内核原样转交，不知道里面是什么；`ctx` 返回正在构造的那个上下文；成员和内核成员重名报 `TauError("invalid_options")`。宿主动作 `commandOutput(text, command)`：`sendUserMessage("/cmd", { expandPromptTemplates: true })` 触发的命令返回的文字交给宿主（以前内核调 `ui.notify(text, "info")`），是过渡，P78 把命令分发搬到宿主时一起拿掉。
+- **`@yophon/tau-host-ext` 收下**：`ui.ts`（`UiCapability`、`UiDialogOptions` 原样，加上给 `ExtensionContext` 补 `ui?`、`isProjectTrusted?` 的声明合并；单独导出为 `@yophon/tau-host-ext/ui`，只读 `ctx.ui` 的包只引这份类型）、`ui-form.ts`（原样）、`hostUiContext(ui, uiHost?)`——宿主的 `hostContext` 用它交出 `ui`；带 UiHost 时，等用户回答的对话框前后发 `ui_prompt_start/end`（原 `decorateUi`，一字不改）。表单归 host-ext 是按"谁定义这个契约"：CLI 的四种模式都实现 `UiCapability.form`，ext-mcp-http 只是把 MCP 的 schema 转成它。
+- **为什么按 Agent 给，不走 P71 的宿主插口**：插口按注册表给，子 Agent 用的是 ext-subagents 另建的守卫注册表，会丢掉 `ui`；常驻服务每个线程的界面也不同。ext-subagents 把父 Agent 的 `hostContext` 原样交给子 Agent，子 Agent 的扩展拿到父 Agent 的 `ui` 和信任判断。
+- **项目信任**：CLI 的 `hostContext` 带 `isProjectTrusted: () => projectTrusted`；ext-resources、ext-subagents 照旧读 `ctx.isProjectTrusted?.()`，只认明确的 `true`（"只认宿主的明确决定"的原则不变；ext-subagents 原来写的是 `!== false`，内核总给一个函数时两者等价，搬出后改成 `=== true` 保持"没给就不信任"）。
+- **读 `ctx.ui` 的包**（ext-loop-detection、ext-memory、ext-resources、ext-subagents、tau-permissions、示例 `guard.ts`）加 `@yophon/tau-host-ext` 依赖，`import type {} from "@yophon/tau-host-ext/ui"` 拿声明合并，只引类型、不进打包；ext-mcp-http、CLI 改从 host-ext 引类型和 `askFormStepByStep`。
+- **行为变化**：第三方宿主要给扩展对话框就传 `hostContext: hostUiContext(ui, uiHostOf(registry))`，要显示命令输出就挂 `commandOutput`；不装就没有，和以前不传 `ui` 一样。CLI 全都装了，用户看到的不变。另：子 Agent 里扩展打开的对话框现在也按父 Agent 的注册表发 `ui_prompt_start/end`（以前子 Agent 的守卫注册表没有宿主插口，不发）。
+- **取代**：D71 里"`UiCapability`（审批照旧 `onApproval ?? ui.confirm`）与表单留内核"和宿主插口的 `decorateUi`；D75"没做"里的项目信任（本阶段做完，"只认宿主的明确决定"的原则不变）。
+- **结果**：`packages/kernel/src` 8,052 → 7,763 行（27 → 26 个文件），公开导出 249 → 234，只引入 `Agent` 54.1 → 54.3 KB（表单本来就不进这个打包；`hostContext` 的接线比删掉的 `decorateUi` 调用多几十字节）。
+
 ## D77a：内核没有协议回调、计价、图片处理的概念；provider 事件的桥和计价是包在通道外的包装，图片缩放是扩展（2026-12-11，P77a，用户确认）
 
 用户：「3、4、5、6我觉得可以处理」（第 5 项计价、第 6 项图片处理）；「可以，按你的推荐来，选B，可以」（第 8 项里的 provider 事件桥）；P77 按推荐拆成 P77a、P77b，P77a 的 6 条设计选择按推荐定。
@@ -301,7 +315,7 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **子代理**：ext-subagents 不再推导子 Agent 的权限：`ChildAgentRequest.policy` 换成 `mode`（agent 定义的档位），`ParentAgentConfig.childExtensions(request)` 由宿主按请求给子 Agent 装权限扩展（CLI：`policy.forChild(request.mode)`，审批标上 `subagent`/`detached`）。
 - **行为变化**：整工具拒绝的工具会出现在 `getActiveTools()` 里、会话的 system 消息记着它的声明，模型硬调时拿到 `Denied by policy: …` 而不是 `Unknown tool`；没有宿主 `ask` 时的界面确认走 `ctx.ui.confirm`（宿主装饰过的 ui）。
 - **取代**：D66 中"内核留策略缝与审批通道"的部分；D20 余下的"审批是内核机制"；D22 第 2 条里"preflight（tool_call/审批）恒串行"的措辞改为"tool_call/before_tool_execution 钩子恒串行"。
-- **没做（留给下一阶段）**：项目信任 `AgentOptions.isProjectTrusted`/`ctx.isProjectTrusted` 还在内核（只透传给扩展）。宿主插口目前只能在 setup 时给扩展的 api 加成员，给 `ctx` 加运行时成员要新机制，ext-resources、ext-subagents 两个读它的扩展也要跟着改，放进 P75 会拖长，单独做。
+- **没做（留给下一阶段）**（P77b 做完，见 D77b）：项目信任 `AgentOptions.isProjectTrusted`/`ctx.isProjectTrusted` 还在内核（只透传给扩展）。宿主插口目前只能在 setup 时给扩展的 api 加成员，给 `ctx` 加运行时成员要新机制，ext-resources、ext-subagents 两个读它的扩展也要跟着改，放进 P75 会拖长，单独做。
 
 ## D74：压缩完全由外部控制，内核没有压缩、上下文占用、摘要请求的概念（2026-12-10，P74，用户确认）
 
@@ -342,6 +356,7 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 ## D71：扩展系统按层拆分：内核只留运行机制，界面扩展点与宿主事件归宿主，事件机制通用化（2026-12-09，P71，用户确认）
 
 > **部分推翻，见 D77a**（2026-12-11）："provider 事件接到每次请求上的桥留内核"不再成立：桥是 providers 包在通道外的 `createProviderEvents().wrap`，四个事件由它原名定义。
+> **部分推翻，见 D77b**（2026-12-11）："`UiCapability` 与表单留内核"和宿主插口的 `decorateUi` 不再成立：契约在 `@yophon/tau-host-ext`，`ctx.ui` 经 `AgentOptions.hostContext`（`hostUiContext`）给，括号事件随它走。
 
 用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」（否掉按"没人订阅、没人调用"删事件和接口的提议）；「同意」（按层拆、不删任何能力的方案）；「同意，新包就叫 tau-host-ext，gopan不去管他」（规格书的 8 个设计选择）。
 

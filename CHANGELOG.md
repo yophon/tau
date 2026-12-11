@@ -4,6 +4,31 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P77b: the user interface contract and project trust are outside the kernel) — breaking for `AgentOptions.ui`/`isProjectTrusted`, `Agent.setUi`, `HostExtensionPoints.decorateUi` and the dialog/form types' import path
+- Kernel: no user interface and no project trust. Removed `UiCapability`, `UiDialogOptions`, `ui-form.ts`
+  (`UiForm`, `UiFormField`, `UiFormOption`, `UiFormResult`, `UiFormValue`, `askFormStepByStep`, `formErrors`,
+  `formFieldError`, `formFieldTitle`, `formValueText`, `hasFormValue`, `initialFormValues`, `parseFormText`),
+  `AgentOptions.ui`, `AgentOptions.isProjectTrusted`, `Agent.setUi()`, `ExtensionContext.ui`/`isProjectTrusted`,
+  `HostExtensionPoints.decorateUi` and `ExtensionRegistry.decorateUi()`.
+- Kernel: added `AgentOptions.hostContext(ctx)` and `Agent.setHostContext()` — members a host adds to every
+  extension context (event handlers, commands, tools), passed on as given; a member named like a kernel member
+  is `TauError("invalid_options")`. Added the host action `commandOutput(text, command)`: the text a command
+  named by `sendUserMessage("/cmd", { expandPromptTemplates: true })` returns (the kernel called
+  `ui.notify(text, "info")`; it goes away with the command dispatch in P78).
+- `@yophon/tau-host-ext`: `UiCapability`, `UiDialogOptions` and the forms moved here unchanged (also exported
+  alone as `@yophon/tau-host-ext/ui`, which merges `ui?` and `isProjectTrusted?` into `ExtensionContext`, so
+  `ctx.ui?.confirm(…)` reads as before). `hostUiContext(ui, uiHost?)` is the `hostContext` that hands extensions
+  `ui`, with the prompts that wait for the user bracketed by `ui_prompt_start`/`ui_prompt_end` (was `decorateUi`).
+- `@yophon/tau-ext-subagents`: `ParentAgentConfig.ui`/`isProjectTrusted` → `hostContext`, handed to a child as it
+  is (a child's extensions get the parent's dialogs and trust). Project agent definitions load only on an
+  explicit `ctx.isProjectTrusted?.() === true`, as before.
+- `@yophon/tau-ext-loop-detection`, `-ext-memory`, `-ext-resources`, `-ext-subagents`, `@yophon/tau-permissions`:
+  depend on `@yophon/tau-host-ext` for the `ctx.ui` types (type-only). `@yophon/tau-ext-mcp-http` imports the form
+  types and `askFormStepByStep` from host-ext.
+- Migration: `new Agent({ ui })` → `new Agent({ hostContext: hostUiContext(ui, uiHostOf(registry)) })`;
+  `isProjectTrusted: f` → add `isProjectTrusted: f` to what `hostContext` returns; to show a sent command's text,
+  `registry.attachHostActions({ commandOutput: (text) => … })`. The CLI does all of this; nothing it shows changes.
+
 ### Changed (P77a: provider events, prices and tool-result images are outside the kernel) — breaking for the four provider events' imports, `TransportRequest`'s protocol fields, `AgentOptions.pricing`/`imageProcessor` and `normalizeToolResultImages`' import path
 - Kernel: no protocol callbacks, prices or image processing. Removed the `before_provider_headers`,
   `before_provider_request`, `after_provider_response` and `provider_stream_event` kernel events and their types

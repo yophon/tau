@@ -32,7 +32,11 @@ export interface ParentAgentConfig {
 	baseTools: Tool[];
 	systemPrompt?: string;
 	platform?: AgentOptions["platform"];
-	ui?: AgentOptions["ui"];
+	/**
+	 * The host's context members (P77b: ctx.ui, ctx.isProjectTrusted — until P77b AgentOptions.ui and
+	 * isProjectTrusted), handed to a child as they are: its extensions see the parent's dialogs and trust.
+	 */
+	hostContext?: AgentOptions["hostContext"];
 	capabilities?: AgentOptions["capabilities"];
 	/**
 	 * Extensions a child runs besides the parent's tool guards, a fresh set per child (P74:
@@ -54,7 +58,6 @@ export interface ParentAgentConfig {
 	toolExecution?: AgentOptions["toolExecution"];
 	/** Shared with the child, so the two never run tool-call hooks (prompts) for two calls at once (D22-2). */
 	preflightLock?: AgentOptions["preflightLock"];
-	isProjectTrusted?: AgentOptions["isProjectTrusted"];
 	maxTurnsPerPrompt?: number;
 }
 
@@ -114,20 +117,20 @@ export function parentAgentConfig(
 		baseTools: options.tools ?? [],
 		...(options.systemPrompt !== undefined ? { systemPrompt: options.systemPrompt } : {}),
 		...(options.platform ? { platform: options.platform } : {}),
-		...(options.ui ? { ui: options.ui } : {}),
+		...(options.hostContext ? { hostContext: options.hostContext } : {}),
 		...(options.capabilities ? { capabilities: options.capabilities } : {}),
 		...(options.steeringMode ? { steeringMode: options.steeringMode } : {}),
 		...(options.followUpMode ? { followUpMode: options.followUpMode } : {}),
 		...(options.toolExecution ? { toolExecution: options.toolExecution } : {}),
 		...(options.preflightLock ? { preflightLock: options.preflightLock } : {}),
-		...(options.isProjectTrusted ? { isProjectTrusted: options.isProjectTrusted } : {}),
 		...(options.maxTurnsPerPrompt !== undefined ? { maxTurnsPerPrompt: options.maxTurnsPerPrompt } : {}),
 	};
 }
 
 /**
  * The AgentOptions a child runs with (the kernel's spawnAgent until P73): the parent's transport,
- * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74:
+ * model (its window only narrowed), thinking level, platform, host context members (P77b: the UI and
+ * the project trust), capabilities, child extensions (P74:
  * compaction; P75: permissions; P76: retries), queue modes, tool execution and preflight lock (P77a: the
  * parent's transport carries its prices, the host's childExtensions its image shrinking); the parent's
  * tool_call and tool_result hooks on the child's calls (only those: replaying agent, turn, context
@@ -168,13 +171,12 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 	const thinkingLevel = request.thinkingLevel ?? parent.agent.thinkingLevel;
 	return {
 		...(guards ? { extensions: guards } : {}),
-		...(parent.isProjectTrusted ? { isProjectTrusted: parent.isProjectTrusted } : {}),
 		model: narrower ? { ...model, contextWindow: window } : model,
 		transport: parent.childTransport ? parent.childTransport(parent.agent.transport) : parent.agent.transport,
 		...(parent.platform ? { platform: parent.platform } : {}),
 		...(systemPrompt !== undefined ? { systemPrompt } : {}),
 		tools,
-		...(parent.ui ? { ui: parent.ui } : {}),
+		...(parent.hostContext ? { hostContext: parent.hostContext } : {}),
 		...(request.capabilities || parent.capabilities
 			? {
 					capabilities: request.capabilities

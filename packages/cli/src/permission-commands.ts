@@ -3,8 +3,10 @@
  * same commands work in the TUI (pickers), the REPL, RPC and ACP; without a UI
  * /permissions prints the rules.
  */
+
 import { isAbsolute, relative } from "node:path";
-import type { Extension, UiCapability } from "@yophon/tau-kernel";
+import type { UiCapability } from "@yophon/tau-host-ext";
+import type { Extension } from "@yophon/tau-kernel";
 import type { PermissionRuleKind } from "@yophon/tau-permissions";
 import { DIRECTORY_ADDED_CHANNEL } from "./hooks-extension.ts";
 import type { ListedRule, RuleDestination, WorkspacePermissions } from "./permissions.ts";

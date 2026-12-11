@@ -6,6 +6,10 @@
 // validation and conflict rules moved here as they were. A host gives createUiHost().points to
 // ExtensionRegistry.load; every extension's api then has UiHostApi's members.
 //
+// P77b (D77b): the dialogs too — UiCapability and the forms (ui.ts, ui-form.ts) moved here from the
+// kernel, and an agent's extensions get `ctx.ui` through AgentOptions.hostContext (hostUiContext),
+// with the prompts that wait for the user bracketed by ui_prompt_start/end (was decorateUi).
+//
 // Pure ES (no host APIs): any host with an interface can use it; the CLI does.
 import {
 	type AgentMessage,
@@ -20,8 +24,25 @@ import {
 	type ToolCall,
 	type ToolResult,
 	toError,
-	type UiCapability,
 } from "@yophon/tau-kernel";
+import type { UiCapability } from "./ui.ts";
+
+export type { UiCapability, UiDialogOptions } from "./ui.ts";
+export {
+	askFormStepByStep,
+	formErrors,
+	formFieldError,
+	formFieldTitle,
+	formValueText,
+	hasFormValue,
+	initialFormValues,
+	parseFormText,
+	type UiForm,
+	type UiFormField,
+	type UiFormOption,
+	type UiFormResult,
+	type UiFormValue,
+} from "./ui-form.ts";
 
 declare module "@yophon/tau-kernel" {
 	interface ExtensionEventMap {
@@ -435,46 +456,9 @@ export function createUiHost(): UiHost {
 				getFlag: (flagName) => getFlag(flagName),
 			};
 		},
-		/**
-		 * ctx.ui for extensions (P40d, pi): a prompt that waits for the user is bracketed by
-		 * ui_prompt_start and ui_prompt_end. Approvals do not go through it (pi: extension prompts only).
-		 */
-		decorateUi(ui, ctx) {
-			const start = channel("ui_prompt_start");
-			const end = channel("ui_prompt_end");
-			if (!start || !end || (start.handlers().length === 0 && end.handlers().length === 0)) return ui;
-			const around = async <T>(kind: UIPromptKind, title: string, run: () => Promise<T>): Promise<T> => {
-				const context = ctx();
-				await start.notify({ type: "ui_prompt_start", reason: "ui_prompt", kind, title }, context);
-				try {
-					return await run();
-				} finally {
-					await end.notify({ type: "ui_prompt_end", reason: "ui_prompt", kind, title }, context);
-				}
-			};
-			const { editor, selectMany } = ui;
-			return {
-				confirm: (title, message) => around("confirm", title, () => ui.confirm(title, message)),
-				input: (title, placeholder) => around("input", title, () => ui.input(title, placeholder)),
-				select: (title, options, dialog) =>
-					around("select", title, () => (dialog ? ui.select(title, options, dialog) : ui.select(title, options))),
-				notify: (message, level) => ui.notify(message, level),
-				...(editor
-					? {
-							editor: (title: string, prefill?: string) =>
-								around("editor", title, () => editor.call(ui, title, prefill)),
-						}
-					: {}),
-				...(selectMany
-					? {
-							selectMany: (title: string, options: string[]) =>
-								around("select", title, () => selectMany.call(ui, title, options)),
-						}
-					: {}),
-			};
-		},
 	};
 
+	decorators.set(points, (ui, ctx) => decorateUi(ui, ctx, channel));
 	const host: UiHost = {
 		points,
 		shortcuts,
@@ -531,4 +515,64 @@ export function createUiHost(): UiHost {
 		},
 	};
 	return host;
+}
+
+/** The ui_prompt_* channels a UiHost's registry defines, by the points it was loaded with. */
+const decorators = new WeakMap<object, (ui: UiCapability, ctx: () => ExtensionContext) => UiCapability>();
+
+/**
+ * ctx.ui for extensions (P40d, pi): a prompt that waits for the user is bracketed by
+ * ui_prompt_start and ui_prompt_end. Approvals do not go through it (pi: extension prompts only).
+ * P71's HostExtensionPoints.decorateUi until P77b, unchanged.
+ */
+function decorateUi(
+	ui: UiCapability,
+	ctx: () => ExtensionContext,
+	channel: <K extends "ui_prompt_start" | "ui_prompt_end">(event: K) => EventChannel<K> | undefined,
+): UiCapability {
+	const start = channel("ui_prompt_start");
+	const end = channel("ui_prompt_end");
+	if (!start || !end || (start.handlers().length === 0 && end.handlers().length === 0)) return ui;
+	const around = async <T>(kind: UIPromptKind, title: string, run: () => Promise<T>): Promise<T> => {
+		const context = ctx();
+		await start.notify({ type: "ui_prompt_start", reason: "ui_prompt", kind, title }, context);
+		try {
+			return await run();
+		} finally {
+			await end.notify({ type: "ui_prompt_end", reason: "ui_prompt", kind, title }, context);
+		}
+	};
+	const { editor, selectMany } = ui;
+	return {
+		confirm: (title, message) => around("confirm", title, () => ui.confirm(title, message)),
+		input: (title, placeholder) => around("input", title, () => ui.input(title, placeholder)),
+		select: (title, options, dialog) =>
+			around("select", title, () => (dialog ? ui.select(title, options, dialog) : ui.select(title, options))),
+		notify: (message, level) => ui.notify(message, level),
+		...(editor
+			? {
+					editor: (title: string, prefill?: string) => around("editor", title, () => editor.call(ui, title, prefill)),
+				}
+			: {}),
+		...(selectMany
+			? {
+					selectMany: (title: string, options: string[]) =>
+						around("select", title, () => selectMany.call(ui, title, options)),
+				}
+			: {}),
+	};
+}
+
+/**
+ * The AgentOptions.hostContext that hands an agent's extensions `ui` (P77b, D77b; was
+ * AgentOptions.ui). With the UiHost of the agent's registry (uiHostOf), prompts that wait for the
+ * user are bracketed by ui_prompt_start / ui_prompt_end (P40d; was HostExtensionPoints.decorateUi).
+ * Without `ui` the members are empty: extensions see no ctx.ui, as when a host gave none.
+ */
+export function hostUiContext(
+	ui: UiCapability | undefined,
+	host?: UiHost,
+): (ctx: () => ExtensionContext) => { ui?: UiCapability } {
+	const decorate = host ? decorators.get(host.points) : undefined;
+	return (ctx) => (ui ? { ui: decorate ? decorate(ui, ctx) : ui } : {});
 }
