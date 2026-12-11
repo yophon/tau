@@ -359,5 +359,5 @@ CLI 用户看到的都不变。变的是嵌入方和第三方扩展：
   6. **`runCommandText` 在没有 Agent 挂上时返回 false**（拿不到上下文），调用方照旧 `sendUserMessage`。
   7. ext-mcp-http 的 `servers.ts` 为了守住 1000 行上限，从 `prompts.ts` 共用 `commandsOf`；ext-lsp 新增 host-ext 依赖、ext-compaction 新增 tau-sessions 依赖（都只引类型）。
   8. CLI 的导航接线放在新文件 `navigation-host.ts`，不在 `compaction-host.ts`。
-- **提交与 CI**：功能提交 `05a418e`（硬规则 6）推送后，CI run 48800749198：gate（ubuntu node 22、ubuntu node 24）、dialects（真端点）、smoke 通过；gate（windows node 22）的 `npm test` 1635 个里 2 个失败，都是 `cli/test/tui-p55.test.ts` 的 `/rewind` 用例等回复超时（写工具跑了约 11 秒，技术债 #41，本机全量时也是这个文件超时、单独重跑通过），本阶段没碰 `/rewind` 和写工具。仓库权限不够在 CI 上 rerun（要管理员），推送这条记录触发的那次 CI 就是重跑。
+- **提交与 CI**：功能提交 `05a418e`（硬规则 6）推送后，CI run 48800749198：gate（ubuntu node 22、ubuntu node 24）、dialects（真端点）、smoke 通过；gate（windows node 22）的 `npm test` 1635 个里 2 个失败，都是 `cli/test/tui-p55.test.ts` 的 `/rewind` 用例等回复超时（写工具跑了约 11 秒，技术债 #41，本机全量时也是这个文件超时、单独重跑通过），本阶段没碰 `/rewind` 和写工具。仓库权限不够在 CI 上 rerun（要管理员），推送这条记录（`b38ccbb`）触发的 CI run 48802304616 就是重跑：gate（ubuntu node 22、ubuntu node 24、windows node 22）、dialects、smoke 全绿。
 - **嵌入方**（只写影响，不改）：tau-freehand 对着 P78 之后的 tau 跑了类型检查，通过。gopan、tau-freehand 不分发命令、不调 `navigateTo`、不订阅树事件；它们装的 ext-memory、ext-mcp-http 在没有 host-ext 插口的注册表里不再登记命令，原来也没人分发。
