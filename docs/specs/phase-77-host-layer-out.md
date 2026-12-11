@@ -259,6 +259,7 @@ export function createToolResultImages(images: ImageProcessor): Extension;
   6. **备用模型请求的流事件 `model`** 取请求里的模型，也就是备用模型的；以前内核填的是 Agent 当前的模型。`provider`/`api` 照旧取 Agent 的 `ModelInfo` 覆盖值，CLI 里看不到行为变化 3（CLI 给 Agent 的 `ModelInfo` 总带标签；摘要模型请求的标签改前改后都是 `main/…/small` 这种）。
   7. **"注册了处理器却没包通道"的提示**经 provider 事件的通道 `guarded` 送进注册表的错误出口（扩展拿不到 `reportError`），事件名是第一个有订阅的 provider 事件；没装错误出口时不报。
   8. **计价在 CLI 的位置**：`endpointTransport` 的最外层（prompt shim 之外），启动、`/model`、摘要模型、备用模型的通道都经它，一处覆盖；事件层由工作区包在外面。
+- **提交与 CI**：提交 `5e2192e`（硬规则 6）已推送；CI run 48784178728 全绿：gate（ubuntu node 22、ubuntu node 24、windows node 22）、dialects（真端点）、smoke。
 - **嵌入方**（只写影响，不改）：gopan 同步时要 provider 事件、计价、缩图就分别装 `createProviderEvents()` 并包通道、包 `withPricing`、注册 `createToolResultImages`；tau-freehand 不用这三样，类型检查不受影响（它的 `run.ts` 不引这些名字）。
 
 ---
