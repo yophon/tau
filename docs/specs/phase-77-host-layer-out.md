@@ -433,6 +433,10 @@ export function hostUiContext(ui: UiCapability | undefined, host?: UiHost): Agen
   5. **子 Agent 里扩展打开的对话框现在也括上父 Agent 注册表的 `ui_prompt_start/end`**：父 Agent 的 `hostContext` 原样交给子 Agent（规格书的做法），里面的括号按父注册表的 UiHost 派发；以前子 Agent 的守卫注册表没有宿主插口，`decorateUi` 不起作用。只有订阅了 `ui_prompt_*` 的扩展看得出区别，CLI 自己不订阅。
   6. **打包大小 +0.2 KB**，估算是 −0.2 KB（见数字）。
   7. **查到一个老问题，没改（技术债 #43）**：有扩展订阅 `ui_prompt_*` 时，括号包装后的 `ui` 只有 confirm/input/select/notify/editor/selectMany，丢了 `form` 和 HostUi 的 `addAutocompleteProvider`——MCP 表单退回逐项问、扩展的输入补全加不上。P40d 起就这样，本阶段按"一字不改"搬。
+- **提交与 CI**：功能提交 `11c7d31`（硬规则 6）推送后，CI run 48790815542 有两处失败：
+  - `smoke`：`smoke:pack` 的 TUI 安装（`tui-consumer`）只装了内核、providers、protocol 的包，`tui/dialogs.js` 的表单函数 P77b 起从 host-ext 引，找不到包。补提交 `b819eec` 让它也装打包出来的 host-ext，本地 `smoke:pack` 通过。
+  - `gate (windows-latest, node 22)`：`cli/test/p55.test.ts` 的"30 天没动的会话的检查点在启动时删掉"一例，CLI 子进程 171 ms 就以 `0xC000001D`（非法指令）退出、没有任何输出；本机连跑两次通过，ubuntu 两路也通过，记为技术债 #44。
+  重跑 CI run 48792422732 全绿：gate（ubuntu node 22、ubuntu node 24、windows node 22）、dialects（真端点）、smoke。
 - **嵌入方**（只写影响，不改）：gopan、tau-freehand 都不传 `ui`、`isProjectTrusted`，P77b 不影响它们（tau-freehand 对着 P77b 之后的 tau 跑了类型检查，通过）。
 
 ---
