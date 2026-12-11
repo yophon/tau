@@ -4,6 +4,33 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P76: retries and model fallback are outside the kernel) — breaking for `AgentOptions.retry`/`fallback`, the `auto_retry_*` AgentEvents and the retry/JSON helpers' import path
+- Kernel: no retry, backoff or fallback concept. Removed `retry.ts` (`DEFAULT_RETRY_SETTINGS`,
+  `DEFAULT_MAX_AGENT_RETRY_DELAY_MS`, `RetrySettings`, `RetryCallbacks`, `isRetryableAssistantError`,
+  `isContextOverflowError`, `retryDelayMs`, `retryAssistantCall`), `turn-recovery.ts`, `json.ts` (`repairJson`,
+  `parseJsonWithRepair`, `parseToolCallArguments`), `AgentOptions.retry`/`fallback`, `RunRoute`/`RunRouter`, and the
+  `auto_retry_start`/`auto_retry_end` kernel events and AgentEvents. Without an extension nothing retries.
+- Kernel additions: `TurnEndEvent.failure` (the error the transport threw, as it is; none for an error message handed
+  back with `response_end`) and the `prepare_request` event (`PrepareRequestEvent`, `PrepareRequestEventResult`):
+  before each request, handlers in order may route this one request to another transport and model — the agent's own
+  transport, model and `nextRequest()` stay, no `model_change` is written. Tool calls in an error/aborted reply never
+  run (they did when a transport handed back an error message with tool calls).
+- `@yophon/tau-providers`: pi's retry and overflow tables, `RetrySettings`, `retryDelayMs`, `retryAssistantCall` and
+  the JSON repair moved here unchanged; new `classifyFailure`, `annotateFailure`, `FailureInfo` (attached to the
+  thrown `TauError` as `failureInfo`), `retryAfterMs` (pi's reading: `retry-after-ms`, then `retry-after` seconds or
+  an HTTP date) and `httpFailure` — the four protocols' `HttpError`s carry the server's `Retry-After`. `createFallback`
+  and the chain types moved to ext-retry.
+- New `@yophon/tau-ext-retry`: `createRetry({ retry, fallback, onEvent })` — an extension (register it last) that on
+  a failed turn waits (the server's `Retry-After`, else pi's backoff; a requested delay above `maxAgentDelayMs` is not
+  waited for: `Server requested Ns retry delay (max: Ms)`), takes the failed reply out of the context and runs the turn
+  again, then switches a run nothing has answered to the next route (`createFallbackChain`, through
+  `prepare_request`). Defines `auto_retry_start`/`auto_retry_end` with the same names and fields.
+- `@yophon/tau-ext-subagents`: children no longer inherit `retry`; the host gives them a retry extension through
+  `childExtensions`.
+- CLI: every extension load ends with the session event stream and a `createRetry` (settings and `TAU_MAX_RETRIES` /
+  `TAU_RETRY_BASE_DELAY_MS` as before, `--fallback-model`/`fallbackModels` as its routes); children get one that only
+  retries. `--json`, REPL, RPC and hub output is unchanged line for line.
+
 ### Changed (P75: permissions and approvals are outside the kernel) — breaking for `AgentOptions.policy`/`onApproval`, `registerTool(tool, { risk })`, the `tool_call` result's `permission` and the policy types' import path
 - Kernel: no permission or approval concept. Removed `policy.ts` (`ToolPolicy`, `ALLOW_ALL_POLICY`, `PolicyDecision`,
   `PolicyAction`, `ToolPolicyCall`, `RiskLevel`, `ApprovalRequest` — now `@yophon/tau-permissions`'),

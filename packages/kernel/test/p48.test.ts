@@ -1,6 +1,6 @@
 // P48a: pi 1.3/1.4 kernel fixes — summaries use the model's output limit, /compact instructions
 // reach a split turn, malformed tool-call arguments, `\u` repair, whitespace tool output,
-// reasoning before content, retry and overflow tables.
+// reasoning before content. P76: the retry and overflow tables' cases are providers' (test/classification.test.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createOpenAICompatTransport } from "../../providers/src/index.ts";
@@ -13,11 +13,6 @@ import {
 	ExtensionRegistry,
 	emptyUsage,
 	type InMemorySessionStore,
-	isContextOverflowError,
-	isRetryableAssistantError,
-	parseJsonWithRepair,
-	parseToolCallArguments,
-	repairJson,
 	SessionRecorder,
 	type Tool,
 	textResult,
@@ -55,24 +50,7 @@ const toolResult = (text: string): AgentMessage => ({
 // ext-compaction/test/compaction.test.ts; P74: the agent's compaction case to agent-compaction.test.ts there.
 
 // --- tool-call arguments ---
-
-test("`\\u` without four hex digits is a literal backslash, a real escape is kept (pi 1.3)", () => {
-	assert.equal(repairJson('{"tex":"\\usepackage{x}"}'), '{"tex":"\\\\usepackage{x}"}');
-	assert.deepEqual(parseJsonWithRepair('{"tex":"\\usepackage{x}"}'), { tex: "\\usepackage{x}" });
-	assert.deepEqual(parseJsonWithRepair('{"e":"\\u00e9"}'), { e: "é" });
-});
-
-test("parseToolCallArguments reports text that is not a JSON object with what was sent", () => {
-	assert.deepEqual(parseToolCallArguments(""), { arguments: {} });
-	assert.deepEqual(parseToolCallArguments("  "), { arguments: {} });
-	assert.deepEqual(parseToolCallArguments('{"a":1}'), { arguments: { a: 1 } });
-	const array = parseToolCallArguments("[1,2]");
-	assert.deepEqual(array.arguments, {});
-	assert.equal(array.argumentsError, "Tool arguments must be a JSON object\n\nReceived arguments:\n[1,2]");
-	const broken = parseToolCallArguments('{"path": "a.ts", ');
-	assert.deepEqual(broken.arguments, {});
-	assert.match(broken.argumentsError ?? "", /\n\nReceived arguments:\n\{"path": "a\.ts", $/);
-});
+// P76: the `\u` repair and parseToolCallArguments cases moved with json.ts to providers (test/json.test.ts).
 
 // --- Chat Completions wire ---
 
@@ -114,47 +92,6 @@ test("reasoning and content in one delta keep the thinking first (pi 1.3)", asyn
 		final?.content.map((block) => block.type),
 		["thinking", "text"],
 	);
-});
-
-// --- retry and overflow tables (pi 1.3/1.4) ---
-
-const failed = (errorMessage: string): AssistantMessage => ({
-	...assistant(""),
-	content: [],
-	stopReason: "error",
-	errorMessage,
-});
-
-test("status codes match as codes, not digits inside ids or byte counts (pi 1.4, #11057)", () => {
-	assert.equal(isRetryableAssistantError(failed("HTTP 503: upstream down")), true);
-	assert.equal(isRetryableAssistantError(failed("Error 429 rate limited")), true);
-	assert.equal(isRetryableAssistantError(failed("HTTP 400: invalid tool id call_5003abc")), false);
-	assert.equal(isRetryableAssistantError(failed("HTTP 400: body is 15000 bytes, field x missing")), false);
-});
-
-test("gateway and transport failures added in pi 1.3/1.4 retry", () => {
-	for (const text of [
-		"The service is temporarily unavailable",
-		"Unable to forward upstream request",
-		"upstream request failed",
-		"upstream_stream_read_error",
-		"The stream was interrupted",
-		"HTTP/2 stream failed",
-		"request to https://auth.example/token failed, reason: ",
-		"stream disconnected before completion: connection reset",
-		"subscription_sharing_workplace_individual_usage_limit_exceeded",
-	]) {
-		const expected = !text.startsWith("subscription_sharing");
-		assert.equal(isRetryableAssistantError(failed(text)), expected, text);
-	}
-});
-
-test("HTTP 413 is a context overflow whatever the body says (pi 1.4)", () => {
-	assert.equal(isContextOverflowError(failed("HTTP 413: Payload Too Large")), true);
-	assert.equal(isContextOverflowError(failed("413 Request Entity Too Large")), true);
-	assert.equal(isContextOverflowError(failed("Anthropic API error (413): request_too_large")), true);
-	assert.equal(isContextOverflowError(failed("HTTP 400: 4130 bytes over the limit of the field")), false);
-	assert.equal(isRetryableAssistantError(failed("HTTP 413: Payload Too Large")), false);
 });
 
 // --- tools on resume (pi 1.4 #10785, #11062) ---

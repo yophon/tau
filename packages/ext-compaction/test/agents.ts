@@ -1,6 +1,7 @@
 // Agents with compaction for the tests (P74): createCompaction() registered first in the agent's
 // registry, its loop events collected in order with the agent's own (onEvent runs inside the loop).
 import { Agent, type AgentEvent, type Extension, ExtensionRegistry } from "@yophon/tau-kernel";
+import type { RetrySettings } from "@yophon/tau-providers";
 import { type CompatAgentOptions, withCompat } from "../../kernel/test/compat.ts";
 import { type Compaction, type CompactionEvent, type CompactionOptions, createCompaction } from "../src/index.ts";
 
@@ -15,16 +16,21 @@ export interface CompactingAgent {
 }
 
 /**
- * An Agent (withCompat's options) whose registry starts with a compaction. Its summary requests
- * retry as the agent's requests do (AgentOptions.retry), as they did when the kernel sent them.
+ * An Agent (withCompat's options) whose registry starts with a compaction. `retry` is its summary
+ * requests' (P76: the agent's own requests retry only with @yophon/tau-ext-retry installed).
  */
 export async function compactingAgent(
-	options: CompatAgentOptions & { compaction?: CompactionOptions; before?: Extension[]; after?: Extension[] },
+	options: CompatAgentOptions & {
+		compaction?: CompactionOptions;
+		retry?: Partial<RetrySettings>;
+		before?: Extension[];
+		after?: Extension[];
+	},
 ): Promise<CompactingAgent> {
 	const events: AnyEvent[] = [];
-	const { compaction: compactionOptions = {}, before = [], after = [], ...agentOptions } = options;
+	const { compaction: compactionOptions = {}, retry, before = [], after = [], ...agentOptions } = options;
 	const compaction = createCompaction({
-		...(agentOptions.retry ? { retry: agentOptions.retry } : {}),
+		...(retry ? { retry } : {}),
 		...compactionOptions,
 		onEvent: (event) => {
 			events.push(event);

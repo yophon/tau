@@ -2,7 +2,6 @@
 // one injected function. The kernel speaks no protocol itself: the OpenAI-compatible
 // client and the other protocols live in @yophon/tau-providers (or a host's own transport). A
 // transport owns its protocol config via closure — the kernel never sees baseUrl/apiKey.
-import type { TauError } from "./errors.ts";
 import type { ThinkingLevel } from "./extensions.ts";
 import type { AgentMessage, AssistantMessage, ToolCall } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
@@ -91,25 +90,6 @@ export interface ModelInfo {
 	contextWindow?: number;
 	/** The model's output limit, when the host knows it; passed on like contextWindow (not sent on turns). */
 	maxOutputTokens?: number;
-}
-
-/** A run's primary route (P70): the agent's transport and model when the run starts. */
-export interface RunRoute {
-	transport: ChatTransport;
-	model: string;
-	/** For notices, e.g. "provider/model". */
-	label: string;
-}
-
-/**
- * The routing of one run (P70, AgentOptions.fallback): the run's requests go to `transport`; once the
- * agent's retries on a failure are spent it calls `fallBack`, and true means "moved to another
- * route, run this turn again". The kernel knows no chains or reasons — @yophon/tau-providers'
- * createFallback is one such router.
- */
-export interface RunRouter {
-	readonly transport: ChatTransport;
-	fallBack(failure: TauError): boolean;
 }
 
 /**

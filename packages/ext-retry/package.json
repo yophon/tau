@@ -1,0 +1,26 @@
+{
+	"name": "@yophon/tau-ext-retry",
+	"version": "0.2.0",
+	"description": "Automatic retries and model fallback for tau, outside the kernel: an extension that waits and runs a failed turn again, or moves a run to the next model; pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/ext-retry"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-kernel": "^0.2.0",
+		"@yophon/tau-providers": "^0.2.0"
+	}
+}

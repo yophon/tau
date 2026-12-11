@@ -68,7 +68,6 @@ describe("P54d the prompt shim (yo-agent)", () => {
 				config: { baseUrl: "https://unused.test/v1", model: "local" },
 				transport: withPromptToolShim(inner),
 				platform: fakePlatform([]),
-				retry: { enabled: false },
 				tools: [read],
 			}),
 		);

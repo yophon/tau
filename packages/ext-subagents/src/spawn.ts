@@ -38,11 +38,11 @@ export interface ParentAgentConfig {
 	 * compaction is an extension — a host passes `createCompaction(…).extension` so children
 	 * compact as their parent does, against their own window; P75: so are permissions — the
 	 * host's createToolPermissions for the child, narrowed to `request.mode`, marked with
-	 * `request.label`/`request.detached`). Without them a child runs no such extension.
+	 * `request.label`/`request.detached`; P76: so are retries — the host's createRetry for the child,
+	 * retrying without switching models). Without them a child runs no such extension.
 	 */
 	childExtensions?: (request: ChildAgentRequest) => readonly Extension[];
 	pricing?: AgentOptions["pricing"];
-	retry?: AgentOptions["retry"];
 	steeringMode?: AgentOptions["steeringMode"];
 	followUpMode?: AgentOptions["followUpMode"];
 	toolExecution?: AgentOptions["toolExecution"];
@@ -111,7 +111,6 @@ export function parentAgentConfig(
 		...(options.ui ? { ui: options.ui } : {}),
 		...(options.capabilities ? { capabilities: options.capabilities } : {}),
 		...(options.pricing ? { pricing: options.pricing } : {}),
-		...(options.retry ? { retry: options.retry } : {}),
 		...(options.steeringMode ? { steeringMode: options.steeringMode } : {}),
 		...(options.followUpMode ? { followUpMode: options.followUpMode } : {}),
 		...(options.toolExecution ? { toolExecution: options.toolExecution } : {}),
@@ -124,8 +123,9 @@ export function parentAgentConfig(
 
 /**
  * The AgentOptions a child runs with (the kernel's spawnAgent until P73): the parent's transport,
- * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74), pricing,
- * retry settings, queue modes, tool execution, preflight lock and image processor; the parent's
+ * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74:
+ * compaction; P75: permissions; P76: retries), pricing, queue modes, tool execution, preflight lock and
+ * image processor; the parent's
  * tool_call and tool_result hooks on the child's calls (only those: replaying agent, turn, context
  * or message events would reset host state or leak the parent's context into the child; a vote a
  * parent's tool_call hook leaves on the event lands on the child's call), then the host's
@@ -164,7 +164,6 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 	const thinkingLevel = request.thinkingLevel ?? parent.agent.thinkingLevel;
 	return {
 		...(guards ? { extensions: guards } : {}),
-		...(parent.retry ? { retry: parent.retry } : {}),
 		...(parent.isProjectTrusted ? { isProjectTrusted: parent.isProjectTrusted } : {}),
 		model: narrower ? { ...model, contextWindow: window } : model,
 		transport: parent.agent.transport,

@@ -20,12 +20,10 @@ import {
 	describeError,
 	emptyUsage,
 	estimateContextTokens,
-	HttpError,
 	type ImageContent,
 	type JsonObject,
 	type Platform,
 	type PlatformResponse,
-	parseToolCallArguments,
 	SseParser,
 	type StopReason,
 	type TauAbortSignal,
@@ -37,6 +35,8 @@ import {
 	type ToolResultMessage,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { httpFailure } from "./shared/failure.ts";
+import { parseToolCallArguments } from "./shared/json.ts";
 import { withStallTimeout } from "./shared/stall.ts";
 import {
 	BRANCH_SUMMARY_PREFIX,
@@ -687,7 +687,7 @@ export function createAnthropicTransport(config: AnthropicTransportConfig, platf
 		}
 		await request.onResponse?.({ status: response.status, headers: responseHeaders(response) });
 		if (!response.ok) {
-			throw new HttpError(response.status, await response.text());
+			throw await httpFailure(response);
 		}
 		if (!response.body) {
 			throw new TauError("stream_error", "Response has no body stream");

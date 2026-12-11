@@ -1,8 +1,9 @@
 // @yophon/tau-providers (P70, D70): the model protocols as ChatTransports, pure ES over the kernel's
 // Platform — OpenAI-compatible Chat Completions (moved out of the kernel), Anthropic Messages, OpenAI
-// Responses and Gemini (the former ext-provider-* packages) — plus the wire toolkit they share, the
-// fallback router (AgentOptions.fallback), the prompt shim and one request outside the conversation
-// (completeText, completeOver; P74). Every factory takes `(config, platform)`
+// Responses and Gemini (the former ext-provider-* packages) — plus the wire toolkit they share, what
+// a failure was (P76: pi's retry and overflow tables, the fallback reasons, Retry-After, attached to
+// the thrown error), the prompt shim and one request outside the conversation (completeText,
+// completeOver; P74). Every factory takes `(config, platform)`
 // and labels its transport with a provider and api. No module has top-level side effects
 // ("sideEffects": false), so a bundle keeps only the protocols it imports.
 //
@@ -34,18 +35,8 @@ export {
 	getSummarizationFailure,
 	type SummarizationRetry,
 } from "./completion.ts";
-// The fallback router
-export {
-	createFallback,
-	createFallbackChain,
-	FALLBACK_REASONS,
-	type FallbackChain,
-	type FallbackOptions,
-	type FallbackReason,
-	type FallbackRoute,
-	type FallbackSwitch,
-	fallbackReasonOf,
-} from "./fallback.ts";
+// What a failure was (P54c's reasons; P76: the tables and Retry-After moved here from the kernel)
+export { FALLBACK_REASONS, type FallbackReason, fallbackReasonOf } from "./fallback.ts";
 // Gemini
 export {
 	buildGoogleRequestBody,
@@ -77,6 +68,19 @@ export {
 } from "./openai-responses.ts";
 // The prompt shim: tool calling written into the prompt, for models without native tools (P54d)
 export { parseToolCallBlocks, toolsAsPrompt, withPromptToolShim } from "./prompt-shim.ts";
+export { annotateFailure, classifyFailure, type FailureInfo, httpFailure, retryAfterMs } from "./shared/failure.ts";
+// Tool-call arguments as models send them (P76: moved from the kernel; pi json-parse.ts)
+export { parseJsonWithRepair, parseToolCallArguments, repairJson } from "./shared/json.ts";
+export {
+	DEFAULT_MAX_AGENT_RETRY_DELAY_MS,
+	DEFAULT_RETRY_SETTINGS,
+	isContextOverflowError,
+	isRetryableAssistantError,
+	type RetryCallbacks,
+	type RetrySettings,
+	retryAssistantCall,
+	retryDelayMs,
+} from "./shared/retry.ts";
 // The wire toolkit
 export { DEFAULT_STALL_TIMEOUT_MS, withStallTimeout } from "./shared/stall.ts";
 export {

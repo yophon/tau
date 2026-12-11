@@ -26,7 +26,6 @@ async function run(turns: unknown[][], options?: Parameters<typeof createLoopDet
 			extensions: registry,
 			tools: [probe(executions)],
 			ui: { notify: (message: string) => notices.push(message) } as never,
-			retry: { enabled: false },
 		}),
 	);
 	const events: AgentEvent[] = [];

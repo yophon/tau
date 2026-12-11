@@ -53,7 +53,6 @@ const agentWith = (transport: ChatTransport, options: Partial<ConstructorParamet
 			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
 			transport,
 			platform: fakePlatform([]),
-			retry: { enabled: false },
 			...options,
 		}),
 	);

@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { CompactorOptions } from "@yophon/tau-ext-compaction";
-import type { AgentOptions, RetrySettings, ThinkingLevel } from "@yophon/tau-kernel";
-import { FALLBACK_REASONS, type FallbackReason } from "@yophon/tau-providers";
+import type { AgentOptions, ThinkingLevel } from "@yophon/tau-kernel";
+import { FALLBACK_REASONS, type FallbackReason, type RetrySettings } from "@yophon/tau-providers";
 import { expandHome } from "./util.ts";
 
 export interface WebSearchSettings {
@@ -256,17 +256,25 @@ export function loadSettings(options: { home: string; cwd: string; projectTruste
 }
 
 /**
- * The Agent options settings choose (P40c, pi): retries (`envRetry`, from TAU_MAX_RETRIES and
- * TAU_RETRY_BASE_DELAY_MS, wins), the queue modes, and the optional turn cap (no cap unless set:
- * pi does not cap a prompt). Compaction and the branch summary's reserve go to the compactor
- * (compactorOptionsFromSettings, P67).
+ * The Agent options settings choose (P40c, pi): the queue modes and the optional turn cap (no cap
+ * unless set: pi does not cap a prompt). Compaction and the branch summary's reserve go to the
+ * compactor (compactorOptionsFromSettings, P67); retries to the retry extension (retrySettingsFrom, P76).
  */
-export function agentOptionsFromSettings(
+/**
+ * The retries settings choose (P40c, pi; P76: for @yophon/tau-ext-retry and the summary requests):
+ * `envRetry`, from TAU_MAX_RETRIES and TAU_RETRY_BASE_DELAY_MS, wins.
+ */
+export function retrySettingsFrom(
 	settings: TauSettings,
 	envRetry: Partial<RetrySettings> = {},
-): Pick<AgentOptions, "retry" | "steeringMode" | "followUpMode" | "maxTurnsPerPrompt"> {
+): Partial<RetrySettings> {
+	return { ...settings.retry, ...envRetry };
+}
+
+export function agentOptionsFromSettings(
+	settings: TauSettings,
+): Pick<AgentOptions, "steeringMode" | "followUpMode" | "maxTurnsPerPrompt"> {
 	return {
-		retry: { ...settings.retry, ...envRetry },
 		...(settings.steeringMode ? { steeringMode: settings.steeringMode } : {}),
 		...(settings.followUpMode ? { followUpMode: settings.followUpMode } : {}),
 		...(settings.maxTurnsPerPrompt !== undefined ? { maxTurnsPerPrompt: settings.maxTurnsPerPrompt } : {}),

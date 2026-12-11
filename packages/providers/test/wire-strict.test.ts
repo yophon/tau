@@ -9,11 +9,11 @@ import { Agent, type AgentEvent } from "../../kernel/src/agent.ts";
 import { describeError, TauError } from "../../kernel/src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../../kernel/src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage } from "../../kernel/src/messages.ts";
-import { isContextOverflowError, isRetryableAssistantError } from "../../kernel/src/retry.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../../kernel/src/transport.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse } from "../../kernel/test/helpers.ts";
 import { streamChatCompletion } from "../src/openai-compat.ts";
+import { isContextOverflowError, isRetryableAssistantError } from "../src/shared/retry.ts";
 import { normalizeToolCallId, sanitizeSurrogates } from "../src/shared/wire.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };

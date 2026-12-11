@@ -138,9 +138,63 @@ if (typeof compactionRaw !== "string" || compactionRaw.startsWith("ERROR") || co
 }
 for (const message of checkCompaction(JSON.parse(compactionRaw))) fail(message);
 
+// P76: retries (ext-retry, outside the kernel): a stream that broke after half a sentence is retried.
+const retryBundle = await build({
+	entryPoints: [join(root, "test-fixtures/quickjs/vm-entry-retry.ts")],
+	bundle: true,
+	platform: "neutral",
+	format: "iife",
+	write: false,
+	logLevel: "silent",
+});
+const retryRuntime = QuickJS.newRuntime();
+const retryContext = retryRuntime.newContext();
+const retryEval = retryContext.evalCode(retryBundle.outputFiles[0].text, "vm-entry-retry.js");
+if (retryEval.error) {
+	const error = retryContext.dump(retryEval.error);
+	retryEval.error.dispose();
+	fail(`retry eval error: ${JSON.stringify(error)}`);
+}
+retryEval.value.dispose();
+let retryPumps = 0;
+while (retryRuntime.hasPendingJob()) {
+	const jobResult = retryRuntime.executePendingJobs(50);
+	if (jobResult.error) {
+		const error = retryContext.dump(jobResult.error);
+		jobResult.error.dispose();
+		fail(`retry pending job error: ${JSON.stringify(error)}`);
+	}
+	if (++retryPumps > 10_000) fail("retry: event loop never drained");
+}
+const retryHandle = retryContext.getProp(retryContext.global, "__RESULT");
+const retryRaw = retryContext.dump(retryHandle);
+retryHandle.dispose();
+retryContext.dispose();
+retryRuntime.dispose();
+if (typeof retryRaw !== "string" || retryRaw.startsWith("ERROR") || retryRaw === "(pending)") {
+	fail(`retry: ${String(retryRaw)}`);
+}
+for (const message of checkRetry(JSON.parse(retryRaw))) fail(message);
+
 console.log(
-	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage; the compactor compacts and summarizes a branch.",
+	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage; the compactor compacts and summarizes a branch; a stream broken mid-reply is retried.",
 );
+
+/** P76: the expectations for vm-entry-retry. */
+function checkRetry(result) {
+	const expectations = [
+		[result.streamed === "半句重试成功", `streamed: ${JSON.stringify(result.streamed)}`],
+		[result.requests === 2, `requests: ${result.requests}`],
+		[JSON.stringify(result.sleeps) === "[2000]", `sleeps: ${JSON.stringify(result.sleeps)}`],
+		[
+			JSON.stringify(result.retryEvents) === '["auto_retry_start:1","auto_retry_end:1"]',
+			`retryEvents: ${JSON.stringify(result.retryEvents)}`,
+		],
+		[result.lastStopReason === "stop", `lastStopReason: ${result.lastStopReason}`],
+		[result.roles === "user,assistant", `roles: ${result.roles}`],
+	];
+	return expectations.filter(([ok]) => !ok).map(([, message]) => `retry ${message}`);
+}
 
 /** P67: the expectations for vm-entry-compaction (smoke-quickjs-legacy has the same). */
 function checkCompaction(result) {

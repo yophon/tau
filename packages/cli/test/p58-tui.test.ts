@@ -62,7 +62,6 @@ function testHost(): HubHost {
 							config: { baseUrl: "http://mock/v1", apiKey: "k", model: "mock-model" },
 							platform,
 							extensions: registry,
-							retry: { enabled: false },
 							...(messages ? { initialMessages: messages } : {}),
 							...(session ? { session } : {}),
 						}),

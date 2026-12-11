@@ -76,7 +76,6 @@ function testHost(responses: Scripted[], executions: string[] = []) {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									retry: { enabled: false },
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),

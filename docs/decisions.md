@@ -82,6 +82,8 @@ Phase 0 曾把消息模型设计成 OpenAI wire 格式的直接镜像（string c
 
 `Platform.sleep?` 是缝隙的第一个可选成员：存在则自动重试与停滞看门狗启用；缺失则两者**整体禁用**（绝不做 0 延时忙重试或轮询模拟）。理由：裸引擎（QuickJS/flutter_js）无 timers，强求实现会破坏"内核只依赖语言标准"的主张；与能力可选（fs/shell 缺失就少注册工具）哲学一致，是 D4 的自然延伸。影响：适配器作者实现 `sleep`（一行 setTimeout）即免费获得重试+超时；未来新增缝隙成员默认走同一模式——可选、缺失静默降级、文档写明差异。**P23 补记**：静默降级只用于观察类或体验类能力；会改变线上请求的指令（`before_provider_headers` 的覆盖与删除）遇到不支持的 transport 必须报错（`unsupported`），不能静默丢掉。另：`defaultPlatform()` 顺带承担结构化 signal → 真 AbortSignal 的桥接（原生 fetch 拒收结构子集），自定义适配器对自家传输负有同等桥接义务（债 #7）。
 
+> **补注（D76，2026-12-11）**：P76 起内核不重试，"没有 `sleep` 就不重试、绝不忙等"由 `@yophon/tau-ext-retry` 守（读 `ctx.capabilities.platform.sleep`）；停滞看门狗在 providers 的 `withStallTimeout`，规则不变。
+
 ## D16：适配器交付形态——官方独立宿主包 + 内核共享 UTF-8 解码器（2026-07-15，P10，用户裁决）
 
 小程序与 RN 适配器都以独立零依赖包交付（`@tau/host-weapp`、`@tau/host-rn`），即使 host-rn 薄到接近"文档 + 示例"也发包（用户拍板：接口正式、npm install 即用）。三处共需的手写增量 UTF-8 解码器（weapp iOS JSC / Hermes / 裸 QuickJS 均无 TextDecoder）提为内核公开导出 `createIncrementalUtf8Decoder()`（`utf8.ts`）：纯 ECMAScript、零宿主 API、天然过纯度门禁，内核本就定义了 `Utf8Decoder` 接口，配一个纯 ES 参考实现胜过三份复制。代价（已接受）：内核 API 面 +1，且 pi 无对应物（pi 跑 Node 不需要）——这是 tau 原创面，D7"先抄 pi"在此无参照。`defaultPlatform()` 仍优先全局 TextDecoder，行为不变。
@@ -257,6 +259,19 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D76：内核没有重试、退避、备用模型的概念；错误分类归协议包，重试和换模型是扩展（2026-12-11，P76，用户确认）
+
+用户：「3、4、5、6我觉得可以处理」（第 3 项重试表里的服务商报错原文、第 4 项备用模型链）；「可以，按你的推荐来，选B，可以」（第 8 项里的重试并进本阶段）；P76 规格书的设计选择按推荐定。另：`json.ts`（内核自己不用，只有三个协议用）一起搬去 providers。
+
+- **内核只保证**：失败的尝试结束成一条 error/aborted 消息并落盘；error/aborted 消息里的工具调用一律不执行（pi `agent-loop.ts`；以前 transport 用 `response_end` 交回的 error 消息里的调用会执行）；`turn_end` 带上这次尝试抛出的错误原样（`failure`，交回 error 消息的没有），处理器移掉失败回复后可以要求重跑（P74 的口子，不计轮数）；每次请求前跑中性钩子 `prepare_request`（pi `prepareRequest`），处理器按顺序可以换这一次请求的 transport 和模型，不改 Agent 自己的、不写 `model_change`。
+- **内核删掉**：`retry.ts`（表、`RetrySettings`、`retryDelayMs`、`retryAssistantCall` 等 8 个导出）、`turn-recovery.ts`、`json.ts`（3 个导出）、`AgentOptions.retry`/`fallback`、`RunRoute`/`RunRouter`、`auto_retry_start/end` 两个内核事件与两种 AgentEvent。
+- **分类在 `@yophon/tau-providers`**：pi 的表（`shared/retry.ts`，逐字不改）、`Retry-After` 的读法（pi：`retry-after-ms`，再 `retry-after` 的秒数或 HTTP 日期）、`classifyFailure`/`annotateFailure`（结论 `FailureInfo` 经声明合并挂在抛出的 `TauError.failureInfo` 上，不落盘；挂了的优先，没挂的查表）、`httpFailure`（四种协议的 `HttpError` 带上 `retryAfterMs`）。理由：分类是协议知识，`completeOver` 和 ext-compaction 也要用，放进 ext-retry 依赖方向就反了。
+- **控制在新包 `@yophon/tau-ext-retry`**：`createRetry({ retry, fallback, onEvent })` 在 `turn_end` 判断、发 `auto_retry_start`、移掉失败那条、可中止地等（`Retry-After ?? 指数退避`；服务器要求的超过 `maxAgentDelayMs` 就不等，pi 的措辞）、要求重跑；成功的 `auto_retry_end` 在 `message_end` 发；重试用完后有路线就经 `prepare_request` 换（P70 的链原样搬来）。两个事件用 `defineEvent` 原名移交，字段不变。**要注册在最后**：它的事件和等待才排在别的 `turn_end` 处理器之后，和原来内核的位置一样。
+- **换模型用钩子，不让宿主包 transport**：子 Agent、`/btw`、会话标题、`/handoff` 直接拿 `agent.transport`/`nextRequest()`，包一层的话它们会走进父 Agent 这次运行的路由（被一起换走，还会把"已经有回答"置上）。
+- **不装就不重试**，和 P74 的压缩一样，内核不留缺省。CLI 给每个注册表（含 `/reload` 的）最后装一个，子 Agent 经 `childExtensions` 各装一个只重试、不换模型的。
+- **取代**：D56 与 D70 中"内核每次运行调路由器、内核执行退避重试"的部分；D70 里"重试与错误分类留内核"的部分；D15 中 `sleep` 缺失禁用自动重试的那半句改由 ext-retry 守（停滞看门狗那半句在 providers 照旧）。
+- **结果**：`packages/kernel/src` 8,839 → 8,348 行（31 → 28 个文件），公开导出 270 → 257，只引入 `Agent` 61.5 → 56.8 KB。
+
 ## D75：内核没有权限和审批的概念，工具预检只剩通用钩子；审批步骤是权限包的扩展（2026-12-10，P75，用户确认）
 
 用户：「也搬，内核要保持纯净，就不该有什么安全、压缩、子代理的概念」「内核不牵扯什么安全机制，完全由外部负责」；P75 规格书「同意」（外部权限挂在新的通用钩子 `before_tool_execution` 上）
@@ -331,6 +346,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **备用模型链**：`AgentOptions.fallback` 是每次运行调一次的路由工厂 `(primary: RunRoute) => RunRouter`，重试用完后内核问 `router.fallBack(failure)`；链本身（原因分类、开始回答后不换、`onSwitch`）原样搬进 providers 的 `createFallback`。不做成 transport 包装：子代理会连带继承、`/model` 要重包、摘要请求也会穿过它。
 - **结果**：`packages/kernel/src` 11,547 → 10,588 行，公开导出 336 → 314；只引入 `Agent` 108.8 → 93.8 KB，`Agent` + Anthropic 119.8 → 108.7 KB，四种协议全引 136.4 → 135.4 KB。
 - **嵌入方**：所有建 Agent 的地方都要改成 `{ model, transport }`（gopan、tau-freehand 各一处，见 P70 规格书）。
+
+> **部分推翻，见 D76**（2026-12-11）：`RunRoute`/`RunRouter`、`AgentOptions.fallback` 与重试、错误分类都离开内核：分类进 providers，重试和备用模型链进 `@yophon/tau-ext-retry`（链经 `prepare_request` 换通道）。SSE 解析仍在内核。
 
 ## D69：会话的文件存储搬出内核成为独立包，内核只留条目格式与一个会话的存储（2026-12-09，P69，用户确认）
 
@@ -479,6 +496,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **CLI 端点的 `native` 联合**：原来专给 Anthropic 的字段改成 `{ kind, config }` 的联合，每加一种协议只加一个分支；`--provider` 增加 `openai-responses`（读 `OPENAI_*`）与 `google`（读 `GEMINI_API_KEY`），密钥环境变量仍只喂给自己的协议。
 
 > **部分推翻，见 D70**（2026-12-09）：三个协议不再各一个包，与 OpenAI 兼容客户端合成 `@yophon/tau-providers`；降级与垫片也搬了过去，降级改由内核每次运行调一次路由工厂（`AgentOptions.fallback`）。
+
+> **再次部分推翻，见 D76**（2026-12-11）：内核不再调路由器、不再重试；降级的链搬进 `@yophon/tau-ext-retry`，经 `prepare_request` 换这一次请求的通道。
 
 ## D55：复刻 yo-agent 的能力：接口照 pi / Claude Code，行为照 yo-agent（2026-10-23，P53，用户确认）
 

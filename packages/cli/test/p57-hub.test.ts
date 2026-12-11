@@ -99,7 +99,6 @@ function testHost(options: {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									retry: { enabled: false },
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),

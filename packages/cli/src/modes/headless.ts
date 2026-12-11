@@ -24,6 +24,7 @@ import {
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
+import { listenToRetries } from "../retry-host.ts";
 import { uiOf } from "../ui-host.ts";
 
 /** What a workspace (workspace.ts openWorkspaceIn) gives a headless session. */
@@ -177,6 +178,8 @@ export class HeadlessSession {
 			let aborted = false;
 			// P74: the compactions the loop runs reach onEvent in order with the run's events.
 			const stopListening = listenToCompactions(this.agent, (event) => this.options.onEvent?.(event));
+			// P76: so do the retries.
+			const stopRetries = listenToRetries(this.agent, (event) => this.options.onEvent?.(event));
 			try {
 				const events =
 					content === null ? this.agent.resume(controller.signal) : this.agent.prompt(content, controller.signal);
@@ -191,6 +194,7 @@ export class HeadlessSession {
 				return { stopReason: "error", aborted: controller.signal.aborted, errorMessage: message };
 			} finally {
 				stopListening();
+				stopRetries();
 			}
 			const stopReason = last?.role === "assistant" ? last.stopReason : "stop";
 			const errorMessage = last?.role === "assistant" ? last.errorMessage : undefined;

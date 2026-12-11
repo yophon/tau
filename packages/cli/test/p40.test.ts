@@ -32,6 +32,7 @@ import {
 	compactorOptionsFromSettings,
 	loadSettings,
 	mergeSettings,
+	retrySettingsFrom,
 } from "../src/settings.ts";
 import { editInExternalEditor } from "../src/tui/controller.ts";
 import { toolView } from "../src/tui/render/tool-views.ts";
@@ -461,9 +462,15 @@ describe("P40c: settings in layers (pi)", () => {
 			followUpMode: "all" as const,
 			maxTurnsPerPrompt: 9,
 		};
-		const options = agentOptionsFromSettings(settings, { maxRetries: 0, enabled: false });
+		// P76: retries go to the retry extension (retrySettingsFrom); the env still wins.
+		assert.deepEqual(retrySettingsFrom(settings, { maxRetries: 0, enabled: false }), {
+			enabled: false,
+			maxRetries: 0,
+			baseDelayMs: 50,
+			maxAgentDelayMs: 1000,
+		});
+		const options = agentOptionsFromSettings(settings);
 		assert.deepEqual(options, {
-			retry: { enabled: false, maxRetries: 0, baseDelayMs: 50, maxAgentDelayMs: 1000 },
 			steeringMode: "all",
 			followUpMode: "all",
 			maxTurnsPerPrompt: 9,
@@ -473,7 +480,8 @@ describe("P40c: settings in layers (pi)", () => {
 			settings: { enabled: false, reserveTokens: 1000 },
 			branchSummary: { reserveTokens: 2000 },
 		});
-		assert.deepEqual(agentOptionsFromSettings({}), { retry: {} });
+		assert.deepEqual(agentOptionsFromSettings({}), {});
+		assert.deepEqual(retrySettingsFrom({}), {});
 		assert.deepEqual(compactorOptionsFromSettings({}), {});
 	});
 

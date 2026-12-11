@@ -7,7 +7,8 @@
 import { randomUUID } from "node:crypto";
 import type { Agent, ExtensionRegistry, SessionStore, UserContent } from "@yophon/tau-kernel";
 import { listenToCompactions } from "../compaction-host.ts";
-import { agentEventRecord, sessionEventStream } from "./events.ts";
+import { listenToRetries } from "../retry-host.ts";
+import { agentEventRecord, subscribeSessionEvents } from "./events.ts";
 import type { RecordWriter } from "./jsonl.ts";
 
 export interface JsonModeOptions {
@@ -32,7 +33,7 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 		timestamp: metadata?.timestamp ?? new Date().toISOString(),
 		cwd: metadata?.cwd ?? options.cwd,
 	});
-	await extensions.add([sessionEventStream((record) => out.write(record))]);
+	const stopRecords = await subscribeSessionEvents(extensions, (record) => out.write(record));
 	const controller = new AbortController();
 	const onSignal = (): void => controller.abort();
 	process.once("SIGINT", onSignal);
@@ -40,6 +41,11 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 	let aborted = false;
 	// P74: the compactions the loop runs, as records in order with the run's (compaction-host.ts).
 	const stopListening = listenToCompactions(agent, (event) => {
+		const record = agentEventRecord(event);
+		if (record) out.write(record);
+	});
+	// P76: the retries, as records in order with the run's (retry-host.ts).
+	const stopRetries = listenToRetries(agent, (event) => {
 		const record = agentEventRecord(event);
 		if (record) out.write(record);
 	});
@@ -56,8 +62,10 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 		stopReason = "error";
 	} finally {
 		stopListening();
+		stopRetries();
 		process.off("SIGINT", onSignal);
 		await extensions.notifySessionShutdown("quit", agent.extensionContext());
+		stopRecords();
 	}
 	if (aborted || stopReason === "aborted") return 130;
 	return stopReason === "error" || stopReason === "length" ? 1 : 0;

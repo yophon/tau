@@ -1,14 +1,15 @@
 // P70: the kernel speaks no protocol. AgentOptions carries the model information and a required
 // transport; the provider/api labels come from AgentOptions.model, else the transport, else
-// "unknown"; AgentOptions.fallback is a per-run router the agent asks once retries are spent.
+// "unknown". P76: the per-run router (AgentOptions.fallback) left with the retries — its case is
+// packages/ext-retry/test/fallback.test.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { Agent, type AgentOptions } from "../src/agent.ts";
-import { HttpError, TauError } from "../src/errors.ts";
+import { TauError } from "../src/errors.ts";
 import { type AssistantMessage, emptyUsage } from "../src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, RunRoute, RunRouter, TransportRequest } from "../src/transport.ts";
+import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
 import { fakePlatform } from "./helpers.ts";
 
 /** A transport answering `text`, labelled when asked. */
@@ -113,59 +114,6 @@ describe("P70 the model channel", () => {
 		);
 	});
 
-	it("fallback: the router is made once per run from the run's route; fallBack only once retries are spent", async () => {
-		const routes: RunRoute[] = [];
-		const failures: TauError[] = [];
-		let calls = 0;
-		const main: ChatTransport = async function* () {
-			calls++;
-			yield* [];
-			throw new HttpError(503, "busy");
-		};
-		main.provider = "p";
-		const spare = answering("from spare", { provider: "s" });
-		const sleeps: number[] = [];
-		const agent = new Agent({
-			model: { id: "big" },
-			transport: main,
-			platform: {
-				...fakePlatform([]),
-				sleep: async (ms) => {
-					sleeps.push(ms);
-				},
-			},
-			retry: { enabled: true, maxRetries: 1 },
-			fallback: (primary): RunRouter => {
-				routes.push(primary);
-				let moved = false;
-				const transport: ChatTransport = (request) => (moved ? spare : primary.transport)(request);
-				return {
-					transport,
-					fallBack: (failure) => {
-						failures.push(failure);
-						if (moved) return false;
-						moved = true;
-						return true;
-					},
-				};
-			},
-		});
-		await lastLabels(agent, "first");
-		assert.equal(calls, 2, "one retry on the primary before falling back");
-		assert.equal(sleeps.length, 1);
-		assert.equal(failures.length, 1);
-		assert.equal(failures[0] instanceof HttpError && failures[0].status, 503);
-		await lastLabels(agent, "second");
-		assert.deepEqual(
-			routes.map((route) => [route.model, route.label, route.transport === main]),
-			[
-				["big", "p/big", true],
-				["big", "p/big", true],
-			],
-			"one router per run, each from the agent's own transport and model",
-		);
-	});
-
 	it("the kernel's public surface names no protocol", () => {
 		const index = readFileSync(join(import.meta.dirname, "..", "src", "index.ts"), "utf8");
 		const names = [...index.matchAll(/export\s+(?:type\s+)?\{([^}]*)\}\s+from/g)].flatMap((match) =>
@@ -178,8 +126,13 @@ describe("P70 the model channel", () => {
 			/openai|anthropic|gemini|google|fallback|transformMessages|stall|resolveTranscript|SUMMARY_PREFIX/i.test(name),
 		);
 		assert.deepEqual(protocolish, []);
-		for (const name of ["ChatTransport", "TransportRequest", "ChatStreamEvent", "ModelInfo", "RunRoute", "RunRouter"]) {
+		// P76: the per-run router (RunRoute, RunRouter) and the retry tables left with the retries.
+		for (const name of ["ChatTransport", "TransportRequest", "ChatStreamEvent", "ModelInfo", "PrepareRequestEvent"]) {
 			assert.ok(names.includes(name), `${name} is exported`);
 		}
+		assert.deepEqual(
+			names.filter((name) => /retry|RunRoute|RunRouter|ContextOverflow|repairJson|parseToolCallArguments/i.test(name)),
+			[],
+		);
 	});
 });

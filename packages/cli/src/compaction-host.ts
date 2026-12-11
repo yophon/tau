@@ -9,6 +9,7 @@ import {
 	type CompactionOptions,
 	createCompaction,
 } from "@yophon/tau-ext-compaction";
+import type { RetryEvent } from "@yophon/tau-ext-retry";
 import {
 	type Agent,
 	type AgentEvent,
@@ -17,8 +18,11 @@ import {
 	TauError,
 } from "@yophon/tau-kernel";
 
-/** What the modes show from a run: the agent's events and the compaction's (field for field the kernel's until P74). */
-export type HostAgentEvent = AgentEvent | CompactionEvent;
+/**
+ * What the modes show from a run: the agent's events, the compaction's (field for field the kernel's
+ * until P74) and the retries' (until P76).
+ */
+export type HostAgentEvent = AgentEvent | CompactionEvent | RetryEvent;
 
 /** One load's compaction and who listens to its loop events. */
 export interface HostCompaction {

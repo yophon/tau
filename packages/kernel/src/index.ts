@@ -39,8 +39,6 @@ export {
 	type AgentEndEvent,
 	type AgentSettledEvent,
 	type AgentStartEvent,
-	type AutoRetryEndEvent,
-	type AutoRetryStartEvent,
 	type BeforeAgentStartEvent,
 	type BeforeAgentStartEventResult,
 	type BeforeProviderHeadersEvent,
@@ -91,6 +89,8 @@ export {
 	type ModelSelectEvent,
 	type ModelSelectEventResult,
 	type NoHostApi,
+	type PrepareRequestEvent,
+	type PrepareRequestEventResult,
 	type ProviderStreamEvent,
 	type QueuedInputDisposition,
 	type ReadonlySessionManager,
@@ -125,7 +125,6 @@ export {
 	type UiCapability,
 	type UiDialogOptions,
 } from "./extensions.ts";
-export { parseJsonWithRepair, parseToolCallArguments, repairJson } from "./json.ts";
 export type { UserContent } from "./messages.ts";
 export {
 	type AgentMessage,
@@ -198,16 +197,6 @@ export {
 	toToolDeclaration,
 } from "./projection.ts";
 export {
-	DEFAULT_MAX_AGENT_RETRY_DELAY_MS,
-	DEFAULT_RETRY_SETTINGS,
-	isContextOverflowError,
-	isRetryableAssistantError,
-	type RetryCallbacks,
-	type RetrySettings,
-	retryAssistantCall,
-	retryDelayMs,
-} from "./retry.ts";
-export {
 	type CompactionResult,
 	type ContextEditableContent,
 	InMemorySessionStore,
@@ -264,8 +253,6 @@ export type {
 	JsonSchema,
 	ModelInfo,
 	NextRequest,
-	RunRoute,
-	RunRouter,
 	ToolDefinition,
 	TransportRequest,
 } from "./transport.ts";

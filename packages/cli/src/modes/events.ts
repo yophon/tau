@@ -6,7 +6,7 @@
  * with content indexes. Retry events come from the AgentEvent stream, compaction
  * events from the compaction (P74, compaction-host.ts; see agentEventRecord).
  */
-import type { AssistantMessage, Extension } from "@yophon/tau-kernel";
+import type { AssistantMessage, Extension, ExtensionRegistry } from "@yophon/tau-kernel";
 import type { HostAgentEvent } from "../compaction-host.ts";
 
 type Emit = (record: Record<string, unknown>) => void;
@@ -123,7 +123,35 @@ export function sessionEventStream(emit: Emit): Extension {
 	};
 }
 
-/** The AgentEvents that have no extension hook and the compaction's events (P74), as pi's compaction and retry records. */
+/** P76: the session event stream of each registry the workspace loads (see sessionEventTap). */
+const taps = new WeakMap<ExtensionRegistry, (emit: Emit) => () => void>();
+
+/**
+ * P76: the session event stream, registered by the workspace in every registry it loads — after the
+ * other extensions and before the retry extension, which must come last (its records then follow
+ * turn_end's and message_end's, as the kernel's retry events did). Modes subscribe instead of adding
+ * a stream of their own.
+ */
+export function sessionEventTap(registry: ExtensionRegistry): Extension {
+	const subscribers = new Set<Emit>();
+	taps.set(registry, (emit) => {
+		subscribers.add(emit);
+		return () => subscribers.delete(emit);
+	});
+	return sessionEventStream((record) => {
+		for (const emit of [...subscribers]) emit(record);
+	});
+}
+
+/** Session event records of this registry go to `emit`: through its tap, else a stream added now (registries the workspace did not load). */
+export async function subscribeSessionEvents(registry: ExtensionRegistry, emit: Emit): Promise<() => void> {
+	const tap = taps.get(registry);
+	if (tap) return tap(emit);
+	await registry.add([sessionEventStream(emit)]);
+	return () => undefined;
+}
+
+/** The AgentEvents that have no extension hook and the compaction's (P74) and retries' (P76) events, as pi's compaction and retry records. */
 export function agentEventRecord(event: HostAgentEvent): Record<string, unknown> | undefined {
 	switch (event.type) {
 		case "compaction":

@@ -61,7 +61,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			ui,
 			capabilities,
 			pricing,
-			retry: { maxRetries: 7 },
 			steeringMode: "all",
 			followUpMode: "all",
 			toolExecution: "sequential",
@@ -85,7 +84,7 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		assert.equal(child.ui, ui);
 		assert.equal(child.capabilities, capabilities);
 		assert.equal(child.pricing, pricing);
-		assert.deepEqual(child.retry, { maxRetries: 7 });
+		// P76: no retry option to inherit; a child retries with the host's childExtensions (createRetry).
 		assert.equal(child.steeringMode, "all");
 		assert.equal(child.followUpMode, "all");
 		assert.equal(child.toolExecution, "sequential");

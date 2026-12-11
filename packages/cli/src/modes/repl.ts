@@ -24,6 +24,7 @@ import { branchSummarizer, compactAgent, type HostAgentEvent, listenToCompaction
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
 import type { HostApprovalRequest } from "../permissions.ts";
+import { listenToRetries } from "../retry-host.ts";
 import { autoTitle, autoTitleOn } from "../session-title.ts";
 import type { TauSettings } from "../settings.ts";
 import { conversationLength } from "../tui/format.ts";
@@ -266,6 +267,8 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 	};
 	// P74: the compactions the loop runs come from the compaction, in order with the run's events.
 	const stopListening = listenToCompactions(agent, show);
+	// P76: so do the retries, from the retry extension.
+	const stopRetries = listenToRetries(agent, show);
 	try {
 		// input null = continuation without new user input (extension triggerTurn).
 		const stream = input === null ? agent.resume(controller.signal) : agent.prompt(input, controller.signal);
@@ -276,6 +279,7 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 		process.stderr.write(`\n${red(`Error: ${message}`)}\n`);
 	} finally {
 		stopListening();
+		stopRetries();
 		replStatus?.set(threw || lastStop === "error" ? "error" : "done", {
 			msg: threw || lastStop === "error" ? "Failed" : "Done",
 		});

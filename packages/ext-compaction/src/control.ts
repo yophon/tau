@@ -11,17 +11,22 @@ import {
 	type BranchSummarizer,
 	type ChatTransport,
 	type CompactionResult,
-	DEFAULT_RETRY_SETTINGS,
 	type Extension,
 	type ExtensionContext,
-	isContextOverflowError,
-	type RetrySettings,
 	type TauAbortSignal,
 	TauError,
 	throwIfAborted,
 	toError,
 } from "@yophon/tau-kernel";
-import { type Complete, type CompleteRequest, completeText, type SummarizationRetry } from "@yophon/tau-providers";
+import {
+	type Complete,
+	type CompleteRequest,
+	classifyFailure,
+	completeText,
+	DEFAULT_RETRY_SETTINGS,
+	type RetrySettings,
+	type SummarizationRetry,
+} from "@yophon/tau-providers";
 import {
 	type CompactionChannels,
 	type CompactionReason,
@@ -340,7 +345,8 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 		// attempt leaves the context (pi _omitRecoveryAttempt), the context is compacted, and the
 		// turn runs again — once until a request goes through.
 		api.on("turn_end", async (event, ctx) => {
-			if (event.outcome !== "error" || !isContextOverflowError(event.message)) return undefined;
+			// P76: the transport's verdict when it attached one (turn_end's failure), else pi's overflow table.
+			if (event.outcome !== "error" || !classifyFailure(event.failure, event.message).overflow) return undefined;
 			const current = read();
 			if (!overflowAttempted) {
 				overflowAttempted = true;

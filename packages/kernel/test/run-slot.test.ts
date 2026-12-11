@@ -1,16 +1,16 @@
 // P23a: one operation holds the agent (prompt/resume/navigateTo), abort reaches whichever it is,
 // cancellation races end the run cleanly. P74: compaction left the kernel — its races and its
-// summaries' failures are ext-compaction's tests (test/run-slot.test.ts there).
+// summaries' failures are ext-compaction's tests (test/run-slot.test.ts there). P76: retries left the
+// kernel — race B and the backoff cap are ext-retry's and providers' tests.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, type AgentEvent } from "../src/agent.ts";
 import { TauError } from "../src/errors.ts";
 import { ExtensionRegistry } from "../src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason } from "../src/messages.ts";
-import { retryDelayMs } from "../src/retry.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
 import { withCompat } from "./compat.ts";
-import { fakePlatform, TestAbortController } from "./helpers.ts";
+import { fakePlatform } from "./helpers.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 
@@ -43,12 +43,6 @@ function scripted(steps: Step[], requests: TransportRequest[] = []): ChatTranspo
 const answer = (text: string, stopReason: StopReason = "stop"): Step =>
 	async function* () {
 		yield { type: "response_end", message: reply(text, stopReason) };
-	};
-
-const fail = (message: string): Step =>
-	// biome-ignore lint/correctness/useYield: a stream that fails before its first event
-	async function* () {
-		throw new TauError("network_error", message);
 	};
 
 /** A request that never answers; it ends when its signal aborts. `onStart` fires when it is sent. */
@@ -91,25 +85,6 @@ function agentWith(
 		}),
 	);
 }
-
-test("an aborted retry closes its cycle: auto_retry_end pairs auto_retry_start (race B)", async () => {
-	const controller = new TestAbortController();
-	const retry: string[] = [];
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.on("auto_retry_start", (event) => {
-				retry.push(`start:${event.attempt}`);
-			});
-			api.on("auto_retry_end", (event) => {
-				retry.push(`end:${event.attempt}:${event.success}:${event.finalError}`);
-			});
-		},
-	]);
-	const agent = agentWith(scripted([fail("503 Service Unavailable"), hang(() => controller.abort())]), registry);
-	const events = await drain(agent.prompt("go", controller.signal));
-	assert.deepEqual(retry, ["start:1", "end:1:false:Retry cancelled"]);
-	assert.equal(events.at(-2)?.type, "agent_end");
-});
 
 test("a run holds the agent: navigateTo() rejects busy while prompt() streams", async () => {
 	let started!: () => void;
@@ -170,12 +145,4 @@ test("ctx exposes isIdle, signal and hasPendingMessages", async () => {
 	assert.deepEqual(seen, [false, true, false]);
 	assert.equal(agent.extensionContext().isIdle?.(), true);
 	assert.equal(agent.extensionContext().signal, undefined);
-});
-
-test("retry backoff is capped (pi maxAgentDelayMs, default 60s)", () => {
-	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 1), 2000);
-	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 3), 8000);
-	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 30), 60_000);
-	assert.equal(retryDelayMs({ baseDelayMs: 2000, maxAgentDelayMs: 5000 }, 3), 5000);
-	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 2000), 60_000);
 });

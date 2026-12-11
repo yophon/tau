@@ -127,7 +127,6 @@ test("a transport failure becomes a stopReason error message, as with the built-
 			config: { baseUrl: "https://unused.test/v1", model: "fake-model" },
 			transport: failing,
 			platform: fakePlatform([]),
-			retry: { enabled: false },
 		}),
 	);
 	const events: string[] = [];

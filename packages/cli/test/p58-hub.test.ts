@@ -101,7 +101,6 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 									platform,
 									tools: [probe],
 									extensions: registry,
-									retry: { enabled: false },
 									...(spec.ui ? { ui: spec.ui } : {}),
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),

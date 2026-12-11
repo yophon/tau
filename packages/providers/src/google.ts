@@ -15,7 +15,6 @@ import {
 	type ChatTransport,
 	describeError,
 	emptyUsage,
-	HttpError,
 	type ImageContent,
 	type JsonObject,
 	type Platform,
@@ -31,6 +30,7 @@ import {
 	type ToolDefinition,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { httpFailure } from "./shared/failure.ts";
 import { withStallTimeout } from "./shared/stall.ts";
 import {
 	BRANCH_SUMMARY_PREFIX,
@@ -378,7 +378,7 @@ export function createGoogleTransport(config: GoogleTransportConfig, platform: P
 			throw new TauError("network_error", `Network request failed: ${describeError(cause)}`, cause);
 		}
 		await request.onResponse?.({ status: response.status, headers: responseHeaders(response) });
-		if (!response.ok) throw new HttpError(response.status, await response.text());
+		if (!response.ok) throw await httpFailure(response);
 		if (!response.body) throw new TauError("stream_error", "Response has no body stream");
 
 		const reader = response.body.getReader();

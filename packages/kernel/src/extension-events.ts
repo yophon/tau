@@ -1,5 +1,7 @@
 // The extension events and what their handlers may return (P62: split out of extensions.ts). They
 // mirror pi's extension events (pi coding-agent core/extensions/types.ts); see extensions.ts.
+
+import type { TauError } from "./errors.ts";
 import type { ExtensionContext } from "./extension-types.ts";
 import type {
 	AgentMessage,
@@ -13,7 +15,7 @@ import type {
 import type { TauAbortSignal } from "./platform.ts";
 import type { SessionEntry } from "./session.ts";
 import type { Tool, ToolResult } from "./tools.ts";
-import type { ChatStreamEvent } from "./transport.ts";
+import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
 /** Handler signature, as in pi: returning undefined/void means "no opinion". */
 // biome-ignore lint/suspicious/noConfusingVoidType: void keeps side-effect-only handlers assignable, matching pi's signature
@@ -120,6 +122,12 @@ export interface TurnEndEvent extends BoundaryState {
 	messageEntryId: string;
 	/** Session entries of the tool results, in order. */
 	toolResultEntryIds: string[];
+	/**
+	 * P76: the error the transport threw for this attempt, as thrown (D14: a TauError; a protocol
+	 * package may have annotated it). Absent when a response arrived — also for a response_end
+	 * message that carries stopReason error. The message holds its text.
+	 */
+	failure?: TauError;
 }
 
 /** Fired before a run settles: the last actionable boundary (pi 0.87.0). Same result as turn_end. */
@@ -178,6 +186,23 @@ export interface ContextWithSystemEvent {
 }
 
 export type ContextEventResult = { messages?: AgentMessage[] } | undefined;
+
+/**
+ * Fired once per request, after the context handlers (P76, pi prepareRequest): handlers may route
+ * this one request to another transport or model. The agent's own model and transport stay as they
+ * are (no model_change); the next request starts from them again.
+ */
+export interface PrepareRequestEvent {
+	type: "prepare_request";
+	turnIndex: number;
+	/** Where the request would go: the run's transport and the agent's model, or an earlier handler's choice. */
+	transport: ChatTransport;
+	model: string;
+	signal?: TauAbortSignal;
+}
+
+/** Handlers apply in order, each seeing the previous one's choice. */
+export type PrepareRequestEventResult = { transport?: ChatTransport; model?: string } | undefined;
 
 /** Fired once per prompt, after input handling and before the agent loop. */
 export interface BeforeAgentStartEvent {
@@ -357,23 +382,6 @@ export interface SessionBeforeSwitchEvent {
 
 export type SessionBeforeSwitchResult = { cancel?: boolean } | undefined;
 
-/** Fired when an automatic retry of a failed LLM request begins its backoff (pi shape). */
-export interface AutoRetryStartEvent {
-	type: "auto_retry_start";
-	attempt: number;
-	maxAttempts: number;
-	delayMs: number;
-	errorMessage: string;
-}
-
-/** Fired when the retry cycle resolves: success after retries, cancellation, or exhaustion. */
-export interface AutoRetryEndEvent {
-	type: "auto_retry_end";
-	success: boolean;
-	attempt: number;
-	finalError?: string;
-}
-
 /** Fired for user input before it enters the conversation. */
 /** Where input came from (pi InputSource; tau has no RPC mode). */
 export type InputSource = "interactive" | "extension";
@@ -525,6 +533,7 @@ export interface ExtensionEventMap {
 	input: { event: InputEvent; result: InputEventResult };
 	context: { event: ContextEvent; result: ContextEventResult };
 	context_with_system: { event: ContextWithSystemEvent; result: ContextEventResult };
+	prepare_request: { event: PrepareRequestEvent; result: PrepareRequestEventResult };
 	before_agent_start: { event: BeforeAgentStartEvent; result: BeforeAgentStartEventResult };
 	message_start: { event: MessageStartEvent; result: undefined };
 	message_update: { event: MessageUpdateEvent; result: undefined };
@@ -544,8 +553,6 @@ export interface ExtensionEventMap {
 	session_before_tree: { event: SessionBeforeTreeEvent; result: SessionBeforeTreeResult };
 	session_tree: { event: SessionTreeEvent; result: undefined };
 	session_before_switch: { event: SessionBeforeSwitchEvent; result: SessionBeforeSwitchResult };
-	auto_retry_start: { event: AutoRetryStartEvent; result: undefined };
-	auto_retry_end: { event: AutoRetryEndEvent; result: undefined };
 }
 
 /** The name of a kernel event or of an event a host or extension package declared (P71). */

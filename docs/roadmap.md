@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-10（P75 权限和审批搬出内核完成：内核没有权限、风险、审批的概念，工具预检只剩通用钩子 `tool_call` 与新增的 `before_tool_execution`；`@yophon/tau-permissions` 的 `createToolPermissions` 是审批步骤这个扩展，CLI 给每个注册表、每个子 Agent 装上；项目信任 `isProjectTrusted` 留给下一阶段。之前 P74 压缩完全外置。）
+> 最后更新：2026-12-11（P76 重试和备用模型搬出内核完成：内核没有重试、退避、备用模型的概念，只保证失败的尝试结束成 error 消息（里面的工具调用不执行）、`turn_end` 带上抛出的错误（`failure`）、每次请求前可经 `prepare_request` 换这一次的通道；错误分类与 `Retry-After` 在 providers，控制在新包 `@yophon/tau-ext-retry`，CLI 装在每个注册表最后。下一步 P77a（provider 事件桥、计价、图片）→ P77b（界面契约，含项目信任）→ P78（斜杠命令与 /tree 导航策略）。之前 P75 权限和审批搬出内核。）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -89,6 +89,7 @@
 | [P73](specs/phase-73-subagents-side-requests-out.md) | 子代理和对话外请求整个搬出内核（精简内核第四轮第一步）：删掉 `side-request.ts`、`spawn-agent.ts` 与 `Agent.sideRequest`/`spawnAgent`/`completeText`、`ctx.sideRequest`/`spawnAgent`；内核只给中性的读写——`nextRequest()`（下一次请求会怎么发）、`appendUsage()`（按计价写一条用量条目）、`modelInfo`/`transport` getter；ext-subagents 经宿主给的 `createAgent` 造子 Agent，原内核的推导原样进 `spawn.ts`（`childAgentOptions`、`createChildAgent`、`childAgents()`），CLI 在工作区建 Agent 时 attach 并给父子同一把预检锁；`/btw` 在 CLI 用 `nextRequest()` 自己发，会话标题与 `/handoff` 用 `completeOver(agent.transport)`；不删能力。只引入 `Agent` 88.7 → 71.4 KB（注册表类不再被内核当值用） | 2026-12-10 | D73 |
 | [P74](specs/phase-74-compaction-fully-external.md) | 压缩完全外置（精简内核第四轮第二步）：内核删掉 `compactor.ts`、`compaction-run.ts`、`completion.ts`，`context-usage.ts` 只剩纯估算函数改名 `token-estimate.ts`；去掉 `AgentOptions.compactor`、`Agent.compact`/`getContextUsage`、`ctx.compact`/`getContextUsage`、三个压缩扩展事件与五种压缩 AgentEvent、轮前压缩与溢出恢复；内核加 `appendCompaction`（查分支、带检查点、计价）、`appendContextEdit`、`navigateTo({ summarizer })`、`nextRequest({ model })`，出错轮次的 `turn_end` 修好上下文后可要求重跑（不计预算、先于重试和备用链）。ext-compaction 的 `createCompaction()` 在 turn_start 读占用并压缩、在 turn_end 做溢出恢复、定义三个事件，`compact(agent)`/`request()`/`usage()`/`summarizer()` 给宿主；`completeText`/`completeOver` 进 providers；read 的余量由宿主给（`contextUsage`）；子 Agent 经 `childExtensions` 各带一个压缩。CLI 经 `compaction-host.ts` 接上，输出不变。只引入 `Agent` 71.4 → 63.2 KB | 2026-12-10 | D74 |
 | [P75](specs/phase-75-permissions-out-of-kernel.md) | 权限和审批搬出内核（精简内核第四轮第三步）：内核删掉 `policy.ts`、`AgentOptions.policy`/`onApproval`、`Tool.risk` 与 `registerTool` 的第二个参数、`tool_call` 结果的 `permission`、整工具拒绝对激活工具的过滤；新增通用钩子 `before_tool_execution`（参数最终且合法之后、执行之前，可拦，在预检锁里）。`@yophon/tau-permissions` 的 `createToolPermissions({ policy, ask, marks })` 按原内核的顺序和文字判定、询问，`votePermission` 取代 `permission` 投票，整工具拒绝改在 `context_with_system` 上去掉声明；ext-subagents 的子 Agent 权限由宿主经 `childExtensions(request)` 给（`ChildAgentRequest.mode`）。内核 9,044 → 8,839 行（32 → 31 个文件），公开导出 275 → 270，只引入 `Agent` 61.5 KB | 2026-12-10 | D75 |
+| [P76](specs/phase-76-retry-fallback-out.md) | 重试和备用模型搬出内核（精简内核第五轮第一步）：内核删掉 `retry.ts`、`turn-recovery.ts`、`json.ts`、`AgentOptions.retry`/`fallback`、`RunRoute`/`RunRouter`、`auto_retry_start/end` 两个内核事件；新增 `TurnEndEvent.failure`（抛出的错误原样）、中性钩子 `prepare_request`（换这一次请求的通道和模型），error/aborted 回复里的工具调用一律不执行。providers 放 pi 的分类表、`Retry-After` 读法、`classifyFailure`/`annotateFailure`/`httpFailure`（结论挂在抛出的错误上）和 `json.ts`；新包 `@yophon/tau-ext-retry` 的 `createRetry({ retry, fallback })` 在 `turn_end` 等待并要求重跑、经 `prepare_request` 换备用模型，`auto_retry_*` 原名移交；不装就不重试。CLI 在每个注册表（含 `/reload`）最后装它、子 Agent 各装一个只重试的，输出逐行不变。内核 8,839 → 8,348 行（31 → 28 个文件），公开导出 270 → 257，只引入 `Agent` 61.5 → 56.8 KB | 2026-12-11 | D76 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -152,7 +153,7 @@ gopan 不用界面扩展点，同步时不用为 P71 加包（ext-mcp-http 只�
 
 - ✅ P73 子代理和对话外请求 → 内核的 `nextRequest`、`appendUsage`、`modelInfo`/`transport`，ext-subagents 的 `spawn.ts` 与 `createAgent`（见上表）。
 - ✅ P74 压缩完全外置 → 内核的 `appendCompaction`、`appendContextEdit`、`navigateTo({ summarizer })` 与出错轮次的 `turn_end` 重跑，ext-compaction 的 `createCompaction()`，providers 的 `completeText`（见上表）。
-- ✅ P75 权限和审批搬出内核 → 内核的通用钩子 `before_tool_execution`，权限包的 `createToolPermissions`/`votePermission`，ext-subagents 的 `childExtensions(request)`（见上表）。项目信任（`AgentOptions.isProjectTrusted`、`ctx.isProjectTrusted`，只透传给扩展）没搬：宿主插口只能在 setup 时给扩展的 api 加成员，给 `ctx` 加运行时成员要新机制，留给下一阶段（P75 规格书"项目信任"一节）。
+- ✅ P75 权限和审批搬出内核 → 内核的通用钩子 `before_tool_execution`，权限包的 `createToolPermissions`/`votePermission`，ext-subagents 的 `childExtensions(request)`（见上表）。项目信任（`AgentOptions.isProjectTrusted`、`ctx.isProjectTrusted`，只透传给扩展）没搬：宿主插口只能在 setup 时给扩展的 api 加成员，给 `ctx` 加运行时成员要新机制，改到 P77b 做（P77b 新增的 `hostContext` 正是这个机制；P75 规格书"项目信任"一节）。
 
 | | P72 后 | P73 后 | P74 后 | P75 后 |
 |---|---|---|---|---|
@@ -161,6 +162,29 @@ gopan 不用界面扩展点，同步时不用为 P71 加包（ext-mcp-http 只�
 | 只引入 `Agent` | 88.7 KB | 71.4 KB | 63.2 KB | 61.5 KB |
 
 P73 后只引入 `Agent` 的打包里不再有扩展注册表：`ExtensionRegistry` 原来只被 `spawn-agent.ts` 当值用（造子 Agent 的守卫注册表），装扩展的宿主自己引它。gopan、tau-freehand 不用子代理和 `/btw`，P73 只在调了 `agent.completeText` 时要改一行。
+
+## 精简内核：第五轮（P76–P78）
+
+2026-12-10 用户列完内核里剩下的 9 个"概念"后：「3、4、5、6我觉得可以处理」；2026-12-11 听完第 7、8 项：「可以，按你的推荐来，选B，可以」；看了转来的 Codex 会话意见后：「做1、2吧，3以后再说，按你建议来」。顺序 P76 → P77a → P77b → P78，三个阶段都改 `agent.ts`，一个做完再做下一个。
+
+- ✅ [P76](specs/phase-76-retry-fallback-out.md) 重试和备用模型搬出内核 → providers 的分类、新包 `@yophon/tau-ext-retry`，内核的 `prepare_request` 与 `TurnEndEvent.failure`（见上表）。
+- ⬜ [P77a](specs/phase-77-host-layer-out.md) provider 事件的桥、计价、图片处理搬出内核：四个 provider 事件经 providers 的 transport 包装（事件名不变，验收断言 mock 服务器收到改过的请求体和请求头），计价在 providers 的回复出口按实际回答的模型算，图片处理成 tau-tools 的扩展。
+- ⬜ [P77b](specs/phase-77-host-layer-out.md) 界面契约搬出内核（方案 B）：`UiCapability`、表单（`ui-form.ts`）、`ctx.ui`、`setUi`、`decorateUi` 搬去 `@yophon/tau-host-ext`，内核新增中性的 `hostContext`（宿主往扩展上下文里加成员）和过渡用的 `commandOutput`；**项目信任**（`isProjectTrusted`，P75 没做）一起经 `hostContext` 搬出。
+- ⬜ [P78](specs/phase-78-commands-navigation-out.md) 斜杠命令与 `/tree` 导航策略搬出内核：命令表、解析与分发进 host-ext（四处分发合成一个 `runCommand`），导航策略进 tau-sessions（`createTreeNavigation`），内核只留 `moveLeaf`（切节点、可带摘要和标签、刷新、和运行互斥）；`commandOutput` 一起拿掉。
+
+| | P75 后 | P76 后 |
+|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 8,839 | 8,348 |
+| 内核文件数 | 31 | 28 |
+| 内核公开导出 | 270 | 257 |
+| 只引入 `Agent` | 61.5 KB | 56.8 KB |
+
+P76 之后直接 `new Agent()` 的嵌入方（gopan、tau-freehand、测试夹具）不再自动重试，要的话装 `createRetry().extension`（放最后）；tau-freehand 的 `run.ts` 按 AgentEvent 打印 `auto_retry_start`，要改成接 `onEvent`。
+
+**精简内核的未排期待办**（认可了、没排进阶段）：
+- **装配包**：把通道、工具、权限、压缩、重试、子代理、会话存储的标准组合连同接线规则（父子共用预检锁、子代理扩展事后补父 Agent、压缩注册在最前、重试注册在最后）封成一个函数，CLI 和 gopan 改用（2026-12-10 用户认可）。
+- **`sse.ts` 和 token 估算的去向**：内核自己都不用（`sse.ts` 给 providers 和 ext-mcp-http，`token-estimate.ts` 给 5 个包），留在内核当公共工具箱还是新开一个小工具包；用户 2026-12-11：「3以后再说」。
+- **`session_before_switch`、`session_before_fork` 搬去 tau-sessions**：和 P78 的树导航同属会话操作（P78 规格书"范围外"记的候选）。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 

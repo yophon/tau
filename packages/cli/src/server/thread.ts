@@ -39,7 +39,7 @@ import {
 	type ThreadStatus,
 } from "@yophon/tau-protocol";
 import type { HostAgentEvent } from "../compaction-host.ts";
-import { sessionEventStream } from "../modes/events.ts";
+import { subscribeSessionEvents } from "../modes/events.ts";
 import { HeadlessSession, type ModelSwitch, type RunOutcome } from "../modes/headless.ts";
 import { autoTitle } from "../session-title.ts";
 import { errorText } from "../util.ts";
@@ -615,9 +615,10 @@ export class HubThread {
 		if (streamedRegistries.has(registry)) return;
 		streamedRegistries.add(registry);
 		const route = this.route;
-		await registry.add([
-			sessionEventStream((record) => route.thread?.emit({ method: "thread/sessionEvent", params: { record } }, false)),
-		]);
+		// P76: through the registry's tap, before the retry extension (events.ts sessionEventTap).
+		await subscribeSessionEvents(registry, (record) =>
+			route.thread?.emit({ method: "thread/sessionEvent", params: { record } }, false),
+		);
 	}
 
 	/** The state to native clients; not kept (a client joining gets it fresh). */

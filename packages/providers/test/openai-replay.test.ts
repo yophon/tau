@@ -7,12 +7,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent } from "../../kernel/src/agent.ts";
-import { parseJsonWithRepair, repairJson } from "../../kernel/src/json.ts";
 import type { AgentMessage, AssistantMessage } from "../../kernel/src/messages.ts";
 import type { Tool } from "../../kernel/src/tools.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { streamChatCompletion } from "../src/openai-compat.ts";
+import { parseJsonWithRepair, repairJson } from "../src/shared/json.ts";
 import { transformMessages } from "../src/shared/transform.ts";
 
 const echo: Tool = {

@@ -2,8 +2,6 @@ import { TauError, toError } from "./errors.ts";
 import type {
 	ActivityOutcome,
 	AfterProviderResponseEvent,
-	AutoRetryEndEvent,
-	AutoRetryStartEvent,
 	BeforeProviderHeadersEvent,
 	BeforeToolExecutionEvent,
 	BoundaryDraft,
@@ -20,6 +18,7 @@ import type {
 	InputSource,
 	ModelSelectEvent,
 	ModelSelectEventResult,
+	PrepareRequestEventResult,
 	ProviderStreamEvent,
 	ResultOf,
 	SessionBeforeForkEvent,
@@ -55,9 +54,10 @@ import type {
 	UiCapability,
 } from "./extension-types.ts";
 import type { AgentMessage, AssistantMessage, ImageContent, UserContent } from "./messages.ts";
+import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
 import { assertToolSchema, type Tool, type ToolInfo } from "./tools.ts";
-import type { ChatStreamEvent } from "./transport.ts";
+import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
 export * from "./extension-events.ts";
 export * from "./extension-types.ts";
@@ -102,6 +102,7 @@ const KERNEL_EVENTS = [
 	"input",
 	"context",
 	"context_with_system",
+	"prepare_request",
 	"before_agent_start",
 	"message_start",
 	"message_update",
@@ -121,8 +122,6 @@ const KERNEL_EVENTS = [
 	"session_before_tree",
 	"session_tree",
 	"session_before_switch",
-	"auto_retry_start",
-	"auto_retry_end",
 ] as const;
 type KernelEventName = (typeof KERNEL_EVENTS)[number];
 const KERNEL_EVENT_SET: ReadonlySet<string> = new Set(KERNEL_EVENTS);
@@ -729,6 +728,34 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return current;
 	}
 
+	/**
+	 * prepare_request (P76, pi prepareRequest): where this one request goes. Handlers apply in order,
+	 * each seeing the previous one's choice; a throwing handler fails the run like a context handler.
+	 */
+	async runPrepareRequest(
+		event: { turnIndex: number; transport: ChatTransport; model: string; signal?: TauAbortSignal },
+		ctx: ExtensionContext,
+	): Promise<{ transport: ChatTransport; model: string }> {
+		let transport = event.transport;
+		let model = event.model;
+		for (const handler of [...this.handlers.prepare_request]) {
+			const result: PrepareRequestEventResult =
+				(await handler(
+					{
+						type: "prepare_request",
+						turnIndex: event.turnIndex,
+						transport,
+						model,
+						...(event.signal ? { signal: event.signal } : {}),
+					},
+					ctx,
+				)) ?? undefined;
+			if (result?.transport) transport = result.transport;
+			if (result?.model !== undefined) model = result.model;
+		}
+		return { transport, model };
+	}
+
 	/** Run before_agent_start handlers. systemPrompt replacements chain; injected messages accumulate. */
 	async runBeforeAgentStart(
 		prompt: string,
@@ -831,14 +858,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			if (result?.cancel) return { cancelled: true };
 		}
 		return { cancelled: false };
-	}
-
-	async notifyAutoRetryStart(event: Omit<AutoRetryStartEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.auto_retry_start, { type: "auto_retry_start", ...event }, ctx);
-	}
-
-	async notifyAutoRetryEnd(event: Omit<AutoRetryEndEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.auto_retry_end, { type: "auto_retry_end", ...event }, ctx);
 	}
 
 	async notifyAgentStart(ctx: ExtensionContext): Promise<void> {

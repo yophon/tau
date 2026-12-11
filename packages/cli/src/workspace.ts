@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { type CompactionOptions, createCompaction, type SummaryModel } from "@yophon/tau-ext-compaction";
+import { createRetry, type FallbackRoute, type RetryOptions } from "@yophon/tau-ext-retry";
 import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
 import {
 	findPowerShell,
@@ -17,6 +18,7 @@ import type { AgentOptions, ToolExecutionMode } from "@yophon/tau-kernel";
 import {
 	Agent,
 	type AgentMessage,
+	type Extension,
 	type ExtensionRegistry,
 	type ModelPricing,
 	type Platform,
@@ -33,7 +35,6 @@ import {
 	type PermissionMode,
 	type PermissionPolicy,
 } from "@yophon/tau-permissions";
-import { createFallback, type FallbackRoute } from "@yophon/tau-providers";
 import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
 import { createCodingTools } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
@@ -65,16 +66,19 @@ import {
 import { shadowedContextFile } from "./git-paths.ts";
 import { HookRunner } from "./hooks.ts";
 import { postToolBatch, withHookApprovals } from "./hooks-extension.ts";
+import { sessionEventTap } from "./modes/events.ts";
 import { createPermissionsExtension } from "./permission-commands.ts";
 import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./permissions.ts";
 import { saveProjectTrust } from "./project-trust.ts";
 import { createPushNotificationExtension } from "./push-notification.ts";
+import { attachRetry, createHostRetry, type HostRetry } from "./retry-host.ts";
 import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
 import {
 	agentOptionsFromSettings,
 	compactorOptionsFromSettings,
 	loadSettings,
 	readSettings,
+	retrySettingsFrom,
 	type TauSettings,
 } from "./settings.ts";
 import { createStatusLineExtension } from "./statusline.ts";
@@ -277,7 +281,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				options: {
 					...compactorOptionsFromSettings(workspaceSettings),
 					...summaryModelOption(context, workspaceSettings.compaction?.model),
-					retry: agentOptionsFromSettings(workspaceSettings, retry).retry,
+					retry: retrySettingsFrom(workspaceSettings, retry),
 				},
 			};
 		}
@@ -382,6 +386,33 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			ask: onWorkspaceApproval,
 		});
 	await extensions.add([toolPermissions(extensions)]);
+	/**
+	 * P76 (D76): retries are an extension, read each time they are used (settings change on /reload):
+	 * the env wins for the budget; --fallback-model or settings' fallbackModels switch models.
+	 */
+	let retryFor: { settings: TauSettings; options: Omit<RetryOptions, "onEvent"> } | undefined;
+	const retryOptions = (): Omit<RetryOptions, "onEvent"> => {
+		if (retryFor?.settings !== workspaceSettings) {
+			retryFor = {
+				settings: workspaceSettings,
+				options: { retry: retrySettingsFrom(workspaceSettings, retry), ...fallbackOption(context, workspaceSettings) },
+			};
+		}
+		return retryFor.options;
+	};
+	/** P76: each registry's retries (its extension is in that registry). */
+	const retryOf = new WeakMap<ExtensionRegistry, HostRetry>();
+	/**
+	 * P76: the last extensions of every registry the workspace loads — the session event stream the
+	 * modes subscribe to, then the retries, which must come last: their events and their wait then
+	 * follow every other turn_end handler, where the kernel's retries were.
+	 */
+	const lastExtensions = (registry: ExtensionRegistry): Extension[] => {
+		const hostRetry = createHostRetry(retryOptions);
+		retryOf.set(registry, hostRetry);
+		return [sessionEventTap(registry), hostRetry.retry.extension];
+	};
+	await extensions.add(lastExtensions(extensions));
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
 	const reloadExtensions = async (reloadUi: UiCapability | undefined): Promise<ExtensionRegistry> => {
 		// /reload also re-reads AGENTS.md / CLAUDE.md, as pi's resource loader does.
@@ -408,6 +439,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			createPermissionsExtension(permissions),
 			createStatusLineExtension(userHome()),
 			toolPermissions(next.registry),
+			...lastExtensions(next.registry),
 		]);
 		uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
 		return next.registry;
@@ -633,11 +665,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			imageProcessor,
 			initialMessages: messages,
 			session,
-			// P40c (pi): settings' retry, queue modes and turn cap; the env wins for retries.
-			...agentOptionsFromSettings(workspaceSettings, retry),
+			// P40c (pi): settings' queue modes and turn cap (P76: retries are the retry extension's).
+			...agentOptionsFromSettings(workspaceSettings),
 			// P53c (yo-agent): continue a cut-off reply.
 			continueAfterLength: workspaceSettings.continueOnMaxTokens === false ? 0 : 3,
-			...fallbackOption(context, workspaceSettings),
 			pricing,
 			thinkingLevel: run.thinkingLevel,
 			toolExecution,
@@ -674,9 +705,13 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 						...(request.detached ? { detached: true } : {}),
 					},
 				}),
+				// P76: children retry as their parent does and never switch models; last, as in the parent.
+				createRetry({ retry: retrySettingsFrom(workspaceSettings, retry) }).extension,
 			],
 		});
 		if (compaction) attachCompaction(built, compaction);
+		const hostRetry = retryOf.get(agentExtensions);
+		if (hostRetry) attachRetry(built, hostRetry);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).
 		const active = selectActiveTools(
 			built.getAllTools(),
@@ -832,7 +867,7 @@ function summaryModelOption(context: WorkspaceContext, ref: string | undefined):
 
 /** --fallback-model (wins) or settings' fallbackModels, with fallback.on and fallback.enabled (P54c). */
 const reportedFallbackModels = new Set<string>();
-function fallbackOption(context: WorkspaceContext, settings: TauSettings): { fallback?: AgentOptions["fallback"] } {
+function fallbackOption(context: WorkspaceContext, settings: TauSettings): Pick<RetryOptions, "fallback"> {
 	if (settings.fallback?.enabled === false || !context.resolveModel) return {};
 	const refs = context.options.fallbackModels ?? settings.fallbackModels ?? [];
 	const routes: FallbackRoute[] = [];
@@ -849,13 +884,13 @@ function fallbackOption(context: WorkspaceContext, settings: TauSettings): { fal
 	}
 	if (routes.length === 0) return {};
 	return {
-		fallback: createFallback({
+		fallback: {
 			routes,
 			...(settings.fallback?.on ? { on: settings.fallback.on } : {}),
 			onSwitch: (event) =>
 				console.error(
 					dim(`Model fallback: ${event.from} → ${event.to} (${event.reason}): ${firstLine(event.message, 120)}`),
 				),
-		}),
+		},
 	};
 }

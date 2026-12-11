@@ -8,13 +8,11 @@ import {
 	type ChatTransport,
 	emptyUsage,
 	messageText,
-	type RetryCallbacks,
-	type RetrySettings,
-	retryAssistantCall,
 	type TauAbortSignal,
 	TauError,
 	type Usage,
 } from "@yophon/tau-kernel";
+import { type RetryCallbacks, type RetrySettings, retryAssistantCall } from "./shared/retry.ts";
 
 /** One request outside the conversation (summaries). Nothing is recorded or added to the context. */
 export interface CompleteRequest {

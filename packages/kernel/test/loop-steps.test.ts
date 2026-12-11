@@ -658,7 +658,6 @@ test("a subagent's tool calls pass the parent's tool_call guards, and no agent e
 		platform: fakePlatform([]),
 		extensions: registry,
 		tools: [delegate, echoTool()],
-		retry: { enabled: false },
 	});
 	const agent = new Agent(options);
 	await drain(agent.prompt("go"));

@@ -72,7 +72,6 @@ function testHost(responses: Scripted[], saved: SessionMetadata[] = []): HubHost
 									platform,
 									tools: [probe],
 									extensions: registry,
-									retry: { enabled: false },
 									...(messages ? { initialMessages: messages } : {}),
 									...(session ? { session } : {}),
 								}),

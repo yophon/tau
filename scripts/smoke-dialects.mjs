@@ -12,6 +12,7 @@
 //   TAU_DIALECT_OLLAMA_BASE_URL / TAU_DIALECT_OLLAMA_MODEL（默认 llama3.2；本地无 key）
 //   TAU_DIALECT_OPENAI_COMPAT_BASE_URL / _KEY / _MODEL（通用槽位：任意 OpenAI 兼容端点）
 import { createCompaction } from "../packages/ext-compaction/src/index.ts";
+import { createRetry } from "../packages/ext-retry/src/index.ts";
 import { Agent, defaultPlatform, ExtensionRegistry } from "../packages/kernel/src/index.ts";
 import { createOpenAICompatTransport } from "../packages/providers/src/index.ts";
 
@@ -89,7 +90,8 @@ async function runScenario(dialect) {
 			platform,
 		),
 		// Keep almost nothing out of the summary so the two short turns have something to compact.
-		extensions: await ExtensionRegistry.load([compaction.extension]),
+		// P76: real endpoints retry their transient failures as before, with ext-retry (registered last).
+		extensions: await ExtensionRegistry.load([compaction.extension, createRetry().extension]),
 		platform,
 		tools: [
 			{

@@ -2,9 +2,9 @@
 // utils/overflow.ts(tag v1.4.0,P23d 整表同步,P48 跟到 1.4)。溢出只取文本模式(usage 启发式
 // 检测不移植——tau 的压缩按阈值触发,不做溢出反应式压缩),并在分类函数内先排除
 // 溢出(pi 交给调用方)。策略(指数退避、次数、事件形状)照抄 pi 的
-// agent-session.ts,由 Agent 执行。
-import type { AssistantMessage } from "./messages.ts";
-import type { TauAbortSignal } from "./platform.ts";
+// agent-session.ts。P76(D76):从内核搬进 providers;按这些判定退避重试的是 @yophon/tau-ext-retry,
+// 一次性请求(摘要)的重试 retryAssistantCall 照旧在这里。
+import type { AssistantMessage, TauAbortSignal } from "@yophon/tau-kernel";
 
 function buildProviderErrorPattern(patterns: readonly string[]): RegExp {
 	return new RegExp(patterns.join("|"), "i");

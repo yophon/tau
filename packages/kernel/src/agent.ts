@@ -54,7 +54,6 @@ import {
 	sumSessionUsage,
 	toToolDeclaration,
 } from "./projection.ts";
-import { DEFAULT_RETRY_SETTINGS, type RetrySettings } from "./retry.ts";
 import {
 	type CompactionResult,
 	type ContextEditableContent,
@@ -82,8 +81,7 @@ import {
 	type ToolResult,
 	type ToolUpdateStream,
 } from "./tools.ts";
-import type { ChatTransport, ModelInfo, NextRequest, RunRoute, RunRouter, TransportRequest } from "./transport.ts";
-import { type RecoveryState, recoverFromFailure } from "./turn-recovery.ts";
+import type { ChatTransport, ModelInfo, NextRequest, TransportRequest } from "./transport.ts";
 import { pullResponse } from "./turn-stream.ts";
 import { uuidv7 } from "./uuid.ts";
 
@@ -153,15 +151,6 @@ export interface AgentOptions {
 	 */
 	continueAfterLength?: number;
 	/**
-	 * P54c (yo-agent, Claude Code's --fallback-model); P70: the router of each run. Called once when a
-	 * run starts with the run's primary route; the run's requests go to the router's transport, and
-	 * once retries on a failure are spent the agent asks the router to fall back.
-	 * @yophon/tau-providers' createFallback makes one from a list of routes.
-	 */
-	fallback?: (primary: RunRoute) => RunRouter;
-	/** Auto-retry settings for failed LLM requests (pi defaults: enabled, 3 attempts, 2s base). Requires Platform.sleep. */
-	retry?: Partial<RetrySettings>;
-	/**
 	 * Host-supplied unit prices; fills usage.cost on assistant messages and
 	 * summaries. A function prices each model separately — undefined for a model
 	 * means its cost stays zero ("unknown", D19-3), e.g. after a model switch.
@@ -227,8 +216,6 @@ export type AgentEvent =
 	| { type: "tool_start"; toolCall: ToolCall }
 	| { type: "tool_update"; toolCall: ToolCall; partialOutput: string; stream?: ToolUpdateStream }
 	| { type: "tool_result"; toolCall: ToolCall; result: ToolResult; durationMs?: number }
-	| { type: "auto_retry_start"; attempt: number; maxAttempts: number; delayMs: number; errorMessage: string }
-	| { type: "auto_retry_end"; success: boolean; attempt: number; finalError?: string }
 	| { type: "agent_end"; messages: readonly AgentMessage[] }
 	| { type: "agent_settled"; aborted: boolean };
 
@@ -300,8 +287,6 @@ export class Agent {
 	private readonly followUpQueue: PendingMessageQueue;
 	private readonly session: SessionRecorder;
 	private readonly continueAfterLength: number;
-	private readonly fallback: ((primary: RunRoute) => RunRouter) | undefined;
-	private readonly retrySettings: RetrySettings;
 	private readonly pricing: AgentOptions["pricing"];
 	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
@@ -389,8 +374,6 @@ export class Agent {
 		this.steeringQueue = new PendingMessageQueue(options.steeringMode ?? "one-at-a-time");
 		this.followUpQueue = new PendingMessageQueue(options.followUpMode ?? "one-at-a-time");
 		this.continueAfterLength = Math.max(0, options.continueAfterLength ?? 0);
-		this.fallback = options.fallback;
-		this.retrySettings = { ...DEFAULT_RETRY_SETTINGS, ...options.retry };
 		this.pricing = options.pricing;
 		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
@@ -1318,7 +1301,7 @@ export class Agent {
 	}
 
 	/**
-	 * Abort whatever holds the agent — a run with its retry backoff, a navigation
+	 * Abort whatever holds the agent — a run (an extension waiting in it included), a navigation
 	 * with its branch summary (pi AgentSession.abort). No-op when idle.
 	 */
 	abort(reason = "Aborted"): void {
@@ -1595,18 +1578,12 @@ export class Agent {
 		signal: TauAbortSignal | undefined,
 		state: { turnIndex: number },
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const recovery: RecoveryState = { retryAttempt: 0 };
 		let lengthStreak = 0;
 		/** P53c: replies cut off by the output cap continued in a row. */
 		let continuedReplies = 0;
-		// P54c; P70: the host's router for this run, starting from the run's model.
-		const primary: RunRoute = {
-			transport: this.currentTransport,
-			model: this.currentModel,
-			label: `${this.provider}/${this.currentModel}`,
-		};
-		const router = this.fallback?.(primary);
-		const transport = router?.transport ?? this.currentTransport;
+		// The run's transport: a setModel mid-run changes the model sent, the channel from the next run
+		// (P70). prepare_request handlers may route a single request elsewhere (P76).
+		const runTransport = this.currentTransport;
 		let explicitContinue = false;
 		// Check for steering at start: the user may have typed while the run was starting (pi).
 		let pending: (UserMessage | CustomMessage)[] = this.steeringQueue.drain();
@@ -1616,14 +1593,15 @@ export class Agent {
 				// Abort observed between turns (e.g. signalled during tool execution) ends
 				// the run before the next LLM call instead of waiting to fail inside it.
 				if (signal?.aborted) {
-					yield* this.endRun(ctx, recovery.retryAttempt, pending);
+					yield* this.endRun(ctx, pending);
 					return "aborted";
 				}
 				if (state.turnIndex >= this.maxTurnsPerPrompt) {
 					throw new TauError("max_turns", `Prompt exceeded ${this.maxTurnsPerPrompt} turns without completing`);
 				}
 
-				// Pick up steering queued since the last poll (a retried turn's backoff). Only when
+				// Pick up steering queued since the last poll (e.g. while a turn_end handler waited before a
+				// turn ran again, @yophon/tau-ext-retry's backoff). Only when
 				// nothing is pending, or one-at-a-time would deliver two messages (pi).
 				if (pending.length === 0) pending = this.steeringQueue.drain();
 
@@ -1636,7 +1614,7 @@ export class Agent {
 				pending = [];
 				// An abort that landed in turn_start handlers must not send the request (pi #9340's kin).
 				if (signal?.aborted) {
-					yield* this.endRun(ctx, recovery.retryAttempt);
+					yield* this.endRun(ctx);
 					return "aborted";
 				}
 
@@ -1653,6 +1631,13 @@ export class Agent {
 					request = await this.extensions.runContext(request, ctx);
 				}
 				request = withoutHiddenDeclarations(request, this.hiddenDeclarations);
+				// P76 (pi prepareRequest): where this one request goes; the agent's model stays as it is.
+				const route = this.extensions
+					? await this.extensions.runPrepareRequest(
+							{ turnIndex, transport: runTransport, model: this.currentModel, ...(signal ? { signal } : {}) },
+							ctx,
+						)
+					: { transport: runTransport, model: this.currentModel };
 
 				const partial: AssistantMessage = {
 					role: "assistant",
@@ -1671,10 +1656,10 @@ export class Agent {
 				// Awaited here, outside the stream: a failing headers handler is a bug, not a stream error.
 				const headers = await this.providerHeaders(ctx);
 				const hooks = this.providerEventHooks(ctx, this.currentModel);
-				const stream = transport({
+				const stream = route.transport({
 					messages: request,
 					signal,
-					model: this.currentModel,
+					model: route.model,
 					...(this.currentThinkingLevel !== undefined ? { thinkingLevel: this.currentThinkingLevel } : {}),
 					...(headers ? { headers } : {}),
 					...hooks,
@@ -1698,34 +1683,37 @@ export class Agent {
 					yield { type: "assistant_message", message: finalMessage };
 					// error/aborted are hard exits (D14): finishTurn's decision is ignored, drafts
 					// still land. P74: a turn_end handler that fixed the context (the failed reply
-					// left it) may ask for an errored turn again — before retries and fallbacks, not
-					// counted against the turn budget (@yophon/tau-ext-compaction's overflow recovery).
+					// left it) may ask for an errored turn again, not counted against the turn budget —
+					// @yophon/tau-ext-compaction's overflow recovery, @yophon/tau-ext-retry's retries and
+					// model fallback (P76: the kernel retries nothing itself; turn_end gets the failure).
 					await this.finishTurn?.({ message: finalMessage, toolResults: [] }, signal);
-					const again = await this.runTurnEndBoundary(turnIndex, finalMessage, failedEntryId, [], [], ctx);
+					const again = await this.runTurnEndBoundary(
+						turnIndex,
+						finalMessage,
+						failedEntryId,
+						[],
+						[],
+						ctx,
+						streamFailure,
+					);
 					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 					if (again) {
 						if (signal?.aborted) {
-							yield* this.endRun(ctx, recovery.retryAttempt, pending);
+							yield* this.endRun(ctx, pending);
 							return "aborted";
 						}
 						hasMoreToolCalls = true;
 						continue;
 					}
-
-					const decision = yield* recoverFromFailure(this.internals, {
-						failed: finalMessage,
-						failedEntryId,
-						failure: streamFailure,
-						recovery,
-						run: state,
-						signal,
-						ctx,
-						router,
-						endRun: (attempt) => this.endRun(ctx, attempt, pending),
-					});
-					if (decision !== "again") return decision;
-					hasMoreToolCalls = true;
-					continue;
+					state.turnIndex++;
+					if (finalMessage.stopReason === "aborted") {
+						yield* this.endRun(ctx, pending);
+						return "aborted";
+					}
+					await this.flushWrites();
+					await this.extensions?.notifyAgentEnd(this.messages, ctx);
+					yield { type: "agent_end", messages: this.messages };
+					return "error";
 				}
 				if (!assistantMessage) {
 					throw new TauError("stream_error", "Stream ended without a final message");
@@ -1735,15 +1723,11 @@ export class Agent {
 				}
 				const messageEntryId = await this.record(assistantMessage);
 				yield { type: "assistant_message", message: assistantMessage };
-				if (recovery.retryAttempt > 0) {
-					// A clean response after retries closes the cycle (pi resets on success).
-					const endEvent = { success: true, attempt: recovery.retryAttempt };
-					await this.extensions?.notifyAutoRetryEnd(endEvent, ctx);
-					yield { type: "auto_retry_end", ...endEvent };
-					recovery.retryAttempt = 0;
-				}
 
-				const toolCalls = toolCallsOf(assistantMessage);
+				// A reply that ended in error or was aborted runs none of its tool calls (P76, pi
+				// agent-loop.ts) — also when a transport hands it back with response_end instead of throwing.
+				const failedReply = assistantMessage.stopReason === "error" || assistantMessage.stopReason === "aborted";
+				const toolCalls = failedReply ? [] : toolCallsOf(assistantMessage);
 				const batch: ToolBatch = { messages: [], entryIds: [], terminate: [] };
 				const toolResults = batch.messages;
 				const toolResultEntryIds = batch.entryIds;
@@ -1845,12 +1829,13 @@ export class Agent {
 		toolResults: ToolResultMessage[],
 		toolResultEntryIds: string[],
 		ctx: ExtensionContext,
+		failure?: TauError,
 	): Promise<boolean> {
 		if (!this.extensions) return false;
 		const outcome: ActivityOutcome =
 			message.stopReason === "aborted" ? "aborted" : message.stopReason === "error" ? "error" : "completed";
 		const boundary = await this.extensions.runTurnEnd(
-			{ turnIndex, message, toolResults, messageEntryId, toolResultEntryIds, outcome },
+			{ turnIndex, message, toolResults, messageEntryId, toolResultEntryIds, outcome, ...(failure ? { failure } : {}) },
 			ctx,
 		);
 		await this.commitBoundaryDrafts(boundary.entries, "turn_end", ctx);
@@ -1870,23 +1855,14 @@ export class Agent {
 		return true;
 	}
 
-	/**
-	 * End a run early (abort): a retry cycle in progress closes as cancelled (pi
-	 * _finishCancelledRetry), then agent_end — never a throw (D14).
-	 */
+	/** End a run early (abort): agent_end — never a throw (D14). */
 	private async *endRun(
 		ctx: ExtensionContext,
-		retryAttempt: number,
 		pending: (UserMessage | CustomMessage)[] = [],
 	): AsyncGenerator<AgentEvent> {
 		// Messages already polled from the queue go back to it, so the host can restore them.
 		this.steeringQueue.restore(pending);
 		this.nestedCalls.clear();
-		if (retryAttempt > 0) {
-			const endEvent = { success: false, attempt: retryAttempt, finalError: "Retry cancelled" };
-			await this.extensions?.notifyAutoRetryEnd(endEvent, ctx);
-			yield { type: "auto_retry_end", ...endEvent };
-		}
 		await this.flushWrites();
 		await this.extensions?.notifyAgentEnd(this.messages, ctx);
 		yield { type: "agent_end", messages: this.messages };
@@ -1956,9 +1932,6 @@ export class Agent {
 			pricingFor: (model) => agent.pricingFor(model),
 			refresh: () => agent.refresh(),
 			restoreToolsFromTranscript: () => agent.toolState.restoreToolsFromTranscript(),
-			get retrySettings() {
-				return agent.retrySettings;
-			},
 			get session() {
 				return agent.session;
 			},

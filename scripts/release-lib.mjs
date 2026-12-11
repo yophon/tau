@@ -26,6 +26,7 @@ export const PUBLISHABLE_PACKAGES = [
 	"ext-web",
 	"ext-memory",
 	"ext-compaction",
+	"ext-retry",
 	"ext-codemode",
 	"ext-lsp",
 	"ext-resources",

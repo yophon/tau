@@ -52,7 +52,6 @@ async function namedWhilePrompting(useAgent: boolean) {
 			config: { baseUrl: "https://fake.test/v1", model: "m" },
 			platform,
 			session: recorder,
-			retry: { enabled: false },
 		}),
 	);
 	name = () => (useAgent ? agent.setSessionName("named") : recorder.setName("named"));

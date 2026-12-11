@@ -4,7 +4,6 @@
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
 import type { Platform } from "./platform.ts";
-import type { RetrySettings } from "./retry.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
 import type { Tool } from "./tools.ts";
 import type { ModelInfo } from "./transport.ts";
@@ -28,6 +27,5 @@ export interface AgentInternals {
 	refresh(): Promise<void>;
 	/** The tools the new branch's transcript recorded become active (pi). */
 	restoreToolsFromTranscript(): void;
-	readonly retrySettings: RetrySettings;
 	readonly session: SessionRecorder;
 }
