@@ -10,6 +10,7 @@ import {
 	type SessionEntry,
 	type Usage,
 } from "@yophon/tau-kernel";
+import { createOpenAICompatTransport, withPricing } from "@yophon/tau-providers";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { contextUsage, estimateProjectedContextTokens } from "../src/index.ts";
 import { compactingAgent, drain } from "./agents.ts";
@@ -56,25 +57,28 @@ test("after /compact, stale usage in the kept tail no longer triggers a second c
 		{ choices: [{ delta: { content: text }, finish_reason: "stop" }] },
 		{ choices: [], usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion } },
 	];
+	const config = { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 70000 };
+	const platform = fakePlatform(
+		[
+			makeSseResponse(withUsage("one", 100, 10)),
+			makeSseResponse(withUsage("two", 60000, 10)),
+			makeSseResponse(withUsage("## Goal\nsummary", 700, 50)), // history summary
+			makeSseResponse(withUsage("## Original Request\nprefix", 300, 20)), // split-turn prefix
+			makeSseResponse(textTurn("three")),
+		],
+		requests,
+	);
 	const {
 		agent,
 		compaction,
 		events: log,
 	} = await compactingAgent({
 		// Threshold: 70000 - 16384 = 53616. Turn two reports 60010 and stays in the kept tail.
-		config: { baseUrl: "https://fake.test/v1", model: "fake", contextWindow: 70000 },
-		pricing: { inputPerMTok: 1, outputPerMTok: 1 },
+		config,
 		compaction: { settings: { keepRecentTokens: 1 } },
-		platform: fakePlatform(
-			[
-				makeSseResponse(withUsage("one", 100, 10)),
-				makeSseResponse(withUsage("two", 60000, 10)),
-				makeSseResponse(withUsage("## Goal\nsummary", 700, 50)), // history summary
-				makeSseResponse(withUsage("## Original Request\nprefix", 300, 20)), // split-turn prefix
-				makeSseResponse(textTurn("three")),
-			],
-			requests,
-		),
+		platform,
+		// P77a: prices are the transport's (summary requests go through it too).
+		transport: withPricing(createOpenAICompatTransport(config, platform), { inputPerMTok: 1, outputPerMTok: 1 }),
 	});
 	await drain(agent.prompt("first"), log);
 	await drain(agent.prompt("second"), log);

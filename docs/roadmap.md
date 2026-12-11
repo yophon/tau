@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-11（P76 重试和备用模型搬出内核完成：内核没有重试、退避、备用模型的概念，只保证失败的尝试结束成 error 消息（里面的工具调用不执行）、`turn_end` 带上抛出的错误（`failure`）、每次请求前可经 `prepare_request` 换这一次的通道；错误分类与 `Retry-After` 在 providers，控制在新包 `@yophon/tau-ext-retry`，CLI 装在每个注册表最后。下一步 P77a（provider 事件桥、计价、图片）→ P77b（界面契约，含项目信任）→ P78（斜杠命令与 /tree 导航策略）。之前 P75 权限和审批搬出内核。）
+> 最后更新：2026-12-11（P77a provider 事件桥、计价、图片处理搬出内核完成：内核没有协议回调、计价、图片处理的概念，usage 照写，`tool_result` 事件带写进会话的那份结果；四个 provider 事件由 providers 的 `createProviderEvents().wrap` 包在 Agent 通道外桥接（事件原名），计价是 providers 的 `withPricing`，图片缩放是 tau-tools 的 `createToolResultImages`；CLI 全都装上，用户看到的不变。当前工作：P77b 界面契约搬出内核。）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -90,6 +90,7 @@
 | [P74](specs/phase-74-compaction-fully-external.md) | 压缩完全外置（精简内核第四轮第二步）：内核删掉 `compactor.ts`、`compaction-run.ts`、`completion.ts`，`context-usage.ts` 只剩纯估算函数改名 `token-estimate.ts`；去掉 `AgentOptions.compactor`、`Agent.compact`/`getContextUsage`、`ctx.compact`/`getContextUsage`、三个压缩扩展事件与五种压缩 AgentEvent、轮前压缩与溢出恢复；内核加 `appendCompaction`（查分支、带检查点、计价）、`appendContextEdit`、`navigateTo({ summarizer })`、`nextRequest({ model })`，出错轮次的 `turn_end` 修好上下文后可要求重跑（不计预算、先于重试和备用链）。ext-compaction 的 `createCompaction()` 在 turn_start 读占用并压缩、在 turn_end 做溢出恢复、定义三个事件，`compact(agent)`/`request()`/`usage()`/`summarizer()` 给宿主；`completeText`/`completeOver` 进 providers；read 的余量由宿主给（`contextUsage`）；子 Agent 经 `childExtensions` 各带一个压缩。CLI 经 `compaction-host.ts` 接上，输出不变。只引入 `Agent` 71.4 → 63.2 KB | 2026-12-10 | D74 |
 | [P75](specs/phase-75-permissions-out-of-kernel.md) | 权限和审批搬出内核（精简内核第四轮第三步）：内核删掉 `policy.ts`、`AgentOptions.policy`/`onApproval`、`Tool.risk` 与 `registerTool` 的第二个参数、`tool_call` 结果的 `permission`、整工具拒绝对激活工具的过滤；新增通用钩子 `before_tool_execution`（参数最终且合法之后、执行之前，可拦，在预检锁里）。`@yophon/tau-permissions` 的 `createToolPermissions({ policy, ask, marks })` 按原内核的顺序和文字判定、询问，`votePermission` 取代 `permission` 投票，整工具拒绝改在 `context_with_system` 上去掉声明；ext-subagents 的子 Agent 权限由宿主经 `childExtensions(request)` 给（`ChildAgentRequest.mode`）。内核 9,044 → 8,839 行（32 → 31 个文件），公开导出 275 → 270，只引入 `Agent` 61.5 KB | 2026-12-10 | D75 |
 | [P76](specs/phase-76-retry-fallback-out.md) | 重试和备用模型搬出内核（精简内核第五轮第一步）：内核删掉 `retry.ts`、`turn-recovery.ts`、`json.ts`、`AgentOptions.retry`/`fallback`、`RunRoute`/`RunRouter`、`auto_retry_start/end` 两个内核事件；新增 `TurnEndEvent.failure`（抛出的错误原样）、中性钩子 `prepare_request`（换这一次请求的通道和模型），error/aborted 回复里的工具调用一律不执行。providers 放 pi 的分类表、`Retry-After` 读法、`classifyFailure`/`annotateFailure`/`httpFailure`（结论挂在抛出的错误上）和 `json.ts`；新包 `@yophon/tau-ext-retry` 的 `createRetry({ retry, fallback })` 在 `turn_end` 等待并要求重跑、经 `prepare_request` 换备用模型，`auto_retry_*` 原名移交；不装就不重试。CLI 在每个注册表（含 `/reload`）最后装它、子 Agent 各装一个只重试的，输出逐行不变。内核 8,839 → 8,348 行（31 → 28 个文件），公开导出 270 → 257，只引入 `Agent` 61.5 → 56.8 KB | 2026-12-11 | D76 |
+| [P77a](specs/phase-77-host-layer-out.md) | provider 事件桥、计价、图片处理搬出内核（精简内核第五轮第二步）：内核删掉四个 provider 事件与接线、`TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent`、`ChatTransport` 的两个 supports 标志、`AgentOptions.pricing`/`imageProcessor`、`ModelPricing`/`computeUsageCost`、`tool-result-images.ts`；usage 照写，`tool_result` 事件带写进会话的结果。providers 新增 `provider-events.ts`（`createProviderEvents` 的 `{ extension, wrap }`、`unwrapProviderEvents`、`ProviderRequest`/`ProviderTransport`）和 `pricing.ts`（`withPricing`），tau-tools 新增 `createToolResultImages`；ext-compaction、ext-retry 的选项函数带上读它的 Agent 的上下文；CLI 给每个 Agent 的通道（含 `/model` 换的、摘要模型和备用模型的）包上 provider 事件、通道带计价，子 Agent 拆掉事件层。数字见下表 | 2026-12-11 | D77a |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -168,21 +169,23 @@ P73 后只引入 `Agent` 的打包里不再有扩展注册表：`ExtensionRegist
 2026-12-10 用户列完内核里剩下的 9 个"概念"后：「3、4、5、6我觉得可以处理」；2026-12-11 听完第 7、8 项：「可以，按你的推荐来，选B，可以」；看了转来的 Codex 会话意见后：「做1、2吧，3以后再说，按你建议来」。顺序 P76 → P77a → P77b → P78，三个阶段都改 `agent.ts`，一个做完再做下一个。
 
 - ✅ [P76](specs/phase-76-retry-fallback-out.md) 重试和备用模型搬出内核 → providers 的分类、新包 `@yophon/tau-ext-retry`，内核的 `prepare_request` 与 `TurnEndEvent.failure`（见上表）。
-- ⬜ [P77a](specs/phase-77-host-layer-out.md) provider 事件的桥、计价、图片处理搬出内核：四个 provider 事件经 providers 的 transport 包装（事件名不变，验收断言 mock 服务器收到改过的请求体和请求头），计价在 providers 的回复出口按实际回答的模型算，图片处理成 tau-tools 的扩展。
+- ✅ [P77a](specs/phase-77-host-layer-out.md) provider 事件的桥、计价、图片处理搬出内核 → providers 的 `createProviderEvents`（事件原名）与 `withPricing`，tau-tools 的 `createToolResultImages`（见上表）。
 - ⬜ [P77b](specs/phase-77-host-layer-out.md) 界面契约搬出内核（方案 B）：`UiCapability`、表单（`ui-form.ts`）、`ctx.ui`、`setUi`、`decorateUi` 搬去 `@yophon/tau-host-ext`，内核新增中性的 `hostContext`（宿主往扩展上下文里加成员）和过渡用的 `commandOutput`；**项目信任**（`isProjectTrusted`，P75 没做）一起经 `hostContext` 搬出。
 - ⬜ [P78](specs/phase-78-commands-navigation-out.md) 斜杠命令与 `/tree` 导航策略搬出内核：命令表、解析与分发进 host-ext（四处分发合成一个 `runCommand`），导航策略进 tau-sessions（`createTreeNavigation`），内核只留 `moveLeaf`（切节点、可带摘要和标签、刷新、和运行互斥）；`commandOutput` 一起拿掉。
 
-| | P75 后 | P76 后 |
-|---|---|---|
-| `packages/kernel/src` 行数（各文件行数之和） | 8,839 | 8,348 |
-| 内核文件数 | 31 | 28 |
-| 内核公开导出 | 270 | 257 |
-| 只引入 `Agent` | 61.5 KB | 56.8 KB |
+| | P75 后 | P76 后 | P77a 后 |
+|---|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 8,839 | 8,348 | 8,052 |
+| 内核文件数 | 31 | 28 | 27 |
+| 内核公开导出 | 270 | 257 | 249 |
+| 只引入 `Agent` | 61.5 KB | 56.8 KB | 54.1 KB |
 
 P76 之后直接 `new Agent()` 的嵌入方（gopan、tau-freehand、测试夹具）不再自动重试，要的话装 `createRetry().extension`（放最后）；tau-freehand 的 `run.ts` 按 AgentEvent 打印 `auto_retry_start`，要改成接 `onEvent`。
 
+P77a 之后直接 `new Agent()` 的嵌入方要 provider 事件就装 `createProviderEvents()` 并包通道，要算钱就包 `withPricing`，要缩图就注册 `createToolResultImages`；不装就没有，和以前不传 `pricing`/`imageProcessor` 一样。tau-freehand 不用这三样，P77a 不影响它。
+
 **精简内核的未排期待办**（认可了、没排进阶段）：
-- **装配包**：把通道、工具、权限、压缩、重试、子代理、会话存储的标准组合连同接线规则（父子共用预检锁、子代理扩展事后补父 Agent、压缩注册在最前、重试注册在最后）封成一个函数，CLI 和 gopan 改用（2026-12-10 用户认可）。
+- **装配包**：把通道、工具、权限、压缩、重试、子代理、会话存储的标准组合连同接线规则（父子共用预检锁、子代理扩展事后补父 Agent、压缩注册在最前、重试注册在最后；P77a 又加三条：通道包装顺序 `wrap(withPricing(base))`、子 Agent 拆事件层、图片扩展排在 `tool_result` 处理器之后、输出事件流之前）封成一个函数，CLI 和 gopan 改用（2026-12-10 用户认可）。
 - **`sse.ts` 和 token 估算的去向**：内核自己都不用（`sse.ts` 给 providers 和 ext-mcp-http，`token-estimate.ts` 给 5 个包），留在内核当公共工具箱还是新开一个小工具包；用户 2026-12-11：「3以后再说」。
 - **`session_before_switch`、`session_before_fork` 搬去 tau-sessions**：和 P78 的树导航同属会话操作（P78 规格书"范围外"记的候选）。
 
@@ -365,5 +368,6 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 39 | Windows 上 stdio MCP 服务器的命令找不到时（包括 P64 起参数写进 `command` 的配置），显示的原因只有「MCP connection closed」：cross-spawn 经 cmd.exe 启动，cmd.exe 起来了才发现找不到，ENOENT 走传输层的错误事件，「不是内部或外部命令」进了服务器的 stderr（P64 查到） | 配错了不容易看出是命令写错 | 连接在初始化前就关闭时，原因里带上传输层的错误或 stderr 的最后几行 |
 | 40 | `smoke:quickjs:mcp` 在 Windows 上断言全部通过、打印 passed 之后，`process.exit(0)` 时偶尔报 libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`（`srcwinasync.c`），退出码 127（P66 本地三次里两次）；脚本在 `llmServer.close()` 后紧接着退出。没在 P66 之前的代码上复现确认，CI 只在 Ubuntu 跑这个冒烟 | Windows 本地跑冒烟偶尔报失败 | 退出前等服务器真正关闭（`await` close 的回调）再退；顺手确认 P66 之前是否也有 |
 | 41 | 本机（Windows，内存吃紧时）跑全量 `npm test`，`cli/test/tui-p55.test.ts` 的 `/rewind` 用例（"goes back to before a message…"、"Restore code leaves the conversation…"）偶尔超时：等第一轮回复时 write 工具跑了约 10 秒，`waitFor` 先到时；`todo-memory.test.ts` 的 TUI 用例出过一次同样的超时（memory_read 跑了 10 秒）。单独跑这两个文件次次通过（约 2 秒）；在 P69 的提交上原样跑全量也复现了同样两个用例超时，所以不是 P70 带来的（P70 实施时查到） | 本机全量测试偶尔红一到两个 TUI 用例；CI 上没出现过 | 查是 node --test 的并发把 CPU/磁盘压满，还是 Defender 扫临时目录；可以给这几个 `waitFor` 放宽超时，或让 TUI 的 e2e 文件不和别的文件并发 |
+| 42 | 内核的测试工程（`packages/kernel/tsconfig.test.json`）看不到别的包对 `@yophon/tau-kernel` 的 `ExtensionEventMap` 声明合并：内核测试经 `compat.ts` 引 providers 的 index，`provider-events.ts` 里按事件名的 `defineEvent` 在那里类型不过（P77a 实施时查到；ext-compaction 的 `events.ts` 被内核测试引到时一样） | `provider-events.ts` 用一个带类型转换的 `define` 绕开，按名字的类型检查在那个文件里弱了一层 | 查清是 `moduleResolution: Bundler` 加工作区符号链接、还是内核自己作为根工程的问题；或让内核测试只引 providers 的单个协议文件 |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

@@ -16,7 +16,6 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	type ChatTransport,
 	describeError,
 	emptyUsage,
 	estimateContextTokens,
@@ -33,8 +32,8 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 	type ToolResultMessage,
-	type TransportRequest,
 } from "@yophon/tau-kernel";
+import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
 import { httpFailure } from "./shared/failure.ts";
 import { parseToolCallArguments } from "./shared/json.ts";
 import { withStallTimeout } from "./shared/stall.ts";
@@ -500,7 +499,7 @@ function markLastUserMessage(wire: WireMessage[], cacheControl: WireCacheControl
 
 export function buildAnthropicRequestBody(
 	config: AnthropicTransportConfig,
-	request: TransportRequest,
+	request: ProviderRequest,
 ): Record<string, unknown> {
 	const provider = config.provider ?? "anthropic";
 	// The Messages API has no mid-conversation system role: the transcript's replayed
@@ -641,9 +640,9 @@ type StreamingToolCall = ToolCall & { partialJson?: string };
  * is read per request (never captured field-by-field), so hosts may mutate
  * `model` or `thinking` between turns.
  */
-export function createAnthropicTransport(config: AnthropicTransportConfig, platform: Platform): ChatTransport {
-	const transport: ChatTransport = async function* streamAnthropicMessages(
-		request: TransportRequest,
+export function createAnthropicTransport(config: AnthropicTransportConfig, platform: Platform): ProviderTransport {
+	const transport: ProviderTransport = async function* streamAnthropicMessages(
+		request: ProviderRequest,
 	): AsyncGenerator<ChatStreamEvent> {
 		throwIfAborted(request.signal);
 		// pi stamps the message at request start.

@@ -24,6 +24,7 @@ import {
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
+import { withAgentTransport } from "../provider-host.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { uiOf } from "../ui-host.ts";
 
@@ -321,7 +322,8 @@ export class HeadlessSession {
 		if (resolved && "error" in resolved) return resolved;
 		if (resolved) {
 			if (!this.options.keepEndpoint) resolved.commit();
-			this.agent.setModel(resolved.model, resolved.options);
+			// P77a: the switched transport runs this agent's provider events.
+			this.agent.setModel(resolved.model, withAgentTransport(this.agent, resolved.options));
 			this.modelDisplay = resolved.display;
 		} else {
 			this.options.setHostModel?.(requested);

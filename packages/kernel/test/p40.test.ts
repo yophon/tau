@@ -1,7 +1,8 @@
 // P40 in the kernel: the PowerShell tool's risk and permission rules (40b; the tool itself moved to
 // packages/tools/test/p40.test.ts, P68); the rest of pi's
-// extension surface (40d): provider events, UI prompt events, markdown transformers, and the tree
-// preparation's summary choice and label. Overflow recovery is ext-compaction's (P74: its tests).
+// extension surface (40d): UI prompt events, markdown transformers, and the tree preparation's
+// summary choice and label. Overflow recovery is ext-compaction's (P74: its tests); the provider
+// events are @yophon/tau-providers' (P77a: packages/providers/test/p77a.test.ts).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -18,7 +19,6 @@ import { JsonlSessionRepo } from "../../sessions/src/index.ts";
 import {
 	Agent,
 	type AgentEvent,
-	type ChatTransport,
 	type Extension,
 	ExtensionRegistry,
 	SessionRecorder,
@@ -145,75 +145,6 @@ async function drain(agent: Agent, input: string): Promise<AgentEvent[]> {
 	for await (const event of agent.prompt(input)) events.push(event);
 	return events;
 }
-
-const withHeaders = (response: PlatformResponse, headers: Record<string, string>): PlatformResponse => {
-	const map = new Map(Object.entries(headers));
-	return {
-		...response,
-		headers: {
-			get: (name: string) => map.get(name.toLowerCase()) ?? null,
-			forEach: (callback: (value: string, key: string) => void) => {
-				for (const [key, value] of map) callback(value, key);
-			},
-		} as PlatformResponse["headers"],
-	};
-};
-
-describe("P40d: provider events (pi)", () => {
-	it("before_provider_request replaces the payload; after_provider_response and provider_stream_event report", async () => {
-		const requests: unknown[] = [];
-		const responses: Array<{ status: number; headers: Record<string, string> }> = [];
-		const streamed: Array<{ provider: string; api: string; model: string; data: unknown }> = [];
-		const extension: Extension = (api) => {
-			api.on("before_provider_request", (event) => ({ ...(event.payload as object), custom_field: "set" }));
-			api.on("before_provider_request", (event) => {
-				(event.payload as Record<string, unknown>).second = (event.payload as Record<string, unknown>).custom_field;
-				return undefined;
-			});
-			api.on("after_provider_response", (event) => {
-				responses.push({ status: event.status, headers: event.headers });
-			});
-			api.on("provider_stream_event", (event) => {
-				streamed.push({ provider: event.provider, api: event.api, model: event.model, data: event.data });
-			});
-		};
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "fake-model" },
-				platform: fakePlatform([withHeaders(makeSseResponse(textTurn("hello")), { "x-request-id": "r1" })], requests),
-				extensions: await ExtensionRegistry.load([extension]),
-			}),
-		);
-		await drain(agent, "hi");
-		assert.equal((requests[0] as Record<string, unknown>).custom_field, "set");
-		assert.equal((requests[0] as Record<string, unknown>).second, "set");
-		assert.deepEqual(responses, [{ status: 200, headers: { "x-request-id": "r1" } }]);
-		assert.ok(streamed.length > 0);
-		assert.deepEqual(
-			{ provider: streamed[0].provider, api: streamed[0].api, model: streamed[0].model },
-			{ provider: "openai-compat", api: "openai-completions", model: "fake-model" },
-		);
-		assert.ok(JSON.stringify(streamed.map((event) => event.data)).includes("hello"));
-	});
-
-	it("a transport that does not report them makes those handlers an error, not a silent no-op", async () => {
-		const transport: ChatTransport = async function* () {
-			yield* [];
-		};
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				transport,
-				extensions: await ExtensionRegistry.load([
-					(api) => {
-						api.on("provider_stream_event", () => undefined);
-					},
-				]),
-			}),
-		);
-		await assert.rejects(drain(agent, "hi"), /supportsProviderEvents/);
-	});
-});
 
 describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 	async function branched(responses: PlatformResponse[], extensions: Extension[] = []) {

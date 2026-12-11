@@ -9,6 +9,7 @@ import {
 	Agent,
 	type AgentMessage,
 	type AgentOptions,
+	type ChatTransport,
 	type Extension,
 	type ExtensionCapabilities,
 	type ExtensionContext,
@@ -42,13 +43,17 @@ export interface ParentAgentConfig {
 	 * retrying without switching models). Without them a child runs no such extension.
 	 */
 	childExtensions?: (request: ChildAgentRequest) => readonly Extension[];
-	pricing?: AgentOptions["pricing"];
+	/**
+	 * The channel a child talks through, from the parent's (P77a). Default: the parent's transport as
+	 * it is. A host whose parent transport runs the parent's provider events gives the one under them
+	 * (@yophon/tau-providers' unwrapProviderEvents), so a child's requests skip the parent's handlers.
+	 */
+	childTransport?: (parent: ChatTransport) => ChatTransport;
 	steeringMode?: AgentOptions["steeringMode"];
 	followUpMode?: AgentOptions["followUpMode"];
 	toolExecution?: AgentOptions["toolExecution"];
 	/** Shared with the child, so the two never run tool-call hooks (prompts) for two calls at once (D22-2). */
 	preflightLock?: AgentOptions["preflightLock"];
-	imageProcessor?: AgentOptions["imageProcessor"];
 	isProjectTrusted?: AgentOptions["isProjectTrusted"];
 	maxTurnsPerPrompt?: number;
 }
@@ -99,23 +104,22 @@ export type CreateChildAgent = (request: ChildAgentRequest, ctx: ExtensionContex
 export function parentAgentConfig(
 	agent: Agent,
 	options: AgentOptions,
-	extra: Pick<ParentAgentConfig, "childExtensions"> = {},
+	extra: Pick<ParentAgentConfig, "childExtensions" | "childTransport"> = {},
 ): ParentAgentConfig {
 	return {
 		agent,
 		...(extra.childExtensions ? { childExtensions: extra.childExtensions } : {}),
+		...(extra.childTransport ? { childTransport: extra.childTransport } : {}),
 		...(options.extensions ? { registry: options.extensions } : {}),
 		baseTools: options.tools ?? [],
 		...(options.systemPrompt !== undefined ? { systemPrompt: options.systemPrompt } : {}),
 		...(options.platform ? { platform: options.platform } : {}),
 		...(options.ui ? { ui: options.ui } : {}),
 		...(options.capabilities ? { capabilities: options.capabilities } : {}),
-		...(options.pricing ? { pricing: options.pricing } : {}),
 		...(options.steeringMode ? { steeringMode: options.steeringMode } : {}),
 		...(options.followUpMode ? { followUpMode: options.followUpMode } : {}),
 		...(options.toolExecution ? { toolExecution: options.toolExecution } : {}),
 		...(options.preflightLock ? { preflightLock: options.preflightLock } : {}),
-		...(options.imageProcessor ? { imageProcessor: options.imageProcessor } : {}),
 		...(options.isProjectTrusted ? { isProjectTrusted: options.isProjectTrusted } : {}),
 		...(options.maxTurnsPerPrompt !== undefined ? { maxTurnsPerPrompt: options.maxTurnsPerPrompt } : {}),
 	};
@@ -124,8 +128,8 @@ export function parentAgentConfig(
 /**
  * The AgentOptions a child runs with (the kernel's spawnAgent until P73): the parent's transport,
  * model (its window only narrowed), thinking level, platform, UI, capabilities, child extensions (P74:
- * compaction; P75: permissions; P76: retries), pricing, queue modes, tool execution, preflight lock and
- * image processor; the parent's
+ * compaction; P75: permissions; P76: retries), queue modes, tool execution and preflight lock (P77a: the
+ * parent's transport carries its prices, the host's childExtensions its image shrinking); the parent's
  * tool_call and tool_result hooks on the child's calls (only those: replaying agent, turn, context
  * or message events would reset host state or leak the parent's context into the child; a vote a
  * parent's tool_call hook leaves on the event lands on the child's call), then the host's
@@ -166,7 +170,7 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 		...(guards ? { extensions: guards } : {}),
 		...(parent.isProjectTrusted ? { isProjectTrusted: parent.isProjectTrusted } : {}),
 		model: narrower ? { ...model, contextWindow: window } : model,
-		transport: parent.agent.transport,
+		transport: parent.childTransport ? parent.childTransport(parent.agent.transport) : parent.agent.transport,
 		...(parent.platform ? { platform: parent.platform } : {}),
 		...(systemPrompt !== undefined ? { systemPrompt } : {}),
 		tools,
@@ -184,12 +188,9 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 			: {}),
 		...(parent.steeringMode ? { steeringMode: parent.steeringMode } : {}),
 		...(parent.followUpMode ? { followUpMode: parent.followUpMode } : {}),
-		// The child's calls are billed like the parent's (D19).
-		...(parent.pricing ? { pricing: parent.pricing } : {}),
 		...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
 		...(parent.toolExecution ? { toolExecution: parent.toolExecution } : {}),
 		...(parent.preflightLock ? { preflightLock: parent.preflightLock } : {}),
-		...(parent.imageProcessor ? { imageProcessor: parent.imageProcessor } : {}),
 	};
 }
 
@@ -208,7 +209,11 @@ export async function createChildAgent(parent: ParentAgentConfig, request: Child
  */
 export function childAgents(): {
 	createAgent: CreateChildAgent;
-	attach(agent: Agent, options: AgentOptions, extra?: Pick<ParentAgentConfig, "childExtensions">): void;
+	attach(
+		agent: Agent,
+		options: AgentOptions,
+		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport">,
+	): void;
 } {
 	let parent: (() => ParentAgentConfig) | undefined;
 	return {

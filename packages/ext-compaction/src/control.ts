@@ -111,10 +111,10 @@ const OVERFLOW_RECOVERY_FAILED =
 
 /**
  * The transport for summary requests: the agent's request path without the conversation
- * (ctx.nextRequest({ context: false }), read per request: the before_provider_headers changes and
- * the provider callbacks, as pi runs them for every provider call), no prompt-cache write (pi
- * 0.82.0), the agent's thinking level. A route (a summary model, P53c) has its own transport and
- * model, without the agent model's thinking level.
+ * (ctx.nextRequest({ context: false }), read per request: the agent's transport — P77a: as the host
+ * wrapped it, with its provider events and prices, as pi runs them for every provider call), no
+ * prompt-cache write (pi 0.82.0), the agent's thinking level. A route (a summary model, P53c) has its
+ * own transport (the host wraps it the same way) and model, without the agent model's thinking level.
  */
 function summaryTransport(ctx: ExtensionContext, route: CompleteRequest["route"]): ChatTransport {
 	return (request) =>
@@ -174,9 +174,12 @@ function completeFor(
 /**
  * Compaction under the agent's control flow, from outside the kernel. One per agent: it keeps that
  * agent's requested compaction and overflow state. `options` may be a function, read at each
- * compaction (a host whose settings change, the CLI's /reload).
+ * compaction (a host whose settings change, the CLI's /reload) with the context of the agent it is
+ * read for (P77a: a host wraps a summary model's transport in that agent's provider events).
  */
-export function createCompaction(options: CompactionOptions | (() => CompactionOptions) = {}): Compaction {
+export function createCompaction(
+	options: CompactionOptions | ((ctx?: ExtensionContext) => CompactionOptions) = {},
+): Compaction {
 	const read = typeof options === "function" ? options : () => options;
 	const policyOf = (current: CompactionOptions): Compactor => current.policy ?? createCompactor(current);
 	/** Custom instructions of a requested compaction ("" without), or null when none is pending. */
@@ -314,7 +317,7 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 		// prepareNextTurn). A failure is reported, not thrown (D14): the turn goes on uncompacted;
 		// an abort ends the run when the loop checks it after turn_start.
 		api.on("turn_start", async (_event, ctx) => {
-			const current = read();
+			const current = read(ctx);
 			flushHeld(current.onEvent);
 			let reason: "manual" | "threshold" | undefined;
 			let customInstructions: string | undefined;
@@ -347,7 +350,7 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 		api.on("turn_end", async (event, ctx) => {
 			// P76: the transport's verdict when it attached one (turn_end's failure), else pi's overflow table.
 			if (event.outcome !== "error" || !classifyFailure(event.failure, event.message).overflow) return undefined;
-			const current = read();
+			const current = read(ctx);
 			if (!overflowAttempted) {
 				overflowAttempted = true;
 				await ctx.appendContextEdit?.(event.messageEntryId, null);
@@ -385,8 +388,8 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 			);
 			return undefined;
 		});
-		api.on("agent_end", () => {
-			flushHeld(read().onEvent);
+		api.on("agent_end", (_event, ctx) => {
+			flushHeld(read(ctx).onEvent);
 		});
 	};
 
@@ -394,9 +397,10 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 		extension,
 		async compact(agent, compactOptions = {}) {
 			if (!agent.isIdle) throw new TauError("busy", "compact() while a run or a navigation holds the agent");
-			const current = read();
+			const ctx = agent.extensionContext();
+			const current = read(ctx);
 			const outcome = await run({
-				ctx: agent.extensionContext(),
+				ctx,
 				reason: compactOptions.reason ?? "manual",
 				customInstructions: compactOptions.customInstructions,
 				signal: compactOptions.signal,
@@ -419,7 +423,8 @@ export function createCompaction(options: CompactionOptions | (() => CompactionO
 			return contextUsage(source, (window) => policy.reserveTokens?.(window));
 		},
 		summarizer(agent, summarizerOptions = {}) {
-			const current = read();
+			// The options as read for this agent (P77a); a stand-in without a context reads them without one.
+			const current = read(agent.extensionContext?.());
 			const policy = policyOf(current);
 			const summarizeBranch = policy.summarizeBranch?.bind(policy);
 			if (!summarizeBranch) return undefined;

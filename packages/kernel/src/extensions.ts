@@ -1,8 +1,6 @@
 import { TauError, toError } from "./errors.ts";
 import type {
 	ActivityOutcome,
-	AfterProviderResponseEvent,
-	BeforeProviderHeadersEvent,
 	BeforeToolExecutionEvent,
 	BoundaryDraft,
 	BoundaryResult,
@@ -19,7 +17,6 @@ import type {
 	ModelSelectEvent,
 	ModelSelectEventResult,
 	PrepareRequestEventResult,
-	ProviderStreamEvent,
 	ResultOf,
 	SessionBeforeForkEvent,
 	SessionBeforeForkResult,
@@ -93,10 +90,6 @@ const KERNEL_EVENTS = [
 	"agent_before_settle",
 	"agent_settled",
 	"command_prompt",
-	"before_provider_headers",
-	"before_provider_request",
-	"after_provider_response",
-	"provider_stream_event",
 	"turn_start",
 	"turn_end",
 	"input",
@@ -926,75 +919,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			{ type: "agent_before_settle", entries: [], continue: false, outcome },
 			ctx,
 		);
-	}
-
-	/** Whether any before_provider_headers handler is registered (the agent checks transport support first). */
-	hasProviderHeaderHandlers(): boolean {
-		return this.handlers.before_provider_headers.length > 0;
-	}
-
-	/**
-	 * Run before_provider_headers: handlers mutate one headers object in turn.
-	 * Their errors propagate (they change what goes on the wire; never ignored).
-	 */
-	async runBeforeProviderHeaders(ctx: ExtensionContext): Promise<Record<string, string | null>> {
-		const event: BeforeProviderHeadersEvent = { type: "before_provider_headers", headers: {} };
-		for (const handler of [...this.handlers.before_provider_headers]) await handler(event, ctx);
-		return event.headers;
-	}
-
-	/** Whether any provider event handler (request, response, stream) is registered (P40d). */
-	hasProviderEventHandlers(): boolean {
-		return (
-			this.handlers.before_provider_request.length > 0 ||
-			this.handlers.after_provider_response.length > 0 ||
-			this.handlers.provider_stream_event.length > 0
-		);
-	}
-
-	/** Which provider events have handlers (the agent wires only those into the request). */
-	providerEventHandlers(): { request: boolean; response: boolean; stream: boolean } {
-		return {
-			request: this.handlers.before_provider_request.length > 0,
-			response: this.handlers.after_provider_response.length > 0,
-			stream: this.handlers.provider_stream_event.length > 0,
-		};
-	}
-
-	/**
-	 * Run before_provider_request (P40d, pi): each handler sees the payload so far; a result that
-	 * is not undefined replaces it. Errors propagate: they change what goes on the wire.
-	 */
-	async runBeforeProviderRequest(payload: unknown, ctx: ExtensionContext): Promise<unknown> {
-		let current = payload;
-		for (const handler of [...this.handlers.before_provider_request]) {
-			const result = await handler({ type: "before_provider_request", payload: current }, ctx);
-			if (result !== undefined) current = result;
-		}
-		return current;
-	}
-
-	async notifyAfterProviderResponse(
-		event: Omit<AfterProviderResponseEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<void> {
-		await this.dispatch(this.handlers.after_provider_response, { type: "after_provider_response", ...event }, ctx);
-	}
-
-	/** provider_stream_event (P40d): read-only and in stream order; not awaited, errors go to the error sink. */
-	notifyProviderStreamEvent(event: Omit<ProviderStreamEvent, "type">, ctx: ExtensionContext): void {
-		const full: ProviderStreamEvent = { type: "provider_stream_event", ...event };
-		for (const handler of [...this.handlers.provider_stream_event]) {
-			const report = (error: unknown) => this.errorSink?.({ event: full.type, error: toError(error) });
-			try {
-				const result = handler(full, ctx) as unknown;
-				if (result && typeof (result as Promise<unknown>).then === "function") {
-					(result as Promise<unknown>).then(undefined, report);
-				}
-			} catch (error) {
-				report(error);
-			}
-		}
 	}
 
 	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {

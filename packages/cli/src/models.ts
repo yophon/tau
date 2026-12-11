@@ -5,7 +5,7 @@
 // is the user's.
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import type { ModelPricing } from "@yophon/tau-kernel";
+import type { ModelPricing } from "@yophon/tau-providers";
 import { defaultCredentialLookup } from "./credentials.ts";
 import { registerSecret } from "./secrets.ts";
 

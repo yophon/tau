@@ -5,11 +5,11 @@ import type { AgentEvent } from "./agent.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ExtensionContext } from "./extensions.ts";
-import { type AssistantMessage, computeUsageCost } from "./messages.ts";
+import type { AssistantMessage } from "./messages.ts";
 import type { ChatStreamEvent } from "./transport.ts";
 
 /** What pulling a response reads of the agent. */
-export type TurnStreamHost = Pick<AgentInternals, "extensions" | "pricingFor">;
+export type TurnStreamHost = Pick<AgentInternals, "extensions">;
 
 /** The final message, or why there is none. */
 export interface StreamedResponse {
@@ -71,8 +71,6 @@ export async function* pullResponse(
 				// Measured by the agent for every transport alike (pi 1.1.0); Date.now()
 				// differences, where pi uses performance.now() (kernel purity).
 				message.durationMs = Math.max(0, Date.now() - requestStart);
-				const pricing = host.pricingFor(message.model);
-				if (pricing) message.usage.cost = computeUsageCost(message.usage, pricing);
 				// The response is complete: stop at the next pull, so nothing a transport yields
 				// after its final message reaches extensions or the host (pi).
 				ended = true;

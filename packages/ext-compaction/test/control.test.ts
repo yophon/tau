@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	type Agent,
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
@@ -15,6 +16,7 @@ import {
 	TauError,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { createProviderEvents, type ProviderRequest, type ProviderTransport } from "@yophon/tau-providers";
 import { createChildAgent, parentAgentConfig } from "../../ext-subagents/src/spawn.ts";
 import { runSubagent } from "../../kernel/test/child.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
@@ -202,9 +204,13 @@ describe("P74: the policy contract (P67's compactor contract, now createCompacti
 	});
 
 	it("complete runs on the agent's request path, or on the request's route without the thinking level", async () => {
-		const agentRequests: TransportRequest[] = [];
-		const routeRequests: TransportRequest[] = [];
-		const route = scripted(["ROUTED"], routeRequests);
+		const agentRequests: ProviderRequest[] = [];
+		const routeRequests: ProviderRequest[] = [];
+		// P77a: the header hook is the provider events' bridge, around the agent's transport and a route's.
+		const events = createProviderEvents();
+		let built: Agent | undefined;
+		const context = () => (built as Agent).extensionContext();
+		const route = scripted(["ROUTED"], routeRequests) as ProviderTransport;
 		const headers: Extension = (api) => {
 			api.on("before_provider_headers", (event) => {
 				event.headers["x-test"] = "1";
@@ -219,23 +225,24 @@ describe("P74: the policy contract (P67's compactor contract, now createCompacti
 					prompt: "other",
 					maxTokens: 12,
 					label: "Other",
-					route: { transport: route, model: "cheap" },
+					route: { transport: events.wrap(route, context), model: "cheap" },
 				});
 				return { summary: `${own.text}+${other.text}`, firstKeptEntryId: keep as string, tokensBefore: 1 };
 			},
 		};
-		const transport = scripted(["OWN"], agentRequests);
+		const transport = scripted(["OWN"], agentRequests) as ProviderTransport;
 		transport.supportsHeaders = true;
 		route.supportsHeaders = true;
 		const { agent, compaction } = await compactingAgent({
 			config,
-			transport,
+			transport: events.wrap(transport, context),
 			platform: fakePlatform([]),
 			initialMessages: history,
 			thinkingLevel: "high",
 			compaction: { policy: routedOnce },
-			after: [headers],
+			after: [events.extension, headers],
 		});
+		built = agent;
 		assert.equal((await compaction.compact(agent))?.summary, "OWN+ROUTED");
 		assert.equal(agentRequests[0]?.model, "fake");
 		assert.equal(agentRequests[0]?.thinkingLevel, "high");

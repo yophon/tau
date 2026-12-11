@@ -1,9 +1,12 @@
+// Prices (P14, D19-3; P77a: moved from packages/kernel/test/pricing.test.ts with computeUsageCost —
+// the agent's cost now comes from the transport wrapped in withPricing; assertions unchanged).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent } from "../src/agent.ts";
-import { computeUsageCost, emptyUsage, type Usage } from "../src/messages.ts";
-import { withCompat } from "./compat.ts";
-import { fakePlatform, makeSseResponse } from "./helpers.ts";
+import { Agent, emptyUsage, type Usage } from "@yophon/tau-kernel";
+import { withCompat } from "../../kernel/test/compat.ts";
+import { fakePlatform, makeSseResponse } from "../../kernel/test/helpers.ts";
+import { createOpenAICompatTransport } from "../src/openai-compat.ts";
+import { computeUsageCost, withPricing } from "../src/pricing.ts";
 
 function usageWith(input: number, output: number, cacheRead = 0, cacheWrite = 0): Usage {
 	return {
@@ -48,11 +51,13 @@ const usageTurn = [
 ];
 
 test("agent fills usage.cost from injected pricing", async () => {
+	const config = { baseUrl: "https://fake.test/v1", model: "fake" };
+	const platform = fakePlatform([makeSseResponse(usageTurn)]);
 	const agent = new Agent(
 		withCompat({
-			config: { baseUrl: "https://fake.test/v1", model: "fake" },
-			platform: fakePlatform([makeSseResponse(usageTurn)]),
-			pricing: { inputPerMTok: 0.5, outputPerMTok: 2 },
+			config,
+			platform,
+			transport: withPricing(createOpenAICompatTransport(config, platform), { inputPerMTok: 0.5, outputPerMTok: 2 }),
 		}),
 	);
 	for await (const _event of agent.prompt("hi")) {

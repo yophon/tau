@@ -68,7 +68,11 @@ export interface UsageCost {
 	total: number;
 }
 
-/** pi's Usage shape. cost stays zero unless the host injects ModelPricing (P14) — tau ships no pricing data (D2/D3). */
+/**
+ * pi's Usage shape. The kernel records and sums what it is given (P77a, D77a): `cost` is whatever the
+ * transport filled (@yophon/tau-providers' withPricing from host prices, D19-3), zero when nobody did —
+ * tau ships no pricing data (D2/D3).
+ */
 export interface Usage {
 	input: number;
 	output: number;
@@ -78,28 +82,6 @@ export interface Usage {
 	reasoning?: number;
 	totalTokens: number;
 	cost: UsageCost;
-}
-
-/**
- * Optional host-supplied unit prices, USD per million tokens. tau never fabricates
- * prices: without this the cost stays zero ("unknown"). Cache prices default to
- * not counted at all (undercounting beats guessing — P14 user ruling).
- */
-export interface ModelPricing {
-	inputPerMTok: number;
-	outputPerMTok: number;
-	cacheReadPerMTok?: number;
-	cacheWritePerMTok?: number;
-}
-
-export function computeUsageCost(usage: Usage, pricing: ModelPricing): UsageCost {
-	const input = (usage.input / 1_000_000) * pricing.inputPerMTok;
-	const output = (usage.output / 1_000_000) * pricing.outputPerMTok;
-	const cacheRead =
-		pricing.cacheReadPerMTok === undefined ? 0 : (usage.cacheRead / 1_000_000) * pricing.cacheReadPerMTok;
-	const cacheWrite =
-		pricing.cacheWritePerMTok === undefined ? 0 : (usage.cacheWrite / 1_000_000) * pricing.cacheWritePerMTok;
-	return { input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite };
 }
 
 /** "pending" marks a streaming partial; the final message always carries one of the others (pi 0.83.0). */

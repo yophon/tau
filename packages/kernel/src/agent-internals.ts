@@ -2,7 +2,7 @@
 // adapter each). Agent builds one object of getters and forwarding methods over its private state,
 // so nothing here is part of Agent's public surface; each module takes a Pick of it.
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
-import type { AgentMessage, ModelPricing, Usage } from "./messages.ts";
+import type { AgentMessage } from "./messages.ts";
 import type { Platform } from "./platform.ts";
 import type { SessionEntry, SessionRecorder } from "./session.ts";
 import type { Tool } from "./tools.ts";
@@ -22,8 +22,6 @@ export interface AgentInternals {
 	/** What the host told the agent about its model (P70, AgentOptions.model; setModel replaces it). */
 	readonly modelInfo: ModelInfo;
 	readonly platform: Platform;
-	priced(usage: Usage): Usage;
-	pricingFor(model: string): ModelPricing | undefined;
 	refresh(): Promise<void>;
 	/** The tools the new branch's transcript recorded become active (pi). */
 	restoreToolsFromTranscript(): void;

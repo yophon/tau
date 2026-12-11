@@ -106,6 +106,8 @@ P14 对 pi 照抄内容做了两处有意偏离、新增一处 pi 无参照的�
 2. **摘要 prompt 追加标识符保护条款**：pi prompt 逐字照抄之上追加一条规则（opaque identifiers 原样保留，禁止缩写/重构）。参照 yo-agent（源出 OpenClaw IDENTIFIER_PRESERVATION）——摘要失真 UUID/hash/URL 会让 agent 压缩后失忆，这是 pi 没踩过但多家实现踩过并修复的坑。
 3. **ModelPricing 注入位**（pi 无对应物——pi 有模型库带定价，tau 因 D2/D3 排除）：`AgentOptions.pricing` 可选单价（USD/百万 token），有则内核在 response_end 填 `usage.cost`，无则维持零值（"unknown"）。**绝不伪造价格**：tau 不带任何定价数据，数据责任在宿主/用户。cache 单价可选且缺省不计（宁少算不多算，用户裁决）。债 #9 半解：机制有了，数据外置。
 
+> **位置改了，见 D77a**（2026-12-11）：第 3 条的计价搬到 `@yophon/tau-providers` 的 `withPricing`（回复出口按实际回答的模型填 cost），内核只照写、累加 usage；"绝不伪造价格、没价格就是 0"不变。
+
 ## D20：权限与审批是内核机制，不是可选扩展（2026-07-19，P15）
 
 > **部分推翻，见 D66**（2026-12-09）：审批通道仍在内核；档位、表、规则搬进 `@yophon/tau-permissions`，内核不传策略时全部放行（不再缺省 autonomous）。
@@ -136,6 +138,8 @@ D3 预留的"扩展层协议适配"口子兑现为内核 `ChatTransport` 注入�
 > **P28 补记（2026-10-17，用户确认，放开热换）**：「不热换协议」一条撤销，见 D33。transport 仍由宿主装配注入，Agent 新增 `setModel(model, { transport, provider, api, contextWindow })` 在两轮之间替换；跨协议回放沿用两个 transport 已有的 transformMessages 转换。
 
 > **P23 补记（2026-10-16）**：`TransportRequest` 增加四个可选字段——`headers`（`before_provider_headers` 的结果，字符串增改、null 删除，大小写不敏感，排在 transport 自己的 headers 之后）、`cacheRetention: "none"`（摘要请求固定带，Anthropic transport 据此不打 cache_control）、`thinkingLevel`（协议中立下发：OpenAI 兼容写 `reasoning_effort`，Anthropic 映射 adaptive/effort 或 budget）、`model`（`Agent.setModel` 之后的请求模型，transport 缺省回落到自己的配置）。`ChatTransport` 可带 `supportsHeaders: true` 声明自己应用 headers；两个内置 transport 都声明。模型与思考等级从此由 Agent 持有并随请求下发，切换写 `model_change`/`thinking_level_change` 条目；宿主仍可改 config 以影响之后新建的 Agent。不热换协议这一条不变。
+
+> **P77a 补记（2026-12-11）**：这四个字段和 `supportsHeaders`/`supportsProviderEvents` 搬进 providers 的 `ProviderRequest`/`ProviderTransport`；桥是 providers 的 `createProviderEvents().wrap`，内核的 `TransportRequest` 没有协议字段了（D77a）。
 
 > **部分推翻，见 D70**（2026-12-09）：注入缝照旧是 `AgentOptions.transport`，但它现在必传、内核没有缺省实现；`config: OpenAICompatConfig` 换成 `model: ModelInfo`。
 
@@ -259,6 +263,20 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D77a：内核没有协议回调、计价、图片处理的概念；provider 事件的桥和计价是包在通道外的包装，图片缩放是扩展（2026-12-11，P77a，用户确认）
+
+用户：「3、4、5、6我觉得可以处理」（第 5 项计价、第 6 项图片处理）；「可以，按你的推荐来，选B，可以」（第 8 项里的 provider 事件桥）；P77 按推荐拆成 P77a、P77b，P77a 的 6 条设计选择按推荐定。
+
+- **内核删掉**：`before_provider_headers`/`before_provider_request`/`after_provider_response`/`provider_stream_event` 四个内核事件与派发、`Agent` 里把它们接到请求上的代码；`TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent` 和 `ChatTransport` 的 `supportsHeaders`/`supportsProviderEvents`；`AgentOptions.pricing`、`ModelPricing`、`computeUsageCost` 和四处填 cost 的代码（回复、`appendUsage`、`appendCompaction`、分支摘要）；`AgentOptions.imageProcessor`、`tool-result-images.ts`（`normalizeToolResultImages`）。公开导出少 8 个，没有新增。
+- **内核只保证**：usage 照写、照加（`Usage.cost` 是数据格式，留内核）；`tool_result` 事件带写进会话的那份结果（经 `message_end` 处理器之后的，和 `assistant_message` 一样）。`ImageProcessor` 接口留在内核的能力契约里（和 `FileSystem`、`Shell` 同类，tools 的 read、CLI 的 `@file` 也用），能力契约整体去留不在本阶段。
+- **provider 事件的桥在 `@yophon/tau-providers`**：`createProviderEvents()` 返回 `{ extension, wrap }`，扩展用 `defineEvent` 原名定义四个事件（名字、字段、派发规则不变，扩展的写法不变），`wrap(transport, () => ctx)` 是 Agent 的通道——请求头处理器按序原地改一个对象、payload 处理器链式替换、响应处理器在读流之前等完、流事件处理器不等待且出错进错误出口。请求的协议字段是 providers 的 `ProviderRequest`/`ProviderTransport`。pi 也是在组装层桥接（coding-agent `sdk.ts`），它的核心只透传回调；这里核心连回调都不透传。
+- **计价在 providers 的 `withPricing`**：在回复的 `response_end` 上按实际回答的模型（`message.model`）填 cost。所有 usage 都出自某个通道的回复，在出口算一次就够，`appendUsage`、`appendCompaction` 不用知道价格。"不编造价格、没价格就是 0"的原则不变（D19-3）。
+- **图片缩放是 tau-tools 的 `createToolResultImages(images)`**：`tool_result` 处理器缩它运行时结果里已有的图片（宿主把它排在别的 `tool_result` 处理器之后），工具结果的 `message_end` 再缩后加载的处理器加进来的；每张图只处理一次。
+- **接线规则（宿主做，记进装配包的待办）**：包装顺序是 `wrap(withPricing(base, prices), ctx)`，计价在里层；子 Agent 用 `unwrapProviderEvents` 拆掉事件那层（不跑父 Agent 的处理器，照样算钱）；摘要模型、备用模型的通道也要包，按读选项时那个 Agent 的上下文——为此 ext-compaction、ext-retry 的选项函数多收一个可选的 `ctx`；图片扩展排在 `tool_result` 处理器之后、输出事件流之前，子 Agent 各装一个。
+- **行为变化**：请求头处理器出错、有处理器而通道没声明支持时，这次请求失败（记一条 error 回复，文字不变，标成不可重试），以前是 `prompt()` 抛异常；单独摘要模型做压缩时摘要按摘要模型的价格算（以前一律按主模型）；摘要模型、备用模型请求的流事件标签和 `model` 用它们自己的（Agent 的 `ModelInfo` 有覆盖时仍用覆盖值）；第三方宿主不装就没有，和不传 `pricing`/`imageProcessor` 一样。
+- **取代**：D71 里"provider 事件接到每次请求上的桥留内核"；D19 第 3 条"内核在 response_end 填 `usage.cost`"的位置（原则不变）；D21 P23 补记里 `TransportRequest` 的四个字段（搬进 `ProviderRequest`）；D46 里"内核统一处理工具结果里的图片"的位置（做法不变，改由扩展做）。
+- **结果**：`packages/kernel/src` 8,348 → 8,052 行（28 → 27 个文件），公开导出 257 → 249，只引入 `Agent` 56.8 → 54.1 KB。
+
 ## D76：内核没有重试、退避、备用模型的概念；错误分类归协议包，重试和换模型是扩展（2026-12-11，P76，用户确认）
 
 用户：「3、4、5、6我觉得可以处理」（第 3 项重试表里的服务商报错原文、第 4 项备用模型链）；「可以，按你的推荐来，选B，可以」（第 8 项里的重试并进本阶段）；P76 规格书的设计选择按推荐定。另：`json.ts`（内核自己不用，只有三个协议用）一起搬去 providers。
@@ -322,6 +340,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **嵌入方**：gopan、tau-freehand 不用这两样，不受影响；第三方扩展 `ctx.runSubagent(p, o, s)` 改成 ext-subagents 的 `runSubagent(ctx, p, o, s)`（要生命周期事件就传 `lifecycle`），`agent.askAside(q, o)` 在 CLI 外改用 `agent.sideRequest`。
 
 ## D71：扩展系统按层拆分：内核只留运行机制，界面扩展点与宿主事件归宿主，事件机制通用化（2026-12-09，P71，用户确认）
+
+> **部分推翻，见 D77a**（2026-12-11）："provider 事件接到每次请求上的桥留内核"不再成立：桥是 providers 包在通道外的 `createProviderEvents().wrap`，四个事件由它原名定义。
 
 用户：「可以个屁啊！现在根本没人用我的项目，给的东西当然没人用了」（否掉按"没人订阅、没人调用"删事件和接口的提议）；「同意」（按层拆、不删任何能力的方案）；「同意，新包就叫 tau-host-ext，gopan不去管他」（规格书的 8 个设计选择）。
 
@@ -661,7 +681,7 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
   - hidden 服务器不触及。
 - **MCP 内容照 pi 转换**：
   - 图片交给模型，推翻 HF-15 时「图片换占位」的做法。
-  - 配套照 pi 在内核统一处理工具结果里的图片：`AgentOptions.imageProcessor`，在 `tool_result` 处理器之后、写进会话之前；处理失败保留原图。没有处理能力的宿主（浏览器、小程序）里，图片原样写进会话，和 pi 处理失败时一样。
+  - （P77a 起由 tau-tools 的 `createToolResultImages` 扩展做，内核不处理图片，见 D77a）配套照 pi 在内核统一处理工具结果里的图片：`AgentOptions.imageProcessor`，在 `tool_result` 处理器之后、写进会话之前；处理失败保留原图。没有处理能力的宿主（浏览器、小程序）里，图片原样写进会话，和 pi 处理失败时一样。
   - 二进制资源由宿主存成临时文件，存不了时写占位。
 - **会话环境变量**：
   - 照 pi 的五个，前缀换成 `TAU_SESSION_*`：`TAU_PROVIDER`（协议）和 `TAU_MODEL`（选模型）已经是配置入口，照抄会让命令里再启动的 tau 读错。

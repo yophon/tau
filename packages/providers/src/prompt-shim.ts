@@ -16,6 +16,7 @@ import {
 	type ToolCall,
 	type ToolDefinition,
 } from "@yophon/tau-kernel";
+import type { ProviderTransport } from "./provider-events.ts";
 
 const TOOL_CALL_BLOCK = /```tool_call\s*\n([\s\S]*?)```/g;
 const UNCLOSED_TOOL_CALL = /```tool_call\s*\n[\s\S]*$/;
@@ -99,7 +100,7 @@ let shimCalls = 0;
 
 /** Wrap a transport for a model without native tool calling. */
 export function withPromptToolShim(inner: ChatTransport): ChatTransport {
-	const transport: ChatTransport = (request) =>
+	const transport: ProviderTransport = (request) =>
 		(async function* () {
 			let text = "";
 			for await (const event of inner({ ...request, messages: plainTranscript(request.messages) })) {
@@ -134,8 +135,9 @@ export function withPromptToolShim(inner: ChatTransport): ChatTransport {
 				return;
 			}
 		})();
-	transport.supportsHeaders = inner.supportsHeaders;
-	transport.supportsProviderEvents = inner.supportsProviderEvents;
+	// P77a: the provider-event capabilities are the wrapped protocol's.
+	transport.supportsHeaders = (inner as ProviderTransport).supportsHeaders;
+	transport.supportsProviderEvents = (inner as ProviderTransport).supportsProviderEvents;
 	// P70: the labels are the wrapped protocol's.
 	if (inner.provider !== undefined) transport.provider = inner.provider;
 	if (inner.api !== undefined) transport.api = inner.api;

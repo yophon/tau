@@ -8,7 +8,7 @@
 // P70 moved the chain out of the kernel into @yophon/tau-providers; P76 (D76) moved it here, where
 // the retry extension routes each request through prepare_request. Unchanged otherwise.
 import type { ChatTransport } from "@yophon/tau-kernel";
-import { FALLBACK_REASONS, type FallbackReason, fallbackReasonOf } from "@yophon/tau-providers";
+import { FALLBACK_REASONS, type FallbackReason, fallbackReasonOf, type ProviderTransport } from "@yophon/tau-providers";
 
 /** One way to answer: a transport and the model it is asked for. A second key is another route. */
 export interface FallbackRoute {
@@ -60,8 +60,11 @@ export function createFallbackChain(primary: FallbackRoute, options: FallbackOpt
 				yield event;
 			}
 		})();
-	transport.supportsHeaders = primary.transport.supportsHeaders;
-	transport.supportsProviderEvents = primary.transport.supportsProviderEvents;
+	// P77a: the provider-event capabilities are the primary route's.
+	(transport as ProviderTransport).supportsHeaders = (primary.transport as ProviderTransport).supportsHeaders;
+	(transport as ProviderTransport).supportsProviderEvents = (
+		primary.transport as ProviderTransport
+	).supportsProviderEvents;
 	if (primary.transport.provider !== undefined) transport.provider = primary.transport.provider;
 	if (primary.transport.api !== undefined) transport.api = primary.transport.api;
 	return {

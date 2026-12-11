@@ -15,6 +15,7 @@ import {
 	type AgentEvent,
 	type BranchSummarizer,
 	type CompactionResult,
+	type ExtensionContext,
 	TauError,
 } from "@yophon/tau-kernel";
 
@@ -32,10 +33,10 @@ export interface HostCompaction {
 }
 
 /** A compaction whose options are read at each compaction (settings change on /reload). */
-export function createHostCompaction(options: () => CompactionOptions): HostCompaction {
+export function createHostCompaction(options: (ctx?: ExtensionContext) => CompactionOptions): HostCompaction {
 	const listeners = new Set<(event: CompactionEvent) => void>();
-	const compaction = createCompaction(() => ({
-		...options(),
+	const compaction = createCompaction((ctx) => ({
+		...options(ctx),
 		onEvent: (event) => {
 			for (const listener of [...listeners]) listener(event);
 		},

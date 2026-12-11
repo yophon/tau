@@ -5,7 +5,6 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	type ChatTransport,
 	describeError,
 	emptyUsage,
 	type ImageContent,
@@ -20,11 +19,11 @@ import {
 	type TextContent,
 	type ThinkingLevel,
 	type ToolCall,
-	type TransportRequest,
 	throwIfAborted,
 	type Usage,
 	uuidv7,
 } from "@yophon/tau-kernel";
+import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
 import { httpFailure } from "./shared/failure.ts";
 import { parseToolCallArguments } from "./shared/json.ts";
 import { withStallTimeout } from "./shared/stall.ts";
@@ -334,7 +333,7 @@ export async function* streamChatCompletion(
 		thinkingLevel?: ThinkingLevel;
 		/** Model of this request; defaults to config.model (P23d, Agent.setModel). */
 		model?: string;
-	} & Pick<TransportRequest, "onPayload" | "onResponse" | "onStreamEvent">,
+	} & Pick<ProviderRequest, "onPayload" | "onResponse" | "onStreamEvent">,
 ): AsyncGenerator<ChatStreamEvent> {
 	const model = options?.model ?? config.model;
 	throwIfAborted(options?.signal, "Request aborted");
@@ -611,8 +610,8 @@ export async function* streamChatCompletion(
  * The OpenAI-compatible transport (P70: `(config, platform)` like the other protocols). Labels: the
  * config's provider (default "openai-compat") and api (default "openai-completions").
  */
-export function createOpenAICompatTransport(config: OpenAICompatConfig, platform: Platform): ChatTransport {
-	const transport: ChatTransport = (request) =>
+export function createOpenAICompatTransport(config: OpenAICompatConfig, platform: Platform): ProviderTransport {
+	const transport: ProviderTransport = (request) =>
 		streamChatCompletion(platform, config, request.messages, {
 			signal: request.signal,
 			maxTokens: request.maxTokens,

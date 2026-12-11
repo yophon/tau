@@ -41,6 +41,7 @@ import {
 import type { HostAgentEvent } from "../compaction-host.ts";
 import { subscribeSessionEvents } from "../modes/events.ts";
 import { HeadlessSession, type ModelSwitch, type RunOutcome } from "../modes/headless.ts";
+import { withAgentTransport } from "../provider-host.ts";
 import { autoTitle } from "../session-title.ts";
 import { errorText } from "../util.ts";
 import { toWireEvent, toWireMessages } from "../wire.ts";
@@ -308,8 +309,9 @@ export class HubThread {
 		const resolved = this.host.resolveModelSwitch?.(display);
 		const id = resolved && !("error" in resolved) ? resolved.model : display;
 		if (session.agent.model !== id) {
-			if (resolved && !("error" in resolved)) session.agent.setModel(resolved.model, resolved.options);
-			else session.agent.setModel(display);
+			if (resolved && !("error" in resolved)) {
+				session.agent.setModel(resolved.model, withAgentTransport(session.agent, resolved.options));
+			} else session.agent.setModel(display);
 		}
 		session.modelDisplay = display;
 		if (session.agent.thinkingLevel !== thinking) session.agent.setThinkingLevel(thinking);

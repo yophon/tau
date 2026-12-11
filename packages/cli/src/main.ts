@@ -216,7 +216,8 @@ async function main(): Promise<void> {
 		activeModel,
 		config: startupEndpoint.config,
 		native: startupEndpoint.native,
-		transport: endpointTransport(platform, startupEndpoint, activeModel),
+		// P77a: the prices fill each reply's cost on the transport (read when a reply ends).
+		transport: endpointTransport(platform, startupEndpoint, activeModel, (forModel) => pricing(forModel)),
 	};
 	// The thinking level travels with every request (P23d); /thinking changes it on the agent.
 	const thinkingLevel: ThinkingLevel | undefined = userSettings.defaultThinkingLevel;
@@ -355,6 +356,7 @@ async function main(): Promise<void> {
 		contextWindowFlag: options.contextWindow,
 		platform,
 		defaults: endpointDefaults,
+		pricing,
 	});
 	// Approval plumbing (P15; P75: the approval step is @yophon/tau-permissions'
 	// createToolPermissions, installed by the workspace): the policy decides *when* to ask,
@@ -405,7 +407,6 @@ async function main(): Promise<void> {
 		platform,
 		endpoint,
 		run,
-		pricing,
 		retry,
 		toolExecution,
 		explicitMode,

@@ -3,7 +3,7 @@
 // and the session event stream), its events forwarded to whichever mode is running the agent. The
 // kernel retries nothing any more: backoff, Retry-After and --fallback-model come from here.
 import { createRetry, type Retry, type RetryEvent, type RetryOptions } from "@yophon/tau-ext-retry";
-import type { Agent } from "@yophon/tau-kernel";
+import type { Agent, ExtensionContext } from "@yophon/tau-kernel";
 
 /** One registry's retries and who listens to their events. */
 export interface HostRetry {
@@ -13,10 +13,10 @@ export interface HostRetry {
 }
 
 /** Retries whose options are read each time they are used (settings change on /reload). */
-export function createHostRetry(options: () => Omit<RetryOptions, "onEvent">): HostRetry {
+export function createHostRetry(options: (ctx?: ExtensionContext) => Omit<RetryOptions, "onEvent">): HostRetry {
 	const listeners = new Set<(event: RetryEvent) => void>();
-	const retry = createRetry(() => ({
-		...options(),
+	const retry = createRetry((ctx) => ({
+		...options(ctx),
 		onEvent: (event) => {
 			for (const listener of [...listeners]) listener(event);
 		},

@@ -10,6 +10,7 @@ import { askAside } from "../aside.ts";
 import { branchSummarizer, compactAgent } from "../compaction-host.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
+import { withAgentTransport } from "../provider-host.ts";
 import { uiOf } from "../ui-host.ts";
 import { errorText, formatShellOutput } from "../util.ts";
 import { toWireEntries } from "../wire.ts";
@@ -45,7 +46,8 @@ export async function setModel(thread: HubThread, requested: string): Promise<Re
 	session.modelDisplay = followsTable ? resolved.display : decision.model;
 	thread.modelChoices = [...new Set([session.modelDisplay, ...thread.modelChoices])];
 	// The agent sends the model with each request and logs a model_change entry (P23d).
-	session.agent.setModel(decision.model, followsTable ? resolved.options : {});
+	// P77a: a switched transport runs this agent's provider events.
+	session.agent.setModel(decision.model, followsTable ? withAgentTransport(session.agent, resolved.options) : {});
 	await session.extensions.notifyModelSelected(
 		{ previousModel: previous, requestedModel: target, selectedModel: decision.model },
 		session.agent.extensionContext(),

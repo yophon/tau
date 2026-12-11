@@ -14,7 +14,6 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	type ChatTransport,
 	describeError,
 	emptyUsage,
 	type ImageContent,
@@ -30,9 +29,9 @@ import {
 	type ThinkingLevel,
 	type ToolCall,
 	type ToolDefinition,
-	type TransportRequest,
 	type Usage,
 } from "@yophon/tau-kernel";
+import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
 import { httpFailure } from "./shared/failure.ts";
 import { parseToolCallArguments } from "./shared/json.ts";
 import { withStallTimeout } from "./shared/stall.ts";
@@ -258,7 +257,7 @@ function toolsToWire(tools: ToolDefinition[]): WireItem[] {
 	}));
 }
 
-export function buildResponsesRequestBody(config: OpenAIResponsesTransportConfig, request: TransportRequest): WireItem {
+export function buildResponsesRequestBody(config: OpenAIResponsesTransportConfig, request: ProviderRequest): WireItem {
 	const provider = config.provider ?? "openai";
 	const model = request.model ?? config.model;
 	const reasoning = config.reasoning !== false;
@@ -396,9 +395,9 @@ type Slot =
 export function createOpenAIResponsesTransport(
 	config: OpenAIResponsesTransportConfig,
 	platform: Platform,
-): ChatTransport {
-	const transport: ChatTransport = async function* streamResponses(
-		request: TransportRequest,
+): ProviderTransport {
+	const transport: ProviderTransport = async function* streamResponses(
+		request: ProviderRequest,
 	): AsyncGenerator<ChatStreamEvent> {
 		throwIfAborted(request.signal);
 		const startedAt = Date.now();

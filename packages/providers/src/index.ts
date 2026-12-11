@@ -2,8 +2,8 @@
 // Platform — OpenAI-compatible Chat Completions (moved out of the kernel), Anthropic Messages, OpenAI
 // Responses and Gemini (the former ext-provider-* packages) — plus the wire toolkit they share, what
 // a failure was (P76: pi's retry and overflow tables, the fallback reasons, Retry-After, attached to
-// the thrown error), the prompt shim and one request outside the conversation (completeText,
-// completeOver; P74). Every factory takes `(config, platform)`
+// the thrown error), the prompt shim, one request outside the conversation (completeText,
+// completeOver; P74), and what wraps an agent's transport (P77a: the provider events, prices). Every factory takes `(config, platform)`
 // and labels its transport with a provider and api. No module has top-level side effects
 // ("sideEffects": false), so a bundle keeps only the protocols it imports.
 //
@@ -66,8 +66,23 @@ export {
 	type OpenAIResponsesTransportConfig,
 	responsesEffortForLevel,
 } from "./openai-responses.ts";
+// Prices (P77a: moved from the kernel; the cost filled on each reply's response_end)
+export { computeUsageCost, type ModelPricing, withPricing } from "./pricing.ts";
 // The prompt shim: tool calling written into the prompt, for models without native tools (P54d)
 export { parseToolCallBlocks, toolsAsPrompt, withPromptToolShim } from "./prompt-shim.ts";
+// The provider events (P77a: bridged here around an agent's transport; names and fields unchanged)
+export {
+	type AfterProviderResponseEvent,
+	type BeforeProviderHeadersEvent,
+	type BeforeProviderRequestEvent,
+	type BeforeProviderRequestEventResult,
+	createProviderEvents,
+	type ProviderEvents,
+	type ProviderRequest,
+	type ProviderStreamEvent,
+	type ProviderTransport,
+	unwrapProviderEvents,
+} from "./provider-events.ts";
 export { annotateFailure, classifyFailure, type FailureInfo, httpFailure, retryAfterMs } from "./shared/failure.ts";
 // Tool-call arguments as models send them (P76: moved from the kernel; pi json-parse.ts)
 export { parseJsonWithRepair, parseToolCallArguments, repairJson } from "./shared/json.ts";

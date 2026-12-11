@@ -9,10 +9,12 @@ import { Agent, type AgentEvent } from "../../kernel/src/agent.ts";
 import { describeError, TauError } from "../../kernel/src/errors.ts";
 import { type ExtensionAPI, ExtensionRegistry } from "../../kernel/src/extensions.ts";
 import { type AgentMessage, type AssistantMessage, emptyUsage } from "../../kernel/src/messages.ts";
-import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../../kernel/src/transport.ts";
+import type { ChatStreamEvent, TransportRequest } from "../../kernel/src/transport.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse } from "../../kernel/test/helpers.ts";
 import { streamChatCompletion } from "../src/openai-compat.ts";
+import { withPricing } from "../src/pricing.ts";
+import { createProviderEvents, type ProviderRequest, type ProviderTransport } from "../src/provider-events.ts";
 import { isContextOverflowError, isRetryableAssistantError } from "../src/shared/retry.ts";
 import { normalizeToolCallId, sanitizeSurrogates } from "../src/shared/wire.ts";
 
@@ -270,8 +272,8 @@ test("describeError surfaces the innermost cause (a refused local port)", () => 
 });
 
 /** Transport recording each request, answering with the given text. */
-function recording(requests: TransportRequest[], supportsHeaders = true): ChatTransport {
-	const transport: ChatTransport = (request) => {
+function recording(requests: ProviderRequest[], supportsHeaders = true): ProviderTransport {
+	const transport: ProviderTransport = (request) => {
 		requests.push(request);
 		return (async function* () {
 			yield {
@@ -299,8 +301,11 @@ test("before_provider_headers runs per request, summaries included; a transport 
 	const seen: number[] = [];
 	// P74: compaction is an extension; its summary requests run the header hook too.
 	const compaction = createCompaction({ settings: { keepRecentTokens: 1 } });
+	// P77a: the header hook is the provider events' bridge around the agent's transport.
+	const providerEvents = createProviderEvents();
 	const registry = await ExtensionRegistry.load([
 		compaction.extension,
+		providerEvents.extension,
 		(api) => {
 			api.on("before_provider_headers", (event) => {
 				seen.push(seen.length);
@@ -309,12 +314,12 @@ test("before_provider_headers runs per request, summaries included; a transport 
 			});
 		},
 	]);
-	const requests: TransportRequest[] = [];
-	const agent = new Agent(
+	const requests: ProviderRequest[] = [];
+	const agent: Agent = new Agent(
 		withCompat({
 			config,
 			platform: fakePlatform([]),
-			transport: recording(requests),
+			transport: providerEvents.wrap(recording(requests), () => agent.extensionContext()),
 			extensions: registry,
 			initialMessages: [
 				{ role: "user", content: "old ".repeat(40), timestamp: 1 },
@@ -335,13 +340,19 @@ test("before_provider_headers runs per request, summaries included; a transport 
 	assert.equal(requests[1].cacheRetention, "none");
 	assert.deepEqual(requests[1].headers, { "x-trace": "t2", authorization: null });
 
-	const bare = new Agent(
-		withCompat({ config, platform: fakePlatform([]), transport: recording([], false), extensions: registry }),
+	const bare: Agent = new Agent(
+		withCompat({
+			config,
+			platform: fakePlatform([]),
+			transport: providerEvents.wrap(recording([], false), () => bare.extensionContext()),
+			extensions: registry,
+		}),
 	);
-	await assert.rejects(
-		drain(bare.prompt("hi")),
-		(error: unknown) => error instanceof TauError && error.code === "unsupported",
-	);
+	// P77a: the request fails (an error reply), where prompt() used to throw.
+	await drain(bare.prompt("hi"));
+	const refused = bare.messages.at(-1) as AssistantMessage;
+	assert.equal(refused.stopReason, "error");
+	assert.match(refused.errorMessage ?? "", /supportsHeaders/);
 });
 
 test("thinking level and model ride on each request; switches are logged; prices follow the model", async () => {
@@ -350,9 +361,11 @@ test("thinking level and model ride on each request; switches are logged; prices
 		withCompat({
 			config,
 			platform: fakePlatform([]),
-			transport: recording(requests),
+			// P77a: prices are the transport's (withPricing).
+			transport: withPricing(recording(requests), (model) =>
+				model === "fake" ? { inputPerMTok: 1, outputPerMTok: 1 } : undefined,
+			),
 			thinkingLevel: "high",
-			pricing: (model) => (model === "fake" ? { inputPerMTok: 1, outputPerMTok: 1 } : undefined),
 		}),
 	);
 	await drain(agent.prompt("one"));

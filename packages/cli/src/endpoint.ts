@@ -2,7 +2,7 @@
 // (models.json, then flags and environment variables scoped to one wire protocol), each
 // endpoint's config and native transport config (Anthropic, OpenAI Responses, Gemini), /model's switch
 // across providers (D21 addendum, D33), and the prices that apply.
-import type { ChatTransport, ModelInfo, ModelPricing, Platform, SetModelOptions } from "@yophon/tau-kernel";
+import type { ChatTransport, ModelInfo, Platform, SetModelOptions } from "@yophon/tau-kernel";
 import {
 	ANTHROPIC_DEFAULT_BASE_URL,
 	ANTHROPIC_MESSAGES_API,
@@ -15,10 +15,12 @@ import {
 	GOOGLE_DEFAULT_BASE_URL,
 	GOOGLE_GENERATIVE_AI_API,
 	type GoogleTransportConfig,
+	type ModelPricing,
 	OPENAI_DEFAULT_BASE_URL,
 	OPENAI_RESPONSES_API,
 	type OpenAICompatConfig,
 	type OpenAIResponsesTransportConfig,
+	withPricing,
 	withPromptToolShim,
 } from "@yophon/tau-providers";
 import {
@@ -259,12 +261,14 @@ export function resolveStartupEndpoint(input: {
  * The transport for a built endpoint: its native protocol's, else the OpenAI-compatible client
  * (P70: built here, the kernel has no default). A model without native tool calling gets the prompt
  * shim around it (P54d): models.json `toolCalling: "prompt"`, or TAU_TOOL_SHIM=1 for an endpoint
- * from flags or the environment.
+ * from flags or the environment. P77a: the session's prices fill each reply's cost on the way out
+ * (@yophon/tau-providers' withPricing; the kernel only records it).
  */
 export function endpointTransport(
 	platform: Platform,
 	built: { config: OpenAICompatConfig; native: NativeTransportConfig | undefined },
 	model: ConfiguredModel | undefined,
+	pricing?: (forModel: string) => ModelPricing | undefined,
 ): ChatTransport {
 	const native = built.native;
 	const base =
@@ -276,7 +280,8 @@ export function endpointTransport(
 					? createGoogleTransport(native.config, platform)
 					: createOpenAICompatTransport(built.config, platform);
 	const shim = model ? model.toolCalling === "prompt" : process.env.TAU_TOOL_SHIM === "1";
-	return shim ? withPromptToolShim(base) : base;
+	const shimmed = shim ? withPromptToolShim(base) : base;
+	return pricing ? withPricing(shimmed, pricing) : shimmed;
 }
 
 export function buildEndpoint(
@@ -417,6 +422,8 @@ export function createModelSwitch(input: {
 	contextWindowFlag: number | undefined;
 	platform: Platform;
 	defaults: EndpointDefaults;
+	/** P77a: what the switched transport prices replies at (createPricing). */
+	pricing?: (forModel: string) => ModelPricing | undefined;
 }): (
 	requested: string,
 ) => { model: string; display: string; options: SetModelOptions; commit(): void } | { error: string } {
@@ -452,7 +459,7 @@ export function createModelSwitch(input: {
 			input: found.input ?? ["text"],
 			reasoning: found.reasoning,
 		});
-		const nextTransport = endpointTransport(platform, next, found);
+		const nextTransport = endpointTransport(platform, next, found, input.pricing);
 		return {
 			model: found.id,
 			display: modelRef(found),

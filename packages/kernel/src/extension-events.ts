@@ -39,41 +39,6 @@ export interface TurnStartEvent {
 	timestamp: number;
 }
 
-/**
- * Fired before every provider request (P23d, pi 0.80.4): handlers edit
- * `headers` in place — a string adds or replaces, null deletes — and the
- * changes are applied after the transport's configured headers. The transport's
- * own headers are not visible here (D21). The return value is ignored.
- */
-export interface BeforeProviderHeadersEvent {
-	type: "before_provider_headers";
-	headers: Record<string, string | null>;
-}
-
-/** Fired before a provider request is sent (P40d, pi): a handler's non-undefined result replaces the payload. */
-export interface BeforeProviderRequestEvent {
-	type: "before_provider_request";
-	payload: unknown;
-}
-
-export type BeforeProviderRequestEventResult = unknown;
-
-/** Fired after a provider response arrives and before its stream is read (P40d, pi). */
-export interface AfterProviderResponseEvent {
-	type: "after_provider_response";
-	status: number;
-	headers: Record<string, string>;
-}
-
-/** Fired for each parsed provider stream event before tau converts it (P40d, pi). Read-only. */
-export interface ProviderStreamEvent {
-	type: "provider_stream_event";
-	provider: string;
-	api: string;
-	model: string;
-	data: unknown;
-}
-
 /** How a turn or a run ended (pi AgentActivityOutcome). */
 export type ActivityOutcome = "completed" | "aborted" | "error";
 
@@ -524,10 +489,6 @@ export interface ExtensionEventMap {
 	agent_before_settle: { event: AgentBeforeSettleEvent; result: BoundaryResult };
 	agent_settled: { event: AgentSettledEvent; result: undefined };
 	command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
-	before_provider_headers: { event: BeforeProviderHeadersEvent; result: undefined };
-	before_provider_request: { event: BeforeProviderRequestEvent; result: BeforeProviderRequestEventResult };
-	after_provider_response: { event: AfterProviderResponseEvent; result: undefined };
-	provider_stream_event: { event: ProviderStreamEvent; result: undefined };
 	turn_start: { event: TurnStartEvent; result: undefined };
 	turn_end: { event: TurnEndEvent; result: BoundaryResult };
 	input: { event: InputEvent; result: InputEventResult };

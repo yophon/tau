@@ -31,28 +31,12 @@ export interface TransportRequest {
 	signal?: TauAbortSignal;
 	/** Cap on generated tokens (summarization requests set it); maps to the protocol's own knob. */
 	maxTokens?: number;
-	/**
-	 * Header changes from before_provider_headers (P23d, pi ProviderHeaders): a
-	 * string adds or replaces, null deletes, case-insensitively, after the
-	 * transport's configured headers. Only sent to transports declaring
-	 * `supportsHeaders`.
-	 */
-	headers?: Record<string, string | null>;
 	/** "none" asks not to write a prompt cache (pi cacheRetention; summaries set it). Transports without cache writes ignore it. */
 	cacheRetention?: "none";
 	/** Thinking level of this request (P23d, pi reasoning): OpenAI-compatible → reasoning_effort, Anthropic → effort/budget. */
 	thinkingLevel?: ThinkingLevel;
 	/** Model of this request (P23d, Agent.setModel); transports fall back to their configured model. */
 	model?: string;
-	/**
-	 * P40d (pi before_provider_request): the request body just before it is sent; a value
-	 * returned replaces it. Only sent to transports declaring `supportsProviderEvents`.
-	 */
-	onPayload?: (payload: unknown) => Promise<unknown>;
-	/** P40d (pi after_provider_response): the status and headers, before the stream is read. */
-	onResponse?: (response: { status: number; headers: Record<string, string> }) => Promise<void>;
-	/** P40d (pi provider_stream_event): each parsed stream event, before it is converted. */
-	onStreamEvent?: (data: unknown) => void;
 }
 
 /**
@@ -61,10 +45,6 @@ export interface TransportRequest {
  * agent converts them into stopReason error/aborted messages.
  */
 export type ChatTransport = ((request: TransportRequest) => AsyncGenerator<ChatStreamEvent>) & {
-	/** The transport applies TransportRequest.headers; required before before_provider_headers handlers may run (P23d). */
-	supportsHeaders?: boolean;
-	/** The transport calls onPayload / onResponse / onStreamEvent (P40d); required before those handlers may run. */
-	supportsProviderEvents?: boolean;
 	/**
 	 * P70: the provider label of this channel (pi `provider`), filled by the factory; assistant
 	 * messages and model_change entries carry it unless AgentOptions.model overrides it.

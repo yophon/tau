@@ -34,16 +34,12 @@ export {
 } from "./errors.ts";
 export {
 	type ActivityOutcome,
-	type AfterProviderResponseEvent,
 	type AgentBeforeSettleEvent,
 	type AgentEndEvent,
 	type AgentSettledEvent,
 	type AgentStartEvent,
 	type BeforeAgentStartEvent,
 	type BeforeAgentStartEventResult,
-	type BeforeProviderHeadersEvent,
-	type BeforeProviderRequestEvent,
-	type BeforeProviderRequestEventResult,
 	type BeforeToolExecutionEvent,
 	type BeforeToolExecutionEventResult,
 	type BoundaryDraft,
@@ -91,7 +87,6 @@ export {
 	type NoHostApi,
 	type PrepareRequestEvent,
 	type PrepareRequestEventResult,
-	type ProviderStreamEvent,
 	type QueuedInputDisposition,
 	type ReadonlySessionManager,
 	type RegisteredCommand,
@@ -133,13 +128,11 @@ export {
 	type CompactionSummaryMessage,
 	type CustomMessage,
 	combineUsage,
-	computeUsageCost,
 	contentText,
 	emptyUsage,
 	type ImageContent,
 	type JsonObject,
 	type JsonValue,
-	type ModelPricing,
 	messageText,
 	type NestedToolCallRecord,
 	type NestedToolCalls,
@@ -220,7 +213,6 @@ export {
 	estimateTokens,
 } from "./token-estimate.ts";
 export { PreflightLock } from "./tool-batch.ts";
-export { normalizeToolResultImages } from "./tool-result-images.ts";
 export {
 	applyToolModifiers,
 	assertToolSchema,

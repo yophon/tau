@@ -1,7 +1,9 @@
 // P73 (D73): the kernel has no subagents, side requests or text requests outside the conversation.
 // It gives neutral reads and a write instead: nextRequest() (what the next request would go out
-// with), appendUsage() (a priced `usage` entry) and the modelInfo / transport getters. /btw sends
-// its request in packages/cli/src/aside.ts; children are built by @yophon/tau-ext-subagents.
+// with), appendUsage() (a `usage` entry, P77a: written as given, priced by the transport) and the
+// modelInfo / transport getters. /btw sends its request in packages/cli/src/aside.ts; children are
+// built by @yophon/tau-ext-subagents. The headers a request carries are the host's wrapped
+// transport's since P77a (packages/providers/test/p77a.test.ts).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Agent } from "../src/agent.ts";
@@ -29,7 +31,6 @@ function recording(replies: string[], labels: { provider?: string; api?: string 
 		};
 		yield { type: "response_end", message };
 	};
-	transport.supportsHeaders = true;
 	if (labels.provider) transport.provider = labels.provider;
 	if (labels.api) transport.api = labels.api;
 	return { transport, requests };
@@ -49,7 +50,7 @@ const usageOf = (input: number, output: number): Usage => ({
 });
 
 describe("P73: nextRequest", () => {
-	it("is the request the loop sends next: the same messages through the context hook, model, thinking level, headers", async () => {
+	it("is the request the loop sends next: the same messages through the context hook, model, thinking level", async () => {
 		let contextCalls = 0;
 		const extensions = await ExtensionRegistry.load([
 			(api) => {
@@ -62,9 +63,6 @@ describe("P73: nextRequest", () => {
 								: message,
 						),
 					};
-				});
-				api.on("before_provider_headers", (event) => {
-					event.headers["x-probe"] = "1";
 				});
 			},
 		]);
@@ -85,7 +83,8 @@ describe("P73: nextRequest", () => {
 		assert.deepEqual(next.labels, { provider: "probe", api: "probe-api" });
 		assert.equal(next.request.model, "fake-model");
 		assert.equal(next.request.thinkingLevel, "high");
-		assert.deepEqual(next.request.headers, { "x-probe": "1" });
+		// P77a: no protocol fields — headers, provider callbacks — in the kernel's request.
+		assert.deepEqual(Object.keys(next.request).sort(), ["messages", "model", "thinkingLevel"]);
 		assert.equal("signal" in next.request, false);
 		// Nothing was sent or recorded.
 		assert.equal(requests.length, 1);
@@ -100,7 +99,6 @@ describe("P73: nextRequest", () => {
 			"hi [ctx]",
 			"the context hook's rewrite",
 		);
-		assert.deepEqual(sent.headers, next.request.headers);
 		assert.equal(sent.model, next.request.model);
 		assert.equal(sent.thinkingLevel, next.request.thinkingLevel);
 	});
@@ -128,15 +126,14 @@ describe("P73: nextRequest", () => {
 });
 
 describe("P73: appendUsage", () => {
-	it("logs a usage entry priced from the host pricing, after the writes queued before it", async () => {
+	it("logs a usage entry as given (P77a: its cost is the transport's), after the writes queued before it", async () => {
 		const { transport } = recording([]);
-		const agent = new Agent({
-			model: { id: "m" },
-			transport,
-			platform: fakePlatform([]),
-			pricing: (model) => (model === "priced" ? { inputPerMTok: 2, outputPerMTok: 10 } : undefined),
-		});
-		const first = agent.appendUsage({ kind: "a", provider: "p", model: "priced", usage: usageOf(1_000_000, 100_000) });
+		const agent = new Agent({ model: { id: "m" }, transport, platform: fakePlatform([]) });
+		const priced: Usage = {
+			...usageOf(1_000_000, 100_000),
+			cost: { input: 2, output: 1, cacheRead: 0, cacheWrite: 0, total: 3 },
+		};
+		const first = agent.appendUsage({ kind: "a", provider: "p", model: "priced", usage: priced });
 		const second = agent.appendUsage({
 			kind: "b",
 			provider: "p",
@@ -159,7 +156,7 @@ describe("P73: appendUsage", () => {
 		assert.equal(usages[0]?.usage.cost.input, 2);
 		assert.equal(usages[0]?.usage.cost.output, 1);
 		assert.equal(usages[0]?.usage.cost.total, 3);
-		assert.equal(usages[1]?.usage.cost.total, 0, "no pricing for the model: the usage as given");
+		assert.equal(usages[1]?.usage.cost.total, 0, "an unpriced usage: as given");
 		// Counted in the session totals, never in the context.
 		assert.equal(agent.getSessionUsage().totalTokens, 1_100_011);
 		assert.equal(agent.messages.length, 0);

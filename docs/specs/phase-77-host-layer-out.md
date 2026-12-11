@@ -1,6 +1,6 @@
 # Phase 77：provider 事件桥、计价、图片处理、界面契约搬出内核 规格书
 
-> 状态：已确认方向，细节待审（2026-12-11）。用户原话：先是「3、4、5、6我觉得可以处理」（2026-12-10，对"内核里还剩下的概念"清单），听完第 7、8 项的解释后回「可以，按你的推荐来，选B，可以」（2026-12-11）。本阶段管其中四项：第 5 项计价、第 6 项图片处理、第 7 项方案 B（整个界面契约搬出，不只是表单）、第 8 项里的 provider 事件桥。第 3、4 项和第 8 项里的重试事件是 P76（`phase-76-retry-fallback-out.md`）。
+> 状态：**P77a 已完成（2026-12-11）**，实施记录见 P77a 一节末尾；P77b 已确认方向，细节待审（2026-12-11）。用户原话：先是「3、4、5、6我觉得可以处理」（2026-12-10，对"内核里还剩下的概念"清单），听完第 7、8 项的解释后回「可以，按你的推荐来，选B，可以」（2026-12-11）。本阶段管其中四项：第 5 项计价、第 6 项图片处理、第 7 项方案 B（整个界面契约搬出，不只是表单）、第 8 项里的 provider 事件桥。第 3、4 项和第 8 项里的重试事件是 P76（`phase-76-retry-fallback-out.md`）。
 > **拆分已定**（2026-12-11 用户按推荐定）：**P77a**（provider 事件桥 + 计价 + 图片处理）先做，**P77b**（界面契约）后做，各自单独提交、单独验收。斜杠命令的解析和分发与 `/tree` 导航策略合成 P78（`phase-78-commands-navigation-out.md`）。
 > 约束：**不删任何能力**，只按层定去向（用户定的原则：去留看属于哪一层，不看现在有没有人用）。内核只留机制（数据格式、执行流程、钩子），不留协议、计价、编解码、界面的概念。
 > 对应 roadmap 阶段：Phase 77a、Phase 77b。依赖 P75（权限和审批外置）、P76（重试和备用模型外置）：都改 `agent.ts`、`extensions.ts`、`extension-types.ts`、`index.ts`，顺序实施（P75 → P76 → P77a → P77b → P78）。本文的代码位置、行数、导出数都按 HEAD `5cdff94`（P74 之后）读，**凡和 P75/P76 交叉的地方以 P75/P76 落地后的代码为准**。
@@ -176,30 +176,31 @@ export function createToolResultImages(images: ImageProcessor): Extension;
 
 ## 验收清单
 
-- [ ] 内核源码（注释除外）grep 不到：`before_provider_`、`after_provider_response`、`provider_stream_event`、`supportsHeaders`、`supportsProviderEvents`、`onPayload`、`onResponse`、`onStreamEvent`、`ModelPricing`、`computeUsageCost`、`pricing`、`imageProcessor`、`normalizeToolResultImages`。
-- [ ] **provider 事件，验修改真的生效**（mock HTTP 服务器，openai-compat、anthropic、openai-responses、google 四个协议各跑一遍，断言**服务器收到的内容**）：
+- [x] 内核源码（注释除外）grep 不到：`before_provider_`、`after_provider_response`、`provider_stream_event`、`supportsHeaders`、`supportsProviderEvents`、`onPayload`、`onResponse`、`onStreamEvent`、`ModelPricing`、`computeUsageCost`、`pricing`、`imageProcessor`、`normalizeToolResultImages`。
+- [x] **provider 事件，验修改真的生效**（mock HTTP 服务器，openai-compat、anthropic、openai-responses、google 四个协议各跑一遍，断言**服务器收到的内容**）：
   - `before_provider_request` 返回的新请求体、原地改的字段，确实出现在服务器收到的 body 里；两个处理器链式生效（第二个看到第一个的结果）。
   - `before_provider_headers` 加的、替换的头出现在服务器收到的请求头里，设成 null 的头被删掉（大小写不敏感），并且排在通道自己配置的头之后。
   - `after_provider_response` 拿到的状态码和响应头和服务器发的一致，而且在读流之前被等待完。
   - `provider_stream_event` 的 `data` 是服务器发的原始事件，`provider`/`api`/`model` 标签和改前一致。
-- [ ] **provider 事件，顺序和中止语义不变**：
+- [x] **provider 事件，顺序和中止语义不变**：
   - 触发顺序：`message_start` → `before_provider_headers` → `before_provider_request` → `after_provider_response` → `provider_stream_event`…；同一事件的多个处理器按注册顺序。
   - 请求头处理器运行中中止：不发请求，这一轮以 aborted 结束；流读到一半中止：和改前一样以 aborted 结束，后续 stream 事件不再派发。
   - `provider_stream_event` 处理器抛错进 error sink，流照常读完。
   - 有处理器而通道不支持：这次请求失败，错误文字含 `supportsProviderEvents`/`supportsHeaders`（行为变化 1）。
   - 没有处理器时，请求原样透传（和不包时逐字节相同）。
-- [ ] provider 事件覆盖到的请求：
+- [x] provider 事件覆盖到的请求：
   - 主循环、`/btw`、会话标题、`/handoff`；
   - 压缩和分支摘要：不带摘要模型时走 Agent 的通道，带摘要模型时走 CLI 包好的摘要通道；
   - 子 Agent 的请求**不**跑父 Agent 的处理器（和改前一样）。
-- [ ] 计价：同一套 mock 回复，改前改后 `getSessionUsage()` 和每条 `usage`、`compaction`、分支摘要条目的 cost 相同（行为变化 2 那种情况单列断言）；模型没价格时 cost 为 0；`--pricing` 的 e2e 显示不变；子 Agent 的 cost 照算。
-- [ ] 图片：
+  - （核对方式：主循环、经 `agent.transport` 的请求、压缩摘要和摘要模型、子 Agent 有测试或 e2e；会话标题、`/handoff` 也用 `agent.transport`，分支摘要和压缩走同一段 `summarizer` 代码，没单独跑。）
+- [x] 计价：同一套 mock 回复，改前改后 `getSessionUsage()` 和每条 `usage`、`compaction`、分支摘要条目的 cost 相同（行为变化 2 那种情况单列断言）；模型没价格时 cost 为 0；`--pricing` 的 e2e 显示不变；子 Agent 的 cost 照算。（核对方式：基线用 models.json 的价格比对 `--json`/REPL 的 cost 和会话条目；`--pricing` 走的 `createPricing` 没改，换成 `withPricing` 后由单测覆盖，没单独跑 e2e；分支摘要条目没单独比对。）
+- [x] 图片：
   - MCP/扩展工具返回超限图片时，写进会话的和 `tool_result` AgentEvent 里的都是缩过的。
   - 项目扩展（`registry.add` 后加载）的 tool_result 处理器加的图片也被缩。
   - `ctx.executeTool` 嵌套调用拿回的图片被缩。
   - 处理器处理不了时保留原图；没注册扩展时原样记录。
-- [ ] 数字记入实施记录。
-- [ ] DoD 通用项（见 development.md）。
+- [x] 数字记入实施记录。
+- [x] DoD 通用项（见 development.md）。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -231,6 +232,34 @@ export function createToolResultImages(images: ImageProcessor): Extension;
 | 内核源码 | 约 −300 行（桥约 190、计价约 55、图片约 60，加回约 5），少 1 个文件（`tool-result-images.ts`） |
 | 内核公开导出 | −8（provider 事件类型 5、计价 2、`normalizeToolResultImages` 1），不新增导出名 |
 | 只引入 `Agent` 的打包 | 约 −2.3 KB（桥约 1.2、计价约 0.4、图片和 base64 解码约 0.7） |
+
+
+## 实施记录（P77a，2026-12-11）
+
+- **内核**：`extension-events.ts` 删掉四个 provider 事件的类型和表项；`extensions.ts` 删掉它们在 `KERNEL_EVENTS` 里的名字和七个派发方法；`transport.ts` 删掉 `TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent` 和 `ChatTransport` 的两个 supports 标志；`agent.ts` 删掉 `pricing`/`imageProcessor` 选项、`priced`/`pricingFor`、`providerHeaders`/`providerEventHooks`，主循环和 `nextRequest()` 不再往请求里放请求头和回调，`appendUsage`/`appendCompaction` 照写 usage，`commitToolResult` 交给宿主的 `tool_result` 事件在 `message_end` 改过结果时取写进会话的那份（`loggedToolResult`，没改时原样）；`turn-stream.ts`、`navigation.ts`、`agent-internals.ts` 去掉计价，`tool-batch.ts` 去掉图片；`messages.ts` 去掉 `ModelPricing`/`computeUsageCost`；`tool-result-images.ts` 删掉。
+- **providers**：新文件 `provider-events.ts`（四个事件类型原样搬来并经声明合并进 `ExtensionEventMap`；`ProviderRequest`、`ProviderTransport`；`createProviderEvents()` 的 `{ extension, wrap }`；`unwrapProviderEvents`）和 `pricing.ts`（`ModelPricing`、`computeUsageCost` 原样搬来，`withPricing`）；四个协议的请求类型改成 `ProviderRequest`，工厂返回 `ProviderTransport`；`prompt-shim.ts` 转发标志时用 `ProviderTransport`；index 加两组导出。
+- **tools**：新文件 `tool-result-images.ts`（`normalizeToolResultImages` 原样搬来，`createToolResultImages`）。
+- **ext-compaction / ext-retry**：选项函数多收一个可选的 `ctx`（读它时那个 Agent 的上下文）；ext-retry 的链转发标志时用 `ProviderTransport`。**ext-subagents**：`ParentAgentConfig` 去掉 `pricing`/`imageProcessor`，加 `childTransport`。
+- **CLI**：新文件 `provider-host.ts`（`attachProviderEvents`、`agentTransport`、`withAgentTransport`、`contextTransport`）；`extension-loading.ts` 每次加载建一个 `createProviderEvents()`，扩展放在压缩之后，压缩的选项按 Agent 的上下文给摘要模型的通道包上它；`workspace.ts` 给建出的 Agent 包通道、记下它的 provider 事件，备用模型的通道按 Agent 的上下文包，子 Agent 用 `childTransport: unwrapProviderEvents`，`createToolResultImages` 放进每个注册表的最后几项（会话事件流之前）和每个子 Agent 的 `childExtensions`，`imageProcessor`/`pricing` 不再进 `AgentOptions`；`endpoint.ts` 的 `endpointTransport` 最外层套 `withPricing`，`createModelSwitch` 换出的通道同样；`main.ts` 把价格交给这两处；`headless.ts`、`server/control.ts`、`server/thread.ts` 的 `setModel` 经 `withAgentTransport`；`args.ts`、`models.ts` 的 `ModelPricing` 改从 providers 引。
+- **测试**：
+  - 内核新增 `p77a.test.ts`（4 个：`tool_result` 事件带 `message_end` 之后的结果；没被改时原样；回复的 cost 是通道给的；`TransportRequest`/`ChatTransport` 没有协议字段，`@ts-expect-error` 守着）。`p40.test.ts` 的 provider 事件两例、`p73.test.ts` 的请求头部分搬走；`p73` 的 `appendUsage`、`p74` 的 `appendCompaction` 改断言"照写"；`p43.test.ts` 的图片两例搬走；`pricing.test.ts` 搬到 providers（断言不改，装配改成 `withPricing`）。
+  - providers 新增 `p77a.test.ts`（18 个）：真 HTTP 服务器上四个协议各一例，断言服务器收到的请求体（第一个处理器换的新体、第二个处理器原地改的字段）、请求头（加的、替换配置头的、null 大小写不敏感地删掉配置头的）、`after_provider_response` 的状态和响应头且在读流之前等完、原始流事件和标签、整体顺序 `message_start → headers → request → response → stream`；没有处理器时原样透传（同一个请求对象）；请求头处理器运行中中止不发请求、以 aborted 结束；流读到一半中止后不再派发流事件；流事件处理器抛错进错误出口、流照常读完；有处理器而通道不支持时请求失败、文字含 `supportsHeaders`/`supportsProviderEvents`、分类为不可重试；请求头处理器抛错时请求失败、文字不变、不发请求；通道抛的错原样传出（`turn_end.failure` 是同一个对象，`failureInfo` 还在，有无处理器都一样）；经 `agent.transport` 发的请求（/btw 的做法）带上请求头；`unwrapProviderEvents`；用 `childTransport: unwrapProviderEvents` 建的子 Agent 不跑父 Agent 的请求头处理器、照样按价格算钱；注册了处理器而没包通道时 `agent_start` 报一次；P40d 原例（假 Platform）；`withPricing` 按回答的模型定价、保留标签和标志、在事件层里面。`wire-strict.test.ts` 的请求头一例（含压缩的摘要请求）改装配，没声明支持的那半改断言"这次请求失败"（行为变化 1），计价一例改用 `withPricing`。
+  - tools 新增 `p77a.test.ts`（6 个：`normalizeToolResultImages` 原例；Agent 原例改装配；后加载的处理器加的图片在 `message_end` 被缩、`tool_result` 事件和写进会话的一致；每张图只处理一次；嵌套调用的调用方拿到缩过的；`structuredContent` 不丢）。
+  - ext-compaction 的 `control.test.ts` 请求头一例改成 Agent 通道和摘要路线都经 `wrap`（断言不改），`usage.test.ts` 改用 `withPricing`；ext-subagents 的 `p73.test.ts` 去掉 `pricing`/`imageProcessor`，加 `childTransport` 一例。
+- **数字**（esbuild `platform: "neutral"`、minify、`target: es2022`，未 gzip；同一脚本在 `0708607` 上量出 8,348 / 28 / 257 / 56.8 KB，和 P76 记录一致）：`packages/kernel/src` 8,348 → 8,052 行（28 → 27 个文件）；公开导出 257 → 249（−8，和估算一致）；只引入 `Agent` 的打包 56.8 → 54.1 KB（估算约 −2.3 KB）。
+- **输出基线**（脚本在临时目录，不入库）：改动前在 `0708607` 上录 7 个场景——一个 `-e` 扩展订阅四个事件、两个请求头处理器（加头、删 models.json 配置的头、替换）、两个 payload 处理器（换体、原地改），记录事件顺序、标签和服务器收到的请求头与请求体；models.json 给模型价格。四个协议各跑 `--json`，openai 另跑 REPL；再加一个工具返回 2100×8 的 PNG、扩展的 `tool_result` 处理器再加一张 2200×6 的（`--json` 和 REPL）。时间戳、id、端口、临时路径、耗时、运行日志里的 pid 和条目 id 归一化后，改动后逐文件比对，7 个全部一致（含 cost、缩过的图片、`message_start`/`message_end` 里的图片和提示文字）。
+- **e2e**（真 CLI，mock 模型，临时 HOME，脚本不入库）：`--mode rpc` 下 `set_model` 换到另一个供应商，新供应商收到改过的请求体和请求头，流事件标签跟着换成 `pb/…/mb`，两次回复各按自己模型的价格（2、4）；`--fallback-model` 在 503 用完重试后接手，备用服务器收到改过的请求体和请求头，回复按备用模型的价格（6）；`compaction.model` 设成另一个模型后 `/compact`，摘要服务器收到改过的请求体和请求头，压缩条目的 cost 按摘要模型的价格算（2.4，旧代码会按主模型算成 22，行为变化 2）。
+- **DoD**：`npm run check` 通过（biome、类型、纯度、结构、依赖钉版本、shrinkwrap）。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`（退出码 0，没碰到技术债 #40）、`smoke:web` 通过。`npm test` 1616 个：1608 过、4 跳过、4 失败——全是 TUI 的等待超时（技术债 #41：todo-memory 2、tui-p55 2）；这 2 个文件单独重跑全部通过（10 + 5）。
+- **和规格书的出入**：
+  1. **图片扩展顶层结果也在 `tool_result` 里先缩**，`message_end` 兜底。只挂 `message_end` 的话，`message_start`（`--json` 的 `message_start` 记录、常驻服务的条目）会看到没缩的原图，和改前不一致。所以 `tool_result` 处理器对所有调用都缩，CLI 把扩展排在 `tool_result` 处理器之后（每个注册表的最后几项里、会话事件流之前，不在"内置扩展里压缩之后"）；后加载的处理器加进来的图片由 `message_end` 缩，每张图用模块级 `WeakSet` 记着只处理一次（父 Agent 的处理器经子 Agent 的守卫跑到时也不重复）。
+  2. **ext-compaction、ext-retry 的选项函数多收一个 `ctx`**（规格书说 ext-compaction 代码不改）。摘要模型、备用模型的通道要包上"正在压缩/换模型的那个 Agent"的 provider 事件；CLI 里同一个注册表会给常驻服务的多个线程共用，按注册表记"最近的 Agent"会认错，所以由这两个包在读选项时把当时的上下文交给宿主。可选参数，旧写法照常。
+  3. **子 Agent 拆事件层经 ext-subagents 的新选项 `childTransport`**：规格书写的是 CLI 的子 Agent 工厂换 transport，但工厂是 ext-subagents 的 `childAgents()`，所以给 `ParentAgentConfig` 加一个从父通道取子通道的函数，CLI 传 `unwrapProviderEvents`。
+  4. **`provider-events.ts` 用带类型转换的 `define` 定义事件**：内核的测试工程看不到对 `@yophon/tau-kernel` 的 `ExtensionEventMap` 声明合并，而内核测试经 `compat.ts` 引了 providers 的 index。记为技术债 #42。
+  5. **错误标签**：请求头处理器抛的错、"通道不支持"的错标成不可重试、非溢出（这两种以前从 `prompt()` 抛出，从不重试）；payload 和响应处理器抛的错照旧原样（以前就在通道里，按文字分类），没有一起标。
+  6. **备用模型请求的流事件 `model`** 取请求里的模型，也就是备用模型的；以前内核填的是 Agent 当前的模型。`provider`/`api` 照旧取 Agent 的 `ModelInfo` 覆盖值，CLI 里看不到行为变化 3（CLI 给 Agent 的 `ModelInfo` 总带标签；摘要模型请求的标签改前改后都是 `main/…/small` 这种）。
+  7. **"注册了处理器却没包通道"的提示**经 provider 事件的通道 `guarded` 送进注册表的错误出口（扩展拿不到 `reportError`），事件名是第一个有订阅的 provider 事件；没装错误出口时不报。
+  8. **计价在 CLI 的位置**：`endpointTransport` 的最外层（prompt shim 之外），启动、`/model`、摘要模型、备用模型的通道都经它，一处覆盖；事件层由工作区包在外面。
+- **嵌入方**（只写影响，不改）：gopan 同步时要 provider 事件、计价、缩图就分别装 `createProviderEvents()` 并包通道、包 `withPricing`、注册 `createToolResultImages`；tau-freehand 不用这三样，类型检查不受影响（它的 `run.ts` 不引这些名字）。
 
 ---
 

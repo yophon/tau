@@ -16,12 +16,14 @@ import {
 	type UiCapability,
 } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
+import { createProviderEvents, type ProviderEvents } from "@yophon/tau-providers";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
 import { createHostCompaction, type HostCompaction } from "./compaction-host.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
 import { createHooksExtension } from "./hooks-extension.ts";
 import type { LspHost } from "./lsp.ts";
 import { isProjectTrusted, presentGatedResources } from "./project-trust.ts";
+import { contextTransport } from "./provider-host.ts";
 import { stdioServer } from "./secrets.ts";
 import { readSettings } from "./settings.ts";
 import { type CliExtension, createUiHost, uiOf } from "./ui-host.ts";
@@ -76,9 +78,15 @@ export interface LoadedExtensions {
 	 * P73: hand the subagents of this load the agent that runs them, with the options it was built
 	 * with (the kernel no longer spawns; ext-subagents' childAgents derives a child from them).
 	 */
-	attachAgent(agent: Agent, options: AgentOptions, extra?: Pick<ParentAgentConfig, "childExtensions">): void;
+	attachAgent(
+		agent: Agent,
+		options: AgentOptions,
+		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport">,
+	): void;
 	/** P74: this load's compaction (an extension registered first among the built-ins). */
 	compaction: HostCompaction;
+	/** P77a: this load's provider events (their extension is in the registry; the workspace wraps each agent's transports). */
+	providerEvents: ProviderEvents;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
 }
@@ -167,13 +175,25 @@ export async function loadExtensionRegistry(
 	const children = childAgents();
 	// P74: compaction is an extension. First among the built-ins, so turn_start handlers after it
 	// (loop detection, the JSON event stream) see a turn begin after its compaction, as before.
-	const compaction = createHostCompaction(compactionOptions);
+	// P77a: the provider events are this registry's; a summary model's requests run them for the agent
+	// compacting, as its own requests do.
+	const providerEvents = createProviderEvents();
+	const compaction = createHostCompaction((ctx) => {
+		const options = compactionOptions();
+		const summaryModel = options.summaryModel;
+		if (!summaryModel) return options;
+		return {
+			...options,
+			summaryModel: { ...summaryModel, transport: contextTransport(providerEvents, ctx, summaryModel.transport) },
+		};
+	});
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
 	const registry = await ExtensionRegistry.load<UiHostApi>(
 		[
 			// P32c: the audit first, so it sees every call, including ones the guard blocks.
 			...(audit ? [audit] : []),
 			compaction.compaction.extension,
+			providerEvents.extension,
 			...builtinExtensions(children.createAgent),
 			...hostExtensions,
 			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
@@ -267,7 +287,7 @@ export async function loadExtensionRegistry(
 		await registry.add([createHooksExtension(hooks)]);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction };
+	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction, providerEvents };
 }
 
 /**

@@ -4,6 +4,36 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P77a: provider events, prices and tool-result images are outside the kernel) — breaking for the four provider events' imports, `TransportRequest`'s protocol fields, `AgentOptions.pricing`/`imageProcessor` and `normalizeToolResultImages`' import path
+- Kernel: no protocol callbacks, prices or image processing. Removed the `before_provider_headers`,
+  `before_provider_request`, `after_provider_response` and `provider_stream_event` kernel events and their types
+  (`BeforeProviderHeadersEvent`, `BeforeProviderRequestEvent`, `BeforeProviderRequestEventResult`,
+  `AfterProviderResponseEvent`, `ProviderStreamEvent`), `TransportRequest`'s `headers`/`onPayload`/`onResponse`/
+  `onStreamEvent`, `ChatTransport`'s `supportsHeaders`/`supportsProviderEvents`, `AgentOptions.pricing`,
+  `ModelPricing`, `computeUsageCost`, `AgentOptions.imageProcessor` and `normalizeToolResultImages`. Usage is
+  recorded as the transport reported it (`appendUsage`, `appendCompaction` and branch summaries no longer price it).
+  The `tool_result` AgentEvent carries the result as logged, after `message_end` handlers (as `assistant_message`).
+- `@yophon/tau-providers`: `createProviderEvents()` → `{ extension, wrap(transport, () => ctx) }` defines the four
+  events under the same names and fields (P71's `defineEvent`; `api.on("before_provider_request", …)` is unchanged)
+  and bridges them around an agent's transport; `unwrapProviderEvents` gives the transport under it (a child skips
+  the parent's handlers). `ProviderRequest`/`ProviderTransport` carry the moved fields and flags. A header handler
+  that throws, or handlers on a transport that does not support them, now fail that request (an error reply with the
+  same text, marked not retryable) instead of throwing from `prompt()`. New `pricing.ts`: `ModelPricing`,
+  `computeUsageCost` (unchanged) and `withPricing(transport, pricing)`, which fills `usage.cost` on each reply's
+  `response_end` from the prices of the model that answered.
+- `@yophon/tau-tools`: `normalizeToolResultImages` (moved, unchanged) and `createToolResultImages(images)`, an
+  extension that shrinks tool results' images on `tool_result` (register it after the other `tool_result` handlers)
+  and again on the tool result's `message_end`; each image is processed once.
+- `@yophon/tau-ext-compaction`, `@yophon/tau-ext-retry`: an options function also gets the context of the agent it is
+  read for (a host wraps a summary or fallback model's transport with that agent's provider events).
+- `@yophon/tau-ext-subagents`: `ParentAgentConfig.pricing`/`imageProcessor` removed; new `childTransport` (the CLI
+  passes `unwrapProviderEvents`).
+- CLI: every agent's transport — the one it starts with, a `/model` switch's, a summary model's, a fallback model's —
+  runs its registry's provider events and is priced (`--pricing`/`TAU_PRICING` for the startup model, models.json
+  `cost` for the rest); `createToolResultImages` is among every registry's last extensions and every child's. A
+  separate summary model's cost is now priced at its own rates (it was priced at the agent's model's). `--json`,
+  REPL and server output is otherwise unchanged line for line.
+
 ### Changed (P76: retries and model fallback are outside the kernel) — breaking for `AgentOptions.retry`/`fallback`, the `auto_retry_*` AgentEvents and the retry/JSON helpers' import path
 - Kernel: no retry, backoff or fallback concept. Removed `retry.ts` (`DEFAULT_RETRY_SETTINGS`,
   `DEFAULT_MAX_AGENT_RETRY_DELAY_MS`, `RetrySettings`, `RetryCallbacks`, `isRetryableAssistantError`,

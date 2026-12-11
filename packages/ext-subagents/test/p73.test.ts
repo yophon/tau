@@ -48,8 +48,6 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			select: async () => undefined,
 		};
 		const capabilities = { paths: { cwd: "/parent" } };
-		const pricing = { inputPerMTok: 1, outputPerMTok: 2 };
-		const imageProcessor = { process: async () => undefined } as unknown as AgentOptions["imageProcessor"];
 		const isProjectTrusted = () => true;
 		const platform = fakePlatform([]);
 		const options: AgentOptions = {
@@ -60,12 +58,10 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			tools: [echo("a")],
 			ui,
 			capabilities,
-			pricing,
 			steeringMode: "all",
 			followUpMode: "all",
 			toolExecution: "sequential",
 			preflightLock,
-			imageProcessor,
 			isProjectTrusted,
 			maxTurnsPerPrompt: 9,
 			thinkingLevel: "low",
@@ -83,16 +79,21 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 		);
 		assert.equal(child.ui, ui);
 		assert.equal(child.capabilities, capabilities);
-		assert.equal(child.pricing, pricing);
 		// P76: no retry option to inherit; a child retries with the host's childExtensions (createRetry).
+		// P77a: no prices or image processor either — the transport prices, childExtensions shrink images.
 		assert.equal(child.steeringMode, "all");
 		assert.equal(child.followUpMode, "all");
 		assert.equal(child.toolExecution, "sequential");
 		assert.equal(child.preflightLock, preflightLock);
-		assert.equal(child.imageProcessor, imageProcessor);
 		assert.equal(child.isProjectTrusted, isProjectTrusted);
 		assert.equal(child.maxTurnsPerPrompt, 9);
 		assert.equal(child.extensions, undefined, "no parent registry, no guards");
+		// P77a: the host's childTransport picks the channel under the parent's provider events.
+		const under: ChatTransport = async function* () {
+			yield* [];
+		};
+		const unwrapped = await childAgentOptions(parentAgentConfig(parent, options, { childTransport: () => under }), {});
+		assert.equal(unwrapped.transport, under);
 		// The request wins where it says something; the window only narrows (P49).
 		const narrowed = await childAgentOptions(parentAgentConfig(parent, options), {
 			contextWindow: 5000,

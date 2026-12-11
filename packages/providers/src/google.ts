@@ -12,7 +12,6 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	type ChatTransport,
 	describeError,
 	emptyUsage,
 	type ImageContent,
@@ -28,8 +27,8 @@ import {
 	type ThinkingLevel,
 	type ToolCall,
 	type ToolDefinition,
-	type TransportRequest,
 } from "@yophon/tau-kernel";
+import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
 import { httpFailure } from "./shared/failure.ts";
 import { withStallTimeout } from "./shared/stall.ts";
 import {
@@ -266,7 +265,7 @@ function normalizeToolCallId(model: string): ((id: string) => string) | undefine
 
 export function buildGoogleRequestBody(
 	config: GoogleTransportConfig,
-	request: TransportRequest,
+	request: ProviderRequest,
 ): Record<string, unknown> {
 	const provider = config.provider ?? "google";
 	const model = request.model ?? config.model;
@@ -341,9 +340,9 @@ let toolCallCounter = 0;
  * Create a ChatTransport speaking the Gemini API. The config object is read per request, so
  * hosts may mutate `model` between turns.
  */
-export function createGoogleTransport(config: GoogleTransportConfig, platform: Platform): ChatTransport {
-	const transport: ChatTransport = async function* streamGoogle(
-		request: TransportRequest,
+export function createGoogleTransport(config: GoogleTransportConfig, platform: Platform): ProviderTransport {
+	const transport: ProviderTransport = async function* streamGoogle(
+		request: ProviderRequest,
 	): AsyncGenerator<ChatStreamEvent> {
 		throwIfAborted(request.signal);
 		const startedAt = Date.now();

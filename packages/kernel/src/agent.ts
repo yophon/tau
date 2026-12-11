@@ -1,6 +1,5 @@
 import { AbortHandle } from "./abort.ts";
 import type { AgentInternals } from "./agent-internals.ts";
-import type { ImageProcessor } from "./capabilities.ts";
 import { SessionError, TauError, toError } from "./errors.ts";
 import {
 	type ActivityOutcome,
@@ -22,10 +21,8 @@ import {
 	type AssistantMessage,
 	type CustomMessage,
 	combineUsage,
-	computeUsageCost,
 	emptyUsage,
 	type ImageContent,
-	type ModelPricing,
 	type SystemMessage,
 	type ToolCall,
 	type ToolResultMessage,
@@ -81,7 +78,7 @@ import {
 	type ToolResult,
 	type ToolUpdateStream,
 } from "./tools.ts";
-import type { ChatTransport, ModelInfo, NextRequest, TransportRequest } from "./transport.ts";
+import type { ChatTransport, ModelInfo, NextRequest } from "./transport.ts";
 import { pullResponse } from "./turn-stream.ts";
 import { uuidv7 } from "./uuid.ts";
 
@@ -150,12 +147,6 @@ export interface AgentOptions {
 	 * no tool calls) is continued with a request to go on. 0 (the default, pi) ends the run there.
 	 */
 	continueAfterLength?: number;
-	/**
-	 * Host-supplied unit prices; fills usage.cost on assistant messages and
-	 * summaries. A function prices each model separately — undefined for a model
-	 * means its cost stays zero ("unknown", D19-3), e.g. after a model switch.
-	 */
-	pricing?: ModelPricing | ((model: string) => ModelPricing | undefined);
 	/** Initial thinking level sent with every request (P23d); undefined = the endpoint's default. */
 	thinkingLevel?: ThinkingLevel;
 	/**
@@ -180,12 +171,6 @@ export interface AgentOptions {
 	 * TauError("invalid_state"). Default true.
 	 */
 	verifyTranscript?: boolean;
-	/**
-	 * Converts and shrinks the images tools return before they are logged (P43, pi
-	 * normalizeToolResultImages): MCP and extension tools hand back arbitrary images.
-	 * Absent: images are logged as the tools return them.
-	 */
-	imageProcessor?: ImageProcessor;
 	/**
 	 * Whether the host trusts project-local resources (backs ctx.isProjectTrusted,
 	 * pi). Only an explicit true counts (D20-3).
@@ -287,7 +272,6 @@ export class Agent {
 	private readonly followUpQueue: PendingMessageQueue;
 	private readonly session: SessionRecorder;
 	private readonly continueAfterLength: number;
-	private readonly pricing: AgentOptions["pricing"];
 	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
@@ -374,7 +358,6 @@ export class Agent {
 		this.steeringQueue = new PendingMessageQueue(options.steeringMode ?? "one-at-a-time");
 		this.followUpQueue = new PendingMessageQueue(options.followUpMode ?? "one-at-a-time");
 		this.continueAfterLength = Math.max(0, options.continueAfterLength ?? 0);
-		this.pricing = options.pricing;
 		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
 		this.toolExecution = options.toolExecution ?? "parallel";
@@ -387,7 +370,6 @@ export class Agent {
 			preflightLock: this.preflightLock,
 			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
 			commit: (toolCall, outcome, ctx, batch) => this.commitToolResult(toolCall, outcome, ctx, batch),
-			...(options.imageProcessor ? { images: options.imageProcessor } : {}),
 		});
 		this.nestedCalls = new NestedToolCallRunner({
 			getTools: () => this.toolState.callableTools(),
@@ -883,17 +865,6 @@ export class Agent {
 		this.ui = ui;
 	}
 
-	/** A usage with its cost filled from the host pricing, when there is one (D19-3). */
-	private priced(usage: Usage): Usage {
-		const pricing = this.pricingFor(this.currentModel);
-		return pricing ? { ...usage, cost: computeUsageCost(usage, pricing) } : usage;
-	}
-
-	/** Prices for a model: the fixed pricing, or what the host's resolver says for it. */
-	private pricingFor(model: string): ModelPricing | undefined {
-		return typeof this.pricing === "function" ? this.pricing(model) : this.pricing;
-	}
-
 	/** The extension command a sent message names, with its arguments (P43, as hosts parse typed input). */
 	private commandOf(content: UserContent): { command: RegisteredCommand; args: string } | undefined {
 		const text =
@@ -1041,58 +1012,6 @@ export class Agent {
 	}
 
 	/**
-	 * Header changes from before_provider_headers for one request (P23d). A
-	 * transport that does not apply headers cannot honor them, so registering a
-	 * handler with it is an error, not a silent no-op (D15 supplement).
-	 */
-	private async providerHeaders(ctx: ExtensionContext): Promise<Record<string, string | null> | undefined> {
-		if (!this.extensions?.hasProviderHeaderHandlers()) return undefined;
-		if (!this.currentTransport.supportsHeaders) {
-			throw new TauError(
-				"unsupported",
-				"before_provider_headers handlers are registered, but the transport does not declare supportsHeaders",
-			);
-		}
-		const headers = await this.extensions.runBeforeProviderHeaders(ctx);
-		return Object.keys(headers).length > 0 ? headers : undefined;
-	}
-
-	/**
-	 * The provider event callbacks for one request (P40d, pi before_provider_request,
-	 * after_provider_response, provider_stream_event). A transport that does not report them
-	 * cannot honor them, so registering a handler with it is an error (D15 supplement).
-	 */
-	private providerEventHooks(
-		ctx: ExtensionContext,
-		model: string,
-	): Pick<TransportRequest, "onPayload" | "onResponse" | "onStreamEvent"> | undefined {
-		const extensions = this.extensions;
-		if (!extensions?.hasProviderEventHandlers()) return undefined;
-		if (!this.currentTransport.supportsProviderEvents) {
-			throw new TauError(
-				"unsupported",
-				"before_provider_request / after_provider_response / provider_stream_event handlers are registered, but the transport does not declare supportsProviderEvents",
-			);
-		}
-		const wanted = extensions.providerEventHandlers();
-		const { provider, api } = this.labels();
-		return {
-			...(wanted.request ? { onPayload: (payload: unknown) => extensions.runBeforeProviderRequest(payload, ctx) } : {}),
-			...(wanted.response
-				? {
-						onResponse: (response: { status: number; headers: Record<string, string> }) =>
-							extensions.notifyAfterProviderResponse(response, ctx),
-					}
-				: {}),
-			...(wanted.stream
-				? {
-						onStreamEvent: (data: unknown) => extensions.notifyProviderStreamEvent({ provider, api, model, data }, ctx),
-					}
-				: {}),
-		};
-	}
-
-	/**
 	 * Everything this session was billed for, all branches, compaction-proof
 	 * (D19): assistant turns, summaries and tool-reported usage. Hosts show it as
 	 * the session cost; how full the context is is an extension's (P74: @yophon/tau-ext-compaction).
@@ -1145,10 +1064,10 @@ export class Agent {
 	 * The next request as the loop would build it now (P73, D73): the committed messages through
 	 * the `context` hook with hidden tool declarations filtered out — the same prefix a request
 	 * sent now would carry, so a warm prompt cache serves a request that appends to it — the model,
-	 * thinking level, before_provider_headers headers and provider callbacks, and this agent's
-	 * transport. `{ context: false }` leaves the messages empty and runs no `context` handler: the
-	 * channel only, for requests that bring their own messages. `model` (P74): the request is for
-	 * another model (a summary model on its own transport), so the provider callbacks name it.
+	 * thinking level and this agent's transport (P77a: whatever a request carries besides — headers,
+	 * provider callbacks, prices — the host's wrapped transport adds). `{ context: false }` leaves the
+	 * messages empty and runs no `context` handler: the channel only, for requests that bring their
+	 * own messages. `model` (P74): the request is for another model (a summary model on its own transport).
 	 * Sends nothing, records nothing; works while a run is in flight (it sees the committed
 	 * messages, not the reply being written).
 	 */
@@ -1161,16 +1080,12 @@ export class Agent {
 			messages = withoutHiddenDeclarations(messages, this.hiddenDeclarations);
 		}
 		const model = options.model ?? this.currentModel;
-		const headers = await this.providerHeaders(ctx);
-		const hooks = this.providerEventHooks(ctx, model);
 		return {
 			transport: this.currentTransport,
 			request: {
 				messages,
 				model,
 				...(this.currentThinkingLevel !== undefined ? { thinkingLevel: this.currentThinkingLevel } : {}),
-				...(headers ? { headers } : {}),
-				...hooks,
 			},
 			labels: this.labels(),
 		};
@@ -1178,12 +1093,12 @@ export class Agent {
 
 	/**
 	 * Log a `usage` entry (P73, D73): a request made outside the conversation, counted in the
-	 * session totals and never in the context. The cost is filled from the host pricing for
-	 * `entry.model` when there is one. Written after every queued write.
+	 * session totals and never in the context. The usage is written as given (P77a: its cost is what
+	 * the transport that answered filled — @yophon/tau-providers' withPricing). Written after every
+	 * queued write.
 	 */
 	async appendUsage(entry: UsageEntryInput): Promise<void> {
-		const pricing = this.pricingFor(entry.model);
-		const usage = pricing ? { ...entry.usage, cost: computeUsageCost(entry.usage, pricing) } : entry.usage;
+		const usage = entry.usage;
 		await this.enqueueWrite(async () => {
 			await this.session.append({
 				type: "usage",
@@ -1202,8 +1117,9 @@ export class Agent {
 	 * projection then starts from its summary, keeping history from `firstKeptEntryId`. Checks that
 	 * the entry is on the current branch (TauError("invalid_state") otherwise, nothing written),
 	 * checkpoints the current system message at the boundary (the system messages it summarizes
-	 * leave the context with it, pi CompactionEntry.systemMessage) and fills `usage.cost` from the
-	 * host pricing. `fromHook` marks content an extension supplied (pi). Returns the entry.
+	 * leave the context with it, pi CompactionEntry.systemMessage); the usage is written as given
+	 * (P77a: priced by the summary's transport). `fromHook` marks content an extension supplied (pi).
+	 * Returns the entry.
 	 */
 	async appendCompaction(result: CompactionResult & { fromHook?: boolean }): Promise<SessionEntry> {
 		return this.enqueueWrite(async () => {
@@ -1215,7 +1131,6 @@ export class Agent {
 			const { fromHook, ...content } = result;
 			const entry = await this.session.recordCompaction({
 				...content,
-				...(content.usage ? { usage: this.priced(content.usage) } : {}),
 				fromHook: fromHook || undefined,
 				...(systemMessage ? { systemMessage } : {}),
 			});
@@ -1653,16 +1568,13 @@ export class Agent {
 				const requestStart = partial.timestamp;
 				await this.extensions?.notifyMessageStart(partial, ctx);
 
-				// Awaited here, outside the stream: a failing headers handler is a bug, not a stream error.
-				const headers = await this.providerHeaders(ctx);
-				const hooks = this.providerEventHooks(ctx, this.currentModel);
+				// P77a: headers, provider events and prices are the host's wrapped transport's
+				// (@yophon/tau-providers createProviderEvents, withPricing), inside the stream.
 				const stream = route.transport({
 					messages: request,
 					signal,
 					model: route.model,
 					...(this.currentThinkingLevel !== undefined ? { thinkingLevel: this.currentThinkingLevel } : {}),
-					...(headers ? { headers } : {}),
-					...hooks,
 				});
 				const streamed = yield* pullResponse(this.internals, stream, partial, ctx, requestStart);
 				const streamFailure = streamed.failure;
@@ -1892,13 +1804,17 @@ export class Agent {
 			...(nested?.calls ? { nestedCalls: nested.calls } : {}),
 		};
 		const committed = await this.commitMessageWithId(toolResultMessage, ctx);
-		batch.messages.push(committed.message as ToolResultMessage);
+		const logged = committed.message as ToolResultMessage;
+		batch.messages.push(logged);
 		batch.entryIds.push(committed.entryId);
 		batch.terminate.push(terminate === true);
+		// P77a: the event carries the result as logged — after message_end handlers (a tool result's
+		// images are shrunk there, @yophon/tau-tools' createToolResultImages), as assistant_message does.
+		const shown = logged === toolResultMessage ? result : loggedToolResult(result, logged);
 		return {
 			type: "tool_result",
 			toolCall,
-			result: terminate ? { ...result, terminate } : result,
+			result: terminate ? { ...shown, terminate } : shown,
 			...(durationMs !== undefined ? { durationMs } : {}),
 		};
 	}
@@ -1928,8 +1844,6 @@ export class Agent {
 			get platform() {
 				return agent.platform;
 			},
-			priced: (usage) => agent.priced(usage),
-			pricingFor: (model) => agent.pricingFor(model),
 			refresh: () => agent.refresh(),
 			restoreToolsFromTranscript: () => agent.toolState.restoreToolsFromTranscript(),
 			get session() {
@@ -1950,6 +1864,17 @@ const CONTINUE_AFTER_LENGTH_TEXT =
 /** Error text for a tool call of a length-truncated response, verbatim from pi 0.80.4. */
 function truncatedToolCallText(toolName: string): string {
 	return `Tool call "${toolName}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`;
+}
+
+/** A tool result as its logged message has it (P77a): content, isError and details from the message. */
+function loggedToolResult(result: ToolResult, logged: ToolResultMessage): ToolResult {
+	const { details: _details, isError, ...rest } = result;
+	return {
+		...rest,
+		content: logged.content,
+		...(isError !== undefined || logged.isError ? { isError: logged.isError } : {}),
+		...(logged.details !== undefined ? { details: logged.details } : {}),
+	};
 }
 
 /** Input content after input handlers: rewritten text replaces the text blocks; images follow the handlers. */

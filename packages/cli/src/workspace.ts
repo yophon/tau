@@ -20,7 +20,6 @@ import {
 	type AgentMessage,
 	type Extension,
 	type ExtensionRegistry,
-	type ModelPricing,
 	type Platform,
 	PreflightLock,
 	type SessionRecorder,
@@ -35,8 +34,9 @@ import {
 	type PermissionMode,
 	type PermissionPolicy,
 } from "@yophon/tau-permissions";
+import { type ProviderEvents, unwrapProviderEvents } from "@yophon/tau-providers";
 import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
-import { createCodingTools } from "@yophon/tau-tools";
+import { createCodingTools, createToolResultImages } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";
 import { createAskUserExtension } from "./ask-user.ts";
@@ -70,6 +70,7 @@ import { sessionEventTap } from "./modes/events.ts";
 import { createPermissionsExtension } from "./permission-commands.ts";
 import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./permissions.ts";
 import { saveProjectTrust } from "./project-trust.ts";
+import { attachProviderEvents, contextTransport } from "./provider-host.ts";
 import { createPushNotificationExtension } from "./push-notification.ts";
 import { attachRetry, createHostRetry, type HostRetry } from "./retry-host.ts";
 import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
@@ -105,7 +106,6 @@ export interface WorkspaceContext {
 	platform: Platform;
 	endpoint: ActiveEndpoint;
 	run: RunState;
-	pricing: (model: string) => ModelPricing | undefined;
 	/** TAU_MAX_RETRIES / TAU_RETRY_BASE_DELAY_MS. */
 	retry: { maxRetries?: number; enabled?: boolean; baseDelayMs?: number };
 	toolExecution: ToolExecutionMode | undefined;
@@ -149,7 +149,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		platform,
 		endpoint,
 		run,
-		pricing,
 		retry,
 		toolExecution,
 		explicitMode,
@@ -305,6 +304,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	]);
 	/** P74: each load's compaction (its extension is in that registry). */
 	const compactionOf = new WeakMap<ExtensionRegistry, HostCompaction>([[loaded.registry, loaded.compaction]]);
+	/** P77a: each load's provider events (their extension is in that registry). */
+	const providerEventsOf = new WeakMap<ExtensionRegistry, ProviderEvents>([[loaded.registry, loaded.providerEvents]]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -400,17 +401,39 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		}
 		return retryFor.options;
 	};
+	/** P36d: converts and shrinks images for read and `@file` (pi); P40c: settings' images.autoResize. */
+	const imageProcessor = new NodeImageProcessor({
+		autoResize: () => workspaceSettings.images?.autoResize !== false,
+	});
 	/** P76: each registry's retries (its extension is in that registry). */
 	const retryOf = new WeakMap<ExtensionRegistry, HostRetry>();
 	/**
-	 * P76: the last extensions of every registry the workspace loads — the session event stream the
-	 * modes subscribe to, then the retries, which must come last: their events and their wait then
-	 * follow every other turn_end handler, where the kernel's retries were.
+	 * P76: the last extensions of every registry the workspace loads — P77a: the images tool results
+	 * carry, shrunk after every other tool_result handler (and at message_end, before the stream
+	 * records it) — the session event stream the modes subscribe to, then the retries, which must come
+	 * last: their events and their wait then follow every other turn_end handler, where the kernel's
+	 * retries were. P77a: the fallback models' requests run the registry's provider events for the
+	 * agent that falls back.
 	 */
 	const lastExtensions = (registry: ExtensionRegistry): Extension[] => {
-		const hostRetry = createHostRetry(retryOptions);
+		const events = providerEventsOf.get(registry);
+		const hostRetry = createHostRetry((ctx) => {
+			const current = retryOptions();
+			const fallback = current.fallback;
+			if (!fallback || !events || !ctx) return current;
+			return {
+				...current,
+				fallback: {
+					...fallback,
+					routes: fallback.routes.map((route) => ({
+						...route,
+						transport: contextTransport(events, ctx, route.transport),
+					})),
+				},
+			};
+		});
 		retryOf.set(registry, hostRetry);
-		return [sessionEventTap(registry), hostRetry.retry.extension];
+		return [createToolResultImages(imageProcessor), sessionEventTap(registry), hostRetry.retry.extension];
 	};
 	await extensions.add(lastExtensions(extensions));
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
@@ -432,6 +455,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		currentLsp = next.lsp;
 		attachAgent.set(next.registry, next.attachAgent);
 		compactionOf.set(next.registry, next.compaction);
+		providerEventsOf.set(next.registry, next.providerEvents);
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
@@ -446,10 +470,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	};
 
 	const fs = new NodeFileSystem(cwd);
-	/** P36d: converts and shrinks images for read and `@file` (pi); P40c: settings' images.autoResize. */
-	const imageProcessor = new NodeImageProcessor({
-		autoResize: () => workspaceSettings.images?.autoResize !== false,
-	});
 	// The user's own `!` commands get the full environment; the tools the model calls get it
 	// without secret-looking variables (P32b). Secrets are registered first so their values go too.
 	const shell = new NodeShell(cwd);
@@ -628,9 +648,13 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				"You can inspect TAU_SESSION_* environment variables for current model and session details.",
 			];
 		}
+		// P77a: this agent's requests run its registry's provider events (headers, body, response, stream).
+		const providerEvents = providerEventsOf.get(agentExtensions);
 		const agentOptions: AgentOptions = {
 			model: endpointModelInfo(endpoint.config),
-			transport: endpoint.transport,
+			transport: providerEvents
+				? providerEvents.wrap(endpoint.transport, () => built.extensionContext())
+				: endpoint.transport,
 			platform,
 			systemPrompt: [
 				promptSources.system ??
@@ -661,15 +685,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				},
 			},
 			isProjectTrusted: () => projectTrusted,
-			// P43 (pi): images tools return (MCP, extensions) are converted and shrunk before they are logged.
-			imageProcessor,
 			initialMessages: messages,
 			session,
 			// P40c (pi): settings' queue modes and turn cap (P76: retries are the retry extension's).
 			...agentOptionsFromSettings(workspaceSettings),
 			// P53c (yo-agent): continue a cut-off reply.
 			continueAfterLength: workspaceSettings.continueOnMaxTokens === false ? 0 : 3,
-			pricing,
 			thinkingLevel: run.thinkingLevel,
 			toolExecution,
 			// P44 (Claude Code): PostToolBatch after each batch of tool calls.
@@ -694,7 +715,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		// P74: children compact as their parent does, each with a compaction of its own.
 		// P75: children decide with a policy narrowed to their definition's mode (never looser than the
 		// parent's), approvals marked with the subagent; the parent's tool_call votes reach them through the guard.
+		if (providerEvents) attachProviderEvents(built, providerEvents);
 		attachAgent.get(agentExtensions)?.(built, agentOptions, {
+			// P77a: a child's requests skip the parent's provider events (its prices stay, inside them).
+			childTransport: unwrapProviderEvents,
 			childExtensions: (request) => [
 				createCompaction(compactionOptions).extension,
 				createToolPermissions({
@@ -705,6 +729,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 						...(request.detached ? { detached: true } : {}),
 					},
 				}),
+				// P77a: a child's tool results are shrunk as the parent's are.
+				createToolResultImages(imageProcessor),
 				// P76: children retry as their parent does and never switch models; last, as in the parent.
 				createRetry({ retry: retrySettingsFrom(workspaceSettings, retry) }).extension,
 			],

@@ -118,7 +118,7 @@ describe("P74: the kernel never compacts", () => {
 });
 
 describe("P74: appendCompaction and appendContextEdit", () => {
-	it("appendCompaction records the summary, checkpoints the system message, prices the usage and projects", async () => {
+	it("appendCompaction records the summary, checkpoints the system message, keeps the usage as given and projects", async () => {
 		const agent = new Agent(
 			withCompat({
 				config,
@@ -126,7 +126,6 @@ describe("P74: appendCompaction and appendContextEdit", () => {
 				transport: scripted(["one"]),
 				platform: fakePlatform([]),
 				initialMessages: history,
-				pricing: { inputPerMTok: 1, outputPerMTok: 2 },
 			}),
 		);
 		await drain(agent.prompt("q3"));
@@ -137,13 +136,19 @@ describe("P74: appendCompaction and appendContextEdit", () => {
 			summary: "S",
 			firstKeptEntryId: keep.id,
 			tokensBefore: 7,
-			usage: { ...emptyUsage(), input: 1_000_000, totalTokens: 1_000_000 },
+			// P77a: priced by the summary's transport (withPricing); the kernel writes it as given.
+			usage: {
+				...emptyUsage(),
+				input: 1_000_000,
+				totalTokens: 1_000_000,
+				cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0, total: 1 },
+			},
 		});
 		assert.equal(entry.type, "compaction");
 		if (entry.type !== "compaction") return;
 		assert.equal(entry.fromHook, undefined);
 		assert.equal(entry.systemMessage?.role, "system", "the boundary checkpoints the system message");
-		assert.equal(entry.usage?.cost.total, 1, "priced from the host pricing");
+		assert.equal(entry.usage?.cost.total, 1, "the usage as given");
 		assert.deepEqual(
 			agent.messages.map((message) => message.role),
 			["system", "compactionSummary", "user", "assistant"],

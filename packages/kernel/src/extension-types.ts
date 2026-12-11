@@ -72,15 +72,15 @@ export interface ExtensionContext {
 	/**
 	 * What the next request would go out with (P73, Agent.nextRequest): the channel and the
 	 * request as the loop would build it now. `{ context: false }`: the channel only, no messages;
-	 * `model`: for another model (P74: a summary model), labelling the provider callbacks.
+	 * `model`: for another model (P74: a summary model).
 	 */
 	nextRequest?: (options?: { context?: boolean; model?: string }) => Promise<NextRequest>;
-	/** Log a `usage` entry, priced from the host pricing (P73, Agent.appendUsage). */
+	/** Log a `usage` entry, its usage as given (P73, Agent.appendUsage; P77a: priced by the transport). */
 	appendUsage?: (entry: UsageEntryInput) => Promise<void>;
 	/**
 	 * Log a `compaction` entry and rebuild the context (P74, Agent.appendCompaction): checked to
 	 * keep from an entry on the current branch, with the current system message as its checkpoint
-	 * and its usage priced. Called from a handler the loop awaits, it lands before the next request.
+	 * and its usage as given. Called from a handler the loop awaits, it lands before the next request.
 	 */
 	appendCompaction?: (result: CompactionResult & { fromHook?: boolean }) => Promise<SessionEntry>;
 	/**

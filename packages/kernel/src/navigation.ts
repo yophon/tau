@@ -30,7 +30,6 @@ export type NavigationHost = Pick<
 	| "extensionContext"
 	| "extensions"
 	| "flushWrites"
-	| "priced"
 	| "refresh"
 	| "restoreToolsFromTranscript"
 	| "session"
@@ -159,7 +158,7 @@ export async function runNavigation(
 				? {
 						summary: summaryText,
 						details: summaryDetails,
-						usage: summaryUsage && host.priced(summaryUsage),
+						usage: summaryUsage,
 						fromHook: fromExtension || undefined,
 					}
 				: undefined,

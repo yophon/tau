@@ -69,10 +69,11 @@ const RETRY_CANCELLED = "Retry cancelled";
 
 /**
  * Retries and model fallback for one agent. `options` may be a function, read each time it is used
- * (a host whose settings change between runs).
+ * (a host whose settings change between runs) with the context of the agent it is read for (P77a: a
+ * host wraps the fallback routes' transports in that agent's provider events).
  */
-export function createRetry(options: RetryOptions | (() => RetryOptions) = {}): Retry {
-	const read = (): RetryOptions => (typeof options === "function" ? options() : options);
+export function createRetry(options: RetryOptions | ((ctx?: ExtensionContext) => RetryOptions) = {}): Retry {
+	const read = (ctx?: ExtensionContext): RetryOptions => (typeof options === "function" ? options(ctx) : options);
 	/** Retries of the current failure so far (pi _retryAttempt); 0 = no cycle open. */
 	let attempt = 0;
 	/** This run's routes, made at its first request when there are routes to switch to. */
@@ -82,11 +83,11 @@ export function createRetry(options: RetryOptions | (() => RetryOptions) = {}): 
 
 	const emitStart = async (event: Omit<AutoRetryStartEvent, "type">, ctx: ExtensionContext): Promise<void> => {
 		await channels.start?.notify({ type: "auto_retry_start", ...event }, ctx);
-		read().onEvent?.({ type: "auto_retry_start", ...event });
+		read(ctx).onEvent?.({ type: "auto_retry_start", ...event });
 	};
 	const emitEnd = async (event: Omit<AutoRetryEndEvent, "type">, ctx: ExtensionContext): Promise<void> => {
 		await channels.end?.notify({ type: "auto_retry_end", ...event }, ctx);
-		read().onEvent?.({ type: "auto_retry_end", ...event });
+		read(ctx).onEvent?.({ type: "auto_retry_end", ...event });
 	};
 	/** Close an open cycle (pi _finishCancelledRetry when cancelled). */
 	const closeCycle = async (ctx: ExtensionContext, success: boolean, finalError?: string): Promise<void> => {
@@ -114,7 +115,7 @@ export function createRetry(options: RetryOptions | (() => RetryOptions) = {}): 
 		api.on("prepare_request", (event, ctx) => {
 			if (!chainMade) {
 				chainMade = true;
-				const fallback = read().fallback;
+				const fallback = read(ctx).fallback;
 				if (fallback && fallback.routes.length > 0) {
 					const provider = ctx.modelInfo?.provider ?? event.transport.provider ?? "unknown";
 					chain = createFallbackChain(
@@ -155,7 +156,7 @@ export function createRetry(options: RetryOptions | (() => RetryOptions) = {}): 
 			}
 			// Another handler already runs the turn again (ext-compaction's overflow recovery).
 			if (event.continue) return undefined;
-			const current = read();
+			const current = read(ctx);
 			const settings: RetrySettings = { ...DEFAULT_RETRY_SETTINGS, ...current.retry };
 			const maxDelay = settings.maxAgentDelayMs ?? DEFAULT_MAX_AGENT_RETRY_DELAY_MS;
 			const verdict = classifyFailure(event.failure, message);
