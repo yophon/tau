@@ -180,3 +180,4 @@ export function createToolPermissions(options: ToolPermissionsOptions): Extensio
   3. CLI 按注册表查策略（`WeakMap<ExtensionRegistry, PermissionPolicy>`），因为 `/reload` 会换注册表和策略；规格书只写了"每个 Agent 的装配处加"。
   4. `createToolPermissions` 的 `policy` 可以是函数（每次调用读），规格书写的是对象。
   5. 项目信任没做，见上面"项目信任"一节。
+- **提交与 CI**：提交 `476f915`（硬规则 6）已推送；CI run 48743492185 全绿：gate（ubuntu node 22、ubuntu node 24、windows node 22）、dialects、smoke。
