@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, textResult } from "@yophon/tau-kernel";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { createLoopDetectionExtension, endsInLoop, LOOP_WARNING_TYPE, stableStringify } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 const probe = (executions: string[]): Tool => ({
 	name: "probe",
@@ -18,7 +29,7 @@ const probe = (executions: string[]): Tool => ({
 async function run(turns: unknown[][], options?: Parameters<typeof createLoopDetectionExtension>[0]) {
 	const executions: string[] = [];
 	const notices: string[] = [];
-	const registry = await ExtensionRegistry.load([createLoopDetectionExtension(options)]);
+	const registry = await loadWithHost([createLoopDetectionExtension(options)]);
 	const agent = new Agent(
 		withCompat({
 			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
@@ -75,7 +86,7 @@ describe("P55b loop detection", () => {
 		const same = () => toolCallTurn("probe", { n: 1 });
 		const off = await run([same(), same(), same(), same(), same(), same(), textTurn("done")], { disabled: true });
 		assert.equal(off.executions.length, 6);
-		const command = off.registry.commands.get("loop-detection");
+		const command = commandsOf(off.registry).get("loop-detection");
 		assert.ok(command);
 		assert.equal(await command.handler("status", { messages: [] }), "Loop detection is off for this session.");
 		assert.equal(await command.handler("on", { messages: [] }), "Loop detection is on for this session.");

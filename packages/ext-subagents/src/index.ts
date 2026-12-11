@@ -21,6 +21,7 @@
  * `createAgent` (spawn.ts: childAgents, createChildAgent, childAgentOptions).
  */
 
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 // P77b: ctx.ui and ctx.isProjectTrusted are typed by the host-ext declaration merge (types only).
 import type {} from "@yophon/tau-host-ext/ui";
 import type {
@@ -49,6 +50,9 @@ import {
 } from "./agents.ts";
 import { type AgentRunResult, defineSubagentEvents, runSubagent, type SubagentHandle } from "./run.ts";
 import type { CreateChildAgent } from "./spawn.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 export {
 	AGENT_EFFORTS,
@@ -912,7 +916,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			for (const record of records.values()) record.controller?.abort();
 		});
 
-		api.registerCommand("agents", {
+		commandsOf(api).registerCommand?.("agents", {
 			description: "List the subagents the subagent tool can run",
 			handler: async (_args, ctx) => {
 				const agents = await discoverAgents(ctx.capabilities?.fs, options.directories ?? defaultDirectories(ctx));
@@ -945,7 +949,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 		});
 
 		if (options.tasksCommand !== false)
-			api.registerCommand("tasks", {
+			commandsOf(api).registerCommand?.("tasks", {
 				description: "Show background subagents and their results",
 				handler: async (_args, ctx) => {
 					const list = [...records.values()].filter((record) => record.background);

@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import { Agent, type Extension, ExtensionRegistry, messageText, type Platform, type Tool } from "@yophon/tau-kernel";
 import {
 	ALLOW_ALL_POLICY,
@@ -15,10 +16,20 @@ import {
 	type PermissionMode,
 	type ToolPolicy,
 } from "@yophon/tau-permissions";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/fs.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { makeSseResponse, seededRandomBytes, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { builtinAgents, childAgents, createSubagentsExtension, discoverAgents, parseAgentFile } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 interface WireRequest {
 	model: string;
@@ -85,7 +96,7 @@ async function makeAgent(options: {
 	const ask = options.onApproval ? { ask: options.onApproval } : {};
 	const guarded = policy !== undefined || options.onApproval !== undefined;
 	const parentPolicy = policy ?? ALLOW_ALL_POLICY;
-	const registry = await ExtensionRegistry.load([
+	const registry = await loadWithHost([
 		createSubagentsExtension({
 			createAgent: children.createAgent,
 			directories: options.directories ?? { user: [], project: [] },
@@ -392,10 +403,10 @@ describe("/agents (P27)", () => {
 			join(dir, "user", "docs.md"),
 			"---\nname: docs\ndescription: Writes docs\ntools: read, write\nmode: accept-edits\n---\nYou write docs.",
 		);
-		const registry = await ExtensionRegistry.load([
+		const registry = await loadWithHost([
 			createSubagentsExtension({ directories: { user: [join(dir, "user")], project: [] } }),
 		]);
-		const command = registry.commands.get("agents");
+		const command = commandsOf(registry).get("agents");
 		assert.ok(command);
 		const fs = new NodeFileSystem(dir);
 		const plain = String(

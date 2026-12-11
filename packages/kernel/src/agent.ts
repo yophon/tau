@@ -1,19 +1,17 @@
 import { AbortHandle } from "./abort.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { SessionError, TauError, toError } from "./errors.ts";
-import {
-	type ActivityOutcome,
-	type BoundaryDraft,
-	commandPromptContent,
-	type ExtensionCapabilities,
-	type ExtensionContext,
-	type ExtensionRegistry,
-	type ExtensionToolContext,
-	type InputSource,
-	type QueuedInputDisposition,
-	type ReadonlySessionManager,
-	type RegisteredCommand,
-	type ThinkingLevel,
+import type {
+	ActivityOutcome,
+	BoundaryDraft,
+	ExtensionCapabilities,
+	ExtensionContext,
+	ExtensionRegistry,
+	ExtensionToolContext,
+	InputSource,
+	QueuedInputDisposition,
+	ReadonlySessionManager,
+	ThinkingLevel,
 } from "./extensions.ts";
 import {
 	type AgentMessage,
@@ -31,7 +29,7 @@ import {
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
-import { type BranchSummarizer, runNavigation } from "./navigation.ts";
+import { type LeafMove, type LeafMoveResult, type LeafMoveState, runLeafMove } from "./navigation.ts";
 import { type ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
@@ -285,7 +283,7 @@ export class Agent {
 	 */
 	private writes: Promise<unknown> = Promise.resolve();
 	private writeFailure: Error | undefined;
-	/** The operation holding the agent, if any (prompt/resume/navigateTo). */
+	/** The operation holding the agent, if any (prompt/resume/moveLeaf). */
 	private operation: AgentOperation | undefined;
 	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
 	private readonly heldMessages: { message: CustomMessage; triggerTurn: boolean }[] = [];
@@ -413,15 +411,6 @@ export class Agent {
 				}
 			},
 			sendUserMessage: (content, sendOptions) => {
-				// P43 (pi expandPromptTemplates): `/name args` naming an extension command runs it at
-				// once, even mid-run; the prompt it returns is sent the usual way.
-				if (sendOptions?.expandPromptTemplates) {
-					const command = this.commandOf(content);
-					if (command) {
-						void this.runSentCommand(command, content, sendOptions.deliverAs);
-						return;
-					}
-				}
 				// pi semantics: always triggers a turn. Streaming → steer/followUp; idle →
 				// the host submits a fresh prompt (no host action → the call is a no-op
 				// beyond a queued message, so require it explicitly).
@@ -475,6 +464,8 @@ export class Agent {
 			setModel: (model) => this.switchModelForExtension(model),
 			getThinkingLevel: () => this.currentThinkingLevel,
 			setThinkingLevel: (level) => this.setThinkingLevel(level),
+			// P78: host extension points that run extension code (host-ext's commands) take the context here.
+			extensionContext: () => this.extensionContext(),
 		});
 	}
 
@@ -875,43 +866,6 @@ export class Agent {
 		this.hostContext = hostContext;
 	}
 
-	/** The extension command a sent message names, with its arguments (P43, as hosts parse typed input). */
-	private commandOf(content: UserContent): { command: RegisteredCommand; args: string } | undefined {
-		const text =
-			typeof content === "string"
-				? content
-				: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-		if (!text.startsWith("/") || !this.extensions) return undefined;
-		const space = text.search(/\s/);
-		const name = (space === -1 ? text : text.slice(0, space)).slice(1);
-		const command = this.extensions.commands.get(name);
-		return command ? { command, args: space === -1 ? "" : text.slice(space + 1).trim() } : undefined;
-	}
-
-	/** Run a command named by sendUserMessage (P43); the prompt it returns goes out with the message's images. */
-	private async runSentCommand(
-		found: { command: RegisteredCommand; args: string },
-		content: UserContent,
-		deliverAs: "steer" | "followUp" | undefined,
-	): Promise<void> {
-		try {
-			const output = await found.command.handler(found.args, this.extensionContext());
-			// P77b: the host shows it (was ui.notify(output, "info")); P78 moves the dispatch to the host.
-			if (typeof output === "string") {
-				this.extensions?.hostAction("commandOutput")?.(output, found.command.invocationName ?? found.command.name);
-			} else if (output?.action === "prompt") {
-				const images = [
-					...(output.images ?? []),
-					...(typeof content === "string" ? [] : content.filter((part) => part.type === "image")),
-				];
-				const prompt = commandPromptContent({ text: output.text, images });
-				this.extensions?.hostAction("sendUserMessage")?.(prompt, deliverAs ? { deliverAs } : undefined);
-			}
-		} catch (error) {
-			this.extensions?.reportError("send_user_message", toError(error).message);
-		}
-	}
-
 	/** The model this agent's requests use. */
 	get model(): string {
 		return this.currentModel;
@@ -1301,34 +1255,22 @@ export class Agent {
 	}
 
 	/**
-	 * Navigate the session tree to another entry (pi's navigateTree): summarize
-	 * the branch being abandoned with `summarizer` (P74; unless summarize: false
-	 * or an extension supplies/cancels via session_before_tree), move the leaf, record a
-	 * branch_summary entry at the new position, and rebuild the conversation
-	 * from the new path. A user or custom message as the target moves the leaf to
-	 * its parent and returns its text as `editorText`, to edit and send again (pi;
-	 * P38c — before, tau moved to the message itself).
+	 * Move the session's leaf (P78, D78: the mechanism under /tree; navigateTo until P77b — the
+	 * policy is @yophon/tau-sessions' createTreeNavigation). Holds the agent's "navigate" operation
+	 * while `plan` runs and the move is written: prompt()/resume() and other moves are refused (busy),
+	 * messages extensions send meanwhile land on the new path, and `signal`/abort() cancel. `plan`
+	 * sees the leaf as it is under the lock (pending writes flushed) and returns the move, or
+	 * undefined to leave the leaf where it is. The move writes the branch_summary and the label it
+	 * carries, rebuilds the conversation from the new path and restores its tools. A plan that throws
+	 * fails the move; the operation is released either way. No events: the policy fires its own.
 	 */
-	async navigateTo(
-		entryId: string,
-		options?: {
-			summarize?: boolean;
-			customInstructions?: string;
-			/** P40d (pi): customInstructions replace the default summary prompt. */
-			replaceInstructions?: boolean;
-			/** P40d (pi): a label for the branch summary entry (or the target, without a summary). */
-			label?: string;
-			signal?: TauAbortSignal;
-			/**
-			 * P74: writes the summary of the branch left behind when no session_before_tree handler
-			 * supplied one (@yophon/tau-ext-compaction's Compaction.summarizer). Absent: no summary.
-			 */
-			summarizer?: BranchSummarizer;
-		},
-	): Promise<{ cancelled: boolean; editorText?: string }> {
+	async moveLeaf(
+		plan: (state: LeafMoveState) => LeafMove | undefined | Promise<LeafMove | undefined>,
+		options?: { signal?: TauAbortSignal },
+	): Promise<LeafMoveResult> {
 		const handle = this.beginOperation("navigate", options?.signal);
 		try {
-			return await runNavigation(this.internals, entryId, handle.signal, options);
+			return await runLeafMove(this.internals, plan, handle.signal);
 		} finally {
 			this.endOperation();
 		}

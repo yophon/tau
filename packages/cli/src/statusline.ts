@@ -10,9 +10,13 @@
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import type { CommandHostApi } from "@yophon/tau-host-ext";
 import { NodeShell } from "@yophon/tau-host-node";
-import type { Extension } from "@yophon/tau-kernel";
+import type { Extension, ExtensionAPI } from "@yophon/tau-kernel";
 import { readSettingsKey, writeSettings } from "./settings.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext); a registry loaded without its points gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 export interface StatusLineConfig {
 	command: string;
@@ -204,7 +208,7 @@ function statusLinePrompt(want: string, home: string): string {
 /** /statusline [what to show] | off. */
 export function createStatusLineExtension(home: string): Extension {
 	return (api) => {
-		api.registerCommand("statusline", {
+		commandsOf(api).registerCommand?.("statusline", {
 			description: "Set up a custom status line (/statusline off removes it)",
 			handler: async (args) => {
 				const want = args.trim();

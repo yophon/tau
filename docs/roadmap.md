@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-11（P77b 界面契约和项目信任搬出内核完成：内核没有对话框、表单、项目信任的概念，宿主经中性的 `AgentOptions.hostContext` 往扩展上下文里加成员（CLI 用 host-ext 的 `hostUiContext` 交出 `ui`，加上 `isProjectTrusted`），命令输出经过渡用的宿主动作 `commandOutput`；`UiCapability`、表单、`ui_prompt_*` 的括号都在 `@yophon/tau-host-ext`；用户看到的不变。当前工作：P78 斜杠命令与 `/tree` 导航策略搬出内核。）
+> 最后更新：2026-12-11（P78 斜杠命令和 `/tree` 导航策略搬出内核完成：内核没有命令、`/` 开头的输入、选中一条消息意味着什么、编辑器里放什么这些概念——命令表、命令的执行、`command_prompt`、`runCommandText` 在 host-ext（`UiHost.runCommand` 是各宿主共用的一份分发），`/tree` 的策略和两个树事件在 tau-sessions（`createTreeNavigation`），内核只留 `Agent.moveLeaf`；P77b 的 `commandOutput` 拿掉。精简内核第五轮（P76–P78）完成。P77b 界面契约和项目信任搬出内核完成：内核没有对话框、表单、项目信任的概念，宿主经中性的 `AgentOptions.hostContext` 往扩展上下文里加成员（CLI 用 host-ext 的 `hostUiContext` 交出 `ui`，加上 `isProjectTrusted`），命令输出经过渡用的宿主动作 `commandOutput`；`UiCapability`、表单、`ui_prompt_*` 的括号都在 `@yophon/tau-host-ext`；用户看到的不变。当前工作：P78 斜杠命令与 `/tree` 导航策略搬出内核。）
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -92,6 +92,7 @@
 | [P76](specs/phase-76-retry-fallback-out.md) | 重试和备用模型搬出内核（精简内核第五轮第一步）：内核删掉 `retry.ts`、`turn-recovery.ts`、`json.ts`、`AgentOptions.retry`/`fallback`、`RunRoute`/`RunRouter`、`auto_retry_start/end` 两个内核事件；新增 `TurnEndEvent.failure`（抛出的错误原样）、中性钩子 `prepare_request`（换这一次请求的通道和模型），error/aborted 回复里的工具调用一律不执行。providers 放 pi 的分类表、`Retry-After` 读法、`classifyFailure`/`annotateFailure`/`httpFailure`（结论挂在抛出的错误上）和 `json.ts`；新包 `@yophon/tau-ext-retry` 的 `createRetry({ retry, fallback })` 在 `turn_end` 等待并要求重跑、经 `prepare_request` 换备用模型，`auto_retry_*` 原名移交；不装就不重试。CLI 在每个注册表（含 `/reload`）最后装它、子 Agent 各装一个只重试的，输出逐行不变。内核 8,839 → 8,348 行（31 → 28 个文件），公开导出 270 → 257，只引入 `Agent` 61.5 → 56.8 KB | 2026-12-11 | D76 |
 | [P77a](specs/phase-77-host-layer-out.md) | provider 事件桥、计价、图片处理搬出内核（精简内核第五轮第二步）：内核删掉四个 provider 事件与接线、`TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent`、`ChatTransport` 的两个 supports 标志、`AgentOptions.pricing`/`imageProcessor`、`ModelPricing`/`computeUsageCost`、`tool-result-images.ts`；usage 照写，`tool_result` 事件带写进会话的结果。providers 新增 `provider-events.ts`（`createProviderEvents` 的 `{ extension, wrap }`、`unwrapProviderEvents`、`ProviderRequest`/`ProviderTransport`）和 `pricing.ts`（`withPricing`），tau-tools 新增 `createToolResultImages`；ext-compaction、ext-retry 的选项函数带上读它的 Agent 的上下文；CLI 给每个 Agent 的通道（含 `/model` 换的、摘要模型和备用模型的）包上 provider 事件、通道带计价，子 Agent 拆掉事件层。数字见下表 | 2026-12-11 | D77a |
 | [P77b](specs/phase-77-host-layer-out.md) | 界面契约和项目信任搬出内核（精简内核第五轮第三步，方案 B）：内核删掉 `UiCapability`、`UiDialogOptions`、`ui-form.ts`（13 个导出）、`AgentOptions.ui`/`isProjectTrusted`、`Agent.setUi`、`ctx.ui`/`ctx.isProjectTrusted`、宿主插口的 `decorateUi`；新增中性的 `AgentOptions.hostContext`/`setHostContext()`（宿主给每个扩展上下文加成员，原样转交，重名报错）与过渡用的宿主动作 `commandOutput`（P78 拿掉）。`@yophon/tau-host-ext` 收下 `ui.ts`（契约与 `ctx.ui?`、`ctx.isProjectTrusted?` 的声明合并，另导出为 `@yophon/tau-host-ext/ui`）、`ui-form.ts` 和 `hostUiContext`（带 UiHost 时括上 `ui_prompt_*`）；ext-subagents 把父 Agent 的 `hostContext` 原样交给子 Agent；读 `ctx.ui` 的包只引 host-ext 的类型。CLI 在工作区建 Agent 时装上，用户看到的不变。数字见下表 | 2026-12-11 | D77b |
+| [P78](specs/phase-78-commands-navigation-out.md) | 斜杠命令和 `/tree` 导航策略搬出内核（精简内核第五轮第四步）：内核删掉命令表（`registerCommand`、`getCommands`、`ExtensionRegistry.commands`、重名后缀）、发消息时识别并执行 `/命令`（`commandOf`、`runSentCommand`、`expandPromptTemplates`）、`command_prompt`、`runCommandPrompt`、P77b 的 `commandOutput`，以及 `navigateTo`/`editorText`、导航策略、`collectEntriesForBranchSummary`、`BranchSummarizer`、两个树事件；新增 `Agent.moveLeaf`（操作锁里移动叶子，可带 `branch_summary` 和标签）、句柄的 `hostAction`/`reportError`、宿主动作 `extensionContext`。命令进 host-ext（`commands.ts`，另导出 `/commands`；四份分发合成 `UiHost.runCommand`，扩展发命令用 `runCommandText`，6 个纯 ES 扩展包改 `registerCommand?.(…)`），`/tree` 进 tau-sessions（`createTreeNavigation`，`target` 选项）。CLI 用户看到的不变。数字见下表 | 2026-12-11 | D78 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -165,27 +166,29 @@ gopan 不用界面扩展点，同步时不用为 P71 加包（ext-mcp-http 只�
 
 P73 后只引入 `Agent` 的打包里不再有扩展注册表：`ExtensionRegistry` 原来只被 `spawn-agent.ts` 当值用（造子 Agent 的守卫注册表），装扩展的宿主自己引它。gopan、tau-freehand 不用子代理和 `/btw`，P73 只在调了 `agent.completeText` 时要改一行。
 
-## 精简内核：第五轮（P76–P78）
+## 精简内核：第五轮（P76–P78）✅
 
 2026-12-10 用户列完内核里剩下的 9 个"概念"后：「3、4、5、6我觉得可以处理」；2026-12-11 听完第 7、8 项：「可以，按你的推荐来，选B，可以」；看了转来的 Codex 会话意见后：「做1、2吧，3以后再说，按你建议来」。顺序 P76 → P77a → P77b → P78，三个阶段都改 `agent.ts`，一个做完再做下一个。
 
 - ✅ [P76](specs/phase-76-retry-fallback-out.md) 重试和备用模型搬出内核 → providers 的分类、新包 `@yophon/tau-ext-retry`，内核的 `prepare_request` 与 `TurnEndEvent.failure`（见上表）。
 - ✅ [P77a](specs/phase-77-host-layer-out.md) provider 事件的桥、计价、图片处理搬出内核 → providers 的 `createProviderEvents`（事件原名）与 `withPricing`，tau-tools 的 `createToolResultImages`（见上表）。
 - ✅ [P77b](specs/phase-77-host-layer-out.md) 界面契约和项目信任搬出内核（方案 B）→ host-ext 的 `UiCapability`、表单与 `hostUiContext`，内核的中性 `hostContext` 与过渡用的 `commandOutput`（见上表）。
-- ⬜ [P78](specs/phase-78-commands-navigation-out.md) 斜杠命令与 `/tree` 导航策略搬出内核：命令表、解析与分发进 host-ext（四处分发合成一个 `runCommand`），导航策略进 tau-sessions（`createTreeNavigation`），内核只留 `moveLeaf`（切节点、可带摘要和标签、刷新、和运行互斥）；`commandOutput` 一起拿掉。
+- ✅ [P78](specs/phase-78-commands-navigation-out.md) 斜杠命令与 `/tree` 导航策略搬出内核 → host-ext 的命令表、`UiHost.runCommand` 与 `runCommandText`，tau-sessions 的 `createTreeNavigation`，内核的 `moveLeaf`；`commandOutput` 拿掉（见上表）。
 
-| | P75 后 | P76 后 | P77a 后 | P77b 后 |
-|---|---|---|---|---|
-| `packages/kernel/src` 行数（各文件行数之和） | 8,839 | 8,348 | 8,052 | 7,763 |
-| 内核文件数 | 31 | 28 | 27 | 26 |
-| 内核公开导出 | 270 | 257 | 249 | 234 |
-| 只引入 `Agent` | 61.5 KB | 56.8 KB | 54.1 KB | 54.3 KB |
+| | P75 后 | P76 后 | P77a 后 | P77b 后 | P78 后 |
+|---|---|---|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 8,839 | 8,348 | 8,052 | 7,763 | 7,369 |
+| 内核文件数 | 31 | 28 | 27 | 26 | 26 |
+| 内核公开导出 | 270 | 257 | 249 | 234 | 224 |
+| 只引入 `Agent` | 61.5 KB | 56.8 KB | 54.1 KB | 54.3 KB | 51.7 KB |
 
 P76 之后直接 `new Agent()` 的嵌入方（gopan、tau-freehand、测试夹具）不再自动重试，要的话装 `createRetry().extension`（放最后）；tau-freehand 的 `run.ts` 按 AgentEvent 打印 `auto_retry_start`，要改成接 `onEvent`。
 
 P77a 之后直接 `new Agent()` 的嵌入方要 provider 事件就装 `createProviderEvents()` 并包通道，要算钱就包 `withPricing`，要缩图就注册 `createToolResultImages`；不装就没有，和以前不传 `pricing`/`imageProcessor` 一样。tau-freehand 不用这三样，P77a 不影响它。
 
-P77b 之后直接 `new Agent()` 的嵌入方要给扩展对话框就传 `hostContext: hostUiContext(ui, uiHostOf(registry))`（原来是 `ui`），要给项目信任就在 `hostContext` 里加 `isProjectTrusted`，要显示扩展发出的命令的文字就挂宿主动作 `commandOutput`；不装就没有，和以前不传 `ui`/`isProjectTrusted` 一样。gopan、tau-freehand 都不传这些，P77b 不影响它们。
+P77b 之后直接 `new Agent()` 的嵌入方要给扩展对话框就传 `hostContext: hostUiContext(ui, uiHostOf(registry))`（原来是 `ui`），要给项目信任就在 `hostContext` 里加 `isProjectTrusted`，要显示扩展发出的命令的文字就挂宿主动作 `commandOutput`（P78 起没有这个动作，文字由 host-ext 的 `runCommandText` 交给 `ctx.ui.notify`）；不装就没有，和以前不传 `ui`/`isProjectTrusted` 一样。gopan、tau-freehand 都不传这些，P77b 不影响它们。
+
+P78 之后直接 `new Agent()` 的嵌入方要 `/tree` 就用 tau-sessions 的 `createTreeNavigation().navigate(agent, …)`（原 `agent.navigateTo`，要树事件就把它的 `extension` 放进注册表），只移动叶子就调 `agent.moveLeaf`；要扩展命令就给注册表 host-ext 的插口（`createUiHost().points`），由 `UiHost.runCommand` 分发。gopan、tau-freehand 都不分发命令、不导航，不受影响（它们装的 ext-memory、ext-mcp-http 在没有 host-ext 插口的注册表里不再登记命令，原来登记了也没人分发）。
 
 **精简内核的未排期待办**（认可了、没排进阶段）：
 - **装配包**：把通道、工具、权限、压缩、重试、子代理、会话存储的标准组合连同接线规则（父子共用预检锁、子代理扩展事后补父 Agent、压缩注册在最前、重试注册在最后；P77a 又加三条：通道包装顺序 `wrap(withPricing(base))`、子 Agent 拆事件层、图片扩展排在 `tool_result` 处理器之后、输出事件流之前）封成一个函数，CLI 和 gopan 改用（2026-12-10 用户认可）。

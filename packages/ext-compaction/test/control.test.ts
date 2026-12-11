@@ -17,6 +17,8 @@ import {
 	type TransportRequest,
 } from "@yophon/tau-kernel";
 import { createProviderEvents, type ProviderRequest, type ProviderTransport } from "@yophon/tau-providers";
+// P78: /tree's navigation is @yophon/tau-sessions' (was Agent.navigateTo).
+import { createTreeNavigation } from "@yophon/tau-sessions";
 import { createChildAgent, parentAgentConfig } from "../../ext-subagents/src/spawn.ts";
 import { runSubagent } from "../../kernel/test/child.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
@@ -354,7 +356,9 @@ describe("P74: navigation's branch summary from the compaction's summarizer", ()
 		assert.ok(firstAnswer);
 		const summarizer = compaction.summarizer(agent);
 		assert.ok(summarizer);
-		assert.deepEqual(await agent.navigateTo(firstAnswer.id, { summarizer }), { cancelled: false });
+		assert.deepEqual(await createTreeNavigation().navigate(agent, firstAnswer.id, { summarizer }), {
+			cancelled: false,
+		});
 		assert.deepEqual(asked, [["message", "message"]]);
 		const entry = agent.extensionContext().sessionManager?.getEntries().at(-1);
 		assert.equal(entry?.type, "branch_summary");

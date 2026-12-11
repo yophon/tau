@@ -5,9 +5,13 @@
 // --resume brings back the ones still due.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CommandHostApi } from "@yophon/tau-host-ext";
 import type { Extension, ExtensionAPI, ExtensionContext, SessionEntry, Tool } from "@yophon/tau-kernel";
 import { formatRunTime } from "./run-time.ts";
 import { type CronJob, intervalCron, MAX_JOBS, parseLoopArgs, Scheduler } from "./scheduler.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext); a registry loaded without its points gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 export const CRON_ENTRY = "tau.cron";
 /** Claude Code: a self-paced iteration that neither reschedules nor stops gets one wakeup about 20 minutes later. */
@@ -141,7 +145,9 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			"info",
 		);
 		// MCP prompt commands reach the model as text in a scheduled fire (Claude Code).
-		api?.sendUserMessage(job.prompt, { expandPromptTemplates: !job.prompt.startsWith("/mcp__") });
+		// P78: a command runs through host-ext's runCommandText (was sendUserMessage's expandPromptTemplates).
+		const expand = !job.prompt.startsWith("/mcp__");
+		if (!(expand && api && commandsOf(api).runCommandText?.(job.prompt))) api?.sendUserMessage(job.prompt);
 	};
 
 	const tick = () => {
@@ -354,7 +360,7 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			extensionApi.registerTool({ ...(active ? tool : { ...tool, defaultActive: false }), risk: "low" });
 		}
 
-		extensionApi.registerCommand("loop", {
+		commandsOf(extensionApi).registerCommand?.("loop", {
 			description: "Run a prompt repeatedly: /loop [interval] [prompt] (no interval: the model picks the pace)",
 			handler: (args, commandCtx) => {
 				const parsed = parseLoopArgs(args);

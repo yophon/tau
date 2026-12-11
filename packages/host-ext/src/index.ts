@@ -10,6 +10,10 @@
 // kernel, and an agent's extensions get `ctx.ui` through AgentOptions.hostContext (hostUiContext),
 // with the prompts that wait for the user bracketed by ui_prompt_start/end (was decorateUi).
 //
+// P78 (D78): slash commands too (commands.ts) — the command table, running a command, command_prompt
+// and handling text like typed input (runCommandText) moved here from the kernel; UiHost.runCommand
+// is the one dispatch the hosts share.
+//
 // Pure ES (no host APIs): any host with an interface can use it; the CLI does.
 import {
 	type AgentMessage,
@@ -17,7 +21,6 @@ import {
 	type ExtensionContext,
 	type ExtensionRegistryHandle,
 	type HostExtensionPoints,
-	type RegisteredCommandResult,
 	type SessionEntry,
 	type TauAbortSignal,
 	TauError,
@@ -25,8 +28,29 @@ import {
 	type ToolResult,
 	toError,
 } from "@yophon/tau-kernel";
+import {
+	type CommandHostApi,
+	type CommandOutcome,
+	type CommandPromptEvent,
+	type CommandPromptEventResult,
+	createCommandTable,
+	type RegisteredCommand,
+	type RegisteredCommandResult,
+	type RunCommandOptions,
+} from "./commands.ts";
 import type { UiCapability } from "./ui.ts";
 
+export {
+	type CommandCompletion,
+	type CommandHostApi,
+	type CommandOutcome,
+	type CommandPromptEvent,
+	type CommandPromptEventResult,
+	commandPromptContent,
+	type RegisteredCommand,
+	type RegisteredCommandResult,
+	type RunCommandOptions,
+} from "./commands.ts";
 export type { UiCapability, UiDialogOptions } from "./ui.ts";
 export {
 	askFormStepByStep,
@@ -50,6 +74,7 @@ declare module "@yophon/tau-kernel" {
 		ui_prompt_start: { event: UIPromptStartEvent; result: undefined };
 		ui_prompt_end: { event: UIPromptEndEvent; result: undefined };
 		project_trust: { event: ProjectTrustEvent; result: ProjectTrustEventResult };
+		command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
 	}
 }
 
@@ -274,8 +299,8 @@ export type UserBashEventResult =
 	| { cancel?: boolean; reason?: string; command?: string; recordInContext?: boolean }
 	| undefined;
 
-/** What a host with a user interface adds to every extension's api (P71; moved from the kernel's ExtensionAPI). */
-export interface UiHostApi {
+/** What a host with a user interface adds to every extension's api (P71; moved from the kernel's ExtensionAPI; P78: + commands). */
+export interface UiHostApi extends CommandHostApi {
 	/** Register a TUI keyboard shortcut. Hosts that do not support shortcuts may ignore it. */
 	registerShortcut(name: string, options: Omit<RegisteredShortcut, "name">): void;
 	/** Register a custom TUI message renderer. Hosts that do not support renderers may ignore it. */
@@ -310,7 +335,13 @@ export interface HostUi extends UiCapability {
 }
 
 /** The host events a UiHost defines and dispatches. */
-export const UI_HOST_EVENTS = ["user_bash", "ui_prompt_start", "ui_prompt_end", "project_trust"] as const;
+export const UI_HOST_EVENTS = [
+	"user_bash",
+	"ui_prompt_start",
+	"ui_prompt_end",
+	"project_trust",
+	"command_prompt",
+] as const;
 
 /** A user_bash result is an object whose present fields have the right types. */
 function isValidUserBashResult(value: unknown): value is NonNullable<UserBashEventResult> {
@@ -327,6 +358,14 @@ function isValidUserBashResult(value: unknown): value is NonNullable<UserBashEve
 export interface UiHost {
 	/** Give these to ExtensionRegistry.load({ host }). */
 	readonly points: HostExtensionPoints<UiHostApi>;
+	/** Slash commands by what is typed after "/" (P78: was the kernel registry's `commands`). */
+	readonly commands: ReadonlyMap<string, RegisteredCommand>;
+	/**
+	 * Run a registered command (P78: the one dispatch the kernel's runSentCommand, headless, the REPL
+	 * and the hub's runCommand each had). A `typed` one runs command_prompt handlers on the prompt it
+	 * returns (P44: only what the user typed); `images` join that prompt. Its handler's errors are thrown.
+	 */
+	runCommand(name: string, args: string, ctx: ExtensionContext, options?: RunCommandOptions): Promise<CommandOutcome>;
 	readonly shortcuts: ReadonlyMap<string, RegisteredShortcut>;
 	readonly messageRenderers: ReadonlyMap<string, RegisteredMessageRenderer>;
 	readonly entryRenderers: ReadonlyMap<string, RegisteredEntryRenderer>;
@@ -371,7 +410,13 @@ export function createUiHost(): UiHost {
 	const flags = new Map<string, RegisteredFlag>();
 	const flagOwners = new Map<string, string>();
 	const flagValues = new Map<string, boolean | string>();
+	let registry: ExtensionRegistryHandle | undefined;
+	const commandTable = createCommandTable(
+		() => registry,
+		() => registry?.channel("command_prompt"),
+	);
 	const maps: Map<string, unknown>[] = [
+		...commandTable.maps,
 		shortcuts,
 		messageRenderers,
 		entryRenderers,
@@ -384,7 +429,6 @@ export function createUiHost(): UiHost {
 		flags,
 		flagOwners,
 	];
-	let registry: ExtensionRegistryHandle | undefined;
 	const channel = <K extends (typeof UI_HOST_EVENTS)[number]>(event: K): EventChannel<K> | undefined =>
 		registry?.channel(event);
 	const getFlag = (name: string): boolean | string | undefined => flagValues.get(name) ?? flags.get(name)?.default;
@@ -408,6 +452,7 @@ export function createUiHost(): UiHost {
 				});
 			});
 			return {
+				...commandTable.api(name, staging),
 				registerShortcut: (shortcutName, options) => {
 					shortcuts.set(shortcutName, { name: shortcutName, ...options });
 				},
@@ -461,6 +506,8 @@ export function createUiHost(): UiHost {
 	decorators.set(points, (ui, ctx) => decorateUi(ui, ctx, channel));
 	const host: UiHost = {
 		points,
+		commands: commandTable.commands,
+		runCommand: commandTable.runCommand,
 		shortcuts,
 		messageRenderers,
 		entryRenderers,

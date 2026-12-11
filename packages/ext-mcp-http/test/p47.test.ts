@@ -2,6 +2,7 @@
 // metadata, reissuing a broken stream, and the header rules (SEP-2243).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import {
 	AbortHandle,
 	createIncrementalUtf8Decoder,
@@ -10,6 +11,7 @@ import {
 	type PlatformRequestInit,
 	type PlatformResponse,
 } from "@yophon/tau-kernel";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import {
 	createMcpServers,
 	encodeHeaderValue,
@@ -27,6 +29,15 @@ import {
 	StreamableHttpTransport,
 	TransportEvents,
 } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 type Handler = (
 	method: string,
@@ -560,14 +571,16 @@ describe("P47a servers", () => {
 				return transport;
 			},
 		});
-		const registry = await ExtensionRegistry.load([handle.extension]);
+		const registry = await loadWithHost([handle.extension]);
 		const statuses = await handle.connect();
 		assert.equal(statuses[0]?.state, "connected");
 		assert.equal(statuses[0]?.protocolVersion, MCP_PROTOCOL_VERSION);
 		assert.deepEqual(transports[0]?.methods(), ["server/discover"]);
 		assert.deepEqual(transports[1]?.methods(), ["initialize", "tools/list"]);
 		// Reconnecting skips the probe: the era is remembered for this run.
-		await registry.commands.get("mcp")?.handler("reconnect old", {} as never);
+		await commandsOf(registry)
+			.get("mcp")
+			?.handler("reconnect old", {} as never);
 		assert.deepEqual(transports[2]?.methods(), ["initialize", "tools/list"]);
 		await handle.close();
 	});
@@ -819,7 +832,7 @@ describe("P47b subscriptions/listen", () => {
 			protocolNegotiation: "auto",
 			createTransport: (config) => new StreamableHttpTransport({ url: config.url ?? "", platform }),
 		});
-		const registry = await ExtensionRegistry.load([handle.extension]);
+		const registry = await loadWithHost([handle.extension]);
 		await handle.connect();
 		for (let i = 0; i < 100 && listens < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
 		await new Promise((resolve) => setTimeout(resolve, 20));
@@ -871,7 +884,7 @@ describe("P47b x-mcp-header", () => {
 			reportUnavailable: (message) => reported.push(message),
 			createTransport: (config) => new StreamableHttpTransport({ url: config.url ?? "", platform }),
 		});
-		const registry = await ExtensionRegistry.load([handle.extension]);
+		const registry = await loadWithHost([handle.extension]);
 		const [status] = await handle.connect();
 		assert.equal(status?.toolCount, 1);
 		assert.equal(registry.tools.has("mcp__db__broken"), false);
@@ -922,7 +935,7 @@ describe("P47b elicitation in input_required", () => {
 			},
 			createTransport: () => transport,
 		});
-		const registry = await ExtensionRegistry.load([handle.extension]);
+		const registry = await loadWithHost([handle.extension]);
 		await handle.connect();
 		const tool = registry.tools.get("mcp__svc__echo");
 		assert.ok(tool);
@@ -957,7 +970,7 @@ describe("P47 startup wait", () => {
 			clientInfo: { name: "tau", version: "test" },
 			createTransport: () => new ScriptedTransport(legacy()),
 		});
-		const registry = await ExtensionRegistry.load([handle.extension]);
+		const registry = await loadWithHost([handle.extension]);
 		const connecting = handle.connect();
 		await registry.runBeforeAgentStart("go", "system", {} as never);
 		await connecting;

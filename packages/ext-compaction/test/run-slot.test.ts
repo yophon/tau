@@ -13,6 +13,8 @@ import {
 	TauError,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+// P78: /tree's navigation is @yophon/tau-sessions' (was Agent.navigateTo).
+import { createTreeNavigation } from "@yophon/tau-sessions";
 import { fakePlatform, makeSseResponse, TestAbortController, textTurn } from "../../kernel/test/helpers.ts";
 import type { CompactionEvent } from "../src/index.ts";
 import { compactionSettingsForWindow, DEFAULT_COMPACTION_SETTINGS } from "../src/index.ts";
@@ -283,7 +285,7 @@ test("a branch summary asks for 4096 tokens and a truncated one fails the naviga
 		.find((entry) => entry.type === "message")?.id;
 	assert.ok(target);
 	await assert.rejects(
-		agent.navigateTo(target, { summarizer: compaction.summarizer(agent) }),
+		createTreeNavigation().navigate(agent, target, { summarizer: compaction.summarizer(agent) }),
 		(error: unknown) => error instanceof TauError && error.code === "compaction_failed",
 	);
 	assert.equal(requests[1]?.maxTokens, 4096);

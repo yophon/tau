@@ -3,6 +3,7 @@
 // hooks answering approvals before the host asks. hooks.ts parses the configuration and runs hooks.
 
 import { contextUsage } from "@yophon/tau-ext-compaction";
+import type { CommandHostApi } from "@yophon/tau-host-ext";
 import type {
 	AssistantMessage,
 	ExtensionAPI,
@@ -15,6 +16,9 @@ import type {
 import { type ApprovalRequest, votePermission } from "@yophon/tau-permissions";
 import { noteApprovalSource } from "./audit.ts";
 import { approvalDecision, blockingReason, contextText, type HookRunner, permissionDecision } from "./hooks.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext); a registry loaded without its points gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 /** Claude Code: a PreModelSwitch hook that does not answer within 30 seconds blocks the switch. */
 const MODEL_SWITCH_TIMEOUT_SECONDS = 30;
@@ -393,7 +397,7 @@ export function createHooksExtension(runner: HookRunner): (api: ExtensionAPI) =>
 				});
 		});
 
-		api.registerCommand("hooks", {
+		commandsOf(api).registerCommand?.("hooks", {
 			description: 'List the loaded hooks (settings.json "hooks")',
 			handler: () => runner.describe(),
 		});

@@ -13,6 +13,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { LSP_DIAGNOSTICS_TYPE } from "@yophon/tau-ext-lsp";
 import type { UiCapability, UiDialogOptions } from "@yophon/tau-host-ext";
+import { createUiHost } from "@yophon/tau-host-ext";
 import { defaultPlatform, type ExtensionContext, ExtensionRegistry } from "@yophon/tau-kernel";
 import { matchPermissionRules, type PermissionRules, parsePermissionRule } from "@yophon/tau-permissions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
@@ -28,6 +29,7 @@ import {
 import { diagnosticsBlock, LSP_DIAGNOSTICS_CUSTOM_TYPE } from "../src/tui/model.ts";
 import { blockLines } from "../src/tui/render/lines.ts";
 import { messagesToBlocks } from "../src/tui/replay.ts";
+import { uiOf } from "../src/ui-host.ts";
 
 const FAKE = fileURLToPath(new URL("../../ext-lsp/test/fake-lsp-server.mjs", import.meta.url));
 const CLI_PATH = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -144,7 +146,7 @@ test("recommendation: once per session, only for an installed and unconfigured c
 		recommend: true,
 		findProgram: (command) => (installed.has(command) ? `/bin/${command}` : undefined),
 	});
-	const registry = await ExtensionRegistry.load([host.extension]);
+	const registry = await ExtensionRegistry.load([host.extension], { host: createUiHost().points });
 	const { ui, asked, notes } = fakeUi(() => RECOMMENDATION_CHOICES.yes);
 	await editFile(registry, cwd, ui, "notes.md");
 	await editFile(registry, cwd, ui, "app.py");
@@ -161,7 +163,11 @@ test("recommendation: once per session, only for an installed and unconfigured c
 	// Once per session, even for another language.
 	await editFile(registry, cwd, ui, "main.go");
 	assert.equal(asked.length, 1);
-	const listing = String(await registry.commands.get("lsp")?.handler("", {} as ExtensionContext));
+	const listing = String(
+		await uiOf(registry)
+			.commands.get("lsp")
+			?.handler("", {} as ExtensionContext),
+	);
 	assert.match(listing, /typescript-language-server --stdio/);
 	assert.match(listing, /Installed but not configured: gopls \(gopls\)/);
 });
@@ -177,7 +183,7 @@ test("recommendation: never, disable all, and five ignored dialogs stop it; Esc 
 			recommend: true,
 			findProgram: () => "/bin/x",
 		});
-		const registry = await ExtensionRegistry.load([host.extension]);
+		const registry = await ExtensionRegistry.load([host.extension], { host: createUiHost().points });
 		const dialog = fakeUi(answer);
 		await editFile(registry, cwd, dialog.ui, "a.ts");
 		return dialog.asked.length;
@@ -194,7 +200,7 @@ test("recommendation: never, disable all, and five ignored dialogs stop it; Esc 
 		recommend: true,
 		findProgram: () => "/bin/x",
 	});
-	const goRegistry = await ExtensionRegistry.load([goHost.extension]);
+	const goRegistry = await ExtensionRegistry.load([goHost.extension], { host: createUiHost().points });
 	const go = fakeUi(() => undefined);
 	await editFile(goRegistry, cwd, go.ui, "main.go");
 	assert.equal(go.asked.length, 1);
@@ -231,7 +237,7 @@ test("recommendation: not outside the TUI, and not for an extension a configured
 		recommend: false,
 		findProgram: () => "/bin/x",
 	});
-	const quietRegistry = await ExtensionRegistry.load([quiet.extension]);
+	const quietRegistry = await ExtensionRegistry.load([quiet.extension], { host: createUiHost().points });
 	const first = fakeUi(() => RECOMMENDATION_CHOICES.yes);
 	await editFile(quietRegistry, cwd, first.ui, "a.ts");
 	assert.equal(first.asked.length, 0);
@@ -250,7 +256,7 @@ test("recommendation: not outside the TUI, and not for an extension a configured
 		recommend: true,
 		findProgram: () => "/bin/x",
 	});
-	const registry = await ExtensionRegistry.load([configured.extension]);
+	const registry = await ExtensionRegistry.load([configured.extension], { host: createUiHost().points });
 	const second = fakeUi(() => RECOMMENDATION_CHOICES.yes);
 	// .js is in the catalog's typescript entry but not in "mine": still offered.
 	await editFile(registry, cwd, second.ui, "b.js");

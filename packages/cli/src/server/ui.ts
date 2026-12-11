@@ -15,7 +15,8 @@ import type {
 	RegisteredToolRenderer,
 	UiForm,
 } from "@yophon/tau-host-ext";
-import { type AgentMessage, commandPromptContent, type SessionEntry } from "@yophon/tau-kernel";
+import { commandPromptContent } from "@yophon/tau-host-ext";
+import type { AgentMessage, SessionEntry } from "@yophon/tau-kernel";
 import {
 	type ClientRequests,
 	type CommandInfo,
@@ -305,7 +306,7 @@ export async function readDiagnostics(thread: HubThread): Promise<ClientRequests
 export function listCommands(thread: HubThread): { commands: CommandInfo[]; shortcuts: ShortcutInfo[] } {
 	const registry = thread.session.extensions;
 	return {
-		commands: [...registry.commands].map(([invocation, command]) => ({
+		commands: [...uiOf(registry).commands].map(([invocation, command]) => ({
 			name: invocation,
 			description: command.description ?? "",
 			...(command.source !== undefined ? { source: command.source } : {}),
@@ -322,24 +323,23 @@ export function listCommands(thread: HubThread): { commands: CommandInfo[]; shor
 
 /** An extension command (the TUI's runCommand): its text, or the prompt it asks for as a turn. */
 export async function runCommand(thread: HubThread, name: string, args: string): Promise<CommandOutcome> {
-	const registry = thread.session.extensions;
-	const command = registry.commands.get(name);
-	if (!command) return { unknown: true };
+	const host = uiOf(thread.session.extensions);
+	if (!host.commands.has(name)) return { unknown: true };
 	const { agent } = thread.session;
 	await agent.flush();
-	const output = await command.handler(args, agent.extensionContext());
-	// What it added to the conversation (sendMessage, written in the background) reaches the native clients now.
-	await agent.flush();
-	thread.syncMessages();
-	if (typeof output === "string") return { output };
-	if (output?.action !== "prompt") return {};
-	// P44: UserPromptExpansion hooks may stop the prompt the command expands to.
-	const expansion = await registry.runCommandPrompt(
-		{ command: name, args, source: command.source ?? "extension", text: output.text },
-		agent.extensionContext(),
-	);
-	if (expansion.cancel) return { blocked: expansion.reason ? { reason: expansion.reason } : {} };
-	return { turn: thread.startTurn(commandPromptContent(output)) };
+	// P78: host-ext runs it (P44: UserPromptExpansion hooks may stop the prompt it expands to).
+	const outcome = await host.runCommand(name, args, agent.extensionContext(), {
+		typed: true,
+		// What it added to the conversation (sendMessage, written in the background) reaches the native clients now.
+		afterHandler: async () => {
+			await agent.flush();
+			thread.syncMessages();
+		},
+	});
+	if (outcome.kind === "output") return { output: outcome.text };
+	if (outcome.kind === "blocked") return { blocked: outcome.reason ? { reason: outcome.reason } : {} };
+	if (outcome.kind === "prompt") return { turn: thread.startTurn(outcome.content) };
+	return {};
 }
 
 export async function runShortcut(thread: HubThread, name: string): Promise<CommandOutcome> {
@@ -360,7 +360,7 @@ export async function completeCommand(
 	name: string,
 	prefix: string,
 ): Promise<CompletionItem[] | null> {
-	const complete = thread.session.extensions.commands.get(name)?.getArgumentCompletions;
+	const complete = uiOf(thread.session.extensions).commands.get(name)?.getArgumentCompletions;
 	if (!complete) return null;
 	const items = await complete(prefix);
 	return (

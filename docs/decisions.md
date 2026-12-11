@@ -263,7 +263,21 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D78：内核没有命令和树导航策略的概念；命令归 host-ext，`/tree` 的策略归 tau-sessions，内核只留移动叶子的机制（2026-12-11，P78，用户确认）
+
+用户：「做1、2吧，3以后再说，按你建议来」（第 1 项斜杠命令的解析、分发和命令表，第 2 项 `/tree` 导航的策略，最初是用户转来的 Codex 会话的意见，代码核对属实）；规格书 13 条设计选择按推荐定。
+
+- **内核删掉**：发消息时识别并执行 `/命令`（`commandOf`、`runSentCommand`、`sendUserMessage` 的 `expandPromptTemplates`）、命令表（`ExtensionRegistry.commands`、`registerCommand`、`getCommands`、重名后缀规则）、`runCommandPrompt` 与 `command_prompt` 事件、`RegisteredCommand`/`RegisteredCommandResult`/`CommandCompletion`/`CommandPromptEvent`/`CommandPromptEventResult`/`commandPromptContent`、P77b 的过渡宿主动作 `commandOutput`；`Agent.navigateTo`（连同 `editorText`）、`runNavigation`、`collectEntriesForBranchSummary`/`CollectEntriesResult`、`BranchSummarizer`、`TreePreparation`、`session_before_tree`/`session_tree` 两个事件及其类型。
+- **内核新增（中性）**：`Agent.moveLeaf(plan, { signal })`——在 Agent 的操作锁（`"navigate"`，`busy` 文字不变）里读当前叶子（先落盘待写），跑宿主的 `plan`（拿到旧叶子、信号和只读的会话日志），写入移动（可带一条 `branch_summary` 和一个标签，标签缺省标在这条摘要上），刷新消息视图、恢复工具集；互斥、中止、移动期间扩展发来的消息落在新路径上，这些保证留在内核。类型 `LeafMove`、`LeafMoveResult`、`LeafMoveState`。宿主扩展点的句柄 `ExtensionRegistryHandle` 加 `hostAction`、`reportError`（注册表本来就公开），Agent 挂宿主动作 `extensionContext`。
+- **命令 → `@yophon/tau-host-ext`**（`commands.ts`，另导出为 `@yophon/tau-host-ext/commands`）：命令和快捷键同类（扩展登记、宿主呈现），P71 已把快捷键、flag 放在这里；不另开包，因为注册表只收一组宿主插口。四份分发（内核、headless、REPL、常驻服务）合成 `UiHost.runCommand(name, args, ctx, { typed, images, afterHandler })`，返回结果、显示和发送由宿主自己做；各宿主解析敲进来的文字的规则不动。扩展发命令用 api 成员 `runCommandText`（文字交 `ctx.ui.notify(…, "info")`，提示词经 Agent 的 `sendUserMessage` 发出，出错报 `send_user_message`），扩展发的命令照旧不跑 `command_prompt`。纯 ES 扩展包只引类型、`registerCommand?.(…)` 可选调用（照 `registerDiagnostic?.()` 的先例），不给内核留空的 `registerCommand`。
+- **`/tree` 的策略 → `@yophon/tau-sessions`**（`navigation.ts`）：列出、打开、分叉会话已经在这里，树导航是同一类宿主级会话操作；不放 CLI（第三方宿主就没有现成的 `/tree`），不放 ext-compaction（不带摘要的导航和压缩无关）。`createTreeNavigation()` 一个注册表一个：`extension` 定义两个树事件（原名，合并规则和"出错即失败"原样），`navigate(agent, entryId, options)` 是原 `navigateTo` 的步骤、结果和错误，`target` 选项可换掉缺省的 `editTarget`（选中用户消息就回到它前面、原文交回编辑器）。`BranchSummarizer` 归它，ext-compaction 只引类型。不留 `navigateTo` 别名。
+- **检验**（Codex 提的）：没有编辑器、没有斜杠命令、只收结构化请求的宿主也能完整用会话分支——测试里用不装 host-ext 的注册表，只调 `navigate(…, { target })` 和 `moveLeaf`，切到任意节点、带摘要和标签、扩展收到树事件、恢复会话后路径正确。
+- **取代**：D47 里"UserPromptExpansion 新增内核事件 `command_prompt`"（事件名和形状不变，归 host-ext）、D46 里 `expandPromptTemplates` 由内核运行（改 host-ext 的 `runCommandText`）、D44 里"内核的 `RegisteredCommand` 加 `hidden`"（类型搬去 host-ext）、D53 里 `navigation.ts` 是内核拆出的独立块（只剩 `moveLeaf` 的机制）、D71 里"内核留下 `registerCommand`、`command_prompt`"、D77b 的 `commandOutput`。D41 的交互（回到用户消息之前、原文回输入框）不变，由 `editTarget` 给出。
+- **结果**：`packages/kernel/src` 7,763 → 7,369 行（26 个文件，`navigation.ts` 缩成移动叶子的机制），公开导出 234 → 224，只引入 `Agent` 54.3 → 51.7 KB。
+
 ## D77b：内核没有界面和项目信任的概念；对话框与表单的契约在 host-ext，宿主经 `hostContext` 往扩展上下文里加成员（2026-12-11，P77b，用户确认）
+
+> **部分推翻，见 D78**（2026-12-11）：过渡用的宿主动作 `commandOutput` 随命令分发搬去 host-ext 拿掉了（扩展发的命令的文字由 host-ext 的 `runCommandText` 交给 `ctx.ui.notify`）。
 
 用户：「可以，按你的推荐来，选B，可以」（第 7 项表单选方案 B：整个界面契约搬出）；P77 按推荐拆成 P77a、P77b，P77b 的 4 条设计选择按推荐定。P75 没做的项目信任按协调方安排并进本阶段（`hostContext` 正是它缺的机制）。
 
@@ -354,6 +368,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **嵌入方**：gopan、tau-freehand 不用这两样，不受影响；第三方扩展 `ctx.runSubagent(p, o, s)` 改成 ext-subagents 的 `runSubagent(ctx, p, o, s)`（要生命周期事件就传 `lifecycle`），`agent.askAside(q, o)` 在 CLI 外改用 `agent.sideRequest`。
 
 ## D71：扩展系统按层拆分：内核只留运行机制，界面扩展点与宿主事件归宿主，事件机制通用化（2026-12-09，P71，用户确认）
+
+> **补注，见 D78**（2026-12-11）：内核留下的 `registerCommand`、`command_prompt` 和命令表也搬去 host-ext；`session_before_tree`/`session_tree` 归 tau-sessions 的导航。
 
 > **部分推翻，见 D77a**（2026-12-11）："provider 事件接到每次请求上的桥留内核"不再成立：桥是 providers 包在通道外的 `createProviderEvents().wrap`，四个事件由它原名定义。
 > **部分推翻，见 D77b**（2026-12-11）："`UiCapability` 与表单留内核"和宿主插口的 `decorateUi` 不再成立：契约在 `@yophon/tau-host-ext`，`ctx.ui` 经 `AgentOptions.hostContext`（`hostUiContext`）给，括号事件随它走。
@@ -553,6 +569,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 
 ## D53：整理只搬不改，内核只拆独立块，完成记录以规格书为准（2026-10-22，P50，用户确认）
 
+> **补注，见 D78**（2026-12-11）：拆出的 `navigation.ts` 只剩移动叶子的机制（`moveLeaf`），导航的策略在 tau-sessions。
+
 - **拆分只是搬运**：不加功能、不改行为，现有测试一条不删、断言不改，每个模块一个提交。闭包捕获的变量改成显式对象传递（CLI 的 `ActiveEndpoint`、`RunState`、`WorkspaceContext`），可变状态仍只有一份。
 - **CLI 照 pi 的 `cli/` 目录分文件**：`args.ts`、`util.ts`、`project-trust.ts`、`extension-loading.ts`、`endpoint.ts`、`workspace.ts`、`modes/repl.ts`，worktree 的收尾回 `worktree.ts`。main.ts 不静态引入 Ink 的约束照旧。
 - **TUI 控制器对外仍是一个对象**：拆出的 `dialogs.ts`、`input-box.ts`、`transcript-view.ts`、`runs.ts`、`sessions.ts` 经控制器互相访问，状态只在一处；测试会替换的方法（`warmSearch`/`prepareSearch`）留在控制器上。
@@ -648,6 +666,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 
 ## D47：MCP 交互、会话内定时与钩子照 Claude Code（2026-10-21，P44，用户确认）
 
+> **补注，见 D78**（2026-12-11）：`command_prompt` 不再是内核事件，由 host-ext 的 `UiHost.runCommand` 发出（名字和形状不变）。
+
 - **MCP 2026-07-28 另开阶段**：Claude Code 默认已经会问服务器支不支持新协议，支持就用，官方 SDK 2.x 却默认还发旧协议，服务器也普遍新旧都支持。新协议改动大：
   - 没有握手，版本随每个请求；
   - 服务器要信息改成「返回需要补充、客户端重发」；
@@ -687,6 +707,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 
 ## D46：MCP 与 pi 1.2 余项照抄；MCP 图片交给模型；会话环境变量换前缀（2026-10-21，P43，用户确认）
 
+> **补注，见 D78**（2026-12-11）：`sendUserMessage` 的 `expandPromptTemplates` 改成 host-ext 的 `runCommandText`。
+
 - **协议 2025-11-25、版本协商、SSE 续传，照 pi**：服务器选的版本须在 pi 认的四个之中。只升版本号不做续传的话，会主动关流的新服务器上请求会失败，所以一起做。没有 `Platform.sleep` 的宿主不续传。GET 通知流仍是可选的（P24 记过的偏离）。
 - **roots 由宿主给**：纯 ES 的 ext-mcp-http 不碰路径，CLI 给工作目录。`/add-dir` 的目录不算，因为 pi 只给工作目录。
 - **没有 tools 能力的服务器不发 `tools/list`**（pi）：能力本来就是规范要求声明的。不声明却提供工具的服务器会没有工具，照 pi。
@@ -722,6 +744,8 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **不做**：缩小会话文件、`/resume` 边读边显示、inline 模式恢复时把历史写进终端。
 
 ## D44：技能与提示模板内置，资源参数照抄 pi（2026-10-21，P41，用户确认）
+
+> **补注，见 D78**（2026-12-11）：`RegisteredCommand`（含 `hidden`）搬去 host-ext。
 
 - **技能包内置**：pi、Claude Code、Codex 都内置技能；tau 原来要用户自己写导入文件，等于默认没有。改成 CLI 内置 `@yophon/tau-ext-resources`，网关不加载（搁置中）。
 - **目录照 pi**：Agent Skills 的 `~/.agents/skills`（用户的，不受信任限制）和项目的 `.agents/skills`（从工作目录往上到仓库根）。项目的这些目录、包括上级目录里的，都要项目信任，和 pi 的判断一样。判断「用户自己的」时，`$HOME` 与系统的家目录都算：Windows 上两者可能不同，测试也只改 `HOME`。

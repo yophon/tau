@@ -82,7 +82,7 @@ import {
 	mentionBlock,
 } from "./mentions.ts";
 import { createMcpToolName, mcpNamespace } from "./naming.ts";
-import { createPromptCommands } from "./prompts.ts";
+import { commandsOf, createPromptCommands } from "./prompts.ts";
 import { createMcpResourceTools, mcpResourceServer, RESOURCE_TOOL_NAMES } from "./resources.ts";
 import { convertMcpResult, limitMcpContent, type McpContentOptions, toModelContent } from "./result.ts";
 import type { McpTransport } from "./transport.ts";
@@ -938,7 +938,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 			};
 		});
 
-		extensionApi.registerCommand("mcp", {
+		commandsOf(extensionApi).registerCommand?.("mcp", {
 			description: "Show MCP servers; reconnect <server> reconnects one",
 			getArgumentCompletions: (prefix) => {
 				const [action = "", server, ...rest] = prefix.trimStart().split(/\s+/);

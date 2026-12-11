@@ -6,8 +6,13 @@
 // and the model is reminded once before the stop. Gemini CLI's other two detectors (repeated
 // text, a model asked to judge) are not ported (P55 spec).
 // P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type {} from "@yophon/tau-host-ext/ui";
 import type { Extension, ExtensionAPI } from "@yophon/tau-kernel";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 /** Gemini CLI's TOOL_CALL_LOOP_THRESHOLD: repetitions that make a loop. */
 export const LOOP_REPETITIONS = 5;
@@ -131,7 +136,7 @@ export function createLoopDetectionExtension(options: LoopDetectionOptions = {})
 			return undefined;
 		});
 
-		api.registerCommand("loop-detection", {
+		commandsOf(api).registerCommand?.("loop-detection", {
 			description: "Turn loop detection on or off for this session, or show whether it is on",
 			getArgumentCompletions: (prefix: string) =>
 				["on", "off", "status"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),

@@ -1,6 +1,11 @@
 // P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type {} from "@yophon/tau-host-ext/ui";
-import type { EventChannel, Extension, ExtensionContext, FileInfo, FileSystem } from "@yophon/tau-kernel";
+import type { EventChannel, Extension, ExtensionAPI, ExtensionContext, FileInfo, FileSystem } from "@yophon/tau-kernel";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 // P71 (D71): resources_discover belongs to this package. It defines the event (api.defineEvent)
 // and dispatches it; other extensions contribute skill and prompt directories by subscribing.
@@ -601,7 +606,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 			return block === "" ? undefined : { systemPrompt: `${event.systemPrompt}\n\n${block}`.trim() };
 		});
 
-		api.registerCommand("skills", {
+		commandsOf(api).registerCommand?.("skills", {
 			description: "List the loaded skills (/skill:<name> runs one)",
 			handler: async (_args, ctx) => {
 				const resources = await load(ctx);
@@ -687,7 +692,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 					reason,
 				};
 				for (const template of resources.promptTemplates) {
-					api.registerCommand(template.name, {
+					commandsOf(api).registerCommand?.(template.name, {
 						description: template.description ?? `Prompt template ${template.name}`,
 						source: "prompt",
 						handler: (args) => ({
@@ -700,7 +705,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 				// enableSkillCommands off (pi) the command stays out of command lists but still works.
 				const listed = options.skillCommands?.() !== false;
 				for (const skill of resources.skills) {
-					api.registerCommand(`skill:${skill.name}`, {
+					commandsOf(api).registerCommand?.(`skill:${skill.name}`, {
 						description: skill.description,
 						source: "skill",
 						...(listed ? {} : { hidden: true }),

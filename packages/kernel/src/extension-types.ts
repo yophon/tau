@@ -11,7 +11,7 @@ import type {
 	ResultOf,
 	ThinkingLevel,
 } from "./extension-events.ts";
-import type { AgentMessage, ImageContent, UserContent } from "./messages.ts";
+import type { AgentMessage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { SessionProjection } from "./projection.ts";
@@ -140,44 +140,15 @@ export interface ReadonlySessionManager {
 	buildSessionProjection(): SessionProjection;
 }
 
-/** Host-invocable command (e.g. "/checkpoint" in a REPL). Dispatch is up to the host. */
-/** A command's output: text to show, or a prompt to send (P44: with images, e.g. an MCP prompt's). */
-export type RegisteredCommandResult = string | { action: "prompt"; text: string; images?: ImageContent[] } | undefined;
-
-/** One argument completion (pi AutocompleteItem): `value` replaces the text after "/name ". */
-export interface CommandCompletion {
-	value: string;
-	label: string;
-	description?: string;
-}
-
 /** Options of sendUserMessage (pi). */
 export interface SendUserMessageOptions {
 	deliverAs?: "steer" | "followUp";
-	/** Handle the text like typed input: run the extension command it names (pi 0.84.2; default false). */
-	expandPromptTemplates?: boolean;
-}
-
-export interface RegisteredCommand {
-	name: string;
-	/**
-	 * What the user types after "/": the name, or `name:N` when several extensions
-	 * register the same name (pi: every one of them gets its occurrence suffix).
-	 */
-	invocationName?: string;
-	description: string;
-	/** P41: left out of command lists (menus, /help) but still run when typed (pi enableSkillCommands: false). */
-	hidden?: boolean;
-	/** Where the command comes from, for hooks (P44): "skill", "prompt" (a template), "mcp"; absent = an extension's own. */
-	source?: string;
-	handler: (args: string, ctx: ExtensionContext) => Promise<RegisteredCommandResult> | RegisteredCommandResult;
-	/** Completions for the text typed after "/name " (pi); null or [] = none. */
-	getArgumentCompletions?: (argumentPrefix: string) => CommandCompletion[] | null | Promise<CommandCompletion[] | null>;
 }
 
 /**
  * The kernel part of what an extension's setup receives (P71, D71): subscribing to events,
- * tools, commands, and the actions that write the conversation or change the agent's state.
+ * tools, and the actions that write the conversation or change the agent's state (P78: commands
+ * are a host's, @yophon/tau-host-ext's CommandHostApi).
  * A host may add its own members (HostExtensionPoints): see ExtensionAPI.
  */
 export interface KernelExtensionAPI {
@@ -211,10 +182,9 @@ export interface KernelExtensionAPI {
 	/**
 	 * Send a user message. Always triggers a turn (as in pi): steers or queues a
 	 * follow-up while streaming, and submits a fresh prompt via the host when
-	 * idle (requires a host that provides submitPrompt). With
-	 * `expandPromptTemplates` (pi 0.84.2, default false) the text is handled like
-	 * typed input: `/name args` naming an extension command runs it — skills and
-	 * prompt templates are extension commands — and the prompt it returns is sent.
+	 * idle (requires a host that provides submitPrompt). P78: handling the text like
+	 * typed input (pi's expandPromptTemplates: run the command it names) is a host's —
+	 * @yophon/tau-host-ext's runCommandText.
 	 */
 	sendUserMessage(content: UserContent, options?: SendUserMessageOptions): void;
 
@@ -227,8 +197,6 @@ export interface KernelExtensionAPI {
 	/** Set or clear (undefined) a label on an entry: a bookmark that never enters context (pi). */
 	setLabel(entryId: string, label: string | undefined): void;
 
-	/** Slash commands registered in this session (pi getCommands; `source` is the registering extension). */
-	getCommands(): { name: string; description: string; source: string }[];
 	/** The session's display name, if set (pi). */
 	getSessionName(): string | undefined;
 
@@ -262,9 +230,6 @@ export interface KernelExtensionAPI {
 
 	/** The registry's event bus, shared with the other extensions (pi `pi.events`). */
 	readonly events: EventBus;
-
-	/** Register a custom command. */
-	registerCommand(name: string, options: Omit<RegisteredCommand, "name" | "invocationName">): void;
 }
 
 /**
@@ -329,9 +294,13 @@ export interface HostExtensionPoints<H extends object> {
 	attach?(registry: ExtensionRegistryHandle): void;
 }
 
-/** The registry as its host's extension points see it. */
+/** The registry as its host's extension points see it (P71; P78: + hostAction, reportError). */
 export interface ExtensionRegistryHandle {
 	channel<K extends EventName>(event: K): EventChannel<K> | undefined;
+	/** The attached agent's or host's action, if any (the registry's public hostAction). */
+	hostAction<K extends keyof ExtensionHostActions>(name: K): ExtensionHostActions[K];
+	/** Report a failure the way the kernel reports extension errors (the registry's public reportError). */
+	reportError(event: string, message: string): void;
 }
 
 /** Options for the sendMessage extension action (pi shape). */
@@ -364,11 +333,8 @@ export interface ExtensionHostActions {
 	submitPrompt?(content: UserContent): void;
 	/** Host-run continuation without new user input (backs sendMessage triggerTurn while idle). */
 	resumeTurn?(): void;
-	/**
-	 * Text a command named by sendUserMessage returned, for the host to show (P77b, D77b: the kernel
-	 * called ui.notify(text, "info") until then; P78 takes it away with the command dispatch).
-	 */
-	commandOutput?(text: string, command: string): void;
+	/** The extension context handlers get (P78; the Agent attaches it): host points that run extension code use it. */
+	extensionContext?(): ExtensionContext;
 }
 
 /**

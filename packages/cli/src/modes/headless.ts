@@ -9,7 +9,6 @@ import {
 	type Agent,
 	type AgentMessage,
 	type BackgroundShell,
-	commandPromptContent,
 	type ExtensionRegistry,
 	messageText,
 	restoreSession,
@@ -353,21 +352,13 @@ export class HeadlessSession {
 		if (!match) return undefined;
 		const name = match[1] ?? "";
 		const args = (match[2] ?? "").trim();
-		const command = this.extensions.commands.get(name);
-		if (command) {
-			const output = await command.handler(args, this.agent.extensionContext());
-			if (typeof output === "string") return { output };
-			if (output?.action === "prompt") {
-				// P44: UserPromptExpansion hooks may stop the prompt the command expands to.
-				const expansion = await this.extensions.runCommandPrompt(
-					{ command: name, args, source: command.source ?? "extension", text: output.text },
-					this.agent.extensionContext(),
-				);
-				if (expansion.cancel) return { output: `/${name} blocked${expansion.reason ? `: ${expansion.reason}` : "."}` };
-				return { run: this.run(commandPromptContent(output)) };
-			}
-			return {};
-		}
+		// P78: host-ext runs an extension command (P44: UserPromptExpansion hooks may stop its prompt).
+		const outcome = await uiOf(this.extensions).runCommand(name, args, this.agent.extensionContext(), { typed: true });
+		if (outcome.kind === "output") return { output: outcome.text };
+		if (outcome.kind === "blocked")
+			return { output: `/${name} blocked${outcome.reason ? `: ${outcome.reason}` : "."}` };
+		if (outcome.kind === "prompt") return { run: this.run(outcome.content) };
+		if (outcome.kind === "done") return {};
 		switch (name) {
 			case "compact": {
 				const result = await this.compact(args === "" ? undefined : args);

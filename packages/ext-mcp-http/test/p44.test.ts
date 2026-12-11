@@ -2,6 +2,7 @@
 // commands, `@` resource mentions, and elicitation (form and URL modes).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import {
 	createIncrementalUtf8Decoder,
 	type ExtensionContext,
@@ -9,6 +10,7 @@ import {
 	type ExtensionToolContext,
 } from "@yophon/tau-kernel";
 import type { AutocompleteProvider, HostUi, UiCapability, UiForm } from "../../host-ext/src/index.ts";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import {
 	createMcpServers,
 	createMentionProvider,
@@ -31,6 +33,15 @@ import {
 	TransportEvents,
 	urlHost,
 } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 // --- a scripted MCP server: handlers may be async and talk back mid-request ---------------
 
@@ -152,7 +163,7 @@ async function servers(configs: Array<McpServerConfig & { handle: Handler }>, ex
 		saveBinary: (_base64, extension) => `/tmp/saved${extension}`,
 		...extra,
 	});
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await loadWithHost([handle.extension]);
 	let active: string[] = [];
 	registry.attachHostActions({
 		getAllTools: () =>
@@ -393,10 +404,10 @@ test("servers with prompts get commands; list_changed adds new ones and hides dr
 			),
 		},
 	]);
-	const review = registry.commands.get("mcp__gh__pr_review");
+	const review = commandsOf(registry).get("mcp__gh__pr_review");
 	assert.ok(review);
 	assert.equal(review.description, "Review a PR (MCP) <number>");
-	assert.ok(registry.commands.get("mcp__gh__old"));
+	assert.ok(commandsOf(registry).get("mcp__gh__old"));
 	assert.equal(await review.handler("", ctx()), "Missing number. Usage: /mcp__gh__pr_review <number>");
 	const output = await review.handler("42", ctx());
 	assert.deepEqual(output, {
@@ -409,12 +420,12 @@ test("servers with prompts get commands; list_changed adds new ones and hides dr
 	prompts = [prompts[0] as (typeof prompts)[number], { name: "fresh" }];
 	transports.get("gh")?.notify("notifications/prompts/list_changed");
 	await new Promise((resolve) => setTimeout(resolve, 10));
-	assert.ok(registry.commands.get("mcp__gh__fresh"));
-	const old = registry.commands.get("mcp__gh__old");
+	assert.ok(commandsOf(registry).get("mcp__gh__fresh"));
+	const old = commandsOf(registry).get("mcp__gh__old");
 	assert.equal(old?.hidden, true);
 	assert.equal(await old?.handler("", ctx()), "MCP prompt /mcp__gh__old is no longer available.");
 	// Re-registered in place, not as mcp__gh__pr_review:2.
-	assert.equal([...registry.commands.keys()].filter((name) => name.startsWith("mcp__gh__pr_review")).length, 1);
+	assert.equal([...commandsOf(registry).keys()].filter((name) => name.startsWith("mcp__gh__pr_review")).length, 1);
 });
 
 test("hidden servers, servers without prompts and promptCommands: false register no commands", async () => {
@@ -423,9 +434,9 @@ test("hidden servers, servers without prompts and promptCommands: false register
 		{ name: "hid", exposure: "hidden", handle: server({ prompts: {} }, prompts) },
 		{ name: "none", handle: server({}, prompts) },
 	]);
-	assert.equal([...registry.commands.keys()].filter((name) => name.startsWith("mcp__")).length, 0);
+	assert.equal([...commandsOf(registry).keys()].filter((name) => name.startsWith("mcp__")).length, 0);
 	const off = await servers([{ name: "a", handle: server({ prompts: {} }, prompts) }], { promptCommands: false });
-	assert.equal(off.registry.commands.get("mcp__a__p"), undefined);
+	assert.equal(commandsOf(off.registry).get("mcp__a__p"), undefined);
 });
 
 // --- `@` resource mentions ----------------------------------------------------------------

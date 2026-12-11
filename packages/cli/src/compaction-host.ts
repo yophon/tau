@@ -13,11 +13,11 @@ import type { RetryEvent } from "@yophon/tau-ext-retry";
 import {
 	type Agent,
 	type AgentEvent,
-	type BranchSummarizer,
 	type CompactionResult,
 	type ExtensionContext,
 	TauError,
 } from "@yophon/tau-kernel";
+import type { BranchSummarizer } from "@yophon/tau-sessions";
 
 /**
  * What the modes show from a run: the agent's events, the compaction's (field for field the kernel's
@@ -77,7 +77,7 @@ export function compactAgent(
 	return host.compaction.compact(agent, options);
 }
 
-/** What writes /tree's branch summaries for this agent (P74: navigateTo({ summarizer })). */
+/** What writes /tree's branch summaries for this agent (P74; P78: tau-sessions' navigate({ summarizer })). */
 export function branchSummarizer(agent: Agent): { summarizer?: BranchSummarizer } {
 	const summarizer = compactionOf(agent)?.compaction.summarizer(agent);
 	return summarizer ? { summarizer } : {};

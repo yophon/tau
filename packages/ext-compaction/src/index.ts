@@ -2,7 +2,7 @@
 // compaction under the agent's control flow: an extension that reads how full the context is before
 // each turn, compacts, recovers from a context overflow, and defines the three compaction events;
 // the host calls compact() for /compact, usage() for how full the context is and summarizer() for
-// navigateTo's branch summaries. createCompactor() is the policy it uses by default: pi's
+// /tree's branch summaries (@yophon/tau-sessions' navigate). createCompactor() is the policy it uses by default: pi's
 // compaction and branch summarization. Pure ES: runs wherever the kernel runs.
 export {
 	BRANCH_SUMMARY_MAX_TOKENS,

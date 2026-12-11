@@ -18,6 +18,7 @@ import {
 import type { PlatformResponse } from "../src/platform.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, seededRandomBytes, textTurn } from "./helpers.ts";
+import { navigate } from "./navigate.ts";
 
 /** Answers in order; a summary request (it sets max_tokens) gets a summary. */
 function routed(count: number) {
@@ -93,7 +94,7 @@ describe("P42b: the projection kept in place equals a full rebuild", () => {
 					);
 					const target = users[Math.floor(next() * users.length)];
 					if (target) {
-						await agent.navigateTo(target.id, { summarize: false });
+						await navigate(agent, target.id, { summarize: false });
 						done.moves++;
 					}
 				} else {

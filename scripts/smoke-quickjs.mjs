@@ -206,7 +206,7 @@ function checkCompaction(result) {
 			`summary: ${JSON.stringify(result.summary)}`,
 		],
 		[result.afterCompaction === "compactionSummary,assistant", `afterCompaction: ${result.afterCompaction}`],
-		[result.navigated === true, "navigateTo was cancelled"],
+		[result.navigated === true, "navigate was cancelled"],
 		[
 			result.branchSummary === `${result.preamble}## Goal\n分支摘要`,
 			`branchSummary: ${JSON.stringify(result.branchSummary)}`,

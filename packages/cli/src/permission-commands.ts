@@ -5,11 +5,14 @@
  */
 
 import { isAbsolute, relative } from "node:path";
-import type { UiCapability } from "@yophon/tau-host-ext";
-import type { Extension } from "@yophon/tau-kernel";
+import type { CommandHostApi, UiCapability } from "@yophon/tau-host-ext";
+import type { Extension, ExtensionAPI } from "@yophon/tau-kernel";
 import type { PermissionRuleKind } from "@yophon/tau-permissions";
 import { DIRECTORY_ADDED_CHANNEL } from "./hooks-extension.ts";
 import type { ListedRule, RuleDestination, WorkspacePermissions } from "./permissions.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext); a registry loaded without its points gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 const KIND_TITLES: Record<PermissionRuleKind, string> = { allow: "Allow", ask: "Ask", deny: "Deny" };
 const DESTINATIONS: ReadonlyArray<{ label: string; value: RuleDestination }> = [
@@ -27,7 +30,7 @@ function isInside(path: string, root: string): boolean {
 
 export function createPermissionsExtension(permissions: WorkspacePermissions): Extension {
 	return (api) => {
-		api.registerCommand("permissions", {
+		commandsOf(api).registerCommand?.("permissions", {
 			description: "View, add and remove permission rules and working directories",
 			handler: async (_args, ctx) => {
 				if (!ctx.ui) return permissionsText(permissions);
@@ -35,7 +38,7 @@ export function createPermissionsExtension(permissions: WorkspacePermissions): E
 				return undefined;
 			},
 		});
-		api.registerCommand("add-dir", {
+		commandsOf(api).registerCommand?.("add-dir", {
 			description: "Add a working directory (file edits there count as inside the project)",
 			handler: async (args, ctx) => {
 				const dir = args.trim() || (ctx.ui ? ((await ctx.ui.input("Directory to add", "../shared")) ?? "") : "");

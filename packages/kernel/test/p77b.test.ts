@@ -37,7 +37,7 @@ type Marked = ExtensionContext & { marker?: string; built?: () => ExtensionConte
 const marked = (ctx: ExtensionContext): Marked => ctx as Marked;
 
 describe("P77b: hostContext", () => {
-	it("host members reach event handlers, commands and tools; `ctx` is the context being built", async () => {
+	it("host members reach event handlers, the extension context and tools; `ctx` is the context being built", async () => {
 		const seen: string[] = [];
 		const registry = await ExtensionRegistry.load([
 			(api) => {
@@ -45,7 +45,6 @@ describe("P77b: hostContext", () => {
 					seen.push(`event ${marked(ctx).marker}`);
 					assert.equal(marked(ctx).built?.(), ctx, "the member's ctx is the context it joined");
 				});
-				api.registerCommand("show", { description: "show", handler: (_args, ctx) => `command ${marked(ctx).marker}` });
 				api.registerTool({
 					name: "probe",
 					description: "probe",
@@ -63,7 +62,8 @@ describe("P77b: hostContext", () => {
 			extensions: registry,
 			hostContext: (ctx) => ({ marker: "host", built: ctx }),
 		});
-		assert.equal(await registry.commands.get("show")?.handler("", agent.extensionContext()), "command host");
+		// P78: commands are host-ext's; the context a host runs one with is agent.extensionContext().
+		assert.equal(marked(agent.extensionContext()).marker, "host");
 		for await (const _event of agent.prompt("go")) {
 			// drain
 		}
@@ -103,35 +103,5 @@ describe("P77b: hostContext", () => {
 		const ctx = agent.extensionContext() as ExtensionContext & { trustedNow?: boolean };
 		trusted = true;
 		assert.equal(ctx.trustedNow, true);
-	});
-});
-
-describe("P77b: commandOutput", () => {
-	it("a command named by sendUserMessage hands its text and name to the host", async () => {
-		const outputs: string[] = [];
-		const registry = await ExtensionRegistry.load([
-			(api) => {
-				api.registerCommand("echo", { description: "echo", handler: async (args) => `echo: ${args}` });
-			},
-		]);
-		registry.attachHostActions({ commandOutput: (text, command) => outputs.push(`${command}: ${text}`) });
-		new Agent({ model: { id: "m" }, transport: scripted(), extensions: registry });
-		registry.hostAction("sendUserMessage")?.("/echo hi there", { expandPromptTemplates: true });
-		for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-		assert.deepEqual(outputs, ["echo: echo: hi there"]);
-	});
-
-	it("without commandOutput the text goes nowhere (as without a ui before P77b)", async () => {
-		const registry = await ExtensionRegistry.load([
-			(api) => {
-				api.registerCommand("echo", { description: "echo", handler: async () => "unseen" });
-			},
-		]);
-		const errors: string[] = [];
-		registry.setErrorSink(({ error }) => errors.push(String(error)));
-		new Agent({ model: { id: "m" }, transport: scripted(), extensions: registry });
-		registry.hostAction("sendUserMessage")?.("/echo", { expandPromptTemplates: true });
-		for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-		assert.deepEqual(errors, []);
 	});
 });

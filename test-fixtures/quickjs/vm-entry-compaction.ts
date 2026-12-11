@@ -11,6 +11,7 @@ import {
 	emptyUsage,
 	type Platform,
 } from "../../packages/kernel/src/index.ts";
+import { createTreeNavigation } from "../../packages/sessions/src/navigation.ts";
 
 const reply = (text: string): AssistantMessage => ({
 	role: "assistant",
@@ -75,7 +76,10 @@ globals.__RESULT = "(pending)";
 	const kept = agent.extensionContext().sessionManager?.getBranch() ?? [];
 	const firstAnswer = kept.find((entry) => entry.type === "message" && entry.message.role === "assistant");
 	const summarizer = compaction.summarizer(agent);
-	const navigation = firstAnswer ? await agent.navigateTo(firstAnswer.id, summarizer ? { summarizer } : {}) : undefined;
+	// P78: /tree's navigation is @yophon/tau-sessions' (the kernel keeps Agent.moveLeaf).
+	const navigation = firstAnswer
+		? await createTreeNavigation().navigate(agent, firstAnswer.id, summarizer ? { summarizer } : {})
+		: undefined;
 	const branch = agent.extensionContext().sessionManager?.getLeafEntry();
 	globals.__RESULT = JSON.stringify({
 		summary: compacted?.summary ?? null,

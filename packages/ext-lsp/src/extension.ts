@@ -5,6 +5,8 @@
 // new ones as one message; diagnostics that arrive later go with the next prompt.
 // Subagents' edits reach the parent's tool_result handler, so their diagnostics land
 // in the parent's turn. The lsp tool exists only while a server is configured.
+
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type { Extension, ExtensionAPI, ExtensionContext, FileSystem, Platform } from "@yophon/tau-kernel";
 import type { LspSpawn } from "./client.ts";
 import type { LspServerConfig } from "./config.ts";
@@ -12,6 +14,9 @@ import { diagnosticsSummary, formatDiagnostics } from "./diagnostics.ts";
 import { type LspManager, type LspServerStatus, LspManager as Manager } from "./manager.ts";
 import { pathKey, resolvePath } from "./paths.ts";
 import { createLspTool } from "./tool.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 /** customType of the diagnostics message; `details` is {@link LspDiagnosticsDetails}. */
 export const LSP_DIAGNOSTICS_TYPE = "lsp_diagnostics";
@@ -199,7 +204,7 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 			return message ? { message } : undefined;
 		});
 
-		extensionApi.registerCommand("lsp", {
+		commandsOf(extensionApi).registerCommand?.("lsp", {
 			description: "Show language servers and their state",
 			handler: async () => {
 				const lines: string[] = [];

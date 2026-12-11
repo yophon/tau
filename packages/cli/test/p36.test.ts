@@ -90,7 +90,7 @@ describe("P36a: background commands in the CLI", () => {
 		});
 		registry.attachHostActions({ sendMessage: (message: { content: string }) => sent.push(message.content) } as never);
 		const ctx = {} as ExtensionContext;
-		const tasks = registry.commands.get("tasks");
+		const tasks = uiOf(registry).commands.get("tasks");
 		assert.ok(tasks);
 		assert.equal(await tasks.handler("", ctx), "No background tasks in this session.");
 		await background.start(`${node} "${forever}"`, { description: "dev server" });

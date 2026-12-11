@@ -36,7 +36,7 @@ import {
 	type PermissionPolicy,
 } from "@yophon/tau-permissions";
 import { type ProviderEvents, unwrapProviderEvents } from "@yophon/tau-providers";
-import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
+import { JsonlSessionRepo, sessionDirSlug, type TreeNavigation } from "@yophon/tau-sessions";
 import { createCodingTools, createToolResultImages } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";
@@ -68,6 +68,7 @@ import { shadowedContextFile } from "./git-paths.ts";
 import { HookRunner } from "./hooks.ts";
 import { postToolBatch, withHookApprovals } from "./hooks-extension.ts";
 import { sessionEventTap } from "./modes/events.ts";
+import { attachNavigation } from "./navigation-host.ts";
 import { createPermissionsExtension } from "./permission-commands.ts";
 import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./permissions.ts";
 import { saveProjectTrust } from "./project-trust.ts";
@@ -307,6 +308,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	const compactionOf = new WeakMap<ExtensionRegistry, HostCompaction>([[loaded.registry, loaded.compaction]]);
 	/** P77a: each load's provider events (their extension is in that registry). */
 	const providerEventsOf = new WeakMap<ExtensionRegistry, ProviderEvents>([[loaded.registry, loaded.providerEvents]]);
+	/** P78: each registry's /tree navigation. */
+	const navigationOf = new WeakMap<ExtensionRegistry, TreeNavigation>([[loaded.registry, loaded.navigation]]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -457,6 +460,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		attachAgent.set(next.registry, next.attachAgent);
 		compactionOf.set(next.registry, next.compaction);
 		providerEventsOf.set(next.registry, next.providerEvents);
+		navigationOf.set(next.registry, next.navigation);
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
@@ -716,13 +720,13 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			preflightLock: new PreflightLock(),
 		};
 		const built = new Agent(agentOptions);
-		// P77b: a command an extension sends (sendUserMessage "/cmd") shows its text as before (ui.notify).
-		agentExtensions.attachHostActions({ commandOutput: (text) => spec.ui?.notify(text, "info") });
 		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
 		// P74: children compact as their parent does, each with a compaction of its own.
 		// P75: children decide with a policy narrowed to their definition's mode (never looser than the
 		// parent's), approvals marked with the subagent; the parent's tool_call votes reach them through the guard.
 		if (providerEvents) attachProviderEvents(built, providerEvents);
+		const navigation = navigationOf.get(agentExtensions);
+		if (navigation) attachNavigation(built, navigation);
 		attachAgent.get(agentExtensions)?.(built, agentOptions, {
 			// P77a: a child's requests skip the parent's provider events (its prices stay, inside them).
 			childTransport: unwrapProviderEvents,

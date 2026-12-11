@@ -56,46 +56,24 @@ test("a setup that throws is rolled back entirely and the next extension still l
 	assert.throws(() => failedApi.registerTool(tool("late")), isStale);
 });
 
-test("same-name tools keep the first registration; commands get occurrence suffixes", async () => {
+test("same-name tools keep the first registration (P78: commands are host-ext's, packages/host-ext/test)", async () => {
 	const registry = await ExtensionRegistry.load([
 		{
 			name: "a.ts",
 			factory: (api) => {
 				api.registerTool(tool("dup"));
-				api.registerCommand("deploy", { description: "from a", handler: () => "a" });
 			},
 		},
 		{
 			name: "b.ts",
 			factory: (api) => {
 				api.registerTool({ ...tool("dup"), description: "from b" });
-				api.registerCommand("deploy", { description: "from b", handler: () => "b" });
 			},
 		},
 	]);
 	assert.equal(registry.tools.get("dup")?.description, "dup");
 	assert.deepEqual(registry.warnings, ['Tool "dup" conflicts with a.ts']);
-	assert.deepEqual([...registry.commands.keys()], ["deploy:1", "deploy:2"]);
-	assert.equal(registry.commands.get("deploy:2")?.description, "from b");
 	assert.equal(registry.loadErrors.length, 0);
-});
-
-test("malformed registrations fail that extension's load with pi's messages", async () => {
-	const registry = await ExtensionRegistry.load([
-		{
-			name: "cmd.ts",
-			factory: (api) => api.registerCommand("go", { description: "no handler" } as never),
-		},
-		{ name: "noname.ts", factory: (api) => api.registerCommand("", { description: "x", handler: () => "" }) },
-	]);
-	assert.deepEqual(
-		registry.loadErrors.map((failure) => failure.error.message),
-		[
-			'Command "/go" registered by extension "cmd.ts" must define handler().',
-			'Command registered by extension "noname.ts" must have a non-empty string name. Use api.registerCommand("name", { description, handler }).',
-		],
-	);
-	assert.equal(registry.commands.size, 0);
 });
 
 test("on() returns an unsubscribe; a dispatch works on a snapshot of the handlers", async () => {
@@ -140,20 +118,18 @@ test("an invalidated registry refuses its old api and the agent's ctx actions", 
 	assert.throws(() => oldCtx.abort?.(), isStale);
 });
 
-test("getCommands and getSessionName mirror pi", async () => {
+test("getSessionName mirrors pi (P78: getCommands is host-ext's)", async () => {
 	let api!: ExtensionAPI;
 	const registry = await ExtensionRegistry.load([
 		{
 			name: "cmds.ts",
 			factory: (extensionApi) => {
 				api = extensionApi;
-				extensionApi.registerCommand("hello", { description: "say hi", handler: () => "hi" });
 			},
 		},
 	]);
 	const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
 	api.setSessionName("named");
 	await agent.flush();
-	assert.deepEqual(api.getCommands(), [{ name: "hello", description: "say hi", source: "cmds.ts" }]);
 	assert.equal(api.getSessionName(), "named");
 });

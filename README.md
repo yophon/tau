@@ -78,8 +78,8 @@ its boundaries.
 |---------|------|------------------------|
 | `@yophon/tau-kernel` | Agent loop, the model channel (`ChatTransport`; no protocol of its own), the session entry format and in-memory store, branching, the tool interface and pipeline (hooks: `tool_call`, `before_tool_execution`), compaction entries (`appendCompaction`; compacting is ext-compaction's), a failed turn's error for extensions and per-request routing (`turn_end`'s `failure`, `prepare_request`; retrying is ext-retry's), extension system, capability interfaces | **No** — enforced by `npm run check:purity` |
 | `@yophon/tau-tools` | The coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the capability interfaces: `createCodingTools()` or one factory per tool; `createToolResultImages()`, the extension that shrinks the images tool results carry | **No** — pure ES |
-| `@yophon/tau-sessions` | Session repositories over the `FileSystem` capability: pi v3 JSONL session files (`JsonlSessionRepo`) and an in-memory repo — listing, creating, opening, forking | **No** — pure ES |
-| `@yophon/tau-host-ext` | Extension points of a host with a user interface (P71): shortcuts, message/entry/tool renderers, markdown transformers, widgets, header and footer items, diagnostics, flags, input completion, and the host events `user_bash`, `ui_prompt_*`, `project_trust` — `createUiHost().points` goes to `ExtensionRegistry.load`; the dialog contract (`UiCapability`, forms, P77b) with `hostUiContext` for `AgentOptions.hostContext` (`/ui`: the types alone) | **No** — pure ES |
+| `@yophon/tau-sessions` | Session repositories over the `FileSystem` capability: pi v3 JSONL session files (`JsonlSessionRepo`) and an in-memory repo — listing, creating, opening, forking; `/tree`'s navigation (P78: `createTreeNavigation`, the branch summary and the tree events, over the kernel's `Agent.moveLeaf`) | **No** — pure ES |
+| `@yophon/tau-host-ext` | Extension points of a host with a user interface (P71): shortcuts, message/entry/tool renderers, markdown transformers, widgets, header and footer items, diagnostics, flags, input completion, slash commands (P78: the command table, `runCommand` and `runCommandText`), and the host events `user_bash`, `ui_prompt_*`, `project_trust`, `command_prompt` — `createUiHost().points` goes to `ExtensionRegistry.load`; the dialog contract (`UiCapability`, forms, P77b) with `hostUiContext` for `AgentOptions.hostContext` (`/ui`, `/commands`: the types alone) | **No** — pure ES |
 | `@yophon/tau-host-node` | Filesystem, bash and PowerShell, background commands, image resizing for Node.js | Yes |
 | `@yophon/tau-host-browser` | OPFS and in-memory filesystems, browser session repo | Yes |
 | `@yophon/tau-host-weapp` | WeChat mini-program `Platform` adapter (`wx.request` chunked streaming) | Yes |
@@ -328,11 +328,13 @@ dynamic code import extensions statically; Node hosts may use
 `loadExtensionsFromDir()`.
 
 ```ts
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type { Extension } from "@yophon/tau-kernel";
 
 const guard: Extension = (api) => {
 	api.registerTool(myTool);
-	api.registerCommand("guard", { description: "…", handler: () => "…" });
+	// Commands are the host's (@yophon/tau-host-ext, P78): a host without them registers none.
+	(api as typeof api & Partial<CommandHostApi>).registerCommand?.("guard", { description: "…", handler: () => "…" });
 	api.on("tool_call", async (event, ctx) => {
 		if (!isDangerous(event.input)) return;                     // no opinion
 		if (!ctx.ui) return { block: true, reason: "no UI" };       // headless degradation

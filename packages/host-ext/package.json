@@ -12,6 +12,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./ui": "./src/ui.ts",
+		"./commands": "./src/commands.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [

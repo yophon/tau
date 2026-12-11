@@ -1,17 +1,11 @@
-// P43 (pi 1.2): base64 decoding, SSE ids and retry, and sendUserMessage's expandPromptTemplates.
+// P43 (pi 1.2): base64 decoding, SSE ids and retry. (P78: sendUserMessage's expandPromptTemplates is
+// @yophon/tau-host-ext's runCommandText, tested in packages/host-ext/test/commands.test.ts.)
 // Tool result images (normalized before they are logged) are @yophon/tau-tools' since P77a
 // (packages/tools/test/p77a.test.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent } from "../src/agent.ts";
 import { decodeBase64, encodeBase64 } from "../src/base64.ts";
-import { ExtensionRegistry } from "../src/extensions.ts";
-import { userContentText } from "../src/messages.ts";
 import { SseParser } from "../src/sse.ts";
-import { withCompat } from "./compat.ts";
-import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
-
-const CONFIG = { baseUrl: "https://fake.test/v1", apiKey: "test-key", model: "fake-model", stallTimeoutMs: 0 };
 
 test("decodeBase64 inverts encodeBase64, skips padding and whitespace, reads the URL-safe alphabet", () => {
 	for (let length = 0; length < 64; length++) {
@@ -34,97 +28,4 @@ test("SseParser reports ids (also of events without data) and valid retry fields
 	);
 	assert.deepEqual(ids, ["a", "b"], "an id with NUL is ignored");
 	assert.deepEqual(retries, [250]);
-});
-
-test("sendUserMessage with expandPromptTemplates runs the extension command it names (pi 0.84.2)", async () => {
-	const submitted: string[] = [];
-	const notices: string[] = [];
-	const ran: string[] = [];
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.registerCommand("review", {
-				description: "a prompt template",
-				handler: (args) => ({ action: "prompt", text: `Review this carefully: ${args}` }),
-			});
-			api.registerCommand("skill:lint", {
-				description: "a skill",
-				hidden: true,
-				handler: (args) => ({ action: "prompt", text: `<skill lint>${args}` }),
-			});
-			api.registerCommand("count", {
-				description: "a command with output",
-				handler: (args) => {
-					ran.push(args);
-					return `counted ${args}`;
-				},
-			});
-		},
-	]);
-	// P77b: a command's text reaches the host through commandOutput (was ui.notify).
-	registry.attachHostActions({
-		submitPrompt: (content) => submitted.push(userContentText(content)),
-		commandOutput: (text) => {
-			notices.push(text);
-		},
-	});
-	const agent = new Agent(
-		withCompat({
-			config: CONFIG,
-			platform: fakePlatform([]),
-			extensions: registry,
-		}),
-	);
-	const send = registry.hostAction("sendUserMessage");
-	assert.ok(send && agent);
-	send("/review src/a.ts", { expandPromptTemplates: true });
-	send("/skill:lint  strict", { expandPromptTemplates: true });
-	send("/count 3", { expandPromptTemplates: true });
-	send("/nope keep me", { expandPromptTemplates: true });
-	send("/review not expanded");
-	for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-	assert.deepEqual(submitted.sort(), [
-		"/nope keep me",
-		"/review not expanded",
-		"<skill lint>strict",
-		"Review this carefully: src/a.ts",
-	]);
-	assert.deepEqual(ran, ["3"]);
-	assert.deepEqual(notices, ["counted 3"]);
-});
-
-test("sendUserMessage with expandPromptTemplates queues the command's prompt mid-run", async () => {
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.registerCommand("note", {
-				description: "template",
-				handler: (args) => ({ action: "prompt", text: `expanded ${args}` }),
-			});
-			api.on("tool_execution_start", () => {
-				api.sendUserMessage("/note mid-run", { expandPromptTemplates: true, deliverAs: "steer" });
-			});
-		},
-	]);
-	const echo = {
-		name: "echo",
-		description: "echo",
-		parameters: { type: "object", properties: {} },
-		execute: async () => {
-			await new Promise((resolve) => setTimeout(resolve, 5));
-			return { content: [{ type: "text" as const, text: "done" }] };
-		},
-	};
-	const requests: { messages?: { role: string; content: string | null }[] }[] = [];
-	const agent = new Agent(
-		withCompat({
-			config: CONFIG,
-			platform: fakePlatform([makeSseResponse(toolCallTurn("echo", {})), makeSseResponse(textTurn("ok"))], requests),
-			tools: [echo],
-			extensions: registry,
-		}),
-	);
-	for await (const _event of agent.prompt("go")) {
-		// drain
-	}
-	const wire = (requests[1]?.messages ?? []).map((m) => `${m.role}:${m.content ?? ""}`);
-	assert.ok(wire.includes("user:expanded mid-run"), JSON.stringify(wire));
 });

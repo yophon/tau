@@ -14,8 +14,13 @@
  * tau-original: pi has no model-writable memory (D36).
  */
 // P77b: ctx.ui (and ctx.isProjectTrusted) are typed by the host-ext declaration merge (types only).
+
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type {} from "@yophon/tau-host-ext/ui";
-import { type Extension, type FileSystem, utf8ByteLength } from "@yophon/tau-kernel";
+import { type Extension, type ExtensionAPI, type FileSystem, utf8ByteLength } from "@yophon/tau-kernel";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 // P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
 // field, declared here the same way it declares it, so this package needs no dependency on it.
@@ -403,7 +408,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 			risk: "low",
 		});
 
-		api.registerCommand("remember", {
+		commandsOf(api).registerCommand?.("remember", {
 			description: "Save a fact to project memory; start it with ! for memory about you (#text and #!text in the TUI)",
 			handler: async (args) => {
 				const scope = getScope();
@@ -424,7 +429,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 			},
 		});
 
-		api.registerCommand("memory", {
+		commandsOf(api).registerCommand?.("memory", {
 			description:
 				"Show long-term memory; edit [user|project|<topic>] opens it in your editor, clear [user|project] empties it",
 			getArgumentCompletions: (prefix) =>

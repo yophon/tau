@@ -15,6 +15,7 @@ import {
 import { type InMemorySessionStore, SessionRecorder } from "../src/session.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "./helpers.ts";
+import { navigate } from "./navigate.ts";
 
 const CONFIG = { baseUrl: "http://mock/v1", apiKey: "k", model: "m" };
 
@@ -259,7 +260,7 @@ test("the active set is restored from the transcript; late registrations are pen
 
 	// /tree back to before the load: it is not.
 	assert.ok(beforeLoad);
-	await resumed.agent.navigateTo(beforeLoad, { summarize: false });
+	await navigate(resumed.agent, beforeLoad, { summarize: false });
 	assert.deepEqual(resumed.agent.getActiveTools(), ["plain"]);
 
 	// The leaf is now before the load, so a late "loaded" registration stays inactive.

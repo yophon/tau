@@ -1,6 +1,6 @@
 # Phase 78：斜杠命令和 `/tree` 导航策略搬出内核 规格书
 
-> 状态：已确认方向，细节待审（2026-12-11）。用户原话：「做1、2吧，3以后再说，按你建议来」（2026-12-11）。第 1 项是斜杠命令的解析、分发和命令表，第 2 项是 `/tree` 导航的策略，两项合成本阶段；第 3 项（`sse.ts`、token 估算）以后再说，不在本阶段。两项最初来自用户转来的另一个 agent（Codex）的意见，代码情况已按 HEAD 核对属实。
+> 状态：**已完成（2026-12-11）**，实施记录见文末。用户原话：「做1、2吧，3以后再说，按你建议来」（2026-12-11）。第 1 项是斜杠命令的解析、分发和命令表，第 2 项是 `/tree` 导航的策略，两项合成本阶段；第 3 项（`sse.ts`、token 估算）以后再说，不在本阶段。两项最初来自用户转来的另一个 agent（Codex）的意见，代码情况已按 HEAD 核对属实。
 > 约束：**不删任何能力**，只按层定去向（用户定的原则：去留看属于哪一层，不看现在有没有人用）。内核只留机制（数据格式、执行流程、钩子），不留界面、交互语法这类上层概念。
 > 对应 roadmap 阶段：Phase 78。依赖 P75（权限和审批外置）、P76（重试和备用模型外置）、P77a（provider 事件桥、计价、图片）、P77b（界面契约搬去 host-ext、新增 `hostContext`、过渡用的宿主动作 `commandOutput`）。都改 `agent.ts`、`extensions.ts`、`extension-types.ts`、`index.ts`，顺序实施：P75 → P76 → P77a → P77b → P78。本文的代码位置、行数、导出数都按 HEAD `5cdff94`（P74 之后）读，**凡和 P75–P77b 交叉的地方以 P75–P77b 落地后的代码为准**。
 
@@ -258,33 +258,33 @@ CLI 用户看到的都不变。变的是嵌入方和第三方扩展：
 
 ## 验收清单
 
-- [ ] 内核源码（注释除外）grep 不到：`registerCommand`、`getCommands`、`RegisteredCommand`、`commandOf`、`runSentCommand`、`commandPromptContent`、`expandPromptTemplates`、`command_prompt`、`commandOutput`、`navigateTo`、`editorText`、`TreePreparation`、`session_before_tree`、`session_tree`、`BranchSummarizer`、`collectEntriesForBranchSummary`。
-- [ ] 内核 `p78.test.ts`（`moveLeaf`）：
+- [x] 内核源码（注释除外）grep 不到：`registerCommand`、`getCommands`、`RegisteredCommand`、`commandOf`、`runSentCommand`、`commandPromptContent`、`expandPromptTemplates`、`command_prompt`、`commandOutput`、`navigateTo`、`editorText`、`TreePreparation`、`session_before_tree`、`session_tree`、`BranchSummarizer`、`collectEntriesForBranchSummary`。
+- [x] 内核 `p78.test.ts`（`moveLeaf`）：
   - plan 看到的是锁内、写入已落盘后的叶子；
   - plan 运行期间 `prompt()` 报 busy，扩展的 `sendMessage` 落在新路径上；
   - 中止时不移动、叶子不变，`moved: false`；
   - `branchSummary` 写成新位置上的 `branch_summary`（带 `fromId`、`fromHook`），`label` 缺省标在摘要条目上，给了 `entryId` 就标在那；
   - 移动后消息视图刷新、工具集按新路径恢复；
   - plan 抛错时错误原样抛出、锁释放；plan 返回 undefined 时什么都不写。
-- [ ] host-ext：
+- [x] host-ext：
   - 搬来的命令用例断言不改：重名 `name:1`/`name:2`、同扩展替换、加载失败回滚、`hidden`、补全、`getCommands` 的 `source`；
   - `runCommand` 五种结果；`typed` 时 `command_prompt` 能拦下，不 `typed` 时不跑；
   - `runCommandText` 命中和不命中、图片并进提示词、`deliverAs` 传下去、文字结果走 `ctx.ui.notify(…, "info")`、出错走 `reportError("send_user_message", …)`。
-- [ ] 6 个扩展包：带 host-ext 宿主扩展点时命令照旧登记；不带宿主扩展点的注册表里照常加载、不登记命令、不报错。
-- [ ] tau-sessions：
+- [x] 6 个扩展包：带 host-ext 宿主扩展点时命令照旧登记；不带宿主扩展点的注册表里照常加载、不登记命令、不报错。
+- [x] tau-sessions：
   - 搬来的导航用例断言不改，只改调用：摘要、取消、指令覆盖、标签、`fromHook`、中止取消、摘要失败的错误；
   - 不注册 `extension` 时 `navigate` 照常工作，只是没有事件。
-- [ ] **结构化宿主**：测试里用不装 host-ext 的注册表、不碰 `editorText`，只调 `navigate(agent, id, { target: (entry) => ({ leafId: entry.id }) })` 和 `agent.moveLeaf`。要能切到任意节点（含用户消息本身）、带摘要、带标签，扩展收到 `session_before_tree`/`session_tree`，`restoreSession` 恢复后路径正确。
-- [ ] CLI 里命令和 `/tree` 相关测试（`modes`、`p36`、`p37`、`p41`、`p44-hooks`、`p44-loop`、`p45-lsp`、`p57-hub`、`p60-acp`、`statusline`、`tui-commands`、`tui-features`、`tui-p34`）断言不改。
-- [ ] e2e（真 CLI，mock 模型，临时 HOME）：
+- [x] **结构化宿主**：测试里用不装 host-ext 的注册表、不碰 `editorText`，只调 `navigate(agent, id, { target: (entry) => ({ leafId: entry.id }) })` 和 `agent.moveLeaf`。要能切到任意节点（含用户消息本身）、带摘要、带标签，扩展收到 `session_before_tree`/`session_tree`，`restoreSession` 恢复后路径正确。
+- [x] CLI 里命令和 `/tree` 相关测试（`modes`、`p36`、`p37`、`p41`、`p44-hooks`、`p44-loop`、`p45-lsp`、`p57-hub`、`p60-acp`、`statusline`、`tui-commands`、`tui-features`、`tui-p34`）断言不改。
+- [x] e2e（真 CLI，mock 模型，临时 HOME）：
   - TUI 里 `/tree` 选中一条用户消息，回到它之前，原文进输入框；
   - REPL 的 `/tree <id>`、`/tree <id> --no-summary`；
   - 常驻服务的 `thread/navigate` 照旧返回 `editorText`，摘要失败时问要不要不带摘要；
   - 扩展命令在 TUI、REPL、headless、RPC、ACP 里的文字结果和提示词结果；
   - UserPromptExpansion 用户钩子拦下敲进来的命令；
   - `/loop` 定时触发一个 skill 命令（`/skill:x`）会展开，`/mcp__…` 原样发给模型。
-- [ ] 数字记入实施记录。
-- [ ] DoD 通用项（见 development.md）。
+- [x] 数字记入实施记录。
+- [x] DoD 通用项（见 development.md）。
 
 ## 决策（实现后记入 decisions.md）
 
@@ -327,3 +327,36 @@ CLI 用户看到的都不变。变的是嵌入方和第三方扩展：
 内核之外：host-ext 约 +220 行，tau-sessions 约 +200 行（多数是原样搬来的）。
 
 改动面：源文件约 28 个（内核 6、host-ext 2、tau-sessions 2、CLI 约 12、扩展包 7），测试文件约 36 个，文档约 8 份，合计约 70 个文件。P74 是 95 个文件，所以**不拆**。命令和导航两半互不依赖，实施时如果轮数吃紧，可以按 P78a（命令）、P78b（导航）分两次提交、各自验收。
+
+## 实施记录（2026-12-11）
+
+- **内核**：
+  - `navigation.ts` 缩成移动叶子的机制：`runLeafMove`（先落盘待写、读当前叶子、跑 `plan`、在写入队列里 `moveTo` 并写标签、`refresh`、恢复工具集）和 `LeafMove`、`LeafMoveResult`、`LeafMoveState`；`agent.ts` 的 `navigateTo` 换成 `moveLeaf`（`"navigate"` 操作，`busy` 文字不变），删掉 `commandOf`、`runSentCommand` 和 `sendUserMessage` 里 `expandPromptTemplates` 那一支，构造时多挂宿主动作 `extensionContext`。
+  - `extensions.ts` 删掉命令表（`commands`、`commandOwners`、`commandOccurrences`、`addCommand`、快照里的这几项）、api 的 `registerCommand`/`getCommands`、`runCommandPrompt`、`runSessionBeforeTree`、`notifySessionTree`、`commandPromptContent`，`KERNEL_EVENTS` 去掉 `command_prompt`、`session_before_tree`、`session_tree`。`extension-events.ts`、`extension-types.ts` 删掉对应类型和 `expandPromptTemplates`、`commandOutput`；`ExtensionRegistryHandle` 加 `hostAction`、`reportError`，`ExtensionHostActions` 加 `extensionContext`。
+- **host-ext**：新文件 `commands.ts`（命令表、重名后缀和"同一扩展替换"原样照搬；`createCommandTable` 给 `createUiHost` 用；`runCommand`、`runCommandText`、`command_prompt` 的派发、`commandPromptContent` 和搬来的类型），`package.json` 加导出 `./commands`；`index.ts` 里 `UiHostApi extends CommandHostApi`，`UI_HOST_EVENTS` 加 `command_prompt`（声明合并进 `ExtensionEventMap`），`UiHost` 加 `commands`、`runCommand`，命令表的三个 Map 进 setup 失败的回滚快照。
+- **tau-sessions**：新文件 `navigation.ts`（`createTreeNavigation`、`editTarget`、`collectEntriesForBranchSummary`、`BranchSummarizer`、两个树事件的类型与声明合并；`defineEvent` 按名字用带类型转换的 `define`，同 P77a 的 provider-events，技术债 #42）。`navigate` 把 `runNavigation` 整段放进 `moveLeaf` 的 `plan`，移动之后发 `session_tree`。
+- **扩展包**：ext-loop-detection、ext-lsp、ext-mcp-http（`prompts.ts` 2 处、`servers.ts` 1 处，`commandsOf` 从 `prompts.ts` 共用）、ext-memory、ext-resources、ext-subagents 的 12 处改 `commandsOf(api).registerCommand?.(…)`，只 `import type` `@yophon/tau-host-ext/commands`；ext-lsp 的 `package.json` 加 host-ext 依赖。ext-compaction 的 `BranchSummarizer` 改从 tau-sessions 引（只引类型，`package.json` 加依赖），注释改指 tau-sessions。示例 `guard.ts` 和 README 的示例同样改成可选调用。
+- **CLI**：
+  - 命令：`modes/repl.ts` 的 `runCommand`、`modes/headless.ts` 的 `command`、`server/ui.ts` 的 `runCommand` 改调 `uiOf(registry).runCommand(name, args, agent.extensionContext(), { typed: true, … })`，按结果打印、开一轮、报 blocked；读命令表的地方（`/help`、REPL 的"extensions loaded"、`server/ui.ts` 的列表和补全、`server/native.ts` 的计数）改读 UiHost。`loop.ts` 定时触发时 `runCommandText`，返回 false 再 `sendUserMessage`；`/mcp__` 照旧原样发。工作区去掉 `commandOutput`。
+  - 导航：新文件 `navigation-host.ts`（`attachNavigation`、`navigateTree`）；`extension-loading.ts` 每次加载建一个 `createTreeNavigation()`，扩展注册在压缩和 provider 事件之后；工作区建 Agent 时 `attachNavigation`。REPL 的 `/tree` 和 `server/control.ts` 的 `thread/navigate` 改调 `navigateTree`，参数和对结果的处理不变。
+  - `hooks-extension.ts`、`loop.ts`、`permission-commands.ts`、`statusline.ts` 的扩展类型是 `Extension`（不带宿主成员），也改成可选调用。CLI 的 shrinkwrap、`package-lock.json` 随两个新依赖更新。
+- **测试**：
+  - 内核新增 `p78.test.ts`（5 个，`moveLeaf`：锁内的叶子、运行期间 busy 和扩展消息落在新路径、中止不移动、摘要和标签的写法与刷新、plan 抛错和返回 undefined）；`test/navigate.ts` 给只移动不看事件的用例（`p42`、`p74`、`run-slot`、`tool-surface`）用 tau-sessions 的导航。
+  - `branch.test.ts` 整个 `git mv` 成 `packages/sessions/test/navigation.test.ts`，`p40` 的 P40d 两例、`p74` 的摘要函数两例并进去，断言不改；新增结构化宿主两例（不装 host-ext、自定 `target`、`moveLeaf`、树事件、`restoreSession` 后路径；不注册扩展时没有事件也能导航）。
+  - 命令：`p43` 的两例、`p44` 的两例（`p44.test.ts` 删掉）、`registry` 的 `getCommands` 搬进 host-ext 新建的 `commands.test.ts`，断言不改（命令文字原来经 `commandOutput`，现在经 `ctx.ui.notify`，记下的 notices 前面多了级别）；新增 `runCommand` 五种结果、`typed` 与 `command_prompt`、`afterHandler` 的顺序，`runCommandText` 的出错、图片、`deliverAs`、未命中和没有 Agent。`registry.test.ts` 里命令的那部分删掉（P71 起 host-ext 的测试里就有同样的断言）；`host-ext.test.ts` 改读 `registry.ui.commands`。
+  - 内核 `p71` 的"没有宿主插口时只有内核成员"一例，期望从 `registerCommand`、`registerTool` 改成只剩 `registerTool`（这正是本阶段的变化）；`p77b` 的"宿主成员到达命令"改成看 `agent.extensionContext()`（命令在 host-ext 了），`commandOutput` 两例删掉。
+  - 6 个扩展包和 CLI 里读 `registry.commands` 的测试改成带 host-ext 插口加载、读 UiHost；ext-compaction 的两例和 QuickJS 冒烟夹具改走 `createTreeNavigation().navigate`；`p44-hooks` 的 UserPromptExpansion 一例经注册表的 `command_prompt` 通道派发（断言不改）。CLI 新增 `p78.test.ts`（3 个：8 个扩展带插口时照旧登记命令、不带时照常加载不登记不报错；`/loop` 定时触发 `/skill:demo` 经 host-ext 展开、`/mcp__…` 原样发出）。
+- **数字**（同一个测量脚本在 `bc67562` 上量出 7,763 / 26 / 234 / 54.3 KB，和 P77b 记录一致）：`packages/kernel/src` 7,763 → 7,369 行（26 个文件不变），公开导出 234 → 224（删 13、加 3），只引入 `Agent` 54.3 → 51.7 KB。
+- **输出基线**（脚本在临时目录，不入库）：改动前在 `bc67562` 上录 2 个场景，归一化后改动后逐文件比对，全部一致——REPL：`/help`（含重名的 `dup:1`/`dup:2`、隐藏命令不列出）、文字结果、提示词结果、提示模板 `/greet`、技能 `/skill:demo`、被 `command_prompt` 拦下、命令出错、扩展发出的文字命令和提示词命令、隐藏命令照样能敲、未知命令、`/tree` 列表、`/tree <id>`（带摘要，`session_before_tree` 给标签）、`/tree <id> --no-summary`，以及会话文件里写下的 `branch_summary`、标签条目；RPC（经常驻服务）：同样的命令、`get_commands`、出错的命令。
+- **DoD**：`npm run check` 通过。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:web` 通过；`smoke:quickjs:mcp` 打印 passed 后退出时报 libuv 断言、退出码 127（技术债 #40）；`smoke:pack` 本地通过。`npm test` 1634 个：1625 过、4 跳过、5 失败——`p71` 那一例（上面说的期望改动，改后通过）和 4 个 TUI 等待超时（技术债 #41：todo-memory、tui-app、tui-p34-view、tui-p55 各 1 个），逐个单独重跑全部通过。
+- **e2e 覆盖**：扩展命令、提示模板、技能、`command_prompt` 拦截、扩展发出的命令、`/tree` 两种走法由上面的基线（真 CLI + mock 模型）覆盖；`/loop` 由 CLI `p78.test.ts`（真 Agent、host-ext 插口、假时钟）覆盖；TUI 里 `/tree` 回到用户消息、原文进输入框由 `tui-p38`（经常驻服务的 `thread/navigate`）覆盖；摘要失败时导航报 `compaction_failed` 由 ext-compaction 的 `run-slot` 覆盖，常驻服务据此再问"不带摘要"的代码没改。
+- **和规格书的出入**：
+  1. **`plan` 拿到的状态多一个只读的 `store`**（`getEntry`/`getPathToRoot`/`getEntries`）：策略要在锁里读条目、算离开的分支，Agent 没有公开的存储；类型 `LeafMoveState` 也导出（barrel 规则：公开签名里的类型都要导出），所以导出是删 13、加 3（净 −10，估算 −11）。
+  2. **`navigate` 的结果不带 `summaryEntry`**，和 `navigateTo` 一样只有 `cancelled`、`editorText`：搬来的断言不改；摘要条目在 `session_tree` 和 `moveLeaf` 的结果里。
+  3. **`runCommand` 多一个 `afterHandler` 选项**：REPL 和常驻服务原来在命令的处理器返回之后、`command_prompt` 之前落盘（常驻服务还同步给原生客户端），用它保持这个顺序。
+  4. **`session_tree` 在锁外发**（规格书的做法）：导航期间扩展发来的消息现在在 `session_tree` 处理器运行时就开始追加，以前要等处理器跑完。
+  5. **CLI 自己的 4 个扩展也改成可选调用**（`hooks-extension`、`loop`、`permission-commands`、`statusline`）：它们的类型是不带宿主成员的 `Extension`，测试里也装在没有插口的注册表上；规格书以为它们都是 `ExtensionAPI<UiHostApi>`。
+  6. **`runCommandText` 在没有 Agent 挂上时返回 false**（拿不到上下文），调用方照旧 `sendUserMessage`。
+  7. ext-mcp-http 的 `servers.ts` 为了守住 1000 行上限，从 `prompts.ts` 共用 `commandsOf`；ext-lsp 新增 host-ext 依赖、ext-compaction 新增 tau-sessions 依赖（都只引类型）。
+  8. CLI 的导航接线放在新文件 `navigation-host.ts`，不在 `compaction-host.ts`。
+- **嵌入方**（只写影响，不改）：gopan、tau-freehand 不分发命令、不调 `navigateTo`、不订阅树事件；它们装的 ext-memory、ext-mcp-http 在没有 host-ext 插口的注册表里不再登记命令，原来也没人分发。

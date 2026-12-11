@@ -59,7 +59,7 @@ export class MessageMirror {
 export function extensionCounts(registry: ExtensionRegistry, autocompleteProviders: number): ExtensionCounts {
 	return {
 		tools: registry.tools.size,
-		commands: registry.commands.size,
+		commands: uiOf(registry).commands.size,
 		shortcuts: uiOf(registry).shortcuts.size,
 		messageRenderers: uiOf(registry).messageRenderers.size,
 		entryRenderers: uiOf(registry).entryRenderers.size,

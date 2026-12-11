@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import {
 	AbortHandle,
 	createIncrementalUtf8Decoder,
@@ -11,7 +12,17 @@ import {
 	type PlatformResponse,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { createHttpMcpExtension, type HttpMcpStatus, MCP_PROTOCOL_VERSION } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 interface RecordedRequest {
 	url: string;
@@ -134,7 +145,7 @@ function callResult(id: number, text: string, isError?: boolean): unknown {
 
 async function loadExtension(options: Parameters<typeof createHttpMcpExtension>[0]) {
 	const handle = createHttpMcpExtension(options);
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await loadWithHost([handle.extension]);
 	return { handle, registry };
 }
 
@@ -505,7 +516,7 @@ test("/mcp lists servers with state and tool count; reconnect brings an offline 
 		platform,
 	});
 	await handle.connect();
-	const command = registry.commands.get("mcp");
+	const command = commandsOf(registry).get("mcp");
 	assert.ok(command);
 	const status = String(await command.handler("", ctx));
 	assert.match(status, /MCP servers \(2\)/);

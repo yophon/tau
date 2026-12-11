@@ -4,6 +4,35 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P78: slash commands and /tree's navigation policy are outside the kernel) — breaking for `registerCommand`/`getCommands` on the kernel api, `ExtensionRegistry.commands`/`runCommandPrompt`, `sendUserMessage`'s `expandPromptTemplates`, `Agent.navigateTo` and the command/tree types' import path
+- Kernel: no commands and no tree-navigation policy. Removed `KernelExtensionAPI.registerCommand`/`getCommands`,
+  `ExtensionRegistry.commands`/`runCommandPrompt()`/`runSessionBeforeTree()`/`notifySessionTree()`,
+  `SendUserMessageOptions.expandPromptTemplates`, the `command_prompt`, `session_before_tree` and `session_tree`
+  kernel events, `RegisteredCommand`, `RegisteredCommandResult`, `CommandCompletion`, `CommandPromptEvent`,
+  `CommandPromptEventResult`, `commandPromptContent`, `TreePreparation`, `SessionBeforeTreeEvent`,
+  `SessionBeforeTreeResult`, `SessionTreeEvent`, `BranchSummarizer`, `CollectEntriesResult`,
+  `collectEntriesForBranchSummary`, `Agent.navigateTo()` and P77b's `commandOutput` host action.
+- Kernel: new `Agent.moveLeaf(plan, { signal })` with `LeafMove`, `LeafMoveResult`, `LeafMoveState` — moves the
+  session's leaf inside the agent's operation lock (busy while a run holds it; abortable; extension messages sent
+  meanwhile land on the new path), writing the branch_summary and the label the plan asks for.
+  `ExtensionRegistryHandle` gains `hostAction` and `reportError`; the Agent attaches an `extensionContext` host action.
+- `@yophon/tau-host-ext`: slash commands (`commands.ts`, also `@yophon/tau-host-ext/commands` for the types alone) —
+  `registerCommand`/`getCommands`/`runCommandText` on the api (`UiHostApi extends CommandHostApi`), `UiHost.commands`,
+  `UiHost.runCommand(name, args, ctx, { typed, images, afterHandler })` returning `unknown`/`output`/`prompt`/
+  `blocked`/`done`, the host event `command_prompt` (same name and shape), `commandPromptContent`.
+- `@yophon/tau-sessions`: `/tree`'s navigation — `createTreeNavigation()` (`extension` defines `session_before_tree`
+  and `session_tree`, same names and shapes; `navigate(agent, entryId, options)` is the former `navigateTo`, with a
+  `target` option, default `editTarget`), `BranchSummarizer`, `collectEntriesForBranchSummary`.
+- Extension packages (ext-loop-detection, ext-lsp, ext-mcp-http, ext-memory, ext-resources, ext-subagents) register
+  their commands with `registerCommand?.(…)`: in a host without host-ext's points they load and register none.
+  ext-compaction's `Compaction.summarizer` type comes from tau-sessions.
+- CLI: one dispatch (`UiHost.runCommand`) for the REPL, headless and the hub; `/loop` runs a command through
+  `runCommandText`; `/tree` (REPL, `thread/navigate`) through tau-sessions. What users see is unchanged.
+- Migration: `agent.navigateTo(id, options)` → `createTreeNavigation().navigate(agent, id, options)` (register its
+  `extension` for the tree events); `api.registerCommand(…)` in a package that may run without host-ext →
+  `registerCommand?.(…)`; `sendUserMessage(text, { expandPromptTemplates: true })` → `runCommandText(text)`, falling
+  back to `sendUserMessage(text)` when it returns false.
+
 ### Changed (P77b: the user interface contract and project trust are outside the kernel) — breaking for `AgentOptions.ui`/`isProjectTrusted`, `Agent.setUi`, `HostExtensionPoints.decorateUi` and the dialog/form types' import path
 - Kernel: no user interface and no project trust. Removed `UiCapability`, `UiDialogOptions`, `ui-form.ts`
   (`UiForm`, `UiFormField`, `UiFormOption`, `UiFormResult`, `UiFormValue`, `askFormStepByStep`, `formErrors`,

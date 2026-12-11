@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { createMemoryExtension, fileSystemMemoryStore } from "@yophon/tau-ext-memory";
+import { createUiHost, type UiHostApi } from "@yophon/tau-host-ext";
 import { NodeFileSystem } from "@yophon/tau-host-node";
 import { defaultPlatform, type Extension, ExtensionRegistry, SessionRecorder } from "@yophon/tau-kernel";
 import { JsonlSessionRepo } from "@yophon/tau-sessions";
@@ -15,6 +16,7 @@ import { agentPermissionMode } from "../src/agent-permissions.ts";
 import { todoExtension } from "../src/todo.ts";
 import { sessionHtml } from "../src/tui/export-html.ts";
 import { computeCompletion } from "../src/tui/input/completion.ts";
+import { uiOf } from "../src/ui-host.ts";
 import { DOWN, ENTER, ESC, type Harness, type HarnessOptions, harness as start, textTool } from "./tui-harness.ts";
 
 const open: Harness[] = [];
@@ -64,7 +66,7 @@ describe("P27 argument completion", () => {
 	});
 
 	it("an extension's async getArgumentCompletions fills the menu when it settles", async () => {
-		const ext: Extension = (api) => {
+		const ext: Extension<UiHostApi> = (api) => {
 			api.registerCommand("deploy", {
 				description: "Deploy somewhere",
 				getArgumentCompletions: async (prefix) =>
@@ -308,10 +310,11 @@ describe("P27 extension commands", () => {
 		const file = join(dir, "MEMORY.md");
 		writeFileSync(file, "- x\n");
 		const scope = { userFile: join(dir, "USER.md"), project: { file, topicsDir: join(dir, "memory") } };
-		const registry = await ExtensionRegistry.load([
-			createMemoryExtension({ store: fileSystemMemoryStore(new NodeFileSystem(dir)), getScope: () => scope }),
-		]);
-		const command = registry.commands.get("memory");
+		const registry = await ExtensionRegistry.load(
+			[createMemoryExtension({ store: fileSystemMemoryStore(new NodeFileSystem(dir)), getScope: () => scope })],
+			{ host: createUiHost().points },
+		);
+		const command = uiOf(registry).commands.get("memory");
 		const output = await command?.handler("edit", {
 			messages: [],
 			ui: {

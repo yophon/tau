@@ -16,7 +16,7 @@ import {
 	MAINTENANCE_PROMPT,
 } from "../src/loop.ts";
 import { intervalCron, MAX_JOBS, parseLoopArgs, RECURRING_TTL_MS, Scheduler } from "../src/scheduler.ts";
-import { createUiHost } from "../src/ui-host.ts";
+import { createUiHost, uiOf } from "../src/ui-host.ts";
 
 const dirs: string[] = [];
 after(() => {
@@ -131,7 +131,7 @@ async function loopHarness(start = new Date(2026, 9, 21, 10, 0, 30)) {
 		now: time.now,
 		tickMs: 5,
 	});
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await ExtensionRegistry.load([handle.extension], { host: createUiHost().points });
 	let active = [...registry.tools.values()].filter((tool) => tool.defaultActive !== false).map((tool) => tool.name);
 	const sent: string[] = [];
 	const entries: Array<{ customType: string; data: unknown }> = [];
@@ -189,7 +189,7 @@ async function loopHarness(start = new Date(2026, 9, 21, 10, 0, 30)) {
 		},
 		run,
 		tick,
-		command: (args: string) => registry.commands.get("loop")?.handler(args, ctx),
+		command: (args: string) => uiOf(registry).commands.get("loop")?.handler(args, ctx),
 	};
 }
 
@@ -328,7 +328,7 @@ describe("the cron tools and /loop", () => {
 			now: h.time.now,
 		});
 		open.push(resumed);
-		const registry = await ExtensionRegistry.load([resumed.extension]);
+		const registry = await ExtensionRegistry.load([resumed.extension], { host: createUiHost().points });
 		registry.attachHostActions({ appendEntry: () => {}, getActiveTools: () => [], setActiveTools: () => {} });
 		await registry.notifySessionStart("resume", h.ctx);
 		assert.deepEqual(

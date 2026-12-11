@@ -45,14 +45,10 @@ export {
 	type BoundaryDraft,
 	type BoundaryResult,
 	type BoundaryState,
-	type CommandCompletion,
-	type CommandPromptEvent,
-	type CommandPromptEventResult,
 	type ContextEvent,
 	type ContextEventResult,
 	type ContextWithSystemEvent,
 	type CustomMessageInput,
-	commandPromptContent,
 	type EventBus,
 	type EventChannel,
 	type EventName,
@@ -89,8 +85,6 @@ export {
 	type PrepareRequestEventResult,
 	type QueuedInputDisposition,
 	type ReadonlySessionManager,
-	type RegisteredCommand,
-	type RegisteredCommandResult,
 	type ResultOf,
 	type SendMessageOptions,
 	type SendUserMessageOptions,
@@ -98,12 +92,9 @@ export {
 	type SessionBeforeForkResult,
 	type SessionBeforeSwitchEvent,
 	type SessionBeforeSwitchResult,
-	type SessionBeforeTreeEvent,
-	type SessionBeforeTreeResult,
 	type SessionInfoChangedEvent,
 	type SessionShutdownEvent,
 	type SessionStartEvent,
-	type SessionTreeEvent,
 	type ThinkingLevel,
 	type ThinkingLevelSelectEvent,
 	type ThinkingLevelSelectEventResult,
@@ -114,7 +105,6 @@ export {
 	type ToolExecutionUpdateEvent,
 	type ToolResultEvent,
 	type ToolResultEventResult,
-	type TreePreparation,
 	type TurnEndEvent,
 	type TurnStartEvent,
 } from "./extensions.ts";
@@ -147,7 +137,7 @@ export {
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
-export { type BranchSummarizer, type CollectEntriesResult, collectEntriesForBranchSummary } from "./navigation.ts";
+export type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";
 export {
 	type ExecuteToolOptions,
 	NESTED_CALL_LIMITS,

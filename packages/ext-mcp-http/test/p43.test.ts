@@ -2,6 +2,7 @@
 // the resource tools, and MCP content as pi hands it to the model.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import {
 	createIncrementalUtf8Decoder,
 	ExtensionRegistry,
@@ -10,6 +11,7 @@ import {
 	type PlatformRequestInit,
 	type PlatformResponse,
 } from "@yophon/tau-kernel";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import {
 	convertMcpResult,
 	createMcpServers,
@@ -22,6 +24,15 @@ import {
 	StreamableHttpTransport,
 	TransportEvents,
 } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 // --- an in-memory MCP server -------------------------------------------------------------
 
@@ -94,7 +105,7 @@ async function servers(configs: Array<McpServerConfig & { handle: Handler }>, ex
 		},
 		...extra,
 	});
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await loadWithHost([handle.extension]);
 	// What an Agent provides: the active tool set (codemode and deferred servers activate tool_search).
 	let active: string[] = [];
 	registry.attachHostActions({
@@ -454,7 +465,9 @@ test("the resource tools take the widest exposure of the servers they reach; hid
 
 test("/mcp marks servers with resources", async () => {
 	const s = await servers([{ name: "docs", handle: server({ resources: {} }, files) }]);
-	const output = await s.registry.commands.get("mcp")?.handler("", {} as never);
+	const output = await commandsOf(s.registry)
+		.get("mcp")
+		?.handler("", {} as never);
 	assert.match(String(output), /● docs \(stdio\) · connected · MCP 2025-11-25 · 0 tools · resources/);
 	await s.handle.close();
 });

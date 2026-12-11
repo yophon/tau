@@ -71,6 +71,7 @@
 			"dependencies": {
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-providers": "^0.2.0",
+				"@yophon/tau-sessions": "^0.2.0",
 				"@yophon/tau-tools": "^0.2.0"
 			}
 		},
@@ -88,6 +89,7 @@
 			"resolved": "https://registry.npmjs.org/@yophon/tau-ext-lsp/-/tau-ext-lsp-0.2.0.tgz",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-host-ext": "^0.2.0",
 				"@yophon/tau-kernel": "^0.2.0",
 				"@yophon/tau-tools": "^0.2.0",
 				"cross-spawn": "7.1.2"

@@ -6,10 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { NodeFileSystem } from "@yophon/tau-host-node";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import { Agent, ExtensionRegistry } from "@yophon/tau-kernel";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { createResourcesExtension, loadPromptTemplates, loadSkills } from "../src/index.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 async function withTempDir(run: (dir: string) => Promise<void>): Promise<void> {
 	const dir = await mkdtemp(join(tmpdir(), "tau-p41-"));
@@ -84,7 +95,7 @@ describe("P41a: skills load as pi 1.2 loads them", () => {
 
 describe("P41a: the host's directories, flags and command lists", () => {
 	async function load(options: Parameters<typeof createResourcesExtension>[0], cwd: string, extra = false) {
-		const registry = await ExtensionRegistry.load([
+		const registry = await loadWithHost([
 			createResourcesExtension(options),
 			...(extra ? [createResourcesExtension()] : []),
 		]);
@@ -131,7 +142,7 @@ describe("P41a: the host's directories, flags and command lists", () => {
 				dir,
 				true,
 			);
-			const command = hidden.registry.commands.get("skill:alpha");
+			const command = commandsOf(hidden.registry).get("skill:alpha");
 			assert.ok(command);
 			assert.equal(command.hidden, true);
 			// One skills block although two copies were loaded.

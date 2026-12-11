@@ -25,7 +25,7 @@ const INTERNAL = new Set([
 	"pending-queue.ts:PendingMessageQueue",
 	// Session tree navigation (P50 split); hosts call agent.navigateTo.
 	"navigation.ts:NavigationHost",
-	"navigation.ts:runNavigation",
+	"navigation.ts:runLeafMove",
 	// The agent drives nested calls; tools reach them through ctx.executeTool (P24c).
 	"nested-calls.ts:NestedToolCallHost",
 	"nested-calls.ts:NestedToolCallRunner",

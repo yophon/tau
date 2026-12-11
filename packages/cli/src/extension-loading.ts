@@ -16,6 +16,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { createProviderEvents, type ProviderEvents } from "@yophon/tau-providers";
+import { createTreeNavigation, type TreeNavigation } from "@yophon/tau-sessions";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
 import { createHostCompaction, type HostCompaction } from "./compaction-host.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
@@ -86,6 +87,8 @@ export interface LoadedExtensions {
 	compaction: HostCompaction;
 	/** P77a: this load's provider events (their extension is in the registry; the workspace wraps each agent's transports). */
 	providerEvents: ProviderEvents;
+	/** P78: this registry's /tree navigation (its extension defines session_before_tree and session_tree here). */
+	navigation: TreeNavigation;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
 }
@@ -177,6 +180,8 @@ export async function loadExtensionRegistry(
 	// P77a: the provider events are this registry's; a summary model's requests run them for the agent
 	// compacting, as its own requests do.
 	const providerEvents = createProviderEvents();
+	// P78: /tree's navigation and its two events (the kernel's until P77b), next to the compaction that summarizes.
+	const navigation = createTreeNavigation();
 	const compaction = createHostCompaction((ctx) => {
 		const options = compactionOptions();
 		const summaryModel = options.summaryModel;
@@ -193,6 +198,7 @@ export async function loadExtensionRegistry(
 			...(audit ? [audit] : []),
 			compaction.compaction.extension,
 			providerEvents.extension,
+			navigation.extension,
 			...builtinExtensions(children.createAgent),
 			...hostExtensions,
 			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
@@ -286,7 +292,7 @@ export async function loadExtensionRegistry(
 		await registry.add([createHooksExtension(hooks)]);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction, providerEvents };
+	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction, providerEvents, navigation };
 }
 
 /**

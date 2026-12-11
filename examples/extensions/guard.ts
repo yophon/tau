@@ -1,4 +1,5 @@
 // ctx.ui is the host's (P77b): typed by @yophon/tau-host-ext's declaration merge.
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type {} from "@yophon/tau-host-ext/ui";
 import type { Extension } from "@yophon/tau-kernel";
 
@@ -28,7 +29,8 @@ const guard: Extension = (api) => {
 		return approved ? undefined : { block: true, reason: rule.reason };
 	});
 
-	api.registerCommand("guard", {
+	// Commands are the host's (the CLI's @yophon/tau-host-ext, P78): a host without them registers none.
+	(api as typeof api & Partial<CommandHostApi>).registerCommand?.("guard", {
 		description: "Show this project's house rules (on top of the permission policy)",
 		handler: () => HOUSE_RULES.map(({ pattern, reason }) => `${pattern.source} — ${reason}`).join("\n"),
 	});

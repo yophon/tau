@@ -12,6 +12,7 @@ import {
 	runSessionBeforeCompact,
 } from "@yophon/tau-ext-compaction";
 import { runSubagentStart, runSubagentStop, subagentEvents } from "@yophon/tau-ext-subagents";
+import { type CommandPromptEvent, createUiHost } from "@yophon/tau-host-ext";
 import {
 	type AssistantMessage,
 	type ExtensionContext,
@@ -25,6 +26,20 @@ import {
 	postToolBatch,
 	stopFailureType,
 } from "../src/hooks-extension.ts";
+
+/** command_prompt as UiHost.runCommand runs it for a typed command (P44; the kernel registry's runCommandPrompt until P77b). */
+async function commandPrompt(
+	registry: ExtensionRegistry<object>,
+	event: Omit<CommandPromptEvent, "type">,
+	ctx: ExtensionContext,
+): Promise<{ cancel: boolean; reason?: string }> {
+	const channel = registry.channel("command_prompt");
+	for (const handler of channel?.handlers() ?? []) {
+		const result = await channel?.guarded(() => handler({ type: "command_prompt", ...event }, ctx));
+		if (result?.cancel) return { cancel: true, ...(result.reason ? { reason: result.reason } : {}) };
+	}
+	return { cancel: false };
+}
 
 const dirs: string[] = [];
 after(() => {
@@ -81,7 +96,10 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 		...options,
 	});
 	runner.configure({ config, diagnostics: [] });
-	const registry = await ExtensionRegistry.load([subagentEvents(), compactionEvents(), createHooksExtension(runner)]);
+	// P78: command_prompt is host-ext's event (its UiHost defines it).
+	const registry = await ExtensionRegistry.load([subagentEvents(), compactionEvents(), createHooksExtension(runner)], {
+		host: createUiHost().points,
+	});
 	const notes: string[] = [];
 	const confirmations: string[] = [];
 	let confirmAnswer = true;
@@ -244,12 +262,14 @@ describe("P44 hook events", () => {
 process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptExpansion", additionalContext: "use staging" } }));`,
 		);
 		const h = await setup({ UserPromptExpansion: [group(expand.command)] });
-		const blocked = await h.registry.runCommandPrompt(
+		const blocked = await commandPrompt(
+			h.registry,
 			{ command: "deploy", args: "", source: "prompt", text: "Deploy now" },
 			h.ctx,
 		);
 		assert.deepEqual(blocked, { cancel: true, reason: "not today" });
-		const allowed = await h.registry.runCommandPrompt(
+		const allowed = await commandPrompt(
+			h.registry,
 			{ command: "skill:review", args: "pr 4", source: "skill", text: "Review" },
 			h.ctx,
 		);

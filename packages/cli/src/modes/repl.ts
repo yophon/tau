@@ -6,7 +6,6 @@ import type { UiCapability } from "@yophon/tau-host-ext";
 import {
 	type Agent,
 	type AgentMessage,
-	commandPromptContent,
 	type ExtensionRegistry,
 	messageText,
 	restoreSession,
@@ -20,15 +19,17 @@ import {
 } from "@yophon/tau-kernel";
 import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { SessionRepo } from "@yophon/tau-sessions";
-import { branchSummarizer, compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
+import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
+import { navigateTree } from "../navigation-host.ts";
 import type { HostApprovalRequest } from "../permissions.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { autoTitle, autoTitleOn } from "../session-title.ts";
 import type { TauSettings } from "../settings.ts";
 import { conversationLength } from "../tui/format.ts";
 import type { ProgramStatus } from "../tui/terminal-status.ts";
+import { uiOf } from "../ui-host.ts";
 import { ask, cyan, dim, firstLine, type Readline, red } from "../util.ts";
 import { finishWorktree, type WorktreeSession } from "../worktree.ts";
 
@@ -309,34 +310,30 @@ export async function runCommand(
 	const spaceIndex = input.indexOf(" ");
 	const name = (spaceIndex === -1 ? input : input.slice(0, spaceIndex)).slice(1);
 	const args = spaceIndex === -1 ? "" : input.slice(spaceIndex + 1).trim();
+	const host = uiOf(extensions);
 	if (name === "help") {
-		const commands = [...extensions.commands.values()].filter((command) => !command.hidden);
+		const commands = [...host.commands.values()].filter((command) => !command.hidden);
 		if (commands.length === 0) console.log(dim("No extension commands registered."));
 		for (const command of commands) console.log(`/${command.name} — ${command.description}`);
 		return;
 	}
-	const command = extensions.commands.get(name);
-	if (!command) {
+	if (!host.commands.has(name)) {
 		console.log(red(`Unknown command: /${name} (try /help)`));
 		return;
 	}
 	try {
-		const output = await command.handler(args, agent.extensionContext());
-		// Extension actions (sendMessage, appendEntry, …) append to the log asynchronously (P22).
-		await agent.flush();
-		if (typeof output === "string") {
-			console.log(output);
-		} else if (output?.action === "prompt") {
-			// P44: UserPromptExpansion hooks may stop the prompt the command expands to.
-			const expansion = await extensions.runCommandPrompt(
-				{ command: name, args, source: command.source ?? "extension", text: output.text },
-				agent.extensionContext(),
-			);
-			if (expansion.cancel) {
-				console.log(red(`/${name} blocked${expansion.reason ? `: ${expansion.reason}` : "."}`));
-				return;
-			}
-			await runTurn(agent, commandPromptContent(output), readline);
+		// P78: host-ext runs it (P44: UserPromptExpansion hooks may stop the prompt it expands to).
+		const outcome = await host.runCommand(name, args, agent.extensionContext(), {
+			typed: true,
+			// Extension actions (sendMessage, appendEntry, …) append to the log asynchronously (P22).
+			afterHandler: () => agent.flush(),
+		});
+		if (outcome.kind === "output") {
+			console.log(outcome.text);
+		} else if (outcome.kind === "blocked") {
+			console.log(red(`/${name} blocked${outcome.reason ? `: ${outcome.reason}` : "."}`));
+		} else if (outcome.kind === "prompt") {
+			await runTurn(agent, outcome.content, readline);
 		}
 	} catch (error) {
 		console.log(red(`Command failed: ${error instanceof Error ? error.message : String(error)}`));
@@ -443,7 +440,7 @@ export async function runRepl(context: ReplContext): Promise<void> {
 	});
 	// session_start after the host actions are in place (P23e, pi bindExtensions order).
 	await extensions.notifySessionStart(sessionReason, agent.extensionContext());
-	const extensionNote = extensions.tools.size + extensions.commands.size > 0 ? " · extensions loaded" : "";
+	const extensionNote = extensions.tools.size + uiOf(extensions).commands.size > 0 ? " · extensions loaded" : "";
 	const providerNote = provider === "anthropic" ? " · anthropic" : "";
 	console.log(
 		dim(
@@ -560,9 +557,9 @@ export async function runRepl(context: ReplContext): Promise<void> {
 				hostTask = "tree";
 				hostTaskController = new AbortController();
 				try {
-					const result = await agent.navigateTo(target, {
+					const result = await navigateTree(agent, target, {
 						signal: hostTaskController.signal,
-						...(noSummary ? { summarize: false } : branchSummarizer(agent)),
+						...(noSummary ? { summarize: false } : {}),
 					});
 					// Back before one of your messages (pi): its text is shown to send again.
 					console.log(

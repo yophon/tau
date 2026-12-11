@@ -11,6 +11,7 @@ import { type AgentMessage, type AssistantMessage, emptyUsage, type StopReason }
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform } from "./helpers.ts";
+import { navigate } from "./navigate.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 
@@ -97,7 +98,7 @@ test("a run holds the agent: navigateTo() rejects busy while prompt() streams", 
 	assert.equal(agent.isIdle, false);
 	assert.ok(agent.signal);
 	await assert.rejects(
-		agent.navigateTo("whatever"),
+		navigate(agent, "whatever"),
 		(error: unknown) => error instanceof TauError && error.code === "busy",
 	);
 	agent.abort();

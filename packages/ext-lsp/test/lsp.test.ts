@@ -7,6 +7,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Extension as LoadedExtension, InlineExtension as LoadedInlineExtension } from "@yophon/tau-kernel";
 import {
 	Agent,
 	type AgentEvent,
@@ -16,6 +17,7 @@ import {
 	type ToolResult,
 } from "@yophon/tau-kernel";
 import { createCodingTools } from "@yophon/tau-tools";
+import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
@@ -40,6 +42,15 @@ import {
 	uriToPath,
 } from "../src/index.ts";
 import { nodeLspSpawn } from "../src/node.ts";
+
+/** P78: commands are @yophon/tau-host-ext's — registries here get its points, and their commands are read from it. */
+async function loadWithHost(
+	extensions: (LoadedExtension | LoadedInlineExtension)[],
+): Promise<ExtensionRegistry<UiHostApi>> {
+	return ExtensionRegistry.load<UiHostApi>(extensions, { host: createUiHost().points });
+}
+const commandsOf = (registry: object): ReadonlyMap<string, RegisteredCommand> =>
+	uiHostOf(registry)?.commands ?? new Map();
 
 const FAKE = fileURLToPath(new URL("./fake-lsp-server.mjs", import.meta.url));
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -633,7 +644,7 @@ test("extension: diagnostics after a write join the turn; late ones go with the 
 		cwd,
 		diagnosticsTimeoutMs: 3000,
 	});
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await loadWithHost([handle.extension]);
 	const requests: unknown[] = [];
 	const responses = [
 		makeSseResponse(toolCallTurn("write", { path: "src/a.ts", content: "const a = 1;\nERROR: missing semicolon\n" })),
@@ -665,7 +676,9 @@ test("extension: diagnostics after a write join the turn; late ones go with the 
 			summary: "Found 1 new diagnostic issue in 1 file",
 		});
 
-		const listing = await registry.commands.get("lsp")?.handler("", {} as ExtensionContext);
+		const listing = await commandsOf(registry)
+			.get("lsp")
+			?.handler("", {} as ExtensionContext);
 		assert.match(String(listing), /^Language servers \(1\)\nfake: running/);
 		assert.match(String(listing), /from ~\/\.tau\/lsp\.json/);
 	} finally {
@@ -696,7 +709,7 @@ test("extension: diagnostics after a write join the turn; late ones go with the 
 				),
 				sleep: defaultPlatform().sleep,
 			},
-			extensions: await ExtensionRegistry.load([late.extension]),
+			extensions: await loadWithHost([late.extension]),
 			tools: createCodingTools({ fs }),
 			capabilities: { fs },
 		}),
@@ -724,7 +737,7 @@ test("extension: no servers means no tool; an unserved edit reaches onUnservedFi
 		onUnservedFile: (path) => unserved.push(displayPath(path, cwd)),
 		describeExtras: () => ["Recommended: typescript-lsp"],
 	});
-	const registry = await ExtensionRegistry.load([handle.extension]);
+	const registry = await loadWithHost([handle.extension]);
 	const agent = new Agent(
 		withCompat({
 			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
@@ -744,7 +757,11 @@ test("extension: no servers means no tool; an unserved edit reaches onUnservedFi
 		assert.equal(agent.getActiveTools().includes("lsp"), false);
 		await drain(agent.prompt("go"));
 		assert.deepEqual(unserved, ["x.ts"]);
-		const listing = String(await registry.commands.get("lsp")?.handler("", {} as ExtensionContext));
+		const listing = String(
+			await commandsOf(registry)
+				.get("lsp")
+				?.handler("", {} as ExtensionContext),
+		);
 		assert.match(listing, /No language servers configured/);
 		assert.match(listing, /Recommended: typescript-lsp/);
 		assert.deepEqual(handle.addServers({ fake: fakeConfig() }), ["fake"]);

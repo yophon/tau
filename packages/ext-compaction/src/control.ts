@@ -8,7 +8,6 @@
 import {
 	AbortHandle,
 	type Agent,
-	type BranchSummarizer,
 	type ChatTransport,
 	type CompactionResult,
 	type Extension,
@@ -27,6 +26,7 @@ import {
 	type RetrySettings,
 	type SummarizationRetry,
 } from "@yophon/tau-providers";
+import type { BranchSummarizer } from "@yophon/tau-sessions";
 import {
 	type CompactionChannels,
 	type CompactionReason,
@@ -95,7 +95,7 @@ export interface Compaction {
 	request(customInstructions?: string): void;
 	/** How full the context is (was Agent.getContextUsage): the estimate, the window, this policy's reserve. */
 	usage(source: ContextSource): ContextUsage;
-	/** Writes branch summaries for navigateTo({ summarizer }); undefined when the policy writes none. */
+	/** Writes branch summaries for /tree (@yophon/tau-sessions' navigate({ summarizer }), P78); undefined when the policy writes none. */
 	summarizer(agent: Agent, options?: { onEvent?: (event: CompactionEvent) => void }): BranchSummarizer | undefined;
 }
 

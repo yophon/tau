@@ -107,7 +107,8 @@ describe("P71: host extension points", () => {
 				members.push(...Object.keys(api).filter((key) => key.startsWith("register")));
 			},
 		]);
-		assert.deepEqual(members.sort(), ["registerCommand", "registerTool"]);
+		// P78: registerCommand is host-ext's (CommandHostApi), not the kernel's.
+		assert.deepEqual(members.sort(), ["registerTool"]);
 	});
 });
 

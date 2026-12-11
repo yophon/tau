@@ -5,7 +5,6 @@ import type {
 	BoundaryDraft,
 	BoundaryResult,
 	BoundaryState,
-	CommandPromptEvent,
 	CustomMessageInput,
 	EventBus,
 	EventChannel,
@@ -21,11 +20,8 @@ import type {
 	SessionBeforeForkEvent,
 	SessionBeforeForkResult,
 	SessionBeforeSwitchEvent,
-	SessionBeforeTreeEvent,
-	SessionBeforeTreeResult,
 	SessionShutdownEvent,
 	SessionStartEvent,
-	SessionTreeEvent,
 	ThinkingLevel,
 	ThinkingLevelSelectEvent,
 	ThinkingLevelSelectEventResult,
@@ -47,9 +43,8 @@ import type {
 	InlineExtension,
 	KernelExtensionAPI,
 	NoHostApi,
-	RegisteredCommand,
 } from "./extension-types.ts";
-import type { AgentMessage, AssistantMessage, ImageContent, UserContent } from "./messages.ts";
+import type { AgentMessage, AssistantMessage, ImageContent } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
 import { assertToolSchema, type Tool, type ToolInfo } from "./tools.ts";
@@ -67,13 +62,6 @@ export type { ToolInfo };
  * through HostExtensionPoints (the CLI's user interface ones live in @yophon/tau-host-ext).
  */
 
-/** The user content a command's prompt sends: its text, followed by its images. */
-export function commandPromptContent(output: { text: string; images?: ImageContent[] }): UserContent {
-	return output.images && output.images.length > 0
-		? [{ type: "text", text: output.text }, ...output.images]
-		: output.text;
-}
-
 /** Same list, element by element (pi sameMessages): detects in-place edits of a context list. */
 function sameMessages(left: readonly AgentMessage[], right: readonly AgentMessage[]): boolean {
 	return left.length === right.length && left.every((message, index) => message === right[index]);
@@ -88,7 +76,6 @@ const KERNEL_EVENTS = [
 	"agent_end",
 	"agent_before_settle",
 	"agent_settled",
-	"command_prompt",
 	"turn_start",
 	"turn_end",
 	"input",
@@ -111,8 +98,6 @@ const KERNEL_EVENTS = [
 	"session_shutdown",
 	"session_info_changed",
 	"session_before_fork",
-	"session_before_tree",
-	"session_tree",
 	"session_before_switch",
 ] as const;
 type KernelEventName = (typeof KERNEL_EVENTS)[number];
@@ -131,14 +116,11 @@ type HandlerLists = { [K in KernelEventName]: ExtensionHandler<EventOf<K>, Resul
 
 export class ExtensionRegistry<H extends object = NoHostApi> {
 	readonly tools = new Map<string, Tool>();
-	readonly commands = new Map<string, RegisteredCommand>();
 	/** Every extension that failed to load so far (rolled back; see add()). */
 	readonly loadErrors: ExtensionLoadError[] = [];
 	/** Registration conflicts so far (first registration kept). */
 	readonly warnings: string[] = [];
 	private readonly toolOwners = new Map<string, string>();
-	private readonly commandOwners = new Map<string, string>();
-	private readonly commandOccurrences = new Map<string, number>();
 	/** P71: who owns each non-kernel event ("host", or the extension that defined it). */
 	private readonly eventOwners = new Map<string, string>();
 	/** P71: the host's extension points, when the host gave some to load(). */
@@ -269,35 +251,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		if (this.invalidated) throw new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
 	}
 
-	/** Register a command; duplicates get pi's occurrence suffixes (`name:1`, `name:2`, …). */
-	private addCommand(name: string, options: Omit<RegisteredCommand, "name" | "invocationName">, owner: string): void {
-		// The same extension registering a name again replaces its command (pi keeps commands
-		// per extension); only another extension's command of that name gets a suffix (P44).
-		for (const [invocationName, command] of this.commands) {
-			if (command.name === name && this.commandOwners.get(invocationName) === owner) {
-				this.commands.set(invocationName, { name, ...options, invocationName });
-				return;
-			}
-		}
-		const occurrences = (this.commandOccurrences.get(name) ?? 0) + 1;
-		this.commandOccurrences.set(name, occurrences);
-		if (occurrences === 2) {
-			// The first registration was plain `name`; it becomes `name:1` now that there are two.
-			const first = this.commands.get(name);
-			if (first) {
-				this.commands.delete(name);
-				this.commands.set(`${name}:1`, { ...first, invocationName: `${name}:1` });
-				this.commandOwners.set(`${name}:1`, this.commandOwners.get(name) ?? owner);
-				this.commandOwners.delete(name);
-			}
-		}
-		let invocationName = occurrences > 1 ? `${name}:${occurrences}` : name;
-		for (let suffix = occurrences; this.commands.has(invocationName); suffix++)
-			invocationName = `${name}:${suffix + 1}`;
-		this.commands.set(invocationName, { name, ...options, invocationName });
-		this.commandOwners.set(invocationName, owner);
-	}
-
 	/** The handler list of an event, created on first use (non-kernel names). */
 	private list(event: string): unknown[] {
 		let list = this.handlers[event];
@@ -310,15 +263,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	/** Copy of everything an extension's setup can change, for rollback. */
 	private snapshot(): () => void {
-		const maps: Map<string, unknown>[] = [
-			this.tools,
-			this.commands,
-			this.toolOwners,
-			this.commandOwners,
-			this.eventOwners,
-		];
+		const maps: Map<string, unknown>[] = [this.tools, this.toolOwners, this.eventOwners];
 		const mapCopies = maps.map((map) => new Map(map));
-		const occurrences = new Map(this.commandOccurrences);
 		const handlerCopies = new Map(
 			Object.entries(this.handlers).map(([event, list]) => [event, [...((list ?? []) as unknown[])]] as const),
 		);
@@ -327,8 +273,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				map.clear();
 				for (const [key, value] of mapCopies[index]) map.set(key, value);
 			});
-			this.commandOccurrences.clear();
-			for (const [key, value] of occurrences) this.commandOccurrences.set(key, value);
 			for (const event of Object.keys(this.handlers)) {
 				const copy = handlerCopies.get(event);
 				const target = this.handlers[event] as unknown[];
@@ -385,32 +329,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				this.toolOwners.set(tool.name, name);
 				this.tools.set(tool.name, tool);
 			},
-			registerCommand: (commandName, options) => {
-				if (typeof commandName !== "string" || commandName === "") {
-					throw new TauError(
-						"invalid_extension",
-						`Command registered by extension "${name}" must have a non-empty string name. Use api.registerCommand("name", { description, handler }).`,
-					);
-				}
-				if (typeof options?.handler !== "function") {
-					throw new TauError(
-						"invalid_extension",
-						`Command "/${commandName}" registered by extension "${name}" must define handler().`,
-					);
-				}
-				this.addCommand(commandName, options, name);
-			},
 			sendMessage: (message, options) => this.requireHostActions("sendMessage")(message, options),
 			sendUserMessage: (content, options) => this.requireHostActions("sendUserMessage")(content, options),
 			appendEntry: (customType, data) => this.requireHostActions("appendEntry")(customType, data),
 			setSessionName: (sessionName) => this.requireHostActions("setSessionName")(sessionName),
 			getSessionName: () => this.requireHostActions("getSessionName")(),
-			getCommands: () =>
-				[...this.commands.values()].map((command) => ({
-					name: command.invocationName ?? command.name,
-					description: command.description,
-					source: this.commandOwners.get(command.invocationName ?? command.name) ?? "extension",
-				})),
 			setLabel: (entryId, label) => this.requireHostActions("setLabel")(entryId, label),
 			setModel: (model) => this.requireHostActions("setModel")(model),
 			getThinkingLevel: () => this.requireHostActions("getThinkingLevel")(),
@@ -813,28 +736,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return {};
 	}
 
-	/** Run session_before_tree handlers: cancel short-circuits; summary/customInstructions merge (later wins). */
-	async runSessionBeforeTree(
-		event: Omit<SessionBeforeTreeEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<NonNullable<SessionBeforeTreeResult>> {
-		const merged: NonNullable<SessionBeforeTreeResult> = {};
-		for (const handler of [...this.handlers.session_before_tree]) {
-			const result = await handler({ type: "session_before_tree", ...event }, ctx);
-			if (!result) continue;
-			if (result.cancel) return { cancel: true };
-			if (result.summary) merged.summary = result.summary;
-			if (result.customInstructions !== undefined) merged.customInstructions = result.customInstructions;
-			if (result.replaceInstructions !== undefined) merged.replaceInstructions = result.replaceInstructions;
-			if (result.label !== undefined) merged.label = result.label;
-		}
-		return merged;
-	}
-
-	async notifySessionTree(event: Omit<SessionTreeEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.session_tree, { type: "session_tree", ...event }, ctx);
-	}
-
 	/** Run session_before_switch handlers; the first cancel wins (pi semantics). */
 	async runSessionBeforeSwitch(
 		event: Omit<SessionBeforeSwitchEvent, "type">,
@@ -917,18 +818,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {
 		await this.dispatch(this.handlers.agent_settled, { type: "agent_settled", aborted }, ctx);
-	}
-
-	/** command_prompt (P44): a cancel from any handler drops the prompt. */
-	async runCommandPrompt(
-		event: Omit<CommandPromptEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<{ cancel: boolean; reason?: string }> {
-		for (const handler of [...this.handlers.command_prompt]) {
-			const result = await this.guarded("command_prompt", () => handler({ type: "command_prompt", ...event }, ctx));
-			if (result?.cancel) return { cancel: true, ...(result.reason ? { reason: result.reason } : {}) };
-		}
-		return { cancel: false };
 	}
 
 	/** Run one handler; with an error sink its failure is reported and counts as no result. */

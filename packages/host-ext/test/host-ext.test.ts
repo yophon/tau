@@ -122,7 +122,7 @@ test("handlers chain in registration order and TUI registrations are exposed to 
 	};
 	const registry = await loadWithUi([first, second]);
 	assert.deepEqual(await registry.runInput("x", { messages: [] }), { handled: false, text: "x-a-b" });
-	assert.equal(await registry.commands.get("ping")?.handler("", { messages: [] }), "pong");
+	assert.equal(await registry.ui.commands.get("ping")?.handler("", { messages: [] }), "pong");
 	const shortcut = registry.ui.shortcuts.get("ping-shortcut");
 	assert.equal(shortcut?.key, "ctrl+g");
 	assert.equal(await shortcut?.handler({ messages: [] }), "shortcut pong");
@@ -280,8 +280,8 @@ test("same-name tools and flags keep the first registration; commands get occurr
 	assert.equal(registry.tools.get("dup")?.description, "dup");
 	assert.equal(registry.ui.getFlag("mode"), "a");
 	assert.deepEqual(registry.warnings, ['Tool "dup" conflicts with a.ts', 'Flag "--mode" conflicts with a.ts']);
-	assert.deepEqual([...registry.commands.keys()], ["deploy:1", "deploy:2"]);
-	assert.equal(registry.commands.get("deploy:2")?.description, "from b");
+	assert.deepEqual([...registry.ui.commands.keys()], ["deploy:1", "deploy:2"]);
+	assert.equal(registry.ui.commands.get("deploy:2")?.description, "from b");
 	assert.equal(registry.loadErrors.length, 0);
 });
 
@@ -302,7 +302,7 @@ test("malformed registrations fail that extension's load with pi's messages", as
 			'Command registered by extension "noname.ts" must have a non-empty string name. Use api.registerCommand("name", { description, handler }).',
 		],
 	);
-	assert.equal(registry.commands.size, 0);
+	assert.equal(registry.ui.commands.size, 0);
 });
 
 test("user_bash fails closed: a throwing handler or a malformed result cancels the command", async () => {
@@ -383,7 +383,7 @@ describe("P40d: ui_prompt_start / ui_prompt_end (pi)", () => {
 				hostContext: hostUiContext(ui, registry.ui),
 			}),
 		);
-		const result = await registry.commands.get("ask")?.handler("", agent.extensionContext());
+		const result = await registry.ui.commands.get("ask")?.handler("", agent.extensionContext());
 		assert.equal(result, "true a,b");
 		assert.deepEqual(seen, [
 			"notified",
@@ -464,7 +464,7 @@ describe("P77b: hostUiContext", () => {
 				hostContext: (ctx) => ({ ...hostUiContext(ui, registry.ui)(ctx), marker: "this agent" }),
 			}),
 		);
-		assert.equal(await registry.commands.get("ask")?.handler("", agent.extensionContext()), "true");
+		assert.equal(await registry.ui.commands.get("ask")?.handler("", agent.extensionContext()), "true");
 		assert.deepEqual(seen, ["start From extension? this agent", "confirm From extension?"]);
 	});
 });

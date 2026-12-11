@@ -7,9 +7,10 @@ import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
 import { askAside } from "../aside.ts";
-import { branchSummarizer, compactAgent } from "../compaction-host.ts";
+import { compactAgent } from "../compaction-host.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
+import { navigateTree } from "../navigation-host.ts";
 import { withAgentTransport } from "../provider-host.ts";
 import { uiOf } from "../ui-host.ts";
 import { errorText, formatShellOutput } from "../util.ts";
@@ -137,17 +138,16 @@ export function navigate(
 		const { agent } = thread.session;
 		try {
 			try {
-				return await agent.navigateTo(params.entryId, {
+				return await navigateTree(agent, params.entryId, {
 					signal,
 					summarize,
 					...(params.customInstructions !== undefined ? { customInstructions: params.customInstructions } : {}),
-					...branchSummarizer(agent),
 				});
 			} catch (error) {
 				if (!(error instanceof TauError && error.code === "compaction_failed")) throw error;
 				const without = await thread.ui.confirm("Branch summary failed. Navigate without a summary?", error.message);
 				if (!without) return { cancelled: true };
-				return await agent.navigateTo(params.entryId, { summarize: false, signal });
+				return await navigateTree(agent, params.entryId, { summarize: false, signal });
 			}
 		} catch (error) {
 			if (isAbort(error)) return { cancelled: true, interrupted: true };

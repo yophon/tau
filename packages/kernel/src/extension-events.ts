@@ -13,7 +13,6 @@ import type {
 	Usage,
 } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
-import type { SessionEntry } from "./session.ts";
 import type { Tool, ToolResult } from "./tools.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
@@ -110,24 +109,6 @@ export interface AgentSettledEvent {
 	/** Whether the prompt ended because it was aborted. */
 	aborted: boolean;
 }
-
-/**
- * Fired by hosts before a command the user typed sends the prompt it expands to (P44,
- * tau; Claude Code's UserPromptExpansion hook): skills, prompt templates, MCP prompts.
- * A result with `cancel` drops the prompt; `reason` says why.
- */
-export interface CommandPromptEvent {
-	type: "command_prompt";
-	/** The command's name as typed, without "/". */
-	command: string;
-	args: string;
-	/** "skill" | "prompt" | "mcp" | "extension": where the command comes from. */
-	source: string;
-	/** The prompt it expands to. */
-	text: string;
-}
-
-export type CommandPromptEventResult = { cancel?: boolean; reason?: string } | undefined;
 
 /**
  * Fired before each LLM call with the conversation about to be sent — system
@@ -292,52 +273,6 @@ export interface SessionBeforeForkEvent {
 /** pi also has skipConversationRestore (product-layer restore concern); tau omits it. */
 export type SessionBeforeForkResult = { cancel?: boolean } | undefined;
 
-/** What a tree navigation is about to do (pi TreePreparation). */
-export interface TreePreparation {
-	targetId: string;
-	oldLeafId: string | null;
-	commonAncestorId: string | null;
-	entriesToSummarize: SessionEntry[];
-	/** P40d (pi): whether the user asked for a summary of the branch left behind. */
-	userWantsSummary: boolean;
-	customInstructions?: string;
-	/** P40d (pi): customInstructions replace the default prompt instead of being appended. */
-	replaceInstructions?: boolean;
-	/** P40d (pi): a label for the branch summary entry. */
-	label?: string;
-}
-
-/** Fired before tree navigation; may cancel it or supply the branch summary. */
-export interface SessionBeforeTreeEvent {
-	type: "session_before_tree";
-	preparation: TreePreparation;
-	/** Aborts with the navigation (pi: required). */
-	signal: TauAbortSignal;
-}
-
-export type SessionBeforeTreeResult =
-	| {
-			cancel?: boolean;
-			/** Extension-provided summary; skips generation. */
-			summary?: { summary: string; details?: unknown; usage?: Usage };
-			/** Override custom instructions for summarization. */
-			customInstructions?: string;
-			/** Override whether customInstructions replace the default prompt (P40d, pi). */
-			replaceInstructions?: boolean;
-			/** Override the label for the branch summary entry (P40d, pi). */
-			label?: string;
-	  }
-	| undefined;
-
-/** Fired after tree navigation completed. */
-export interface SessionTreeEvent {
-	type: "session_tree";
-	newLeafId: string | null;
-	oldLeafId: string | null;
-	summaryEntry?: SessionEntry;
-	fromExtension?: boolean;
-}
-
 /** Fired before the host switches to another session (pi shape). Handlers may cancel. */
 export interface SessionBeforeSwitchEvent {
 	type: "session_before_switch";
@@ -488,7 +423,6 @@ export interface ExtensionEventMap {
 	agent_end: { event: AgentEndEvent; result: undefined };
 	agent_before_settle: { event: AgentBeforeSettleEvent; result: BoundaryResult };
 	agent_settled: { event: AgentSettledEvent; result: undefined };
-	command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
 	turn_start: { event: TurnStartEvent; result: undefined };
 	turn_end: { event: TurnEndEvent; result: BoundaryResult };
 	input: { event: InputEvent; result: InputEventResult };
@@ -511,8 +445,6 @@ export interface ExtensionEventMap {
 	session_shutdown: { event: SessionShutdownEvent; result: undefined };
 	session_info_changed: { event: SessionInfoChangedEvent; result: undefined };
 	session_before_fork: { event: SessionBeforeForkEvent; result: SessionBeforeForkResult };
-	session_before_tree: { event: SessionBeforeTreeEvent; result: SessionBeforeTreeResult };
-	session_tree: { event: SessionTreeEvent; result: undefined };
 	session_before_switch: { event: SessionBeforeSwitchEvent; result: SessionBeforeSwitchResult };
 }
 

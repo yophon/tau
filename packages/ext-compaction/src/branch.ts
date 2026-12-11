@@ -16,7 +16,7 @@ import {
  * prompt (verbatim). Deviations: errors throw (TauError) instead of pi's Result
  * type, and summaries go through a Complete, as in compaction.ts.
  * Collecting the entries a navigation leaves behind stayed in the kernel
- * (collectEntriesForBranchSummary, navigation.ts; P67).
+ * (collectEntriesForBranchSummary, P67) until P78 moved it to @yophon/tau-sessions.
  */
 
 /** File-operation details stored on generated branch summary entries. */

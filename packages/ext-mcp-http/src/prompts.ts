@@ -2,10 +2,15 @@
 // each prompt is the command /mcp__<server>__<prompt>; the words after it fill the
 // prompt's arguments in order; prompts/get's messages become one user message.
 // Pure ES.
+
+import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type { ExtensionAPI, ImageContent } from "@yophon/tau-kernel";
 import type { McpClient, McpGetPromptResult, McpPrompt } from "./client.ts";
 import type { McpExposure } from "./exposure.ts";
 import { type McpContentOptions, toModelContent } from "./result.ts";
+
+/** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
+export const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
 /**
  * The command name (Claude Code): characters of the server name outside A-Z, a-z,
@@ -132,7 +137,7 @@ export function createPromptCommands<S extends PromptServer>(host: PromptCommand
 		const previous = new Set(server.prompts.keys());
 		server.prompts = new Map(prompts.map((prompt) => [mcpPromptCommandName(server.config.name, prompt.name), prompt]));
 		for (const [name, prompt] of server.prompts) {
-			target.registerCommand(name, {
+			commandsOf(target).registerCommand?.(name, {
 				description: promptCommandDescription(prompt),
 				source: "mcp",
 				handler: (args) => runPrompt(server, name, args),
@@ -140,7 +145,7 @@ export function createPromptCommands<S extends PromptServer>(host: PromptCommand
 		}
 		for (const name of previous) {
 			if (server.prompts.has(name)) continue;
-			target.registerCommand(name, {
+			commandsOf(target).registerCommand?.(name, {
 				description: "MCP prompt no longer offered",
 				hidden: true,
 				handler: () => runPrompt(server, name, ""),

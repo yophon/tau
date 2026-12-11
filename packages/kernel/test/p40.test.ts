@@ -15,18 +15,8 @@ import {
 	parsePermissionRule,
 	parsePowerShellCommand,
 } from "../../permissions/src/index.ts";
-import { JsonlSessionRepo } from "../../sessions/src/index.ts";
-import {
-	Agent,
-	type AgentEvent,
-	type Extension,
-	ExtensionRegistry,
-	SessionRecorder,
-	type TreePreparation,
-} from "../src/index.ts";
-import type { PlatformResponse } from "../src/platform.ts";
-import { withCompat } from "./compat.ts";
-import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
+
+// P78: P40d's tree navigation tests moved to packages/sessions/test/navigation.test.ts.
 
 const tick = String.fromCharCode(96);
 
@@ -137,96 +127,5 @@ describe("P40b: the powershell tool's risk", () => {
 		const policy = createDefaultPolicy();
 		assert.equal(policy.assess({ toolName: "powershell", args: { command: "Get-Date" } }, "supervised").risk, "medium");
 		assert.equal(policy.assess({ toolName: "powershell", args: { command: "rm -rf /" } }, "supervised").risk, "high");
-	});
-});
-
-async function drain(agent: Agent, input: string): Promise<AgentEvent[]> {
-	const events: AgentEvent[] = [];
-	for await (const event of agent.prompt(input)) events.push(event);
-	return events;
-}
-
-describe("P40d: session_before_tree's summary choice and label (pi)", () => {
-	async function branched(responses: PlatformResponse[], extensions: Extension[] = []) {
-		const { NodeFileSystem } = await import("../../host-node/src/index.ts");
-		const { mkdtempSync } = await import("node:fs");
-		const { tmpdir } = await import("node:os");
-		const { join } = await import("node:path");
-		const { defaultPlatform } = await import("../src/platform.ts");
-		const dir = mkdtempSync(join(tmpdir(), "tau-p40-tree-"));
-		const repo = new JsonlSessionRepo(new NodeFileSystem("/"), defaultPlatform(), dir, dir);
-		const store = await repo.create();
-		const requests: unknown[] = [];
-		const agent = new Agent(
-			withCompat({
-				config: { baseUrl: "https://fake.test/v1", model: "m" },
-				platform: fakePlatform(responses, requests),
-				session: await SessionRecorder.open(store),
-				extensions: await ExtensionRegistry.load(extensions),
-			}),
-		);
-		await drain(agent, "first question");
-		await drain(agent, "second question");
-		const entries = await store.getEntries();
-		const firstUser = entries.find((entry) => entry.type === "message" && entry.message.role === "user");
-		assert.ok(firstUser);
-		return { agent, store, requests, target: firstUser.id };
-	}
-
-	it("the label goes on the summary entry; handlers see userWantsSummary and may change the label and prompt", async () => {
-		const prepared: TreePreparation[] = [];
-		const { agent, store, target } = await branched(
-			[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))],
-			[
-				(api) => {
-					api.on("session_before_tree", (event) => {
-						prepared.push(event.preparation);
-						return { label: "from hook", replaceInstructions: true };
-					});
-				},
-			],
-		);
-		// P74: the summary comes from the caller's summarizer (ext-compaction's writes pi's prompt).
-		const asked: Array<{ customInstructions?: string; replaceInstructions?: boolean }> = [];
-		await agent.navigateTo(target, {
-			summarize: true,
-			customInstructions: "ONLY THIS PROMPT",
-			label: "mine",
-			summarizer: async (request) => {
-				asked.push({
-					customInstructions: request.customInstructions,
-					replaceInstructions: request.replaceInstructions,
-				});
-				return { summary: "THE SUMMARY" };
-			},
-		});
-		assert.equal(prepared[0]?.userWantsSummary, true);
-		assert.equal(prepared[0]?.label, "mine");
-		const entries = await store.getEntries();
-		const summary = entries.find((entry) => entry.type === "branch_summary");
-		assert.ok(summary);
-		const label = entries.find((entry) => entry.type === "label");
-		assert.ok(label?.type === "label");
-		assert.equal(label.targetId, summary.id);
-		assert.equal(label.label, "from hook");
-		// replaceInstructions: the handler's choice reaches the summarizer with the custom text.
-		assert.deepEqual(asked, [{ customInstructions: "ONLY THIS PROMPT", replaceInstructions: true }]);
-	});
-
-	it("without a summary the label goes on the target; userWantsSummary is false", async () => {
-		const prepared: TreePreparation[] = [];
-		const { agent, store, target } = await branched(
-			[makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))],
-			[
-				(api) => {
-					api.on("session_before_tree", (event) => void prepared.push(event.preparation));
-				},
-			],
-		);
-		await agent.navigateTo(target, { summarize: false, label: "here" });
-		assert.equal(prepared[0]?.userWantsSummary, false);
-		const label = (await store.getEntries()).find((entry) => entry.type === "label");
-		assert.ok(label?.type === "label");
-		assert.equal(label.targetId, target);
 	});
 });

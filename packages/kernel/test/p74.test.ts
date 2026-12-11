@@ -12,6 +12,7 @@ import type { PlatformResponse } from "../src/platform.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
 import { withCompat } from "./compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
+import { navigate } from "./navigate.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 
@@ -93,7 +94,7 @@ describe("P74: the kernel never compacts", () => {
 		assert.match(last.errorMessage ?? "", /prompt is too long/);
 	});
 
-	it("navigateTo without a summarizer moves the leaf without a branch summary and without a request", async () => {
+	it("navigating without a summarizer moves the leaf without a branch summary and without a request", async () => {
 		const requests: TransportRequest[] = [];
 		const agent = new Agent(
 			withCompat({ config, transport: scripted(["one", "two"], requests), platform: fakePlatform([]) }),
@@ -102,7 +103,7 @@ describe("P74: the kernel never compacts", () => {
 		await drain(agent.prompt("q2"));
 		const firstAnswer = agent.extensionContext().sessionManager?.getBranch()[1];
 		assert.ok(firstAnswer);
-		assert.deepEqual(await agent.navigateTo(firstAnswer.id), { cancelled: false });
+		assert.deepEqual(await navigate(agent, firstAnswer.id), { cancelled: false });
 		assert.equal(requests.length, 2);
 		assert.deepEqual(
 			agent.messages.map((message) => message.role),
@@ -185,64 +186,6 @@ describe("P74: appendCompaction and appendContextEdit", () => {
 			fromHook: true,
 		});
 		assert.ok(entry.type === "compaction" && entry.fromHook === true);
-	});
-});
-
-describe("P74: navigateTo's summarizer", () => {
-	async function twoTurns(extensions: Extension[] = []) {
-		const agent = new Agent(
-			withCompat({
-				config,
-				platform: fakePlatform([makeSseResponse(textTurn("one")), makeSseResponse(textTurn("two"))]),
-				extensions: await ExtensionRegistry.load(extensions),
-			}),
-		);
-		await drain(agent.prompt("q1"));
-		await drain(agent.prompt("q2"));
-		const firstAnswer = agent.extensionContext().sessionManager?.getBranch()[1];
-		assert.ok(firstAnswer);
-		return { agent, target: firstAnswer.id };
-	}
-
-	it("gets the abandoned entries and the instructions; its summary becomes the branch_summary entry", async () => {
-		const { agent, target } = await twoTurns();
-		const asked: unknown[] = [];
-		const result = await agent.navigateTo(target, {
-			customInstructions: "focus",
-			summarizer: async (request) => {
-				asked.push({ types: request.entries.map((entry) => entry.type), instructions: request.customInstructions });
-				return { summary: "BRANCH", details: { custom: true } };
-			},
-		});
-		assert.deepEqual(result, { cancelled: false });
-		assert.deepEqual(asked, [{ types: ["message", "message"], instructions: "focus" }]);
-		const entry = agent.extensionContext().sessionManager?.getEntries().at(-1);
-		assert.ok(entry?.type === "branch_summary" && entry.summary === "BRANCH" && entry.fromHook !== true);
-	});
-
-	it("a session_before_tree summary wins over the summarizer; an aborted summarizer cancels", async () => {
-		const supplied: Extension = (api) => {
-			api.on("session_before_tree", () => ({ summary: { summary: "FROM HOOK" } }));
-		};
-		const first = await twoTurns([supplied]);
-		let called = false;
-		await first.agent.navigateTo(first.target, {
-			summarizer: async () => {
-				called = true;
-				return { summary: "unused" };
-			},
-		});
-		assert.equal(called, false);
-		const entry = first.agent.extensionContext().sessionManager?.getEntries().at(-1);
-		assert.ok(entry?.type === "branch_summary" && entry.summary === "FROM HOOK" && entry.fromHook === true);
-
-		const second = await twoTurns();
-		const result = await second.agent.navigateTo(second.target, {
-			summarizer: async () => {
-				throw new TauError("aborted", "stopped");
-			},
-		});
-		assert.deepEqual(result, { cancelled: true });
 	});
 });
 
