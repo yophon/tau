@@ -286,4 +286,5 @@ ext-retry 的扩展做的事（每个 Agent 一份状态，`agent_start` 时清�
   4. 风险一节说没有 `appendContextEdit` 时 ext-retry 要"用 `reportError` 说明一次"：扩展拿不到 `reportError`（它是注册表给宿主的方法，不在 api 或 ctx 上），所以静默不重试。`Agent` 给的上下文总有 `appendContextEdit`，只有宿主自己拼的上下文会碰到。
   5. CLI 的会话事件流（`--json` 的 pi 线格式记录）以前由各模式在运行前、常驻服务在第一次订阅时往注册表后面加；为了让 ext-retry 排在它之后，改成工作区在每个注册表里统一加一个 `sessionEventTap`、各处订阅（规格书只写了"放在输出扩展之后"）。不是工作区建的注册表照旧现加。
   6. 示例 `examples/browser` 没装 ext-retry（P74 也没给它装压缩），它不再自动重试；`smoke-dialects.mjs` 装了。
+- **提交与 CI**：提交 `e544250`（硬规则 6，带上了 P77、P78 两份规格书）已推送；CI run 48776378998 全绿：gate（ubuntu node 22、ubuntu node 24、windows node 22）、dialects（真端点，装了 ext-retry）、smoke。
 - **嵌入方**（只写影响，不改）：gopan 同步时在 `TAU_PACKAGES` 和别名里加 ext-retry、装 `createRetry().extension`（放最后）；tau-freehand 的 `run.ts` 按 AgentEvent 打印 `auto_retry_start`，P76 之后类型检查报错，要改成接 `createRetry({ onEvent })`。
