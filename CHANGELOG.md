@@ -4,6 +4,9 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Fixed (P81)
+- A queued follow-up now reaches the first request of a continuation run, including after a failed response. Interrupting a batch returns only the undelivered messages to their original queue.
+
 ### Added (P80: `@yophon/tau-assembly`)
 - New pure-ES package `@yophon/tau-assembly`: `createAssembly({ compaction, retry, providerEvents, navigation,
   permissions, images, subagents })` — one registry's standard extensions with the wiring rules written once:

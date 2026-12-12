@@ -1,6 +1,6 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-12 的 P80。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-12 的 P81。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -83,6 +83,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 - **运行槽**：`prompt`/`resume`/`compact`/`moveLeaf` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
 - **所有 LLM 请求**（对话、压缩、分支摘要）都经 `AgentOptions.transport` 发出（必传，P70）；内核之外的请求（`/btw`、会话标题、`/handoff`、子 Agent）用 `agent.transport` 或 `agent.nextRequest()` 给的通道（P73）；压缩器的摘要请求经内核给的 `Complete`，除非请求带着摘要模型的 `route`（P67）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议（给了新 transport 而没给标签时，标签跟着新 transport），跨协议回放由 transport 的 `transformMessages` 负责（D33）。消息与 `model_change` 条目的 provider/api 标签取 `AgentOptions.model` 的覆盖，否则 transport 自带的，否则 "unknown"（P70）。每次请求前跑 `prepare_request`（P76，pi `prepareRequest`）：处理器按注册顺序依次可以换这一次请求的 transport 和模型（各自看到前一个的选择），不改 `agent.transport`/`agent.model`/`nextRequest()`，不写 `model_change`；运行的通道在运行开始时取定。ext-retry 的备用模型挂在这里。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
+- **续跑**（P81）：由排队消息触发的新运行先取插话，否则取后续消息，第一轮就携带输入。首轮原始请求、扩展显式续跑和同一运行内的工具轮保持各自的顺序。批量交付中断时，只把尚未提交的部分放回原队列头部。
 - **工具执行前**依次过 tool_call 钩子（拦、改参数）、中止检查、参数校验、`before_tool_execution` 钩子（拿到最终参数、工具和 tool_call 事件对象，可拦，第一个拦下的理由原样成为工具结果；P75，权限包挂在这里）；不装处理器全部放行。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
 - **事件全序**（有约束力，照抄 pi runLoop；hooks.test.ts / loop-steps.test.ts / parallel-tools.test.ts 断言）：`input → before_agent_start → agent_start` 在循环前；run 开始先拉一次 steering；每轮 `若无待处理消息再拉 steering → turn_start（P74：ext-compaction 在这里压缩，手动请求优先，否则阈值）→ 提交待处理消息 → context → message_start → message_update* → message_end → 工具批次 → finishTurn → turn_end → 拉 steering`；无工具调用且无 steering 时拉 follow-up，都没有则 `agent_end`；队列非空则续跑一个 run（再发 agent_start），否则 `agent_before_settle`（可再要一个 run），最后 `agent_settled`。**扩展先于宿主收到事件**（可改写内容）。
 - **出错的轮次重跑**（P74）：一轮请求失败后，`turn_end` 处理器若已把失败的回复移出上下文（`appendContextEdit(id, null)`）并返回 `continue`，循环就把这一轮再跑一次——不计轮数预算、中间没有 `agent_end`；这时 run 已中止则按中止结束。`turn_end` 的 `failure`（P76）是这次尝试抛出的错误原样（transport 用 `response_end` 交回的 error 消息没有它；流没有最终消息时是内核的 `TauError("stream_error")`）。P78a 起三种失败（抛错、`response_end` 交回 error/aborted、没有最终消息）经 `replyOutcome` 走同一条失败分支：`finishTurn` 的结果不改结局、重跑不计轮数、不取队列、`agent_before_settle` 看到的 outcome 一致；aborted 结局即取消（不再请求、不跑 `agent_before_settle`，`agent_settled.aborted` 也看结局，信号没触发也为真）；中止时已取出、未写入的 steering/follow-up 经 `restorePolled` 回到来源队列。ext-compaction 的溢出恢复（跳过失败的那次、压缩、重跑一次）和 ext-retry 的重试、换模型都挂在这里；都没有时失败就结束这次运行（内核不重试，P76）。

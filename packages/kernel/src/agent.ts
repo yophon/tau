@@ -1366,19 +1366,28 @@ export class Agent {
 		this.runEntered = true;
 		const state = { turnIndex: 0 };
 		let outcome: ActivityOutcome = "completed";
+		let queuedRun: boolean = false;
 		try {
 			for (let run = 0; ; run++) {
 				if (run > 0) await this.extensions?.notifyAgentStart(ctx);
-				outcome = yield* this.runTurns(ctx, systemPrompt, signal, state);
+				// agent_start can withdraw the only reason for starting this run.
+				if (queuedRun && !this.hasQueuedMessages()) {
+					yield* this.endRun(ctx);
+				} else {
+					outcome = yield* this.runTurns(ctx, systemPrompt, signal, state, queuedRun);
+				}
 				if (signal?.aborted || outcome === "aborted") break;
-				if (this.hasQueuedMessages()) continue;
-				const settle = this.extensions
+				queuedRun = this.hasQueuedMessages();
+				if (queuedRun) continue;
+				const settle: { entries: BoundaryDraft[]; continue: boolean } = this.extensions
 					? await this.extensions.runBeforeSettle(outcome, ctx)
 					: { entries: [], continue: false };
 				await this.commitBoundaryDrafts(settle.entries, "agent_before_settle", ctx);
 				for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 				if (signal?.aborted) break;
 				if (!settle.continue && !this.hasQueuedMessages()) break;
+				// An explicit continuation with its own context can answer that first.
+				queuedRun = !settle.continue || !this.hasRunnableContext();
 				if (!this.canContinue()) {
 					if (settle.continue) {
 						this.extensions?.reportError(
@@ -1399,8 +1408,12 @@ export class Agent {
 
 	/** Whether a request now has something to answer: the context does not end with the assistant, or messages are queued. */
 	private canContinue(): boolean {
+		return this.hasRunnableContext() || this.hasQueuedMessages();
+	}
+
+	private hasRunnableContext(): boolean {
 		const last = this.lastContextMessage();
-		return (last !== undefined && last.role !== "assistant") || this.hasQueuedMessages();
+		return last !== undefined && last.role !== "assistant";
 	}
 
 	/** The last message of the context that is not a system message. */
@@ -1454,6 +1467,7 @@ export class Agent {
 		systemPrompt: string,
 		signal: TauAbortSignal | undefined,
 		state: { turnIndex: number },
+		queuedRun: boolean,
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
 		let lengthStreak = 0;
 		/** P53c: replies cut off by the output cap continued in a row. */
@@ -1462,21 +1476,23 @@ export class Agent {
 		// (P70). prepare_request handlers may route a single request elsewhere (P76).
 		const runTransport = this.currentTransport;
 		let explicitContinue = false;
-		// Check for steering at start: the user may have typed while the run was starting (pi).
-		let pending: (UserMessage | CustomMessage)[] = this.steeringQueue.drain();
-		/** The queue `pending` was polled from: a run that ends before committing it puts it back there (P78a). */
-		let pendingQueue = this.steeringQueue;
+		// The initial request has its own input. Queue-driven runs take the input
+		// that woke them, prioritizing steering over follow-ups (P81).
+		let pendingQueue: PendingMessageQueue | undefined =
+			queuedRun && !this.steeringQueue.hasItems() ? this.followUpQueue : this.steeringQueue;
+		let pending = pendingQueue.drain();
 		while (true) {
 			let hasMoreToolCalls = true;
 			while (hasMoreToolCalls || pending.length > 0) {
 				// Abort observed between turns (e.g. signalled during tool execution) ends
 				// the run before the next LLM call instead of waiting to fail inside it.
 				if (signal?.aborted) {
-					yield* this.endRun(ctx, pending, pendingQueue);
+					pendingQueue?.restore(pending);
+					yield* this.endRun(ctx);
 					return "aborted";
 				}
 				if (state.turnIndex >= this.maxTurnsPerPrompt) {
-					restorePolled(pending, pendingQueue);
+					pendingQueue?.restore(pending);
 					throw new TauError("max_turns", `Prompt exceeded ${this.maxTurnsPerPrompt} turns without completing`);
 				}
 
@@ -1489,19 +1505,19 @@ export class Agent {
 				}
 
 				const turnIndex = state.turnIndex;
-				await this.extensions?.notifyTurnStart(turnIndex, ctx);
-				// An abort that landed in turn_start handlers must not send the request (pi #9340's kin);
-				// what was polled for the turn goes back to its queue uncommitted (P78a).
-				if (signal?.aborted) {
-					yield* this.endRun(ctx, pending, pendingQueue);
-					return "aborted";
-				}
-				for (const message of pending) {
-					const committed = (await this.commitMessage(message, ctx)) as UserMessage | CustomMessage;
-					yield { type: "user_message", message: committed };
+				// Advance before yielding: the consumer may stop after any user_message.
+				let delivered = 0;
+				try {
+					await this.extensions?.notifyTurnStart(turnIndex, ctx);
+					while (delivered < pending.length && !signal?.aborted) {
+						const committed = (await this.commitMessage(pending[delivered], ctx)) as UserMessage | CustomMessage;
+						delivered++;
+						yield { type: "user_message", message: committed };
+					}
+				} finally {
+					if (delivered < pending.length) pendingQueue?.restore(pending.slice(delivered));
 				}
 				pending = [];
-				// …or in the message_start/message_end handlers of what it committed.
 				if (signal?.aborted) {
 					yield* this.endRun(ctx);
 					return "aborted";
@@ -1670,6 +1686,7 @@ export class Agent {
 				const cutOff = assistantMessage.stopReason === "length" && toolCalls.length === 0;
 				continuedReplies = cutOff ? continuedReplies + 1 : 0;
 				if (cutOff && continuedReplies <= this.continueAfterLength && pending.length === 0) {
+					pendingQueue = undefined; // Synthetic continuation, never returned to either queue.
 					pending.push({
 						role: "custom",
 						customType: CONTINUE_AFTER_LENGTH,
@@ -1740,14 +1757,8 @@ export class Agent {
 		return true;
 	}
 
-	/** End a run early (abort): agent_end — never a throw (D14). */
-	private async *endRun(
-		ctx: ExtensionContext,
-		pending: (UserMessage | CustomMessage)[] = [],
-		queue: PendingMessageQueue = this.steeringQueue,
-	): AsyncGenerator<AgentEvent> {
-		// Messages already polled from a queue go back to it, so the host can restore them.
-		restorePolled(pending, queue);
+	/** End an aborted run or one whose queued input was withdrawn before the first turn. */
+	private async *endRun(ctx: ExtensionContext): AsyncGenerator<AgentEvent> {
 		this.nestedCalls.clear();
 		await this.flushWrites();
 		await this.extensions?.notifyAgentEnd(this.messages, ctx);
@@ -1842,11 +1853,6 @@ const CONTINUE_AFTER_LENGTH_TEXT =
 function replyOutcome(message: AssistantMessage, failure: TauError | undefined): ActivityOutcome {
 	if (message.stopReason === "aborted") return "aborted";
 	return failure || message.stopReason === "error" ? "error" : "completed";
-}
-
-/** Put messages polled but never committed back in their queue (P78a), less the kernel's continue-after-length one. */
-function restorePolled(pending: (UserMessage | CustomMessage)[], queue: PendingMessageQueue): void {
-	queue.restore(pending.filter((m) => m.role !== "custom" || m.customType !== CONTINUE_AFTER_LENGTH));
 }
 
 /** Error text for a tool call of a length-truncated response, verbatim from pi 0.80.4. */
