@@ -2,43 +2,58 @@
 
 [English](README.md) · **简体中文**　|　[快速开始](docs/quickstart.zh-CN.md) · [内核导读](docs/kernel.md) · [架构参考](docs/architecture.md)
 
-**tau 是一个运行时无关、可嵌入的编程 Agent 内核。** 纯 ECMAScript，零第三方运行时依赖。同一套执行循环可以运行在 Node.js、浏览器和裸 QuickJS 引擎中。
+**tau 是一个为嵌入而设计的编程 Agent 内核。** 纯 ECMAScript，零运行时依赖，同一套主循环可以跑在 Node.js、浏览器、移动应用和裸 QuickJS 引擎里。
+
+内核负责主循环、工具调度、事件派发和会话日志。宿主选择模型、提供工具，决定 Agent 可以访问哪些资源。
 
 ![tau 内核协调运行、事件、工具和会话，宿主接入模型、平台、工具和扩展](docs/images/kernel.zh-CN.svg)
 
-## 内核负责什么
+## 宿主要提供什么
 
-| 模块 | 职责 |
-| --- | --- |
-| [主循环](packages/kernel/src/agent.ts) | 串起多轮模型请求和工具调用，处理插话、追加任务与中止 |
-| [扩展系统](packages/kernel/src/extensions.ts) | 在输入、请求、工具执行和轮次结束时派发事件 |
-| [工具调度](packages/kernel/src/tool-batch.ts) | 逐个预检，按需并行执行，按调用顺序记录结果 |
-| [会话与上下文](packages/kernel/src/projection.ts) | 从会话日志的当前分支重建模型可见的消息 |
+除了语言自带的内置对象，内核需要的一切都经由四个接口进入。
 
-例如，模型先请求读取 package.json，再请求读取 README.md。两个文件可以同时读。即使 README 先读完，下一轮模型仍会按原顺序看到两份结果。
+| 接口 | 内核需要什么 | 现成实现 |
+| --- | --- | --- |
+| [平台](packages/kernel/src/platform.ts) | 网络请求、UTF-8 解码、随机字节，以及可选的等待 | 带标准 Web 全局对象的环境（如 Node.js、浏览器）有默认实现，另有[微信小程序](packages/host-weapp/)和 [React Native](packages/host-rn/) 适配器 |
+| [模型通道](packages/kernel/src/transport.ts) | 接收请求，流式返回文本、推理和工具调用事件 | [协议包](packages/providers/)支持 OpenAI 兼容 Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini，密钥由你自备 |
+| [能力](packages/kernel/src/capabilities.ts) | 文件系统、Shell、图片处理，每一项都可以不给 | [Node.js](packages/host-node/) 与[浏览器存储](packages/host-browser/)两套实现，[编码工具](packages/tools/)按宿主提供的能力注册 |
+| [会话存储](packages/kernel/src/session.ts) | 一个能追加日志条目的地方，默认在内存里 | [JSONL 文件](packages/sessions/)，支持分支、分叉和恢复 |
+
+CI 用[纯度检查](scripts/check-kernel-purity.mjs)检测内核对宿主 API 的直接依赖，还会在没有全局 fetch、定时器和 TextDecoder 的 [QuickJS 引擎](scripts/smoke-quickjs.mjs)里跑完一次带工具调用的两轮对话。
+
+## 顺序可以预期
+
+假设模型在一次回复里先要读 package.json，再要读 README.md。内核逐个预检这两次调用，审批提示不会抢在一起弹出。随后两次读取并行执行。即使 README.md 先读完，它的结果也要排在后面，下一次请求里模型看到的仍是它提出时的顺序。
 
 ![两次读取按顺序预检，并行执行，第二次读取先完成，结果仍按第一次、第二次的顺序写入](docs/images/tool-order.zh-CN.svg)
 
-## 宿主可以选择什么
+内核从会话日志的当前分支重建上下文。回到之前的节点继续对话会产生新分支，原分支仍然保留。压缩只追加摘要，原始条目也还在。
 
-| 能力 | 可选实现 |
+当模型响应流出错或中止时，内核会把失败记录为助手消息。后续任务可以从日志中查到发生了什么。
+
+## 行为按需启用
+
+内核不重试请求，不压缩上下文，也没有权限的概念。这些都交给扩展。扩展是一个普通函数，可以注册工具，也可以订阅内核事件，例如收到输入、请求发出之前、工具执行之前和一轮结束。内核自己不加载任何代码，扩展以值的形式传入，所以在小程序这类禁止动态执行代码的宿主里同样可用。
+
+| 需求 | 扩展 |
 | --- | --- |
-| [模型通道](packages/providers/) | OpenAI 兼容 Chat Completions、OpenAI Responses、Anthropic Messages、Gemini，或[自定义通道](packages/kernel/src/transport.ts) |
-| [工具](packages/tools/) | 文件读写、搜索、Shell、[MCP 和语言服务器](docs/connectors.md) |
-| [会话存储](packages/sessions/) | 内存会话、JSONL 文件、分支与恢复 |
-| [运行策略](packages/assembly/) | [权限审批](docs/permissions.md)、[上下文压缩](packages/ext-compaction/)、[重试与备用模型](packages/ext-retry/) |
-| [协作与记忆](docs/subagents.md) | 并行或后台子 Agent、[独立工作树](docs/worktrees.md)、[长期记忆](docs/memory.md) |
+| 审批 | [权限](docs/permissions.md)：档位加规则。需要确认却无人可问时，一律拒绝 |
+| 长会话 | [上下文压缩](packages/ext-compaction/)：摘要较早的内容，请求超出窗口后自动恢复 |
+| 服务不稳定 | [重试](packages/ext-retry/)：退避等待，可切换备用模型 |
+| 任务分派 | [子 Agent](docs/subagents.md)：并行或后台运行，可放进[独立工作树](docs/worktrees.md) |
+| 外部工具与记忆 | [MCP 和语言服务器](docs/connectors.md)、[长期记忆](docs/memory.md) |
 
 ## 嵌入内核
 
-宿主通过[平台接口](packages/kernel/src/platform.ts)提供网络、解码、随机数和可选的等待能力。可以[直接接入内核](docs/quickstart.zh-CN.md#嵌入内核)，也可以用[装配包](packages/assembly/)复用标准的扩展顺序和父子 Agent 配置。开放写文件或执行命令的工具前，宿主需显式配置权限策略。
+接入有两条路。一是[直接构造 Agent](docs/quickstart.zh-CN.md#嵌入内核)：传入平台、模型和通道，只加需要的工具和扩展，再以异步流的方式消费事件。二是使用[装配包](packages/assembly/)，它按终端 CLI 的顺序接好压缩和重试，以及你配置的审批与子 Agent。内核默认不要求审批。开放写文件或执行命令之前，请先配置[权限策略](docs/permissions.md)。
 
-| 运行环境 | 实现与示例 |
+| 宿主 | 展示了什么 |
 | --- | --- |
-| [Node.js](packages/host-node/) | [终端 CLI](packages/cli/)、[常驻服务](docs/protocol.md)和[编辑器接入](docs/rpc.md) |
-| [浏览器](examples/browser/) | 在浏览器本地存储中读写文件，无需 Shell |
-| [QuickJS](scripts/smoke-quickjs.mjs) | 在裸引擎中运行完整对话，通过宿主网络接口[调用 MCP 服务](scripts/smoke-quickjs-mcp.mjs) |
-| 移动端 | [微信小程序](packages/host-weapp/)与 [React Native](packages/host-rn/) 平台适配器 |
+| [终端 CLI](packages/cli/) | Node.js 上的完整宿主，带终端界面、[常驻服务](docs/protocol.md)和[编辑器接入](docs/rpc.md) |
+| [浏览器示例](examples/browser/) | 在浏览器存储里读写文件，没有 Shell |
+| [QuickJS](scripts/smoke-quickjs.mjs) | 在裸引擎里跑完整对话，并经宿主的网络桥[调用 MCP 服务](scripts/smoke-quickjs-mcp.mjs) |
+
+[快速开始](docs/quickstart.zh-CN.md)先在本地跑通 QuickJS 对话，不需要 API 密钥，再说明各个宿主怎么启动。
 
 [开发指南](docs/development.md) · [设计决策](docs/decisions.md) · [路线图](docs/roadmap.md) · [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
