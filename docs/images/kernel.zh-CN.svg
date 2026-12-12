@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="328" viewBox="0 0 900 328" role="img" aria-labelledby="title desc">
+  <title id="title">tau 内核与宿主的分工</title>
+  <desc id="desc">内核管理运行循环、事件、工具调度和会话。宿主接入模型、扩展、工具和运行环境。</desc>
+  <rect width="900" height="328" rx="8" fill="#f5f8fc"/>
+  <g font-family="system-ui, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" fill="#142c4a">
+    <path d="M255 88 H321 M255 240 H321 M579 88 H645 M579 240 H645" fill="none" stroke="#9aafc7" stroke-width="2" stroke-linecap="round"/>
+    <rect x="312" y="30" width="276" height="268" rx="8" fill="#153353" stroke="#153353"/>
+    <rect x="344" y="56" width="38" height="38" rx="8" fill="#2b6cdf" stroke="#2b6cdf"/>
+    <path d="M353 65h20v5h-8v16h-5v-16h-7z" fill="#fff"/>
+    <text x="397" y="84" text-anchor="start" font-size="26" font-weight="700" fill="#fff">tau 内核</text>
+    <path d="M344 113 H556" fill="none" stroke="#496989" stroke-width="1" stroke-linecap="round"/>
+    <circle cx="352" cy="146" r="3.5" fill="#79ceee"/>
+    <text x="370" y="153" text-anchor="start" font-size="20" font-weight="550" fill="#fff">Agent 主循环</text>
+    <circle cx="352" cy="183" r="3.5" fill="#79ceee"/>
+    <text x="370" y="190" text-anchor="start" font-size="20" font-weight="550" fill="#fff">事件派发</text>
+    <circle cx="352" cy="220" r="3.5" fill="#79ceee"/>
+    <text x="370" y="227" text-anchor="start" font-size="20" font-weight="550" fill="#fff">工具调度</text>
+    <circle cx="352" cy="257" r="3.5" fill="#79ceee"/>
+    <text x="370" y="264" text-anchor="start" font-size="20" font-weight="550" fill="#fff">会话与上下文</text>
+    <rect x="26" y="35" width="232" height="106" rx="8" fill="#fff" stroke="#cfdae8"/>
+    <text x="142" y="78" text-anchor="middle" font-size="22" font-weight="700" fill="#245ed0">模型通道</text>
+    <text x="142" y="111" text-anchor="middle" font-size="18" font-weight="500" fill="#48607b">协议与流式响应</text>
+    <circle cx="312" cy="88" r="5" fill="#245ed0"/>
+    <circle cx="258" cy="88" r="4" fill="#245ed0"/>
+    <rect x="26" y="187" width="232" height="106" rx="8" fill="#fff" stroke="#cfdae8"/>
+    <text x="142" y="230" text-anchor="middle" font-size="22" font-weight="700" fill="#245ed0">平台适配</text>
+    <text x="142" y="263" text-anchor="middle" font-size="18" font-weight="500" fill="#48607b">网络、解码与计时</text>
+    <circle cx="312" cy="240" r="5" fill="#245ed0"/>
+    <circle cx="258" cy="240" r="4" fill="#245ed0"/>
+    <rect x="642" y="35" width="232" height="106" rx="8" fill="#fff" stroke="#cfdae8"/>
+    <text x="758" y="78" text-anchor="middle" font-size="22" font-weight="700" fill="#047466">工具</text>
+    <text x="758" y="111" text-anchor="middle" font-size="18" font-weight="500" fill="#48607b">文件、Shell、MCP</text>
+    <circle cx="588" cy="88" r="5" fill="#047466"/>
+    <circle cx="642" cy="88" r="4" fill="#047466"/>
+    <rect x="642" y="187" width="232" height="106" rx="8" fill="#fff" stroke="#cfdae8"/>
+    <text x="758" y="230" text-anchor="middle" font-size="22" font-weight="700" fill="#047466">扩展</text>
+    <text x="758" y="263" text-anchor="middle" font-size="18" font-weight="500" fill="#48607b">审批、压缩与重试</text>
+    <circle cx="588" cy="240" r="5" fill="#047466"/>
+    <circle cx="642" cy="240" r="4" fill="#047466"/>
+  </g>
+</svg>
