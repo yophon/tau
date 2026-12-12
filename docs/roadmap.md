@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-12。P81 修复了后续输入引起的重复请求，以及批量交付被打断时的消息丢失。下一阶段尚未排期。
+> 最后更新于 2026-12-12。P82 修复了会话并发写入时的意外分支和部分写入成功后的状态恢复问题。下一阶段尚未排期。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -98,6 +98,7 @@
 | [P79](specs/phase-79-kernel-reduction.md) | 会话切换前的两个事件、思考档位事件、MCP 输出截断搬出内核（精简内核第六轮）：`session_before_fork`/`session_before_switch` 归 tau-sessions 的导航（`TreeNavigation.runSessionBeforeFork`/`runSessionBeforeSwitch`、`treeNavigationOf(registry)`），`thinking_level_select` 归 host-ext 的 `UiHost`，`truncateMiddle`/`limitToolText` 归 ext-mcp-http。内核事件 27 → 24，公开导出 224 → 216；CLI 用户看到的不变 | 2026-12-12 | D79 |
 | [P80](specs/phase-80-assembly.md) | 装配包（roadmap 待办"装配包"）：新的纯 ES 包 `@yophon/tau-assembly`，`createAssembly()` 把一个注册表的标准组合和接线规则写在一处——`first()`（压缩、provider 事件、`/tree`）、`last(tail)`（审批步骤、图片、宿主的事件流、重试最后）、`transport()`（`wrap(withPricing(base))`，摘要和备用模型的通道包那个 Agent 的事件）、`createAgent()`（每个 Agent 一把预检锁、建好后接子代理：子 Agent 拆事件层留计价，各带压缩、按模式收窄的审批、图片、只重试的重试）、`codingTools()`（read 的余量）；每样都能关（精简用法）。CLI 的 `workspace.ts`、`extension-loading.ts` 改用它，选项和行为不变；锁文件、shrinkwrap、发布列表、纯度门禁加上新包 | 2026-12-12 | D80 |
 | [P81](specs/phase-81-continuation-queues.md) | 队列触发的续跑在第一轮携带输入，未交付消息按原顺序归还 | 2026-12-12 | D81 |
+| [P82](specs/phase-82-session-consistency.md) | 同一记录器按序写入，分支移动和压缩后按日志恢复，刷新失败时避免重复交付 | 2026-12-12 | D82 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 

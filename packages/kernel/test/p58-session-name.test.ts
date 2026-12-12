@@ -85,7 +85,10 @@ test("setSessionName while a prompt is being written keeps the log and the conte
 	assert.equal(result.failed, false);
 });
 
-test("the recorder written beside the agent forks the log (why hosts go through the agent)", async () => {
+test("P82: the same recorder also serializes direct naming with the agent's prompt", async () => {
 	const result = await namedWhilePrompting(false);
-	assert.equal(result.linear, false, "the name and the prompt on the same parent");
+	assert.equal(result.name, "named");
+	assert.equal(result.linear, true, "the name follows the prompt instead of forking it");
+	assert.deepEqual(result.logged, ["one", "two", "three"]);
+	assert.equal(result.failed, false);
 });

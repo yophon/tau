@@ -22,8 +22,7 @@ export interface AgentInternals {
 	/** What the host told the agent about its model (P70, AgentOptions.model; setModel replaces it). */
 	readonly modelInfo: ModelInfo;
 	readonly platform: Platform;
-	refresh(): Promise<void>;
-	/** The tools the new branch's transcript recorded become active (pi). */
-	restoreToolsFromTranscript(): void;
+	/** Reload the committed branch and its active tools, even after a partial move. */
+	refreshBranch(): Promise<void>;
 	readonly session: SessionRecorder;
 }

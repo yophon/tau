@@ -283,6 +283,7 @@ export class Agent {
 	 */
 	private writes: Promise<unknown> = Promise.resolve();
 	private writeFailure: Error | undefined;
+	private pendingRefresh: "initial" | "branch" | "entries" | undefined;
 	/** The operation holding the agent, if any (prompt/resume/moveLeaf). */
 	private operation: AgentOperation | undefined;
 	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
@@ -333,8 +334,7 @@ export class Agent {
 		if (options.session) {
 			this.session = options.session;
 			this.enqueueBackground(async () => {
-				await this.refresh();
-				this.toolState.restoreToolsFromTranscript({ initial: true });
+				await this.refresh("initial");
 			});
 		} else {
 			const store = new InMemorySessionStore(
@@ -345,8 +345,7 @@ export class Agent {
 			if (seed.length > 0) {
 				this.enqueueBackground(async () => {
 					for (const message of seed) await this.session.recordMessage(message);
-					await this.refresh();
-					this.toolState.restoreToolsFromTranscript({ initial: true });
+					await this.refresh("initial");
 				});
 			}
 		}
@@ -542,7 +541,10 @@ export class Agent {
 
 	/** Run a log write after every earlier one; its failure goes to the caller. */
 	private enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
-		const run = this.writes.then(write);
+		const run = this.writes.then(async () => {
+			if (this.pendingRefresh) await this.refresh(this.pendingRefresh);
+			return write();
+		});
 		this.writes = run.then(
 			() => undefined,
 			() => undefined,
@@ -565,10 +567,19 @@ export class Agent {
 			this.writeFailure = undefined;
 			throw failure;
 		}
+		if (this.pendingRefresh) await this.enqueueWrite(async () => undefined);
+	}
+
+	/** Retry only the read after a failed refresh. The write is already durable. */
+	private async refresh(kind: "initial" | "branch" | "entries" = "entries"): Promise<void> {
+		this.pendingRefresh = kind;
+		await this.reloadProjection();
+		if (kind !== "entries") this.toolState.restoreToolsFromTranscript({ initial: kind === "initial" });
+		this.pendingRefresh = undefined;
 	}
 
 	/** Rebuild `messages` from the log's active path (pi _refreshFinalizedContext). */
-	private async refresh(): Promise<void> {
+	private async reloadProjection(): Promise<void> {
 		const entries = await this.session.store.getEntries();
 		if (this.appendInPlace(entries)) {
 			this.sessionMetadata = await this.session.store.getMetadata();
@@ -634,15 +645,16 @@ export class Agent {
 	}
 
 	/** Append a message to the log and refresh the projection; returns its entry id. Call inside the writer. */
-	private async appendAndRefresh(message: AgentMessage): Promise<string> {
+	private async appendAndRefresh(message: AgentMessage, onRecorded?: () => void): Promise<string> {
 		const entry = await this.session.recordMessage(message);
+		onRecorded?.();
 		await this.refresh();
 		return entry.id;
 	}
 
 	/** Log a message after every queued write; returns its entry id. */
-	private record(message: AgentMessage): Promise<string> {
-		return this.enqueueWrite(() => this.appendAndRefresh(message));
+	private record(message: AgentMessage, onRecorded?: () => void): Promise<string> {
+		return this.enqueueWrite(() => this.appendAndRefresh(message, onRecorded));
 	}
 
 	/**
@@ -784,13 +796,14 @@ export class Agent {
 	private async commitMessageWithId(
 		message: AgentMessage,
 		ctx: ExtensionContext,
+		onRecorded?: () => void,
 	): Promise<{ message: AgentMessage; entryId: string }> {
 		let final = message;
 		if (this.extensions) {
 			await this.extensions.notifyMessageStart(final, ctx);
 			final = await this.extensions.runMessageEnd(final, ctx);
 		}
-		const entryId = await this.record(final);
+		const entryId = await this.record(final, onRecorded);
 		return { message: final, entryId };
 	}
 
@@ -1510,9 +1523,11 @@ export class Agent {
 				try {
 					await this.extensions?.notifyTurnStart(turnIndex, ctx);
 					while (delivered < pending.length && !signal?.aborted) {
-						const committed = (await this.commitMessage(pending[delivered], ctx)) as UserMessage | CustomMessage;
-						delivered++;
-						yield { type: "user_message", message: committed };
+						const { message } = await this.commitMessageWithId(pending[delivered], ctx, () => {
+							// A projection read may fail after the log accepted this input.
+							delivered++;
+						});
+						yield { type: "user_message", message: message as UserMessage | CustomMessage };
 					}
 				} finally {
 					if (delivered < pending.length) pendingQueue?.restore(pending.slice(delivered));
@@ -1829,8 +1844,7 @@ export class Agent {
 			get platform() {
 				return agent.platform;
 			},
-			refresh: () => agent.refresh(),
-			restoreToolsFromTranscript: () => agent.toolState.restoreToolsFromTranscript(),
+			refreshBranch: () => agent.refresh("branch"),
 			get session() {
 				return agent.session;
 			},

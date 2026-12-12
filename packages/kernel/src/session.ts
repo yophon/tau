@@ -321,6 +321,7 @@ function contentLine(content: string | readonly { type: string; text?: string }[
 export class SessionRecorder {
 	readonly store: SessionStore;
 	private leafId: string | null;
+	private writes: Promise<void> = Promise.resolve();
 
 	private constructor(store: SessionStore, leafId: string | null) {
 		this.store = store;
@@ -340,14 +341,36 @@ export class SessionRecorder {
 		return this.leafId;
 	}
 
+	/** Reserve the parent, write and advance the leaf as one operation per recorder. */
+	private enqueue<T>(write: () => Promise<T>): Promise<T> {
+		const result = this.writes.then(write);
+		this.writes = result.then(
+			() => undefined,
+			() => undefined,
+		);
+		return result;
+	}
+
 	/** Append an entry at the current leaf and return it as stored. */
-	async append(draft: SessionEntryDraft): Promise<SessionEntry> {
+	append(draft: SessionEntryDraft): Promise<SessionEntry> {
+		return this.enqueue(() => this.appendAtLeaf(draft));
+	}
+
+	private async appendAtLeaf(draft: SessionEntryDraft): Promise<SessionEntry> {
+		if (draft.type === "leaf" && draft.leafId !== null && !(await this.store.getEntry(draft.leafId))) {
+			throw new SessionError("not_found", `Entry ${draft.leafId} not found`);
+		}
 		const id = await this.store.createEntryId();
 		const entry = JSON.parse(
-			JSON.stringify({ ...draft, id, parentId: this.leafId, timestamp: new Date().toISOString() }),
+			JSON.stringify({
+				...draft,
+				id,
+				parentId: draft.type === "leaf" ? null : this.leafId,
+				timestamp: new Date().toISOString(),
+			}),
 		) as SessionEntry;
 		await this.store.appendEntry(entry);
-		this.leafId = id;
+		this.leafId = entry.type === "leaf" ? entry.leafId : id;
 		return entry;
 	}
 
@@ -406,32 +429,27 @@ export class SessionRecorder {
 	 * abandoned branch's old leaf, matching pi's session-format.md ("Entry we
 	 * branched from") whose example has fromId ≠ parentId.
 	 */
-	async moveTo(
+	moveTo(
 		entryId: string | null,
 		summary?: { summary: string; details?: unknown; usage?: Usage; fromHook?: boolean },
 	): Promise<SessionEntry | undefined> {
-		if (entryId !== null && !(await this.store.getEntry(entryId))) {
-			throw new SessionError("not_found", `Entry ${entryId} not found`);
-		}
-		const fromId = this.leafId ?? "root";
-		await this.store.setLeafId(entryId);
-		this.leafId = entryId;
-		if (!summary) return undefined;
-		const id = await this.store.createEntryId();
-		const entry: SessionEntry = {
-			type: "branch_summary",
-			id,
-			parentId: entryId,
-			timestamp: new Date().toISOString(),
-			fromId,
-			summary: summary.summary,
-			details: summary.details,
-			...(summary.usage ? { usage: summary.usage } : {}),
-			fromHook: summary.fromHook,
-		};
-		await this.store.appendEntry(entry);
-		this.leafId = id;
-		return entry;
+		return this.enqueue(async () => {
+			if (entryId !== null && !(await this.store.getEntry(entryId))) {
+				throw new SessionError("not_found", `Entry ${entryId} not found`);
+			}
+			const fromId = this.leafId ?? "root";
+			await this.store.setLeafId(entryId);
+			this.leafId = entryId;
+			if (!summary) return undefined;
+			return this.appendAtLeaf({
+				type: "branch_summary",
+				fromId,
+				summary: summary.summary,
+				details: summary.details,
+				usage: summary.usage,
+				fromHook: summary.fromHook,
+			});
+		});
 	}
 }
 

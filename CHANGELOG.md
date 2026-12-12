@@ -4,6 +4,10 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Fixed (P82)
+- Concurrent writes through one session recorder now follow call order. A failed write leaves the next write attached to the last committed entry.
+- If a branch summary or label fails to save, the agent reports the error and reloads the branch that was saved. A failed refresh can be retried without duplicating queued input or compaction entries.
+
 ### Fixed (P81)
 - A queued follow-up now reaches the first request of a continuation run, including after a failed response. Interrupting a batch returns only the undelivered messages to their original queue.
 
