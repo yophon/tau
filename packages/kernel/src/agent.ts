@@ -1201,16 +1201,18 @@ export class Agent {
 		const handle = this.beginOperation("prompt", signal);
 		this.runEntered = false;
 		let finished = false;
+		let outcome: ActivityOutcome | undefined;
 		try {
 			await this.flushWrites();
-			yield* this.runPrompt(input, handle.signal);
+			outcome = yield* this.runPrompt(input, handle.signal);
 			finished = true;
 		} finally {
 			this.endOperation();
 			// A run that threw (max_turns, a hook bug) or whose consumer stopped early still settles.
 			if (!finished && this.runEntered) await this.notifySettled(handle.signal.aborted);
 		}
-		if (this.runEntered) yield* this.settle(handle.signal.aborted);
+		// P78a: a run that ended aborted settles as aborted also when the signal never fired (the provider said so).
+		if (this.runEntered) yield* this.settle(handle.signal.aborted || outcome === "aborted");
 	}
 
 	/** agent_settled once the agent is idle; runs started from its handlers go to the host afterwards. */
@@ -1240,18 +1242,19 @@ export class Agent {
 		const handle = this.beginOperation("resume", signal);
 		this.runEntered = false;
 		let finished = false;
+		let outcome: ActivityOutcome | undefined;
 		try {
 			await this.flushWrites();
 			const ctx = this.extensionContext();
 			const systemPrompt = await this.applyBeforeAgentStart(lastPromptText(this.messages), ctx);
 			await this.extensions?.notifyAgentStart(ctx);
-			yield* this.runLoop(ctx, systemPrompt, handle.signal);
+			outcome = yield* this.runLoop(ctx, systemPrompt, handle.signal);
 			finished = true;
 		} finally {
 			this.endOperation();
 			if (!finished && this.runEntered) await this.notifySettled(handle.signal.aborted);
 		}
-		if (this.runEntered) yield* this.settle(handle.signal.aborted);
+		if (this.runEntered) yield* this.settle(handle.signal.aborted || outcome === "aborted");
 	}
 
 	/**
@@ -1276,7 +1279,10 @@ export class Agent {
 		}
 	}
 
-	private async *runPrompt(input: UserContent, signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
+	private async *runPrompt(
+		input: UserContent,
+		signal?: TauAbortSignal,
+	): AsyncGenerator<AgentEvent, ActivityOutcome | undefined> {
 		const ctx = this.extensionContext();
 
 		// Input hooks (pi semantics) operate on text. Image blocks ride along untouched:
@@ -1300,7 +1306,7 @@ export class Agent {
 
 		await this.commitMessage({ role: "user", content: finalInput, timestamp: Date.now() }, ctx);
 		await this.extensions?.notifyAgentStart(ctx);
-		yield* this.runLoop(ctx, systemPrompt, signal);
+		return yield* this.runLoop(ctx, systemPrompt, signal);
 	}
 
 	/**
@@ -1343,13 +1349,13 @@ export class Agent {
 	 * messages queued meanwhile — e.g. by agent_end handlers — start a
 	 * continuation run in the same generator (pi _handlePostAgentRun, no timers);
 	 * then agent_before_settle may append drafts and ask for one more run. The
-	 * turn budget spans all runs of the prompt.
+	 * turn budget spans all runs of the prompt. Returns how the last run ended.
 	 */
 	private async *runLoop(
 		ctx: ExtensionContext,
 		systemPrompt: string,
 		signal?: TauAbortSignal,
-	): AsyncGenerator<AgentEvent> {
+	): AsyncGenerator<AgentEvent, ActivityOutcome> {
 		// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
 		// enter the conversation before this run's first LLM call, as in pi.
 		for (const held of this.pendingNextTurn.splice(0)) {
@@ -1359,10 +1365,11 @@ export class Agent {
 		this.looping = true;
 		this.runEntered = true;
 		const state = { turnIndex: 0 };
+		let outcome: ActivityOutcome = "completed";
 		try {
 			for (let run = 0; ; run++) {
 				if (run > 0) await this.extensions?.notifyAgentStart(ctx);
-				const outcome = yield* this.runTurns(ctx, systemPrompt, signal, state);
+				outcome = yield* this.runTurns(ctx, systemPrompt, signal, state);
 				if (signal?.aborted || outcome === "aborted") break;
 				if (this.hasQueuedMessages()) continue;
 				const settle = this.extensions
@@ -1387,6 +1394,7 @@ export class Agent {
 			// Custom messages held for after a turn (triggerTurn:false) still land (pi flushes them).
 			for (const held of this.afterTurnMessages.splice(0)) await this.commitMessage(held, ctx);
 		}
+		return outcome;
 	}
 
 	/** Whether a request now has something to answer: the context does not end with the assistant, or messages are queued. */
@@ -1456,32 +1464,44 @@ export class Agent {
 		let explicitContinue = false;
 		// Check for steering at start: the user may have typed while the run was starting (pi).
 		let pending: (UserMessage | CustomMessage)[] = this.steeringQueue.drain();
+		/** The queue `pending` was polled from: a run that ends before committing it puts it back there (P78a). */
+		let pendingQueue = this.steeringQueue;
 		while (true) {
 			let hasMoreToolCalls = true;
 			while (hasMoreToolCalls || pending.length > 0) {
 				// Abort observed between turns (e.g. signalled during tool execution) ends
 				// the run before the next LLM call instead of waiting to fail inside it.
 				if (signal?.aborted) {
-					yield* this.endRun(ctx, pending);
+					yield* this.endRun(ctx, pending, pendingQueue);
 					return "aborted";
 				}
 				if (state.turnIndex >= this.maxTurnsPerPrompt) {
+					restorePolled(pending, pendingQueue);
 					throw new TauError("max_turns", `Prompt exceeded ${this.maxTurnsPerPrompt} turns without completing`);
 				}
 
 				// Pick up steering queued since the last poll (e.g. while a turn_end handler waited before a
 				// turn ran again, @yophon/tau-ext-retry's backoff). Only when
 				// nothing is pending, or one-at-a-time would deliver two messages (pi).
-				if (pending.length === 0) pending = this.steeringQueue.drain();
+				if (pending.length === 0) {
+					pending = this.steeringQueue.drain();
+					pendingQueue = this.steeringQueue;
+				}
 
 				const turnIndex = state.turnIndex;
 				await this.extensions?.notifyTurnStart(turnIndex, ctx);
+				// An abort that landed in turn_start handlers must not send the request (pi #9340's kin);
+				// what was polled for the turn goes back to its queue uncommitted (P78a).
+				if (signal?.aborted) {
+					yield* this.endRun(ctx, pending, pendingQueue);
+					return "aborted";
+				}
 				for (const message of pending) {
 					const committed = (await this.commitMessage(message, ctx)) as UserMessage | CustomMessage;
 					yield { type: "user_message", message: committed };
 				}
 				pending = [];
-				// An abort that landed in turn_start handlers must not send the request (pi #9340's kin).
+				// …or in the message_start/message_end handlers of what it committed.
 				if (signal?.aborted) {
 					yield* this.endRun(ctx);
 					return "aborted";
@@ -1531,8 +1551,10 @@ export class Agent {
 					...(this.currentThinkingLevel !== undefined ? { thinkingLevel: this.currentThinkingLevel } : {}),
 				});
 				const streamed = yield* pullResponse(this.internals, stream, partial, ctx, requestStart);
+				// P78a: the response_end message is final; without one the transport threw or the stream ran
+				// out, and that failure is what turn_end carries.
 				const streamFailure = streamed.failure;
-				let assistantMessage = streamed.message;
+				let assistantMessage: AssistantMessage = streamed.message ?? partial;
 				if (streamFailure) {
 					// As in pi (agent-loop.ts streamAssistantResponse): a stream failure does not
 					// throw — it becomes an assistant message with stopReason error/aborted that
@@ -1541,48 +1563,6 @@ export class Agent {
 					partial.stopReason = streamFailure.code === "aborted" ? "aborted" : "error";
 					partial.errorMessage = streamFailure.message;
 					partial.durationMs = Math.max(0, Date.now() - requestStart);
-					let finalMessage: AssistantMessage = partial;
-					if (this.extensions) {
-						finalMessage = (await this.extensions.runMessageEnd(finalMessage, ctx)) as AssistantMessage;
-					}
-					const failedEntryId = await this.record(finalMessage);
-					yield { type: "assistant_message", message: finalMessage };
-					// error/aborted are hard exits (D14): finishTurn's decision is ignored, drafts
-					// still land. P74: a turn_end handler that fixed the context (the failed reply
-					// left it) may ask for an errored turn again, not counted against the turn budget —
-					// @yophon/tau-ext-compaction's overflow recovery, @yophon/tau-ext-retry's retries and
-					// model fallback (P76: the kernel retries nothing itself; turn_end gets the failure).
-					await this.finishTurn?.({ message: finalMessage, toolResults: [] }, signal);
-					const again = await this.runTurnEndBoundary(
-						turnIndex,
-						finalMessage,
-						failedEntryId,
-						[],
-						[],
-						ctx,
-						streamFailure,
-					);
-					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
-					if (again) {
-						if (signal?.aborted) {
-							yield* this.endRun(ctx, pending);
-							return "aborted";
-						}
-						hasMoreToolCalls = true;
-						continue;
-					}
-					state.turnIndex++;
-					if (finalMessage.stopReason === "aborted") {
-						yield* this.endRun(ctx, pending);
-						return "aborted";
-					}
-					await this.flushWrites();
-					await this.extensions?.notifyAgentEnd(this.messages, ctx);
-					yield { type: "agent_end", messages: this.messages };
-					return "error";
-				}
-				if (!assistantMessage) {
-					throw new TauError("stream_error", "Stream ended without a final message");
 				}
 				if (this.extensions) {
 					assistantMessage = (await this.extensions.runMessageEnd(assistantMessage, ctx)) as AssistantMessage;
@@ -1590,10 +1570,48 @@ export class Agent {
 				const messageEntryId = await this.record(assistantMessage);
 				yield { type: "assistant_message", message: assistantMessage };
 
-				// A reply that ended in error or was aborted runs none of its tool calls (P76, pi
-				// agent-loop.ts) — also when a transport hands it back with response_end instead of throwing.
-				const failedReply = assistantMessage.stopReason === "error" || assistantMessage.stopReason === "aborted";
-				const toolCalls = failedReply ? [] : toolCallsOf(assistantMessage);
+				// P78a: one path for a failed turn, whether the transport threw or handed back an error/aborted
+				// reply with response_end. Its tool calls never run (P76, pi agent-loop.ts); error/aborted are
+				// hard exits (D14): finishTurn's decision is ignored and no queue is polled — queued messages
+				// get a continuation run, or wait out an abort. Drafts still land. P74: a turn_end handler that
+				// fixed the context (the failed reply left it) may ask for an errored turn again, not counted
+				// against the turn budget — @yophon/tau-ext-compaction's overflow recovery, @yophon/tau-ext-retry's
+				// retries and model fallback (P76: the kernel retries nothing itself; turn_end gets the failure).
+				const outcome = replyOutcome(assistantMessage, streamFailure);
+				if (outcome !== "completed") {
+					await this.finishTurn?.({ message: assistantMessage, toolResults: [] }, signal);
+					const again = await this.runTurnEndBoundary(
+						turnIndex,
+						assistantMessage,
+						messageEntryId,
+						[],
+						[],
+						ctx,
+						streamFailure,
+					);
+					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
+					// As after any turn: custom messages sent with triggerTurn:false while it ran land now (pi 0.84.4).
+					for (const held of this.afterTurnMessages.splice(0)) await this.commitMessage(held, ctx);
+					if (again) {
+						if (signal?.aborted) {
+							yield* this.endRun(ctx);
+							return "aborted";
+						}
+						hasMoreToolCalls = true;
+						continue;
+					}
+					state.turnIndex++;
+					if (outcome === "aborted") {
+						yield* this.endRun(ctx);
+						return "aborted";
+					}
+					await this.flushWrites();
+					await this.extensions?.notifyAgentEnd(this.messages, ctx);
+					yield { type: "agent_end", messages: this.messages };
+					return "error";
+				}
+
+				const toolCalls = toolCallsOf(assistantMessage);
 				const batch: ToolBatch = { messages: [], entryIds: [], terminate: [] };
 				const toolResults = batch.messages;
 				const toolResultEntryIds = batch.entryIds;
@@ -1647,6 +1665,7 @@ export class Agent {
 				}
 				explicitContinue = boundaryContinue;
 				pending = this.steeringQueue.drain();
+				pendingQueue = this.steeringQueue;
 				// P53c (yo-agent): a reply the output cap cut off goes on with one more request, not an error.
 				const cutOff = assistantMessage.stopReason === "length" && toolCalls.length === 0;
 				continuedReplies = cutOff ? continuedReplies + 1 : 0;
@@ -1662,10 +1681,11 @@ export class Agent {
 				if (hasMoreToolCalls || pending.length > 0) explicitContinue = false;
 			}
 
-			// The run would stop here: follow-ups continue it.
-			const followUps = this.followUpQueue.drain();
+			// The run would stop here: follow-ups continue it — not an aborted one, which leaves them queued (P78a).
+			const followUps = signal?.aborted ? [] : this.followUpQueue.drain();
 			if (followUps.length > 0) {
 				pending = followUps;
+				pendingQueue = this.followUpQueue;
 				explicitContinue = false;
 				continue;
 			}
@@ -1698,8 +1718,7 @@ export class Agent {
 		failure?: TauError,
 	): Promise<boolean> {
 		if (!this.extensions) return false;
-		const outcome: ActivityOutcome =
-			message.stopReason === "aborted" ? "aborted" : message.stopReason === "error" ? "error" : "completed";
+		const outcome = replyOutcome(message, failure);
 		const boundary = await this.extensions.runTurnEnd(
 			{ turnIndex, message, toolResults, messageEntryId, toolResultEntryIds, outcome, ...(failure ? { failure } : {}) },
 			ctx,
@@ -1725,9 +1744,10 @@ export class Agent {
 	private async *endRun(
 		ctx: ExtensionContext,
 		pending: (UserMessage | CustomMessage)[] = [],
+		queue: PendingMessageQueue = this.steeringQueue,
 	): AsyncGenerator<AgentEvent> {
-		// Messages already polled from the queue go back to it, so the host can restore them.
-		this.steeringQueue.restore(pending);
+		// Messages already polled from a queue go back to it, so the host can restore them.
+		restorePolled(pending, queue);
 		this.nestedCalls.clear();
 		await this.flushWrites();
 		await this.extensions?.notifyAgentEnd(this.messages, ctx);
@@ -1814,6 +1834,20 @@ const MAX_LENGTH_TRUNCATED_TURNS = 3;
 const CONTINUE_AFTER_LENGTH = "continue_after_length";
 const CONTINUE_AFTER_LENGTH_TEXT =
 	"Your previous reply was cut off by the output limit. Continue exactly where it stopped, without repeating what you already wrote.";
+
+/**
+ * How a reply ends its turn (P78a): one rule whether the transport threw or answered with response_end.
+ * Read after message_end handlers, as the tool calls are; a thrown failure is never a completed turn.
+ */
+function replyOutcome(message: AssistantMessage, failure: TauError | undefined): ActivityOutcome {
+	if (message.stopReason === "aborted") return "aborted";
+	return failure || message.stopReason === "error" ? "error" : "completed";
+}
+
+/** Put messages polled but never committed back in their queue (P78a), less the kernel's continue-after-length one. */
+function restorePolled(pending: (UserMessage | CustomMessage)[], queue: PendingMessageQueue): void {
+	queue.restore(pending.filter((m) => m.role !== "custom" || m.customType !== CONTINUE_AFTER_LENGTH));
+}
 
 /** Error text for a tool call of a length-truncated response, verbatim from pi 0.80.4. */
 function truncatedToolCallText(toolName: string): string {

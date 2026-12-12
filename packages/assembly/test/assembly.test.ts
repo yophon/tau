@@ -1,0 +1,248 @@
+// P80 (D80): @yophon/tau-assembly — the stripped-down use (no standard extensions, only the agent's
+// preflight lock and the subagents' wiring) and the full one (order of the extensions, the channel's
+// layers, children, permissions, sessions and /tree), over scripted transports and a fake platform.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+	Agent,
+	type AssistantMessage,
+	type ChatStreamEvent,
+	type ChatTransport,
+	type Extension,
+	emptyUsage,
+	type FileSystem,
+	HttpError,
+	type ImageProcessor,
+	messageText,
+	type Platform,
+	PreflightLock,
+	SessionRecorder,
+	type TransportRequest,
+} from "@yophon/tau-kernel";
+import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import { unwrapProviderEvents } from "@yophon/tau-providers";
+import { InMemorySessionRepo } from "@yophon/tau-sessions";
+import { fakePlatform } from "../../kernel/test/helpers.ts";
+import { createAssembly } from "../src/index.ts";
+
+const platform: Platform = { ...fakePlatform([]), sleep: async () => undefined };
+const model = { id: "m", provider: "fake", api: "fake" };
+
+function reply(text: string): ChatStreamEvent[] {
+	const message: AssistantMessage = {
+		role: "assistant",
+		content: [{ type: "text", text }],
+		api: "fake",
+		provider: "fake",
+		model: "m",
+		usage: { ...emptyUsage(), input: 1_000_000 },
+		stopReason: "stop",
+		timestamp: Date.now(),
+	};
+	return [
+		{ type: "text_delta", delta: text },
+		{ type: "response_end", message },
+	];
+}
+
+/** A transport that runs the provider-event hooks as a protocol does (onPayload before it sends). */
+function transport(label: string, answer: () => ChatStreamEvent[] | Error, seen: string[] = []): ChatTransport {
+	const send = async function* (request: TransportRequest & { onPayload?: (payload: unknown) => unknown }) {
+		seen.push(label);
+		await request.onPayload?.({ label });
+		const result = answer();
+		if (result instanceof Error) throw result;
+		yield* result;
+	} as ChatTransport & { supportsProviderEvents?: boolean };
+	send.supportsProviderEvents = true;
+	return send;
+}
+
+/** before_provider_request's payloads, by the label the transport put there. */
+function payloadRecorder(labels: string[]): Extension {
+	return (api) => {
+		api.on("before_provider_request", (event) => {
+			labels.push((event.payload as { label: string }).label);
+			return undefined;
+		});
+	};
+}
+
+async function run(agent: Agent, text: string): Promise<void> {
+	for await (const _event of agent.prompt(text)) {
+		// drain
+	}
+}
+
+const replies = (agent: Agent): string[] =>
+	agent.messages.filter((m) => m.role === "assistant").map((m) => messageText(m as AssistantMessage));
+const lockOf = (agent: Agent): PreflightLock => (agent as unknown as { preflightLock: PreflightLock }).preflightLock;
+
+describe("P80 createAssembly: stripped down", () => {
+	it("registers nothing, keeps the transport, gives each agent a lock its children share", async () => {
+		const assembly = createAssembly({ compaction: false, retry: false, providerEvents: false, navigation: false });
+		assert.deepEqual(assembly.first(), []);
+		assert.deepEqual(assembly.last(), []);
+		assert.equal(assembly.compaction, undefined);
+		assert.equal(assembly.retry, undefined);
+		assert.equal(assembly.providerEvents, undefined);
+		assert.equal(assembly.navigation, undefined);
+		assert.equal(assembly.contextUsage, undefined);
+		const base = transport("main", () => reply("hi"));
+		const agent = assembly.createAgent({ model, transport: base, platform, extensions: await assembly.load([]) });
+		assert.equal(agent.transport, base);
+		await run(agent, "hello");
+		assert.deepEqual(replies(agent), ["hi"]);
+		assert.ok(lockOf(agent) instanceof PreflightLock);
+		const child = await assembly.createChildAgent({}, agent.extensionContext());
+		assert.equal(lockOf(child), lockOf(agent), "parent and child never run preflight for two calls at once");
+		assert.equal(child.transport, base);
+		const lock = new PreflightLock();
+		assert.equal(lockOf(assembly.createAgent({ model, transport: base, platform, preflightLock: lock })), lock);
+	});
+
+	it("a child before any agent was built is refused", async () => {
+		const ctx = new Agent({ model, platform, transport: transport("main", () => reply("hi")) }).extensionContext();
+		await assert.rejects(
+			async () => createAssembly({ compaction: false, retry: false }).createChildAgent({}, ctx),
+			/Subagents are not available in this host/,
+		);
+	});
+});
+
+describe("P80 createAssembly: full", () => {
+	it("first(): compaction, provider events, navigation, subagents; last(): permissions, images, tail, retries", () => {
+		const images: ImageProcessor = { process: async (bytes, mimeType) => ({ bytes, mimeType }) as never };
+		const tail: Extension = () => undefined;
+		const assembly = createAssembly({
+			permissions: { policy: () => createDefaultPolicy({ mode: "supervised" }) },
+			images,
+			subagents: {},
+		});
+		const first = assembly.first();
+		assert.equal(first.length, 4);
+		assert.equal(first[0], assembly.compaction?.extension, "compaction first");
+		assert.equal(first[1], assembly.providerEvents?.extension);
+		assert.equal(first[2], assembly.navigation?.extension);
+		const last = assembly.last([tail]);
+		assert.equal(last.length, 4, "approval step, images, tail, retries");
+		assert.equal(last[2], tail, "the host's event stream after the images");
+		assert.equal(last[3], assembly.retry?.extension, "retries last");
+		assert.equal(createAssembly({ images }).last().length, 2, "no approval step without permissions");
+		assert.notEqual(assembly.contextUsage, undefined, "read's budget from the compaction");
+		const names = assembly.codingTools({ fs: {} as FileSystem }).map((tool) => tool.name);
+		assert.ok(names.includes("read") && names.includes("write"));
+		assert.ok(
+			!assembly.codingTools({ fs: {} as FileSystem }, { readOnly: true }).some((tool) => tool.name === "write"),
+		);
+	});
+
+	it("the channel: provider events around the prices; fallback models in the agent's events; children skip the events", async () => {
+		const seen: string[] = [];
+		const payloads: string[] = [];
+		let mainUp = false;
+		const main = transport("main", () => (mainUp ? reply("from main") : new HttpError(503, "busy")), seen);
+		const spare = transport("spare", () => reply("from spare"), seen);
+		const assembly = createAssembly({
+			retry: {
+				retry: { enabled: false },
+				fallback: { routes: [{ transport: spare, model: "small", label: "q/small" }] },
+			},
+		});
+		const registry = await assembly.load([payloadRecorder(payloads)]);
+		const agent = assembly.createAgent({
+			model,
+			transport: main,
+			platform,
+			extensions: registry,
+			pricing: { inputPerMTok: 2, outputPerMTok: 0 },
+		});
+		const priced = unwrapProviderEvents(agent.transport);
+		assert.notEqual(priced, agent.transport, "the provider events are the outer layer");
+		assert.notEqual(priced, main, "the prices are under them");
+		await run(agent, "first");
+		assert.deepEqual(seen, ["main", "spare"]);
+		assert.deepEqual(payloads, ["main", "spare"], "the fallback model's request ran the agent's provider events");
+		mainUp = true;
+		await run(agent, "second");
+		assert.deepEqual(replies(agent), ["from spare", "from main"]);
+		const last = agent.messages.at(-1) as AssistantMessage;
+		assert.equal(last.usage.cost.total, 2, "priced from the host's prices");
+		const child = await assembly.createChildAgent({}, agent.extensionContext());
+		assert.equal(child.transport, priced, "a child's requests skip the parent's provider events, its prices stay");
+		await run(child, "hi");
+		assert.deepEqual(payloads, ["main", "spare", "main"], "the child's request ran no provider events");
+	});
+
+	it("children: compaction and retries of their own that report nothing to the parent; permissions narrowed and marked; host extras", async () => {
+		const parentEvents: string[] = [];
+		const modes: (PermissionMode | undefined)[] = [];
+		const base = createDefaultPolicy({ mode: "supervised" });
+		const policy: PermissionPolicy = {
+			...base,
+			forChild: (mode) => {
+				modes.push(mode);
+				return base.forChild(mode);
+			},
+		};
+		let failures = 1;
+		const flaky = transport("flaky", () => (failures-- > 0 ? new HttpError(503, "busy") : reply("ok")));
+		const extras: (string | undefined)[] = [];
+		const assembly = createAssembly({
+			compaction: { onEvent: (event) => parentEvents.push(event.type) },
+			retry: { retry: { maxRetries: 2, baseDelayMs: 1 }, onEvent: (event) => parentEvents.push(event.type) },
+			permissions: { policy: () => createDefaultPolicy({ mode: "autonomous" }) },
+		});
+		const parent = assembly.createAgent({
+			model,
+			transport: flaky,
+			platform,
+			extensions: await assembly.load([]),
+			policy,
+			childExtensions: (request) => {
+				extras.push(request.label);
+				return [];
+			},
+		});
+		const child = await assembly.createChildAgent({ mode: "read-only", label: "helper" }, parent.extensionContext());
+		assert.deepEqual(modes, ["read-only"], "the child's policy is the parent's, narrowed to its mode");
+		assert.deepEqual(extras, ["helper"]);
+		await run(child, "hi");
+		assert.deepEqual(replies(child), ["ok"], "the child retried on its own");
+		assert.deepEqual(parentEvents, [], "and told the parent's listeners nothing");
+		failures = 1;
+		await run(parent, "hi");
+		assert.deepEqual(replies(parent), ["ok"]);
+		assert.deepEqual(parentEvents, ["auto_retry_start", "auto_retry_end"]);
+	});
+
+	it("sessions and /tree: the recorder is the host's, navigation runs the tree events in the registry", async () => {
+		const store = await new InMemorySessionRepo(platform).create();
+		const trees: string[] = [];
+		const assembly = createAssembly({ retry: false });
+		const registry = await assembly.load([
+			(api) => {
+				api.on("session_tree", (event) => {
+					trees.push(event.newLeafId ?? "root");
+				});
+			},
+		]);
+		const answers = ["one", "two"];
+		const agent = assembly.createAgent({
+			model,
+			transport: transport("main", () => reply(answers.shift() ?? "")),
+			platform,
+			extensions: registry,
+			session: await SessionRecorder.open(store),
+		});
+		await run(agent, "first");
+		await run(agent, "second");
+		const entries = await store.getEntries();
+		const firstReply = entries.find((entry) => entry.type === "message" && entry.message.role === "assistant");
+		assert.ok(firstReply);
+		const result = await assembly.navigation?.navigate(agent, firstReply.id, { summarize: false });
+		assert.equal(result?.cancelled, false);
+		assert.deepEqual(trees, [firstReply.id]);
+		assert.deepEqual(replies(agent), ["one"]);
+	});
+});

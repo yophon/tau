@@ -5,8 +5,9 @@
 
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { type CompactionOptions, createCompaction, type SummaryModel } from "@yophon/tau-ext-compaction";
-import { createRetry, type FallbackRoute, type RetryOptions } from "@yophon/tau-ext-retry";
+import { type Assembly, createAssembly } from "@yophon/tau-assembly";
+import type { CompactionEvent, CompactionOptions, SummaryModel } from "@yophon/tau-ext-compaction";
+import type { FallbackRoute, RetryEvent, RetryOptions } from "@yophon/tau-ext-retry";
 import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
 import { hostUiContext, type UiCapability, uiHostOf } from "@yophon/tau-host-ext";
 import {
@@ -16,14 +17,12 @@ import {
 	NodeImageProcessor,
 	NodeShell,
 } from "@yophon/tau-host-node";
-import type { AgentOptions, ToolExecutionMode } from "@yophon/tau-kernel";
+import type { ToolExecutionMode } from "@yophon/tau-kernel";
 import {
-	Agent,
+	type Agent,
 	type AgentMessage,
-	type Extension,
 	type ExtensionRegistry,
 	type Platform,
-	PreflightLock,
 	type SessionRecorder,
 	type ThinkingLevel,
 	textResult,
@@ -31,13 +30,11 @@ import {
 import {
 	type ApprovalRequest,
 	createDefaultPolicy,
-	createToolPermissions,
 	type PermissionMode,
 	type PermissionPolicy,
 } from "@yophon/tau-permissions";
-import { type ProviderEvents, unwrapProviderEvents } from "@yophon/tau-providers";
-import { JsonlSessionRepo, sessionDirSlug, type TreeNavigation } from "@yophon/tau-sessions";
-import { createCodingTools, createToolResultImages } from "@yophon/tau-tools";
+import { JsonlSessionRepo, sessionDirSlug } from "@yophon/tau-sessions";
+import { createCodingTools } from "@yophon/tau-tools";
 import { agentPermissionMode, attachPermissionPolicy, setAgentPermissionMode } from "./agent-permissions.ts";
 import type { CliOptions } from "./args.ts";
 import { createAskUserExtension } from "./ask-user.ts";
@@ -52,14 +49,13 @@ import {
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
 import { attachPromptAgent, setSubagentIsolation } from "./builtins.ts";
-import { attachCompaction, type HostCompaction } from "./compaction-host.ts";
+import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
 import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
 import {
 	type ClientMcpServer,
 	defaultSystemPrompt,
-	type LoadedExtensions,
 	loadExtensionRegistry,
 	resolveExtensionFlags,
 	systemPromptSources,
@@ -72,9 +68,9 @@ import { attachNavigation } from "./navigation-host.ts";
 import { createPermissionsExtension } from "./permission-commands.ts";
 import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./permissions.ts";
 import { saveProjectTrust } from "./project-trust.ts";
-import { attachProviderEvents, contextTransport } from "./provider-host.ts";
+import { attachProviderEvents } from "./provider-host.ts";
 import { createPushNotificationExtension } from "./push-notification.ts";
-import { attachRetry, createHostRetry, type HostRetry } from "./retry-host.ts";
+import { attachRetry, type HostRetry } from "./retry-host.ts";
 import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
 import {
 	agentOptionsFromSettings,
@@ -137,6 +133,13 @@ export type WorkspaceSpec = {
 	/** P35: ask the trust question through `ui` (default true; false when no client opened the session, P56). */
 	trustPrompt?: boolean;
 };
+
+/** P80: one load's assembly, and who listens to its compaction and retries (the modes, through the agent). */
+interface Assembled {
+	assembly: Assembly;
+	compaction?: HostCompaction;
+	retry?: HostRetry;
+}
 
 /**
  * Everything rooted at one working directory (P29): the extensions and the
@@ -288,6 +291,34 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		}
 		return compactionFor.options;
 	};
+	/** P36d: converts and shrinks images for read and `@file` (pi); P40c: settings' images.autoResize. */
+	const imageProcessor = new NodeImageProcessor({
+		autoResize: () => workspaceSettings.images?.autoResize !== false,
+	});
+	/**
+	 * P80 (D80): every load's standard extensions and their wiring come from @yophon/tau-assembly —
+	 * compaction first (P74), provider events (P77a) and /tree (P78) after it; then, after everything
+	 * else, the approval step (P75), the images tool results carry (P77a), the session event stream the
+	 * modes subscribe to, and the retries last (P76). Options are read each time they are used (settings
+	 * change on /reload); the compaction and retry events go to whichever mode is running the agent.
+	 */
+	const assemble = (): Assembled => {
+		const compactionEvents = eventListeners<CompactionEvent>();
+		const retryEvents = eventListeners<RetryEvent>();
+		const assembly = createAssembly({
+			compaction: () => ({ ...compactionOptions(), onEvent: compactionEvents.emit }),
+			retry: () => ({ ...retryOptions(), onEvent: retryEvents.emit }),
+			// Before any agent: the mode the next one gets.
+			permissions: () => ({ policy: () => policyFor(workspaceMode ?? run.permissionMode), ask: onWorkspaceApproval }),
+			images: imageProcessor,
+		});
+		return {
+			assembly,
+			compaction: assembly.compaction && { compaction: assembly.compaction, listen: compactionEvents.listen },
+			retry: assembly.retry && { retry: assembly.retry, listen: retryEvents.listen },
+		};
+	};
+	const first = assemble();
 	const loaded = await loadExtensionRegistry(
 		cwd,
 		trustUi,
@@ -297,19 +328,11 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		hookRunner,
 		workspaceHost === "tui",
 		spec.extraMcpServers ?? [],
-		compactionOptions,
+		first.assembly,
 	);
 	const extensions = loaded.registry;
-	/** P73: how each load's subagents get the agent that runs them (a reload brings a new registry). */
-	const attachAgent = new WeakMap<ExtensionRegistry, LoadedExtensions["attachAgent"]>([
-		[loaded.registry, loaded.attachAgent],
-	]);
-	/** P74: each load's compaction (its extension is in that registry). */
-	const compactionOf = new WeakMap<ExtensionRegistry, HostCompaction>([[loaded.registry, loaded.compaction]]);
-	/** P77a: each load's provider events (their extension is in that registry). */
-	const providerEventsOf = new WeakMap<ExtensionRegistry, ProviderEvents>([[loaded.registry, loaded.providerEvents]]);
-	/** P78: each registry's /tree navigation. */
-	const navigationOf = new WeakMap<ExtensionRegistry, TreeNavigation>([[loaded.registry, loaded.navigation]]);
+	/** P80: each load's assembly (a reload brings a new registry). */
+	const assembled = new WeakMap<ExtensionRegistry, Assembled>([[loaded.registry, first]]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -375,22 +398,11 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				}
 			: handler;
 	// After the hooks are loaded: PermissionRequest hooks may answer before the host asks (P35).
+	// P75 (D75): the approval step every registry gets (the assembly's) asks through this.
 	const onWorkspaceApproval = auditedApproval(
 		withHookApprovals(withAlwaysOption(spec.onApproval), hookRunner),
 		approvals,
 	);
-	/** P75: the policy of the agent last built on each registry (one agent per registry at a time, as attachAgent). */
-	const policyOf = new WeakMap<ExtensionRegistry, PermissionPolicy>();
-	/**
-	 * P75 (D75): the approval step is an extension now; every registry the workspace loads gets one,
-	 * deciding with the policy of the agent running on it (before any agent: the mode the next gets).
-	 */
-	const toolPermissions = (registry: ExtensionRegistry) =>
-		createToolPermissions({
-			policy: () => policyOf.get(registry) ?? policyFor(workspaceMode ?? run.permissionMode),
-			ask: onWorkspaceApproval,
-		});
-	await extensions.add([toolPermissions(extensions)]);
 	/**
 	 * P76 (D76): retries are an extension, read each time they are used (settings change on /reload):
 	 * the env wins for the budget; --fallback-model or settings' fallbackModels switch models.
@@ -405,45 +417,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		}
 		return retryFor.options;
 	};
-	/** P36d: converts and shrinks images for read and `@file` (pi); P40c: settings' images.autoResize. */
-	const imageProcessor = new NodeImageProcessor({
-		autoResize: () => workspaceSettings.images?.autoResize !== false,
-	});
-	/** P76: each registry's retries (its extension is in that registry). */
-	const retryOf = new WeakMap<ExtensionRegistry, HostRetry>();
-	/**
-	 * P76: the last extensions of every registry the workspace loads — P77a: the images tool results
-	 * carry, shrunk after every other tool_result handler (and at message_end, before the stream
-	 * records it) — the session event stream the modes subscribe to, then the retries, which must come
-	 * last: their events and their wait then follow every other turn_end handler, where the kernel's
-	 * retries were. P77a: the fallback models' requests run the registry's provider events for the
-	 * agent that falls back.
-	 */
-	const lastExtensions = (registry: ExtensionRegistry): Extension[] => {
-		const events = providerEventsOf.get(registry);
-		const hostRetry = createHostRetry((ctx) => {
-			const current = retryOptions();
-			const fallback = current.fallback;
-			if (!fallback || !events || !ctx) return current;
-			return {
-				...current,
-				fallback: {
-					...fallback,
-					routes: fallback.routes.map((route) => ({
-						...route,
-						transport: contextTransport(events, ctx, route.transport),
-					})),
-				},
-			};
-		});
-		retryOf.set(registry, hostRetry);
-		return [createToolResultImages(imageProcessor), sessionEventTap(registry), hostRetry.retry.extension];
-	};
-	await extensions.add(lastExtensions(extensions));
+	await extensions.add(first.assembly.last([sessionEventTap(extensions)]));
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
 	const reloadExtensions = async (reloadUi: UiCapability | undefined): Promise<ExtensionRegistry> => {
 		// /reload also re-reads AGENTS.md / CLAUDE.md, as pi's resource loader does.
 		projectContext = await loadProjectContext();
+		const parts = assemble();
 		const next = await loadExtensionRegistry(
 			cwd,
 			spec.trustPrompt === false ? undefined : reloadUi,
@@ -453,22 +432,18 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			hookRunner,
 			workspaceHost === "tui",
 			spec.extraMcpServers ?? [],
-			compactionOptions,
+			parts.assembly,
 		);
 		projectTrusted = next.projectTrusted;
 		currentLsp = next.lsp;
-		attachAgent.set(next.registry, next.attachAgent);
-		compactionOf.set(next.registry, next.compaction);
-		providerEventsOf.set(next.registry, next.providerEvents);
-		navigationOf.set(next.registry, next.navigation);
+		assembled.set(next.registry, parts);
 		workspaceSettings = readWorkspaceSettings();
 		promptSources = readPromptSources();
 		applyShellSettings();
 		await next.registry.add([
 			createPermissionsExtension(permissions),
 			createStatusLineExtension(userHome()),
-			toolPermissions(next.registry),
-			...lastExtensions(next.registry),
+			...parts.assembly.last([sessionEventTap(next.registry)]),
 		]);
 		uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
 		return next.registry;
@@ -610,13 +585,26 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	): Agent => {
 		const mode = workspaceMode ?? run.permissionMode;
 		const policy = policyFor(mode);
-		const compaction = compactionOf.get(agentExtensions);
-		const codingTools = createCodingTools(
+		// A registry the workspace did not load gets none of the standard extensions (P80).
+		const {
+			assembly,
+			compaction,
+			retry: hostRetry,
+		} = assembled.get(agentExtensions) ?? {
+			assembly: createAssembly({
+				compaction: false,
+				retry: false,
+				providerEvents: false,
+				navigation: false,
+				images: imageProcessor,
+			}),
+		};
+		// P49, P74: read's allow_large reads up to the room compaction leaves in the context (the assembly's).
+		const codingTools = assembly.codingTools(
 			{
 				fs,
 				shell: toolShell,
 				background,
-				images: imageProcessor,
 				...(powershellShell && powershellAllowed()
 					? {
 							powershell: {
@@ -626,12 +614,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 						}
 					: {}),
 			},
-			{
-				readOnly: mode === "read-only",
-				supportsImages,
-				// P49, P74: allow_large reads up to the room compaction leaves in the context.
-				...(compaction ? { contextUsage: (ctx) => (ctx ? compaction.compaction.usage(ctx) : undefined) } : {}),
-			},
+			{ readOnly: mode === "read-only", supportsImages },
 		);
 		// P46 (Claude Code's TaskStop): task_stop also stops a background subagent by ID or name.
 		const taskStop = codingTools.find((tool) => tool.name === "task_stop");
@@ -653,13 +636,14 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				"You can inspect TAU_SESSION_* environment variables for current model and session details.",
 			];
 		}
-		// P77a: this agent's requests run its registry's provider events (headers, body, response, stream).
-		const providerEvents = providerEventsOf.get(agentExtensions);
-		const agentOptions: AgentOptions = {
+		// P80: assembly.createAgent wraps the transport in the registry's provider events (P77a; the endpoint
+		// prices it, under them), gives the agent a preflight lock its subagents' children share (P73), and
+		// attaches those subagents with the children's extensions: compaction, the approval step narrowed to
+		// the definition's mode and marked with the subagent (P75), images, retries that never switch models
+		// (P76); a child's requests skip the parent's provider events.
+		const built = assembly.createAgent({
 			model: endpointModelInfo(endpoint.config),
-			transport: providerEvents
-				? providerEvents.wrap(endpoint.transport, () => built.extensionContext())
-				: endpoint.transport,
+			transport: endpoint.transport,
 			platform,
 			systemPrompt: [
 				promptSources.system ??
@@ -716,38 +700,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				);
 				return { action: "end" as const };
 			},
-			// P73: shared with the subagents' children, so they never ask for two approvals at once (D22-2).
-			preflightLock: new PreflightLock(),
-		};
-		const built = new Agent(agentOptions);
-		// P73: the subagents of this agent's extensions build their children from it (the kernel no longer spawns).
-		// P74: children compact as their parent does, each with a compaction of its own.
-		// P75: children decide with a policy narrowed to their definition's mode (never looser than the
-		// parent's), approvals marked with the subagent; the parent's tool_call votes reach them through the guard.
-		if (providerEvents) attachProviderEvents(built, providerEvents);
-		const navigation = navigationOf.get(agentExtensions);
-		if (navigation) attachNavigation(built, navigation);
-		attachAgent.get(agentExtensions)?.(built, agentOptions, {
-			// P77a: a child's requests skip the parent's provider events (its prices stay, inside them).
-			childTransport: unwrapProviderEvents,
-			childExtensions: (request) => [
-				createCompaction(compactionOptions).extension,
-				createToolPermissions({
-					policy: policy.forChild(request.mode),
-					ask: onWorkspaceApproval,
-					marks: {
-						...(request.label !== undefined ? { subagent: request.label } : {}),
-						...(request.detached ? { detached: true } : {}),
-					},
-				}),
-				// P77a: a child's tool results are shrunk as the parent's are.
-				createToolResultImages(imageProcessor),
-				// P76: children retry as their parent does and never switch models; last, as in the parent.
-				createRetry({ retry: retrySettingsFrom(workspaceSettings, retry) }).extension,
-			],
+			// P75: the registry's approval step decides with it; the parent's tool_call votes reach children through the guard.
+			policy,
 		});
+		if (assembly.providerEvents) attachProviderEvents(built, assembly.providerEvents);
+		if (assembly.navigation) attachNavigation(built, assembly.navigation);
 		if (compaction) attachCompaction(built, compaction);
-		const hostRetry = retryOf.get(agentExtensions);
 		if (hostRetry) attachRetry(built, hostRetry);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).
 		const active = selectActiveTools(
@@ -767,7 +725,6 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		else if (active) built.setDefaultTools(active, options.tools ?? []);
 		attachPromptAgent(built, promptSources.system === undefined);
 		attachPermissionPolicy(built, policy);
-		policyOf.set(agentExtensions, policy);
 		currentAgent = built;
 		sessionAgent = built;
 		return built;

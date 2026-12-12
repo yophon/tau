@@ -20,6 +20,7 @@ import {
 	type ThreadInfo,
 } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
+import { beforeFork } from "../navigation-host.ts";
 import { fromWireEntry, fromWireMessage, fromWireToolRender } from "../wire.ts";
 import type { Workspace } from "../workspace.ts";
 import * as control from "./control.ts";
@@ -252,7 +253,8 @@ export class SessionHub {
 			if (!sourceStore) throw new JsonRpcError(ERROR_CODES.invalidRequest, "No session file (--no-session)");
 			// pi: a fork before a message asks session_before_fork; a copy at the current position (/clone) does not.
 			if (params.entryId !== undefined && params.position !== "at") {
-				const decision = await source.session.extensions.runSessionBeforeFork(
+				const decision = await beforeFork(
+					source.session.extensions,
 					{ entryId: params.entryId, position: "before" },
 					source.session.agent.extensionContext(),
 				);

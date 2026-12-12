@@ -23,7 +23,7 @@ const INTERNAL = new Set([
 	"tool-state.ts:withoutHiddenDeclarations",
 	// The agent's steering and follow-up queues (P53c split); hosts use steer/followUp.
 	"pending-queue.ts:PendingMessageQueue",
-	// Session tree navigation (P50 split); hosts call agent.navigateTo.
+	// Moving the session's leaf (P50 split; P78: only the mechanism); hosts call agent.moveLeaf.
 	"navigation.ts:NavigationHost",
 	"navigation.ts:runLeafMove",
 	// The agent drives nested calls; tools reach them through ctx.executeTool (P24c).

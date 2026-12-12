@@ -1,7 +1,8 @@
 // /tree's navigation (P78, D78: moved from the kernel's Agent.navigateTo with its tests —
 // packages/kernel/test/branch.test.ts, P40d's tests from p40.test.ts and the summarizer's from
 // p74.test.ts; assertions unchanged): createTreeNavigation().navigate over Agent.moveLeaf, its
-// extension in the agent's registry for the tree events.
+// extension in the agent's registry for the tree events. P79 (D79): session_before_fork and
+// session_before_switch too (the switch case from packages/kernel/test/retry-and-actions.test.ts).
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 // P74: pi's branch summary straight from ext-compaction's branch.ts (its index merges event
@@ -27,6 +28,7 @@ import {
 	type SessionTreeEvent,
 	type TreeNavigation,
 	type TreePreparation,
+	treeNavigationOf,
 } from "../src/navigation.ts";
 
 /** Each agent's navigation; its extension is in the agent's registry. */
@@ -575,5 +577,88 @@ describe("P78: a structured host uses the session tree fully", () => {
 		const navigation = createTreeNavigation();
 		assert.deepEqual(await navigation.navigate(agent, a1.id, { summarize: false }), { cancelled: false });
 		assert.equal(await store.getLeafId(), a1.id);
+	});
+});
+
+// --- P79: session_before_fork and session_before_switch (the kernel registry's until P78) ---
+
+describe("P79: the questions before a fork or a switch", () => {
+	// Moved from packages/kernel/test/retry-and-actions.test.ts; the assertions are as they were,
+	// the registry loads the navigation's extension and the navigation runs the handlers.
+	it("session_before_switch: first cancel wins, no handlers means proceed", async () => {
+		const CONFIG = { baseUrl: "https://fake.test/v1", apiKey: "test-key", model: "fake-model", stallTimeoutMs: 0 };
+		const seen: string[] = [];
+		const { registry, navigation } = await navigable([
+			(api) => {
+				api.on("session_before_switch", (event) => {
+					seen.push(`${event.reason}:${event.targetSessionFile ?? ""}`);
+					return event.targetSessionFile === "/blocked.jsonl" ? { cancel: true } : undefined;
+				});
+			},
+		]);
+		const agent = new Agent(withCompat({ config: CONFIG, platform: fakePlatform([]), extensions: registry }));
+		const ctx = agent.extensionContext();
+		const allowed = await navigation.runSessionBeforeSwitch({ reason: "resume", targetSessionFile: "/ok.jsonl" }, ctx);
+		assert.equal(allowed.cancelled, false);
+		const blocked = await navigation.runSessionBeforeSwitch(
+			{ reason: "resume", targetSessionFile: "/blocked.jsonl" },
+			ctx,
+		);
+		assert.equal(blocked.cancelled, true);
+		assert.deepEqual(seen, ["resume:/ok.jsonl", "resume:/blocked.jsonl"]);
+	});
+
+	it("session_before_fork: handlers in order, a cancel short-circuits and is returned; a throwing handler fails", async () => {
+		const seen: string[] = [];
+		let fail = false;
+		const { registry, navigation } = await navigable([
+			(api) => {
+				api.on("session_before_fork", (event) => {
+					seen.push(`first ${event.entryId} ${event.position}`);
+					if (fail) throw new Error("fork handler broke");
+					return event.entryId === "blocked" ? { cancel: true } : undefined;
+				});
+				api.on("session_before_fork", (event) => {
+					seen.push(`second ${event.entryId}`);
+					return undefined;
+				});
+			},
+		]);
+		const ctx = { messages: [] };
+		assert.deepEqual(await navigation.runSessionBeforeFork({ entryId: "e1", position: "before" }, ctx), {});
+		assert.deepEqual(await navigation.runSessionBeforeFork({ entryId: "blocked", position: "at" }, ctx), {
+			cancel: true,
+		});
+		assert.deepEqual(seen, ["first e1 before", "second e1", "first blocked at"]);
+		fail = true;
+		await assert.rejects(
+			navigation.runSessionBeforeFork({ entryId: "e2", position: "before" }, ctx),
+			/fork handler broke/,
+		);
+		assert.equal(registry.eventOwner("session_before_fork"), "tree-navigation");
+		assert.equal(registry.eventOwner("session_before_switch"), "tree-navigation");
+	});
+
+	it("a registry finds its navigation (treeNavigationOf); without one nobody is asked", async () => {
+		const veto: Extension = (api) => {
+			api.on("session_before_fork", () => ({ cancel: true }));
+			api.on("session_before_switch", () => ({ cancel: true }));
+		};
+		const first = createTreeNavigation();
+		const second = createTreeNavigation();
+		const registry = await ExtensionRegistry.load([first.extension, second.extension, veto]);
+		assert.equal(treeNavigationOf(registry), first, "the first navigation loaded owns the events");
+		assert.equal(registry.warnings.length, 4, "the second one's four definitions are conflicts");
+		const ctx = { messages: [] };
+		assert.deepEqual(await first.runSessionBeforeFork({ entryId: "e", position: "before" }, ctx), { cancel: true });
+		assert.deepEqual(await first.runSessionBeforeSwitch({ reason: "new" }, ctx), { cancelled: true });
+
+		const bare = await ExtensionRegistry.load([veto]);
+		assert.equal(treeNavigationOf(bare), undefined);
+		assert.deepEqual(bare.undefinedEvents().sort(), ["session_before_fork", "session_before_switch"]);
+		// A navigation whose extension is in no registry has no handlers to ask: the fork and the switch go ahead.
+		const unloaded = createTreeNavigation();
+		assert.deepEqual(await unloaded.runSessionBeforeFork({ entryId: "e", position: "before" }, ctx), {});
+		assert.deepEqual(await unloaded.runSessionBeforeSwitch({ reason: "resume" }, ctx), { cancelled: false });
 	});
 });

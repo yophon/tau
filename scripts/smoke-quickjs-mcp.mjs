@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { build, stop as stopEsbuild } from "esbuild";
 import { getQuickJS } from "quickjs-emscripten";
 import { attachHttpBridge } from "../test-fixtures/quickjs/http-bridge.host.mjs";
 
@@ -33,6 +33,8 @@ const mcpServer = spawn(
 	],
 	{ stdio: ["ignore", "pipe", "inherit"] },
 );
+// 进程和它的 stdout 管道都关了（收尾时等它，见文末）
+const mcpServerClosed = new Promise((resolve) => mcpServer.once("close", resolve));
 process.on("exit", () => mcpServer.kill());
 const mcpUrl = await new Promise((resolve, reject) => {
 	let buffered = "";
@@ -135,8 +137,22 @@ while (raw === "(pending)") {
 context.dispose();
 runtime.dispose();
 
+// 收尾（P78b，技术债 #40）：先等两个服务器真正关掉、esbuild 的子进程停掉，再让 Node 自己结束，
+// 不 process.exit(0)。原来 llmServer.close() 之后紧接着 process.exit(0)，Windows 上退出时偶尔撞
+// libuv 的 `!(handle->flags & UV_HANDLE_CLOSING)`（src/win/async.c），退出码 127：句柄还在关，
+// 进程就拆了。另外两个 QuickJS 冒烟本来就自然结束，没出现过。
+// 收尾也有时限：10 秒内没关完、没结束就报错退出（unref，不拖住正常的结束）。
+setTimeout(() => {
+	console.error("QuickJS MCP smoke: the servers did not shut down, or Node did not exit, within 10 s");
+	process.exit(1);
+}, 10_000).unref();
 mcpServer.kill();
-llmServer.close();
+const llmServerClosed = new Promise((resolve, reject) =>
+	llmServer.close((error) => (error ? reject(error) : resolve(undefined))),
+);
+// fetch 的 keep-alive 连接也断开，close 的回调才会来
+llmServer.closeAllConnections();
+await Promise.all([mcpServerClosed, llmServerClosed, stopEsbuild()]);
 
 if (typeof raw !== "string" || raw.startsWith("ERROR")) fail(String(raw));
 const result = JSON.parse(raw);
@@ -160,4 +176,4 @@ const expectations = [
 for (const [ok, message] of expectations) if (!ok) fail(message);
 
 console.log("QuickJS MCP smoke passed: bare-engine kernel called a real MCP server through the bridged fetch.");
-process.exit(0);
+// 不调 process.exit：什么都关了，Node 自然结束，退出码 0

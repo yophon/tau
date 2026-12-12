@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-host-ext",
 	"version": "0.2.0",
-	"description": "Extension points of a tau host with a user interface: shortcuts, renderers, widgets, header and footer items, diagnostics, flags, input completion and the host events (user_bash, ui_prompt_*, project_trust), pure ES",
+	"description": "Extension points of a tau host with a user interface: shortcuts, renderers, widgets, header and footer items, diagnostics, flags, input completion, slash commands and the host events (user_bash, ui_prompt_*, project_trust, command_prompt, thinking_level_select), pure ES",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

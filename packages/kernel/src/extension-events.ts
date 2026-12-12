@@ -89,7 +89,8 @@ export interface TurnEndEvent extends BoundaryState {
 	/**
 	 * P76: the error the transport threw for this attempt, as thrown (D14: a TauError; a protocol
 	 * package may have annotated it). Absent when a response arrived — also for a response_end
-	 * message that carries stopReason error. The message holds its text.
+	 * message that carries stopReason error. The message holds its text. P78a: a stream that ended
+	 * without response_end gets the kernel's TauError("stream_error") here.
 	 */
 	failure?: TauError;
 }
@@ -263,25 +264,6 @@ export interface EventBus {
 	on(channel: string, handler: (data: unknown) => void): () => void;
 }
 
-/** Fired before forking a session; may cancel the fork. */
-export interface SessionBeforeForkEvent {
-	type: "session_before_fork";
-	entryId: string;
-	position: "before" | "at";
-}
-
-/** pi also has skipConversationRestore (product-layer restore concern); tau omits it. */
-export type SessionBeforeForkResult = { cancel?: boolean } | undefined;
-
-/** Fired before the host switches to another session (pi shape). Handlers may cancel. */
-export interface SessionBeforeSwitchEvent {
-	type: "session_before_switch";
-	reason: "new" | "resume";
-	targetSessionFile?: string;
-}
-
-export type SessionBeforeSwitchResult = { cancel?: boolean } | undefined;
-
 /** Fired for user input before it enters the conversation. */
 /** Where input came from (pi InputSource; tau has no RPC mode). */
 export type InputSource = "interactive" | "extension";
@@ -396,26 +378,20 @@ export interface ModelSelectEvent {
 
 export type ModelSelectEventResult = { cancel?: boolean; reason?: string; model?: string } | undefined;
 
-/** Thinking levels (pi; tau's "none" is pi's "off"). "max" sits above xhigh (pi 0.80.6). */
+/**
+ * Thinking levels (pi; tau's "none" is pi's "off"). "max" sits above xhigh (pi 0.80.6). P79: the
+ * thinking_level_select event an interactive host fires is @yophon/tau-host-ext's.
+ */
 export type ThinkingLevel = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-
-/** Fired when an interactive host changes the model thinking/reasoning effort override. */
-export interface ThinkingLevelSelectEvent {
-	type: "thinking_level_select";
-	phase: "before" | "after";
-	currentLevel?: ThinkingLevel;
-	requestedLevel?: ThinkingLevel;
-	selectedLevel?: ThinkingLevel;
-}
-
-export type ThinkingLevelSelectEventResult = { cancel?: boolean; reason?: string; level?: ThinkingLevel } | undefined;
 
 /**
  * Every event an extension can subscribe to, with what its handlers may return (P71, D71). The
  * kernel's own events are listed here. Hosts and extension packages add theirs by declaration
  * merging — `declare module "@yophon/tau-kernel" { interface ExtensionEventMap { … } }` — and own
  * them at run time (`HostExtensionPoints.events`, `api.defineEvent`): @yophon/tau-host-ext adds
- * user_bash, ui_prompt_start, ui_prompt_end and project_trust; @yophon/tau-ext-resources adds
+ * user_bash, ui_prompt_start, ui_prompt_end, project_trust, command_prompt and
+ * thinking_level_select; @yophon/tau-sessions adds session_before_tree, session_tree,
+ * session_before_fork and session_before_switch; @yophon/tau-ext-resources adds
  * resources_discover; other packages add their own the same way.
  */
 export interface ExtensionEventMap {
@@ -440,12 +416,9 @@ export interface ExtensionEventMap {
 	tool_execution_end: { event: ToolExecutionEndEvent; result: undefined };
 	tool_result: { event: ToolResultEvent; result: ToolResultEventResult };
 	model_select: { event: ModelSelectEvent; result: ModelSelectEventResult };
-	thinking_level_select: { event: ThinkingLevelSelectEvent; result: ThinkingLevelSelectEventResult };
 	session_start: { event: SessionStartEvent; result: undefined };
 	session_shutdown: { event: SessionShutdownEvent; result: undefined };
 	session_info_changed: { event: SessionInfoChangedEvent; result: undefined };
-	session_before_fork: { event: SessionBeforeForkEvent; result: SessionBeforeForkResult };
-	session_before_switch: { event: SessionBeforeSwitchEvent; result: SessionBeforeSwitchResult };
 }
 
 /** The name of a kernel event or of an event a host or extension package declared (P71). */

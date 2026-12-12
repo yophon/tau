@@ -1,7 +1,7 @@
 // The CLI's user interface extension points (P71, D71): @yophon/tau-host-ext's UiHost, given to
 // every registry the CLI loads (extension-loading.ts). Shortcuts, renderers, widgets, header and
-// footer items, diagnostics, flags and the host events user_bash and project_trust are read
-// here; the kernel no longer holds them.
+// footer items, diagnostics, flags, commands (P78) and the host events user_bash, project_trust,
+// command_prompt (P78) and thinking_level_select (P79) are read here; the kernel no longer holds them.
 import { createUiHost, type UiHost, type UiHostApi, uiHostOf } from "@yophon/tau-host-ext";
 import type { Extension, ExtensionAPI, InlineExtension } from "@yophon/tau-kernel";
 

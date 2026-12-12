@@ -4,11 +4,63 @@
 // blobs are saved where the model can read them (when the host can save), and
 // resource links say how to read them. Shared by MCP tool results and
 // read_mcp_resource.
-import { decodeBase64, type ImageContent, limitToolText, type Platform, type TextContent } from "@yophon/tau-kernel";
+//
+// P79 (D79): the output limit's truncation (truncateMiddle, limitToolText) moved here from the
+// kernel's tools.ts, unchanged; this package was its only user.
+import {
+	decodeBase64,
+	type ImageContent,
+	type Platform,
+	type TextContent,
+	utf8CodePointLength,
+} from "@yophon/tau-kernel";
 import type { CallToolResult, McpContentBlock } from "./client.ts";
 
 /** Model-facing text of an MCP result beyond this is cut in the middle (pi MCP_OUTPUT_MAX_BYTES). */
 export const MCP_OUTPUT_MAX_BYTES = 20 * 1024;
+
+/**
+ * Keep the start and the end of `content`, about half of `maxBytes` (UTF-8) each,
+ * and replace the middle with a `…N chars truncated…` marker — pi's
+ * truncateMiddle (Codex's format). Cuts only at character boundaries.
+ */
+export function truncateMiddle(
+	content: string,
+	maxBytes: number,
+): { content: string; truncated: boolean; removedChars: number; totalBytes: number; totalLines: number } {
+	const chars = Array.from(content);
+	const sizes = chars.map((char) => utf8CodePointLength(char.codePointAt(0) ?? 0));
+	const totalBytes = sizes.reduce((sum, size) => sum + size, 0);
+	const totalLines = content.split("\n").length;
+	if (totalBytes <= maxBytes) return { content, truncated: false, removedChars: 0, totalBytes, totalLines };
+	const headBudget = Math.floor(maxBytes / 2);
+	let headEnd = 0;
+	for (let used = 0; headEnd < chars.length && used + sizes[headEnd] <= headBudget; headEnd++) used += sizes[headEnd];
+	const tailBudget = maxBytes - headBudget;
+	let tailStart = chars.length;
+	for (let used = 0; tailStart > headEnd && used + sizes[tailStart - 1] <= tailBudget; tailStart--)
+		used += sizes[tailStart - 1];
+	const removedChars = tailStart - headEnd;
+	return {
+		content: `${chars.slice(0, headEnd).join("")}…${removedChars} chars truncated…${chars.slice(tailStart).join("")}`,
+		truncated: true,
+		removedChars,
+		totalBytes,
+		totalLines,
+	};
+}
+
+/**
+ * Model-facing text held to `maxBytes`, in pi's limitMcpContent format: a
+ * warning header, the middle-truncated text, then `where` (the full output's
+ * location, or why there is none). Untruncated text comes back as is.
+ */
+export function limitToolText(text: string, maxBytes: number, where: (full: string) => string): string {
+	const truncation = truncateMiddle(text, maxBytes);
+	if (!truncation.truncated) return text;
+	const tokens = Math.ceil(truncation.totalBytes / 4);
+	return `Warning: truncated output (original token count: ${tokens})\nTotal output lines: ${truncation.totalLines}\n\n${truncation.content}\n\n${where(text)}`;
+}
 
 export const READ_MCP_RESOURCE_TOOL = "read_mcp_resource";
 

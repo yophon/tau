@@ -263,7 +263,37 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
-## D78：内核没有命令和树导航策略的概念；命令归 host-ext，`/tree` 的策略归 tau-sessions，内核只留移动叶子的机制（2026-12-11，P78，用户确认）
+## D80：标准组合和接线规则只写一处：纯 ES 的装配包 `@yophon/tau-assembly`，CLI 用它装配（2026-12-12，P80，用户批准）
+
+用户 2026-12-12 批准 P80 规格与实现一并做（来源是 2026-12-10 认可的"装配包"待办）。
+
+- **为什么**：P73–P78 把子代理、压缩、权限、重试、provider 事件、计价、图片、`/tree` 搬出内核后，接回去的顺序只写在 roadmap 一段话和 CLI 的 `workspace.ts` 里；每个嵌入方都得自己照着接，接错了不报错（重试不在最后、图片排在事件流之后、子 Agent 走父的事件层……）。
+- **一个注册表一个 assembly**：压缩、重试、provider 事件、导航、子代理接线都按注册表一份，同一时刻一个 Agent（审批步骤读最后建的那个 Agent 的策略）。`first()`：压缩、provider 事件、导航（可选子代理扩展）；`last(tail)`：审批步骤、图片、宿主的 `tail`、重试；中间是宿主自己的扩展。
+- **通道**：`events.wrap(withPricing(base))`；摘要模型和备用模型的通道在用它们的 Agent 的上下文里包事件；子 Agent 拆事件层、留计价。
+- **子 Agent**：建好父 Agent 再 `attach`；共用父的预检锁；各带压缩（去掉 `onEvent`、摘要不包事件）、`policy.forChild(request.mode)` 收窄并标记的审批、图片、宿主的 `childExtensions`、只带 `retry` 设置的重试——和 CLI 原来的接法逐项相同。
+- **选项每次用时读**：压缩、重试接受选项或函数（照 `createCompaction`/`createRetry`），审批接受对象或函数（CLI 的审批函数在加载扩展之后才有）。
+- **不碰宿主**（偏离 pi 的 `createAgentSession`）：不读设置、不找目录、不建会话文件；`session`/`initialMessages` 原样转交。CLI 特有的扩展（审计、钩子、状态栏、ask_user、MCP、LSP、事件流）和 `/model` 换通道时的包装留在 CLI。
+- **结果**：CLI 删掉 `workspace.ts` 里的 `lastExtensions`、`toolPermissions`、子 Agent 扩展表和四张按注册表的 WeakMap，`extension-loading.ts` 不再自建压缩、provider 事件、导航和子代理接线，`retry-host.ts` 的 `createHostRetry`、`provider-host.ts` 的 `contextTransport` 删掉；用户看到的不变。gopan 改用不在本阶段（另一仓库）。
+
+## D79：内核没有"离开会话前问扩展""交互宿主改思考档位""MCP 输出截断"的概念（2026-12-12，P79，用户批准）
+
+- **内核删掉**：`session_before_fork`、`session_before_switch`、`thinking_level_select` 三个内核事件和 6 个类型，注册表的 4 个派发方法（`runSessionBeforeFork`/`runSessionBeforeSwitch`/`runThinkingLevelSelectBefore`/`notifyThinkingLevelSelected`），`truncateMiddle`/`limitToolText`。
+- **两个会话事件 → tau-sessions**：和 P78 的树导航同属会话操作；P78 的导航扩展再定义它们（debt #42 的 `define` 写法），`TreeNavigation.runSessionBeforeFork/runSessionBeforeSwitch` 派发（规则不变），`treeNavigationOf(registry)` 按事件总线找回；同 pi（由 AgentSessionRuntime 发，不在 agent 核心）。不另开扩展：CLI 和装配包已经在每个注册表里装着导航。
+- **thinking_level_select → host-ext**：同 `user_bash`、`project_trust`，是交互宿主的事件（pi 由 AgentSession 发）。
+- **截断 → ext-mcp-http**：它是唯一的用户。
+- **保留 Agent 队列接口**。`clearSteeringQueue()` 和 `clearFollowUpQueue()` 各自保留另一队，`clearQueue()` 同时取出并清空两队。回归测试覆盖三种操作。
+- **取代**：D71 里内核留下 `session_before_switch`/`session_before_fork`/`thinking_level_select` 的部分（`session_start`/`session_shutdown`/`session_info_changed`、`model_select` 仍是内核事件，内核事件共 24 个）。
+- **结果**：本阶段内核减少 151 行，文件数仍为 26，公开导出从 224 减到 216。
+
+## D78a：一轮的失败只有一条路，`response_end` 的消息就是最终结果（2026-12-12，P78a，用户批准）
+
+- **一条路**：transport 抛错、`response_end` 交回 error/aborted、流结束没有最终消息，都走原来抛错的分支：落盘、`assistant_message`、`finishTurn`（结果不看）、`turn_end`、可重跑且不计轮数、不取队列。结局按 `message_end` 之后的消息定（aborted → aborted；error 或有 `failure` → error）。`turn_end.failure` 的区分不变（流没有最终消息时是内核的 `TauError("stream_error")`）。pi 的 transport 不抛错所以只有一条路；tau 让交回的失败并进抛错那条路。取代 P76 规格书"正常路径……其余流程不变"。
+- **aborted 即取消**：不取队列、不再请求、不跑 `agent_before_settle`；`agent_settled.aborted = signal.aborted || 结局 aborted`。
+- **中止时队列原样**：已取出、未写入的消息回到来源队列，`continue_after_length` 的隐藏消息不进用户队列，`turn_start` 里中止不先写入，`max_turns` 前也放回。
+- **收尾照 `for await`**：拿到 `response_end` 不再取，`return()` 关流（`next()` reject 或流结束时不调）；宿主提前停止、`message_update` 处理器抛错时也关；`return()` 的报错吞掉，不覆盖最终消息或处理器的错误。
+- **行为变化**：失败那一轮里 `triggerTurn:false` 的消息在它的 `turn_end` 之后落地（和成功的轮一样）；装了 ext-retry 时"流没有最终消息"按 pi 的 `ended without` 重试。
+
+## D78：内核没有命令和树导航策略的概念；命令归 host-ext，`/tree` 的策略归 tau-sessions，内核只留移动叶子的机制（2026-12-12，P78，用户确认）
 
 用户：「做1、2吧，3以后再说，按你建议来」（第 1 项斜杠命令的解析、分发和命令表，第 2 项 `/tree` 导航的策略，最初是用户转来的 Codex 会话的意见，代码核对属实）；规格书 13 条设计选择按推荐定。
 

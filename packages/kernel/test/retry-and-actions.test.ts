@@ -1,6 +1,7 @@
 // P11 Block 3/4:停滞超时、ctx.abort、sendMessage/sendUserMessage、session_before_switch。
 // P76:重试离开内核,重试用例搬到 packages/ext-retry/test/retry.test.ts(断言不动),分类用例搬到
 // packages/providers/test/classification.test.ts。
+// P79:session_before_switch 归 tau-sessions,那一例搬到 packages/sessions/test/navigation.test.ts(断言不动)。
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent } from "../src/agent.ts";
@@ -159,25 +160,6 @@ test("sendUserMessage steers while running and submits via the host while idle",
 	// Idle: routed to the host.
 	registry.hostAction("sendUserMessage")?.("fresh prompt");
 	assert.deepEqual(submitted, ["fresh prompt"]);
-});
-
-test("session_before_switch: first cancel wins, no handlers means proceed", async () => {
-	const seen: string[] = [];
-	const registry = await ExtensionRegistry.load([
-		(api) => {
-			api.on("session_before_switch", (event) => {
-				seen.push(`${event.reason}:${event.targetSessionFile ?? ""}`);
-				return event.targetSessionFile === "/blocked.jsonl" ? { cancel: true } : undefined;
-			});
-		},
-	]);
-	const agent = new Agent(withCompat({ config: CONFIG, platform: fakePlatform([]), extensions: registry }));
-	const ctx = agent.extensionContext();
-	const allowed = await registry.runSessionBeforeSwitch({ reason: "resume", targetSessionFile: "/ok.jsonl" }, ctx);
-	assert.equal(allowed.cancelled, false);
-	const blocked = await registry.runSessionBeforeSwitch({ reason: "resume", targetSessionFile: "/blocked.jsonl" }, ctx);
-	assert.equal(blocked.cancelled, true);
-	assert.deepEqual(seen, ["resume:/ok.jsonl", "resume:/blocked.jsonl"]);
 });
 
 test("resume() runs a turn without new user input (triggerTurn backing)", async () => {

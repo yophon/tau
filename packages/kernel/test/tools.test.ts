@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { limitToolText, truncateMiddle, validateToolArgs } from "../src/tools.ts";
+import { validateToolArgs } from "../src/tools.ts";
 
 const bashSchema = {
 	type: "object",
@@ -69,18 +69,5 @@ test("validateToolArgs: schemas without recognized keywords accept anything", ()
 	assert.deepEqual(validateToolArgs({ description: "opaque" }, {}), []);
 });
 
-test("truncateMiddle keeps head and tail within the byte budget, at character boundaries (pi)", () => {
-	assert.deepEqual(truncateMiddle("short", 100).truncated, false);
-	const text = `${"a".repeat(30)}${"中".repeat(30)}${"z".repeat(30)}`;
-	const result = truncateMiddle(text, 40);
-	assert.equal(result.truncated, true);
-	assert.match(result.content, /^a{20}…\d+ chars truncated…z{20}$/);
-	assert.equal(result.removedChars, 90 - 40);
-	const limited = limitToolText("x".repeat(30_000), 20 * 1024, () => "[where]");
-	assert.match(limited, /^Warning: truncated output \(original token count: 7500\)\nTotal output lines: 1\n\n/);
-	assert.ok(limited.endsWith("\n\n[where]"));
-	assert.equal(
-		limitToolText("small", 20 * 1024, () => "never"),
-		"small",
-	);
-});
+// P79: truncateMiddle and limitToolText moved to @yophon/tau-ext-mcp-http with their case
+// (packages/ext-mcp-http/test/result.test.ts).

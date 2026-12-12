@@ -4,6 +4,7 @@
 // createUiHost().points and the host members are read from the UiHost. The assertions are as
 // they were. P77b (D77b): ctx.ui reaches extensions through AgentOptions.hostContext (hostUiContext),
 // whose bracketing was the registry's decorateUi; the kernel's decorateUi case moved here.
+// P79 (D79): thinking_level_select too (from packages/kernel/test/extensions.test.ts).
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 import {
@@ -18,7 +19,14 @@ import {
 } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
-import { createUiHost, hostUiContext, type UiCapability, type UiHost, type UiHostApi } from "../src/index.ts";
+import {
+	createUiHost,
+	hostUiContext,
+	UI_HOST_EVENTS,
+	type UiCapability,
+	type UiHost,
+	type UiHostApi,
+} from "../src/index.ts";
 
 type UiExtension = Extension<UiHostApi>;
 
@@ -224,6 +232,73 @@ test("project_trust: first decisive handler wins", async () => {
 	});
 	const empty = await loadWithUi([]);
 	assert.deepEqual(await empty.ui.runProjectTrust("/x", { messages: [] }), { trusted: "undecided" });
+});
+
+// P79 (D79): thinking_level_select is this package's host event (a kernel event until P78). The case
+// moved from packages/kernel/test/extensions.test.ts; the assertions are as they were, the registry
+// is loaded with the points and the UiHost runs the handlers.
+test("thinking_level_select handlers can rewrite, cancel, and observe after selection", async () => {
+	const seen: string[] = [];
+	const extension: UiExtension = (api) => {
+		api.on("thinking_level_select", (event) => {
+			seen.push(
+				`${event.phase}:${event.currentLevel ?? "default"}:${event.requestedLevel ?? "default"}:${event.selectedLevel ?? "default"}`,
+			);
+			if (event.phase === "after") return undefined;
+			if (event.requestedLevel === "xhigh") return { cancel: true, reason: "too expensive" };
+			return { level: event.selectedLevel === "low" ? "medium" : event.selectedLevel };
+		});
+		api.on("thinking_level_select", (event) => {
+			seen.push(`second:${event.phase}:${event.selectedLevel ?? "default"}`);
+			return undefined;
+		});
+	};
+
+	const registry = await loadWithUi([extension]);
+	const ctx = { messages: [], capabilities: { platform: fakePlatform([]) } };
+	const rewritten = await registry.ui.runThinkingLevelSelectBefore(
+		{ currentLevel: undefined, requestedLevel: "low" },
+		ctx,
+	);
+	await registry.ui.notifyThinkingLevelSelected(
+		{
+			previousLevel: undefined,
+			requestedLevel: "low",
+			selectedLevel: rewritten.level,
+		},
+		ctx,
+	);
+	const blocked = await registry.ui.runThinkingLevelSelectBefore(
+		{ currentLevel: "medium", requestedLevel: "xhigh" },
+		ctx,
+	);
+
+	assert.deepEqual(rewritten, { level: "medium" });
+	assert.deepEqual(blocked, { cancel: true, reason: "too expensive", level: "xhigh" });
+	assert.deepEqual(seen, [
+		"before:default:low:low",
+		"second:before:medium",
+		"after:default:low:medium",
+		"second:after:medium",
+		"before:medium:xhigh:xhigh",
+	]);
+});
+
+test("thinking_level_select is the host's: defined with its points, unowned without them", async () => {
+	assert.ok((UI_HOST_EVENTS as readonly string[]).includes("thinking_level_select"));
+	const subscriber: Extension = (api) => {
+		api.on("thinking_level_select", () => ({ cancel: true }));
+	};
+	const withPoints = await loadWithUi([subscriber]);
+	assert.equal(withPoints.eventOwner("thinking_level_select"), "host");
+	assert.deepEqual(withPoints.undefinedEvents(), []);
+
+	const bare = await ExtensionRegistry.load([subscriber]);
+	assert.deepEqual(bare.undefinedEvents(), ["thinking_level_select"]);
+	// A UiHost no registry was loaded with runs no handlers: the level goes through as requested.
+	assert.deepEqual(await createUiHost().runThinkingLevelSelectBefore({ requestedLevel: "high" }, ctx), {
+		level: "high",
+	});
 });
 
 test("a setup that throws is rolled back entirely and the next extension still loads", async () => {

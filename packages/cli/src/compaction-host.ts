@@ -32,22 +32,24 @@ export interface HostCompaction {
 	listen(listener: (event: CompactionEvent) => void): () => void;
 }
 
-/** A compaction whose options are read at each compaction (settings change on /reload). */
-export function createHostCompaction(options: (ctx?: ExtensionContext) => CompactionOptions): HostCompaction {
-	const listeners = new Set<(event: CompactionEvent) => void>();
-	const compaction = createCompaction((ctx) => ({
-		...options(ctx),
-		onEvent: (event) => {
+/** Listeners to one kind of loop event (P80): `emit` is the extension's onEvent, the modes `listen` through the agent. */
+export function eventListeners<E>(): { emit: (event: E) => void; listen(listener: (event: E) => void): () => void } {
+	const listeners = new Set<(event: E) => void>();
+	return {
+		emit: (event) => {
 			for (const listener of [...listeners]) listener(event);
 		},
-	}));
-	return {
-		compaction,
 		listen(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
 	};
+}
+
+/** A compaction whose options are read at each compaction (the workspace's comes from @yophon/tau-assembly, P80). */
+export function createHostCompaction(options: (ctx?: ExtensionContext) => CompactionOptions): HostCompaction {
+	const events = eventListeners<CompactionEvent>();
+	return { compaction: createCompaction((ctx) => ({ ...options(ctx), onEvent: events.emit })), listen: events.listen };
 }
 
 const byAgent = new WeakMap<Agent, HostCompaction>();

@@ -41,6 +41,7 @@ import {
 import type { HostAgentEvent } from "../compaction-host.ts";
 import { subscribeSessionEvents } from "../modes/events.ts";
 import { HeadlessSession, type ModelSwitch, type RunOutcome } from "../modes/headless.ts";
+import { beforeSwitch } from "../navigation-host.ts";
 import { withAgentTransport } from "../provider-host.ts";
 import { autoTitle } from "../session-title.ts";
 import { errorText } from "../util.ts";
@@ -540,7 +541,8 @@ export class HubThread {
 
 	/** session_before_switch: whether the extensions let the client leave for another session. */
 	async beforeSwitch(reason: "new" | "resume", targetSessionFile: string | undefined): Promise<boolean> {
-		const decision = await this.session.extensions.runSessionBeforeSwitch(
+		const decision = await beforeSwitch(
+			this.session.extensions,
 			{ reason, ...(targetSessionFile !== undefined ? { targetSessionFile } : {}) },
 			this.session.agent.extensionContext(),
 		);

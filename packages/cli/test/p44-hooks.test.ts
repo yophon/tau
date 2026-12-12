@@ -19,6 +19,7 @@ import {
 	ExtensionRegistry,
 	type ToolResultMessage,
 } from "@yophon/tau-kernel";
+import { createTreeNavigation } from "@yophon/tau-sessions";
 import { type HookConfig, HookRunner } from "../src/hooks.ts";
 import {
 	createHooksExtension,
@@ -96,10 +97,13 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 		...options,
 	});
 	runner.configure({ config, diagnostics: [] });
-	// P78: command_prompt is host-ext's event (its UiHost defines it).
-	const registry = await ExtensionRegistry.load([subagentEvents(), compactionEvents(), createHooksExtension(runner)], {
-		host: createUiHost().points,
-	});
+	// P78: command_prompt is host-ext's event (its UiHost defines it). P79: session_before_switch is
+	// tau-sessions' (the tree navigation's extension defines it, as in every registry the CLI loads).
+	const navigation = createTreeNavigation();
+	const registry = await ExtensionRegistry.load(
+		[subagentEvents(), compactionEvents(), navigation.extension, createHooksExtension(runner)],
+		{ host: createUiHost().points },
+	);
 	const notes: string[] = [];
 	const confirmations: string[] = [];
 	let confirmAnswer = true;
@@ -127,6 +131,7 @@ async function setup(config: HookConfig, options: Partial<ConstructorParameters<
 		dir,
 		runner,
 		registry,
+		navigation,
 		ctx,
 		notes,
 		confirmations,
@@ -200,9 +205,9 @@ describe("P44 hook events", () => {
 			{ SessionEnd: [group(end.command)], SessionStart: [group(start.command)] },
 			{ exitReason: "prompt_input_exit" },
 		);
-		await h.registry.runSessionBeforeSwitch({ reason: "new" }, h.ctx);
+		await h.navigation.runSessionBeforeSwitch({ reason: "new" }, h.ctx);
 		await h.registry.notifySessionStart("startup", h.ctx);
-		await h.registry.runSessionBeforeSwitch({ reason: "resume" }, h.ctx);
+		await h.navigation.runSessionBeforeSwitch({ reason: "resume" }, h.ctx);
 		await h.registry.notifySessionShutdown("quit", h.ctx);
 		assert.deepEqual(
 			end.calls().map((call) => call.reason),

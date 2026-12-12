@@ -11,7 +11,7 @@ export type TauErrorCode =
 	| "busy"
 	/** A seam was asked for something its implementation does not support (e.g. headers on a custom transport). */
 	| "unsupported"
-	/** An extension handler cancelled the operation (e.g. session_before_fork, or an extension package's own event). */
+	/** An extension handler cancelled the operation (an extension package's event, e.g. @yophon/tau-ext-compaction's session_before_compact). */
 	| "cancelled"
 	| "compaction_failed"
 	| "invalid_response"

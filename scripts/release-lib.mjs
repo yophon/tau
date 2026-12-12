@@ -27,6 +27,8 @@ export const PUBLISHABLE_PACKAGES = [
 	"ext-memory",
 	"ext-compaction",
 	"ext-retry",
+	// P80: after everything it assembles (kernel, tools, sessions, providers, permissions, subagents, compaction, retry).
+	"assembly",
 	"ext-codemode",
 	"ext-lsp",
 	"ext-resources",

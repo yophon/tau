@@ -24,7 +24,7 @@ import {
 	TauClient,
 	type ThreadState,
 } from "@yophon/tau-protocol";
-import { InMemorySessionRepo } from "@yophon/tau-sessions";
+import { createTreeNavigation, InMemorySessionRepo } from "@yophon/tau-sessions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { attachCompaction, createHostCompaction } from "../src/compaction-host.ts";
@@ -76,10 +76,12 @@ function testHost(options: {
 			if (spec.ui) counts.workspaces++;
 			// P74: compaction is an extension the workspace registers first (compaction-host.ts).
 			const compaction = createHostCompaction(() => ({ settings: { keepRecentTokens: 1 }, retry: { enabled: false } }));
+			// P79: session_before_fork/switch are the tree navigation's, in every registry (extension-loading.ts).
 			const extensions = await installPermissions(
-				await ExtensionRegistry.load([compaction.compaction.extension, ...(options.extensions ?? [])], {
-					host: createUiHost().points,
-				}),
+				await ExtensionRegistry.load(
+					[compaction.compaction.extension, createTreeNavigation().extension, ...(options.extensions ?? [])],
+					{ host: createUiHost().points },
+				),
 				spec.onApproval,
 			);
 			const buildAgent = (
@@ -118,7 +120,9 @@ function testHost(options: {
 					counts.reloads++;
 					if (options.reloadFails) throw new Error("bad extension");
 					return installPermissions(
-						await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points }),
+						await ExtensionRegistry.load([createTreeNavigation().extension, ...(options.extensions ?? [])], {
+							host: createUiHost().points,
+						}),
 						spec.onApproval,
 					);
 				},

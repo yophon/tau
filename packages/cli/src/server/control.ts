@@ -68,13 +68,15 @@ export async function setThinking(
 	const { session } = thread;
 	const previous = session.agent.thinkingLevel;
 	const level = requested as ThinkingLevel | undefined;
-	const decision = await session.extensions.runThinkingLevelSelectBefore(
+	// P79: thinking_level_select is host-ext's event (the kernel registry's until P78).
+	const host = uiOf(session.extensions);
+	const decision = await host.runThinkingLevelSelectBefore(
 		{ currentLevel: previous, requestedLevel: level },
 		session.agent.extensionContext(),
 	);
 	if (decision.cancel) return { cancelled: decision.reason ? { reason: decision.reason } : {} };
 	session.setThinking(decision.level);
-	await session.extensions.notifyThinkingLevelSelected(
+	await host.notifyThinkingLevelSelected(
 		{ previousLevel: previous, requestedLevel: level, selectedLevel: decision.level },
 		session.agent.extensionContext(),
 	);

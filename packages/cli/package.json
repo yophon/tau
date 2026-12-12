@@ -26,6 +26,7 @@
 		"access": "public"
 	},
 	"dependencies": {
+		"@yophon/tau-assembly": "^0.2.0",
 		"@yophon/tau-ext-checkpoint": "^0.2.0",
 		"@yophon/tau-ext-codemode": "^0.2.0",
 		"@yophon/tau-ext-compaction": "^0.2.0",

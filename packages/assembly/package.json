@@ -1,0 +1,32 @@
+{
+	"name": "@yophon/tau-assembly",
+	"version": "0.2.0",
+	"description": "tau's standard assembly: compaction, provider events and prices, /tree navigation, permissions, tool result images, retries and subagents wired for one extension registry in the right order; pure ES",
+	"type": "module",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/yophon/tau.git",
+		"directory": "packages/assembly"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist"
+	],
+	"publishConfig": {
+		"access": "public"
+	},
+	"dependencies": {
+		"@yophon/tau-ext-compaction": "^0.2.0",
+		"@yophon/tau-ext-retry": "^0.2.0",
+		"@yophon/tau-ext-subagents": "^0.2.0",
+		"@yophon/tau-kernel": "^0.2.0",
+		"@yophon/tau-permissions": "^0.2.0",
+		"@yophon/tau-providers": "^0.2.0",
+		"@yophon/tau-sessions": "^0.2.0",
+		"@yophon/tau-tools": "^0.2.0"
+	}
+}

@@ -431,6 +431,90 @@ test("crashes: restart on next use and reopen documents, give up after maxRestar
 	}
 });
 
+// P78b (debt #45): on CI the restarted server's exit (it crashes on the file the restart reopens)
+// once came while syncAfterEdit was still reading the edited file, and the sync threw "LSP server
+// 'fake' is not running". Both orders are forced here; the test above may meet either.
+test("crashes: the server exits while syncAfterEdit reads the file, or only after the sync — the sync resolves, the exit records the crash", async () => {
+	const cwd = await workspace();
+	const file = join(cwd, "a.ts");
+	await writeFile(file, "x\n");
+	const config = fakeConfig({ FAKE_LSP_MODE: "crash-on-open" }, { maxRestarts: 1 });
+
+	// The exit first: the second sync's read returns only once the exit was handled.
+	let reads = 0;
+	let stateAfterRead: string | undefined;
+	const exitFirst: LspManager = new LspManager({
+		platform: defaultPlatform(),
+		cwd,
+		spawn: nodeLspSpawn(),
+		readFile: async (path) => {
+			const text = await readFile(path, "utf8");
+			// 1: the first sync. 2: the restart reopens a.ts, which the server exits on. 3: the second sync.
+			if (++reads === 3) {
+				await until(() => exitFirst.status()[0].state !== "running");
+				stateAfterRead = exitFirst.status()[0].state;
+			}
+			return text;
+		},
+	});
+	exitFirst.addServers({ fake: config });
+	try {
+		await exitFirst.syncAfterEdit(file);
+		await until(() => exitFirst.status()[0].state === "crashed");
+		await exitFirst.syncAfterEdit(file);
+		assert.equal(reads, 3);
+		assert.equal(stateAfterRead, "failed", "the server was gone before the edited file was read");
+		assert.equal(exitFirst.status()[0].state, "failed");
+		assert.equal(exitFirst.status()[0].restarts, 1);
+		assert.match(exitFirst.status()[0].error ?? "", /LSP server fake crashed: exited with code 3/);
+		await assert.rejects(exitFirst.syncAfterEdit(file), /crashed/);
+	} finally {
+		await exitFirst.shutdown();
+	}
+
+	// The sync first: the restarted server's exit reaches the client only after the second sync.
+	const spawnServer = nodeLspSpawn();
+	let holdExit: Promise<void> | undefined;
+	let releaseExit = (): void => undefined;
+	const exitLast = new LspManager({
+		platform: defaultPlatform(),
+		cwd,
+		spawn: async (name, serverConfig, root) => {
+			const server = await spawnServer(name, serverConfig, root);
+			return {
+				...server,
+				onExit: (listener) =>
+					server.onExit((code) => {
+						const held = holdExit;
+						if (held) void held.then(() => listener(code));
+						else listener(code);
+					}),
+			};
+		},
+		readFile: (path) => readFile(path, "utf8"),
+	});
+	exitLast.addServers({ fake: config });
+	try {
+		await exitLast.syncAfterEdit(file);
+		await until(() => exitLast.status()[0].state === "crashed");
+		holdExit = new Promise<void>((resolve) => {
+			releaseExit = () => resolve();
+		});
+		await exitLast.syncAfterEdit(file);
+		assert.equal(exitLast.status()[0].state, "running", "the exit is held back until the sync is done");
+		releaseExit();
+		await until(() => exitLast.status()[0].state !== "running");
+		assert.equal(exitLast.status()[0].state, "failed");
+		assert.equal(exitLast.status()[0].restarts, 1);
+		assert.match(exitLast.status()[0].error ?? "", /LSP server fake crashed: exited with code 3/);
+		await assert.rejects(exitLast.syncAfterEdit(file), /crashed/);
+	} finally {
+		releaseExit();
+		await exitLast.shutdown();
+		await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+	}
+});
+
 test("failures to start: missing program, a hung handshake, non-protocol stdout", async () => {
 	const cwd = await workspace();
 	const file = join(cwd, "a.ts");

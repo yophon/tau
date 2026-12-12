@@ -9,6 +9,7 @@
 			"version": "0.2.0",
 			"license": "MIT",
 			"dependencies": {
+				"@yophon/tau-assembly": "^0.2.0",
 				"@yophon/tau-ext-checkpoint": "^0.2.0",
 				"@yophon/tau-ext-codemode": "^0.2.0",
 				"@yophon/tau-ext-compaction": "^0.2.0",
@@ -43,6 +44,21 @@
 			},
 			"engines": {
 				"node": ">=22.19.0"
+			}
+		},
+		"node_modules/@yophon/tau-assembly": {
+			"version": "0.2.0",
+			"resolved": "https://registry.npmjs.org/@yophon/tau-assembly/-/tau-assembly-0.2.0.tgz",
+			"license": "MIT",
+			"dependencies": {
+				"@yophon/tau-ext-compaction": "^0.2.0",
+				"@yophon/tau-ext-retry": "^0.2.0",
+				"@yophon/tau-ext-subagents": "^0.2.0",
+				"@yophon/tau-kernel": "^0.2.0",
+				"@yophon/tau-permissions": "^0.2.0",
+				"@yophon/tau-providers": "^0.2.0",
+				"@yophon/tau-sessions": "^0.2.0",
+				"@yophon/tau-tools": "^0.2.0"
 			}
 		},
 		"node_modules/@yophon/tau-ext-checkpoint": {

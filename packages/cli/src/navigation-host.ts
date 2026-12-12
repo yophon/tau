@@ -2,8 +2,20 @@
 // workspace loads (its extension defines session_before_tree and session_tree there), the branch
 // summaries written by the agent's compaction. Agent.navigateTo until P77b; the steps, the results
 // and the errors are the same.
-import type { Agent } from "@yophon/tau-kernel";
-import { createTreeNavigation, type NavigateOptions, type TreeNavigation } from "@yophon/tau-sessions";
+//
+// P79 (D79): the same navigation asks session_before_fork and session_before_switch (the kernel
+// registry's runSessionBeforeFork / runSessionBeforeSwitch until P78), through the registry it was
+// loaded into (extension-loading.ts loads one into every registry).
+import type { Agent, EventBus, ExtensionContext } from "@yophon/tau-kernel";
+import {
+	createTreeNavigation,
+	type NavigateOptions,
+	type SessionBeforeForkEvent,
+	type SessionBeforeForkResult,
+	type SessionBeforeSwitchEvent,
+	type TreeNavigation,
+	treeNavigationOf,
+} from "@yophon/tau-sessions";
 import { branchSummarizer } from "./compaction-host.ts";
 
 const byAgent = new WeakMap<Agent, TreeNavigation>();
@@ -29,4 +41,32 @@ export async function navigateTree(
 		...(options.summarize === false ? {} : branchSummarizer(agent)),
 	});
 	return { cancelled: result.cancelled, ...(result.editorText !== undefined ? { editorText: result.editorText } : {}) };
+}
+
+/** A registry, as treeNavigationOf finds its navigation (by its event bus). */
+type Registry = { readonly events: EventBus };
+
+/** Nobody to ask: a registry without a navigation runs no handlers (the fork or switch goes ahead). */
+const UNLOADED: TreeNavigation = createTreeNavigation();
+
+function navigationOf(extensions: Registry): TreeNavigation {
+	return treeNavigationOf(extensions) ?? UNLOADED;
+}
+
+/** session_before_fork (P79): the registry's extensions may refuse a fork before an entry. */
+export function beforeFork(
+	extensions: Registry,
+	event: Omit<SessionBeforeForkEvent, "type">,
+	ctx: ExtensionContext,
+): Promise<NonNullable<SessionBeforeForkResult>> {
+	return navigationOf(extensions).runSessionBeforeFork(event, ctx);
+}
+
+/** session_before_switch (P79): the registry's extensions may refuse leaving for another session. */
+export function beforeSwitch(
+	extensions: Registry,
+	event: Omit<SessionBeforeSwitchEvent, "type">,
+	ctx: ExtensionContext,
+): Promise<{ cancelled: boolean }> {
+	return navigationOf(extensions).runSessionBeforeSwitch(event, ctx);
 }

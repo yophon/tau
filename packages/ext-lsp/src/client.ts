@@ -111,9 +111,14 @@ export class LspClient {
 		return this.log;
 	}
 
+	/** Whether the server runs with an open connection (a crash or a shutdown ends both). */
+	get running(): boolean {
+		return this.state === "running" && this.connection !== undefined && !this.connection.isClosed;
+	}
+
 	/** Start the server unless it runs; throws with a user-facing reason when it cannot. */
 	async ensureStarted(): Promise<void> {
-		if (this.state === "running" && this.connection && !this.connection.isClosed) return;
+		if (this.running) return;
 		if (this.starting) return this.starting;
 		if (this.state === "failed") throw new Error(this.lastError ?? `LSP server '${this.name}' is stopped`);
 		if (this.state === "crashed") {

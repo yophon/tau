@@ -14,6 +14,10 @@
 // and handling text like typed input (runCommandText) moved here from the kernel; UiHost.runCommand
 // is the one dispatch the hosts share.
 //
+// P79 (D79): thinking_level_select too — an interactive host's question before it changes the
+// reasoning level (pi fires it from AgentSession, its product layer); the kernel registry's
+// runThinkingLevelSelectBefore / notifyThinkingLevelSelected until P78, same event and rules.
+//
 // Pure ES (no host APIs): any host with an interface can use it; the CLI does.
 import {
 	type AgentMessage,
@@ -24,6 +28,7 @@ import {
 	type SessionEntry,
 	type TauAbortSignal,
 	TauError,
+	type ThinkingLevel,
 	type ToolCall,
 	type ToolResult,
 	toError,
@@ -38,7 +43,7 @@ import {
 	type RegisteredCommandResult,
 	type RunCommandOptions,
 } from "./commands.ts";
-import type { UiCapability } from "./ui.ts";
+import { bracketDialogs, type UiCapability } from "./ui.ts";
 
 export {
 	type CommandCompletion,
@@ -75,6 +80,7 @@ declare module "@yophon/tau-kernel" {
 		ui_prompt_end: { event: UIPromptEndEvent; result: undefined };
 		project_trust: { event: ProjectTrustEvent; result: ProjectTrustEventResult };
 		command_prompt: { event: CommandPromptEvent; result: CommandPromptEventResult };
+		thinking_level_select: { event: ThinkingLevelSelectEvent; result: ThinkingLevelSelectEventResult };
 	}
 }
 
@@ -245,7 +251,7 @@ export interface RegisteredFlag {
 	default?: boolean | string;
 }
 
-/** pi UIPromptKind; tau's selectMany counts as "select" (tau has no ui.custom). */
+/** pi UIPromptKind; tau's selectMany counts as "select", its form as "input" (P78b; tau has no ui.custom). */
 export type UIPromptKind = "select" | "confirm" | "input" | "editor" | "custom";
 
 /** Fired when an extension starts waiting on a blocking UI prompt (P40d, pi). */
@@ -299,6 +305,17 @@ export type UserBashEventResult =
 	| { cancel?: boolean; reason?: string; command?: string; recordInContext?: boolean }
 	| undefined;
 
+/** Fired when an interactive host changes the model thinking/reasoning effort override (P79: a kernel event until P78). */
+export interface ThinkingLevelSelectEvent {
+	type: "thinking_level_select";
+	phase: "before" | "after";
+	currentLevel?: ThinkingLevel;
+	requestedLevel?: ThinkingLevel;
+	selectedLevel?: ThinkingLevel;
+}
+
+export type ThinkingLevelSelectEventResult = { cancel?: boolean; reason?: string; level?: ThinkingLevel } | undefined;
+
 /** What a host with a user interface adds to every extension's api (P71; moved from the kernel's ExtensionAPI; P78: + commands). */
 export interface UiHostApi extends CommandHostApi {
 	/** Register a TUI keyboard shortcut. Hosts that do not support shortcuts may ignore it. */
@@ -341,6 +358,7 @@ export const UI_HOST_EVENTS = [
 	"ui_prompt_end",
 	"project_trust",
 	"command_prompt",
+	"thinking_level_select",
 ] as const;
 
 /** A user_bash result is an object whose present fields have the right types. */
@@ -387,6 +405,19 @@ export interface UiHost {
 	): Promise<NonNullable<UserBashEventResult> & { command: string; recordInContext: boolean }>;
 	/** Run project_trust handlers. The first decisive answer (yes/no) wins. */
 	runProjectTrust(cwd: string, ctx: ExtensionContext): Promise<NonNullable<ProjectTrustEventResult>>;
+	/**
+	 * Run thinking_level_select before handlers (P79: was the kernel registry's). Rewrites chain;
+	 * cancel short-circuits. A throwing handler fails the switch.
+	 */
+	runThinkingLevelSelectBefore(
+		event: { currentLevel?: ThinkingLevel; requestedLevel?: ThinkingLevel },
+		ctx: ExtensionContext,
+	): Promise<NonNullable<ThinkingLevelSelectEventResult> & { level?: ThinkingLevel }>;
+	/** thinking_level_select after the switch (P79: was the kernel registry's): every handler, in order. */
+	notifyThinkingLevelSelected(
+		event: { previousLevel?: ThinkingLevel; requestedLevel?: ThinkingLevel; selectedLevel?: ThinkingLevel },
+		ctx: ExtensionContext,
+	): Promise<void>;
 }
 
 const hosts = new WeakMap<object, UiHost>();
@@ -560,6 +591,36 @@ export function createUiHost(): UiHost {
 			}
 			return { trusted: "undecided" };
 		},
+		async runThinkingLevelSelectBefore(event, ctx) {
+			const current: ThinkingLevelSelectEvent = {
+				type: "thinking_level_select",
+				phase: "before",
+				currentLevel: event.currentLevel,
+				requestedLevel: event.requestedLevel,
+				selectedLevel: event.requestedLevel,
+			};
+			for (const handler of channel("thinking_level_select")?.handlers() ?? []) {
+				const result = await handler(current, ctx);
+				if (!result) continue;
+				if (result.cancel) return { cancel: true, reason: result.reason, level: current.selectedLevel };
+				if (result.level !== undefined) current.selectedLevel = result.level;
+			}
+			return { level: current.selectedLevel };
+		},
+		async notifyThinkingLevelSelected(event, ctx) {
+			for (const handler of channel("thinking_level_select")?.handlers() ?? []) {
+				await handler(
+					{
+						type: "thinking_level_select",
+						phase: "after",
+						currentLevel: event.previousLevel,
+						requestedLevel: event.requestedLevel,
+						selectedLevel: event.selectedLevel,
+					},
+					ctx,
+				);
+			}
+		},
 	};
 	return host;
 }
@@ -570,7 +631,8 @@ const decorators = new WeakMap<object, (ui: UiCapability, ctx: () => ExtensionCo
 /**
  * ctx.ui for extensions (P40d, pi): a prompt that waits for the user is bracketed by
  * ui_prompt_start and ui_prompt_end. Approvals do not go through it (pi: extension prompts only).
- * P71's HostExtensionPoints.decorateUi until P77b, unchanged.
+ * P71's HostExtensionPoints.decorateUi until P77b. P78b (debt #43): the wrapped ui keeps every
+ * member of the host's, form bracketed too (bracketDialogs, ui.ts).
  */
 function decorateUi(
 	ui: UiCapability,
@@ -589,25 +651,7 @@ function decorateUi(
 			await end.notify({ type: "ui_prompt_end", reason: "ui_prompt", kind, title }, context);
 		}
 	};
-	const { editor, selectMany } = ui;
-	return {
-		confirm: (title, message) => around("confirm", title, () => ui.confirm(title, message)),
-		input: (title, placeholder) => around("input", title, () => ui.input(title, placeholder)),
-		select: (title, options, dialog) =>
-			around("select", title, () => (dialog ? ui.select(title, options, dialog) : ui.select(title, options))),
-		notify: (message, level) => ui.notify(message, level),
-		...(editor
-			? {
-					editor: (title: string, prefill?: string) => around("editor", title, () => editor.call(ui, title, prefill)),
-				}
-			: {}),
-		...(selectMany
-			? {
-					selectMany: (title: string, options: string[]) =>
-						around("select", title, () => selectMany.call(ui, title, options)),
-				}
-			: {}),
-	};
+	return bracketDialogs(ui, around);
 }
 
 /**

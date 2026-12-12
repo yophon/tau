@@ -17,14 +17,8 @@ import type {
 	ModelSelectEventResult,
 	PrepareRequestEventResult,
 	ResultOf,
-	SessionBeforeForkEvent,
-	SessionBeforeForkResult,
-	SessionBeforeSwitchEvent,
 	SessionShutdownEvent,
 	SessionStartEvent,
-	ThinkingLevel,
-	ThinkingLevelSelectEvent,
-	ThinkingLevelSelectEventResult,
 	ToolCallEvent,
 	ToolExecutionEndEvent,
 	ToolExecutionStartEvent,
@@ -93,12 +87,9 @@ const KERNEL_EVENTS = [
 	"tool_execution_end",
 	"tool_result",
 	"model_select",
-	"thinking_level_select",
 	"session_start",
 	"session_shutdown",
 	"session_info_changed",
-	"session_before_fork",
-	"session_before_switch",
 ] as const;
 type KernelEventName = (typeof KERNEL_EVENTS)[number];
 const KERNEL_EVENT_SET: ReadonlySet<string> = new Set(KERNEL_EVENTS);
@@ -563,45 +554,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		}
 	}
 
-	/** Run thinking_level_select before handlers. Rewrites chain; cancel short-circuits. */
-	async runThinkingLevelSelectBefore(
-		event: { currentLevel?: ThinkingLevel; requestedLevel?: ThinkingLevel },
-		ctx: ExtensionContext,
-	): Promise<NonNullable<ThinkingLevelSelectEventResult> & { level?: ThinkingLevel }> {
-		const current: ThinkingLevelSelectEvent = {
-			type: "thinking_level_select",
-			phase: "before",
-			currentLevel: event.currentLevel,
-			requestedLevel: event.requestedLevel,
-			selectedLevel: event.requestedLevel,
-		};
-		for (const handler of [...this.handlers.thinking_level_select]) {
-			const result = await handler(current, ctx);
-			if (!result) continue;
-			if (result.cancel) return { cancel: true, reason: result.reason, level: current.selectedLevel };
-			if (result.level !== undefined) current.selectedLevel = result.level;
-		}
-		return { level: current.selectedLevel };
-	}
-
-	async notifyThinkingLevelSelected(
-		event: { previousLevel?: ThinkingLevel; requestedLevel?: ThinkingLevel; selectedLevel?: ThinkingLevel },
-		ctx: ExtensionContext,
-	): Promise<void> {
-		for (const handler of [...this.handlers.thinking_level_select]) {
-			await handler(
-				{
-					type: "thinking_level_select",
-					phase: "after",
-					currentLevel: event.previousLevel,
-					requestedLevel: event.requestedLevel,
-					selectedLevel: event.selectedLevel,
-				},
-				ctx,
-			);
-		}
-	}
-
 	/**
 	 * Request-time transforms in two phases (pi ExtensionRunner.emitContext).
 	 * `context` handlers see the conversation only and the prompt/tool state is
@@ -722,30 +674,6 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	async notifySessionInfoChanged(name: string | undefined, ctx: ExtensionContext): Promise<void> {
 		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx);
-	}
-
-	/** Run session_before_fork handlers: a cancel short-circuits. */
-	async runSessionBeforeFork(
-		event: Omit<SessionBeforeForkEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<NonNullable<SessionBeforeForkResult>> {
-		for (const handler of [...this.handlers.session_before_fork]) {
-			const result = await handler({ type: "session_before_fork", ...event }, ctx);
-			if (result?.cancel) return result;
-		}
-		return {};
-	}
-
-	/** Run session_before_switch handlers; the first cancel wins (pi semantics). */
-	async runSessionBeforeSwitch(
-		event: Omit<SessionBeforeSwitchEvent, "type">,
-		ctx: ExtensionContext,
-	): Promise<{ cancelled: boolean }> {
-		for (const handler of [...this.handlers.session_before_switch]) {
-			const result = await handler({ type: "session_before_switch", ...event }, ctx);
-			if (result?.cancel) return { cancelled: true };
-		}
-		return { cancelled: false };
 	}
 
 	async notifyAgentStart(ctx: ExtensionContext): Promise<void> {

@@ -22,7 +22,7 @@ import type { SessionRepo } from "@yophon/tau-sessions";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
-import { navigateTree } from "../navigation-host.ts";
+import { beforeFork, beforeSwitch, navigateTree } from "../navigation-host.ts";
 import type { HostApprovalRequest } from "../permissions.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { autoTitle, autoTitleOn } from "../session-title.ts";
@@ -604,7 +604,8 @@ export async function runRepl(context: ReplContext): Promise<void> {
 					// A full copy has no fork point to negotiate over, so the
 					// session_before_fork event only fires for entry-targeted forks.
 					if (arg !== "") {
-						const decision = await extensions.runSessionBeforeFork(
+						const decision = await beforeFork(
+							extensions,
 							{ entryId: arg, position: "before" },
 							agent.extensionContext(),
 						);
@@ -617,7 +618,8 @@ export async function runRepl(context: ReplContext): Promise<void> {
 					const newStore = await sessionRepo.fork(source, arg === "" ? undefined : { entryId: arg });
 					const meta = await newStore.getMetadata();
 					// Switching into the fork is a session switch: extensions may veto it.
-					const switchDecision = await extensions.runSessionBeforeSwitch(
+					const switchDecision = await beforeSwitch(
+						extensions,
 						{ reason: "resume", targetSessionFile: meta.filePath },
 						agent.extensionContext(),
 					);

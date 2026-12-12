@@ -25,7 +25,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
 import { createMemoryTransportPair, type MessageTransport, TauClient } from "@yophon/tau-protocol";
-import { InMemorySessionRepo, JsonlSessionRepo } from "@yophon/tau-sessions";
+import { createTreeNavigation, InMemorySessionRepo, JsonlSessionRepo } from "@yophon/tau-sessions";
 import { render } from "ink-testing-library";
 import React from "react";
 import { withCompat } from "../../kernel/test/compat.ts";
@@ -75,6 +75,15 @@ export interface Harness {
 }
 
 export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * How long a TUI test waits for one step (P78b, debt #41); every wait in the harness derives from it.
+ * The steps are cheap (a write tool takes milliseconds), but while a task runs the TUI keeps
+ * rendering — P78b measured the event loop busy about two thirds of the time while a tool waited,
+ * on an idle machine — so in a full parallel test run each I/O round trip queues behind render
+ * work, and a write once showed "Running write… 10s" when the 10 s limit (P50e; 3 s before) ran out.
+ */
+export const TUI_WAIT_MS = 30_000;
 
 export const ENTER = "\r";
 export const ESC = "\x1b";
@@ -207,8 +216,11 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 					openAlwaysOptions.delete(request.toolCallId);
 				}
 			};
+			// P79: session_before_fork/switch are the tree navigation's, in every registry (extension-loading.ts).
 			const extensions = await installPermissions(
-				await ExtensionRegistry.load(options.extensions ?? [], { host: createUiHost().points }),
+				await ExtensionRegistry.load([createTreeNavigation().extension, ...(options.extensions ?? [])], {
+					host: createUiHost().points,
+				}),
 				ask,
 			);
 			const buildAgent = (
@@ -242,9 +254,10 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				buildAgent,
 				reloadExtensions: async () =>
 					installPermissions(
-						await ExtensionRegistry.load(options.reloadExtensions ?? options.extensions ?? [], {
-							host: createUiHost().points,
-						}),
+						await ExtensionRegistry.load(
+							[createTreeNavigation().extension, ...(options.reloadExtensions ?? options.extensions ?? [])],
+							{ host: createUiHost().points },
+						),
 						ask,
 					),
 				consumeReload: () => consumeReload?.() ?? false,
@@ -311,8 +324,16 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 	};
 	await controller.start();
 	// Let Ink mount and attach its stdin listener (useInput's raw mode) before anything is typed;
-	// a fixed pause lost the first keystroke on a loaded machine.
-	for (let waited = 0; ink.stdin.listenerCount("readable") === 0 && waited < 3000; waited += 5) await pause(5);
+	// a fixed pause lost the first keystroke on a loaded machine. P78b: by the clock, and a TUI that
+	// is not listening by then fails here, not later as a keystroke that went nowhere.
+	const listening = Date.now() + TUI_WAIT_MS;
+	while (ink.stdin.listenerCount("readable") === 0) {
+		if (Date.now() > listening) {
+			cleanup();
+			throw new Error(`The TUI did not listen to its input within ${TUI_WAIT_MS} ms`);
+		}
+		await pause(5);
+	}
 	await pause(5);
 	const frame = (): string => {
 		controller.store.flush();
@@ -320,12 +341,24 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 		return (ink.lastFrame() ?? "").replaceAll(CARET_MARK, "").replaceAll(CARET_END, "");
 	};
 	const waitFor = async (test: (frame: string) => boolean, what: string): Promise<string> => {
-		// 10 s, not 3: under a full parallel test run one step of a long test once took longer (P50e).
-		const deadline = Date.now() + 10_000;
+		// P78b (debt #41): TUI_WAIT_MS from the start, or from the session's latest progress — a new
+		// model request means the step before it is done, so a wait over several tool calls gives each
+		// the budget — and never more than three times that in all.
+		const started = Date.now();
+		const cap = started + 3 * TUI_WAIT_MS;
+		let deadline = started + TUI_WAIT_MS;
+		let progress = requests.length;
 		for (;;) {
 			const current = frame();
 			if (test(current)) return current;
-			if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}. Last frame:\n${current}`);
+			if (requests.length !== progress) {
+				progress = requests.length;
+				deadline = Math.min(Date.now() + TUI_WAIT_MS, cap);
+			}
+			if (Date.now() > deadline) {
+				const waited = ((Date.now() - started) / 1000).toFixed(1);
+				throw new Error(`Timed out waiting for ${what} (${waited} s). Last frame:\n${current}`);
+			}
 			await pause(10);
 		}
 	};

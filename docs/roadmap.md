@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新：2026-12-11（P78 斜杠命令和 `/tree` 导航策略搬出内核完成：内核没有命令、`/` 开头的输入、选中一条消息意味着什么、编辑器里放什么这些概念——命令表、命令的执行、`command_prompt`、`runCommandText` 在 host-ext（`UiHost.runCommand` 是各宿主共用的一份分发），`/tree` 的策略和两个树事件在 tau-sessions（`createTreeNavigation`），内核只留 `Agent.moveLeaf`；P77b 的 `commandOutput` 拿掉。精简内核第五轮（P76–P78）完成。P77b 界面契约和项目信任搬出内核完成：内核没有对话框、表单、项目信任的概念，宿主经中性的 `AgentOptions.hostContext` 往扩展上下文里加成员（CLI 用 host-ext 的 `hostUiContext` 交出 `ui`，加上 `isProjectTrusted`），命令输出经过渡用的宿主动作 `commandOutput`；`UiCapability`、表单、`ui_prompt_*` 的括号都在 `@yophon/tau-host-ext`；用户看到的不变。当前工作：P78 斜杠命令与 `/tree` 导航策略搬出内核。）
+> 最后更新于 2026-12-12。P78a 统一失败和中止处理，P78b 处理 #40、#41、#43、#45，P79 移出三个宿主事件和 MCP 截断函数，P80 让 CLI 使用 `@yophon/tau-assembly`。下一阶段尚未排期。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -93,6 +93,10 @@
 | [P77a](specs/phase-77-host-layer-out.md) | provider 事件桥、计价、图片处理搬出内核（精简内核第五轮第二步）：内核删掉四个 provider 事件与接线、`TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent`、`ChatTransport` 的两个 supports 标志、`AgentOptions.pricing`/`imageProcessor`、`ModelPricing`/`computeUsageCost`、`tool-result-images.ts`；usage 照写，`tool_result` 事件带写进会话的结果。providers 新增 `provider-events.ts`（`createProviderEvents` 的 `{ extension, wrap }`、`unwrapProviderEvents`、`ProviderRequest`/`ProviderTransport`）和 `pricing.ts`（`withPricing`），tau-tools 新增 `createToolResultImages`；ext-compaction、ext-retry 的选项函数带上读它的 Agent 的上下文；CLI 给每个 Agent 的通道（含 `/model` 换的、摘要模型和备用模型的）包上 provider 事件、通道带计价，子 Agent 拆掉事件层。数字见下表 | 2026-12-11 | D77a |
 | [P77b](specs/phase-77-host-layer-out.md) | 界面契约和项目信任搬出内核（精简内核第五轮第三步，方案 B）：内核删掉 `UiCapability`、`UiDialogOptions`、`ui-form.ts`（13 个导出）、`AgentOptions.ui`/`isProjectTrusted`、`Agent.setUi`、`ctx.ui`/`ctx.isProjectTrusted`、宿主插口的 `decorateUi`；新增中性的 `AgentOptions.hostContext`/`setHostContext()`（宿主给每个扩展上下文加成员，原样转交，重名报错）与过渡用的宿主动作 `commandOutput`（P78 拿掉）。`@yophon/tau-host-ext` 收下 `ui.ts`（契约与 `ctx.ui?`、`ctx.isProjectTrusted?` 的声明合并，另导出为 `@yophon/tau-host-ext/ui`）、`ui-form.ts` 和 `hostUiContext`（带 UiHost 时括上 `ui_prompt_*`）；ext-subagents 把父 Agent 的 `hostContext` 原样交给子 Agent；读 `ctx.ui` 的包只引 host-ext 的类型。CLI 在工作区建 Agent 时装上，用户看到的不变。数字见下表 | 2026-12-11 | D77b |
 | [P78](specs/phase-78-commands-navigation-out.md) | 斜杠命令和 `/tree` 导航策略搬出内核（精简内核第五轮第四步）：内核删掉命令表（`registerCommand`、`getCommands`、`ExtensionRegistry.commands`、重名后缀）、发消息时识别并执行 `/命令`（`commandOf`、`runSentCommand`、`expandPromptTemplates`）、`command_prompt`、`runCommandPrompt`、P77b 的 `commandOutput`，以及 `navigateTo`/`editorText`、导航策略、`collectEntriesForBranchSummary`、`BranchSummarizer`、两个树事件；新增 `Agent.moveLeaf`（操作锁里移动叶子，可带 `branch_summary` 和标签）、句柄的 `hostAction`/`reportError`、宿主动作 `extensionContext`。命令进 host-ext（`commands.ts`，另导出 `/commands`；四份分发合成 `UiHost.runCommand`，扩展发命令用 `runCommandText`，6 个纯 ES 扩展包改 `registerCommand?.(…)`），`/tree` 进 tau-sessions（`createTreeNavigation`，`target` 选项）。CLI 用户看到的不变。数字见下表 | 2026-12-11 | D78 |
+| [P78a](specs/phase-78a-turn-outcomes.md) | 一轮怎么结束（内核正确性）：transport 抛错、`response_end` 交回 error/aborted、流没有最终消息三种失败走同一条路——`turn_end`/`agent_before_settle` 的 outcome 一致（CLI 的 StopFailure 不再漏）、`finishTurn` 的 end 不改结局、重跑不计轮数；aborted 算取消且 `agent_settled.aborted` 为真（信号没触发也一样）；中止时已取出的 steering/follow-up 回到各自队列（`turn_start` 里中止不再写进会话、`max_turns` 不再丢、"请继续"不进用户队列）；`turn-stream.ts` 拿到 `response_end` 就 `return()` 关流、不再多取一项、清理报错不覆盖结果，宿主提前停止和处理器抛错时也关流。新增 `p78a.test.ts` 14 个 | 2026-12-12 | D78a |
+| [P78b](specs/phase-78b-debts.md) | 还技术债 #43、#41、#45、#40：host-ext 的 `bracketDialogs`（`ui.ts`）让有 `ui_prompt_*` 订阅时的 `ctx.ui` 保留宿主 ui 的全部成员（`form` 记作 input 并括上，`addAutocompleteProvider`、`expectSignIn` 等原样，以原 ui 为 `this`，缺的仍缺）；ext-lsp 的 `syncAfterEdit` 在读文件期间服务器退出时不再抛错（`LspClient.running`），崩溃照旧由退出事件记下；TUI 测试 harness 的等待统一取 `TUI_WAIT_MS`（30 秒，会话每发一个模型请求就重新计时，至多三倍），挂载等待超时即报错；`smoke:quickjs:mcp` 等 MCP 子进程、模型服务器和 esbuild 关完后自然退出，不再 `process.exit(0)`（Windows 上还没实跑确认） | 2026-12-12 | — |
+| [P79](specs/phase-79-kernel-reduction.md) | 会话切换前的两个事件、思考档位事件、MCP 输出截断搬出内核（精简内核第六轮）：`session_before_fork`/`session_before_switch` 归 tau-sessions 的导航（`TreeNavigation.runSessionBeforeFork`/`runSessionBeforeSwitch`、`treeNavigationOf(registry)`），`thinking_level_select` 归 host-ext 的 `UiHost`，`truncateMiddle`/`limitToolText` 归 ext-mcp-http。内核事件 27 → 24，公开导出 224 → 216；CLI 用户看到的不变 | 2026-12-12 | D79 |
+| [P80](specs/phase-80-assembly.md) | 装配包（roadmap 待办"装配包"）：新的纯 ES 包 `@yophon/tau-assembly`，`createAssembly()` 把一个注册表的标准组合和接线规则写在一处——`first()`（压缩、provider 事件、`/tree`）、`last(tail)`（审批步骤、图片、宿主的事件流、重试最后）、`transport()`（`wrap(withPricing(base))`，摘要和备用模型的通道包那个 Agent 的事件）、`createAgent()`（每个 Agent 一把预检锁、建好后接子代理：子 Agent 拆事件层留计价，各带压缩、按模式收窄的审批、图片、只重试的重试）、`codingTools()`（read 的余量）；每样都能关（精简用法）。CLI 的 `workspace.ts`、`extension-loading.ts` 改用它，选项和行为不变；锁文件、shrinkwrap、发布列表、纯度门禁加上新包 | 2026-12-12 | D80 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -191,9 +195,29 @@ P77b 之后直接 `new Agent()` 的嵌入方要给扩展对话框就传 `hostCon
 P78 之后直接 `new Agent()` 的嵌入方要 `/tree` 就用 tau-sessions 的 `createTreeNavigation().navigate(agent, …)`（原 `agent.navigateTo`，要树事件就把它的 `extension` 放进注册表），只移动叶子就调 `agent.moveLeaf`；要扩展命令就给注册表 host-ext 的插口（`createUiHost().points`），由 `UiHost.runCommand` 分发。gopan、tau-freehand 都不分发命令、不导航，不受影响（它们装的 ext-memory、ext-mcp-http 在没有 host-ext 插口的注册表里不再登记命令，原来登记了也没人分发）。
 
 **精简内核的未排期待办**（认可了、没排进阶段）：
-- **装配包**：把通道、工具、权限、压缩、重试、子代理、会话存储的标准组合连同接线规则（父子共用预检锁、子代理扩展事后补父 Agent、压缩注册在最前、重试注册在最后；P77a 又加三条：通道包装顺序 `wrap(withPricing(base))`、子 Agent 拆事件层、图片扩展排在 `tool_result` 处理器之后、输出事件流之前）封成一个函数，CLI 和 gopan 改用（2026-12-10 用户认可）。
+- ~~**装配包**~~：P80 做完（`@yophon/tau-assembly`，CLI 已改用）；gopan 改用留给 gopan 那边（另一个仓库，P80 不碰）。
 - **`sse.ts` 和 token 估算的去向**：内核自己都不用（`sse.ts` 给 providers 和 ext-mcp-http，`token-estimate.ts` 给 5 个包），留在内核当公共工具箱还是新开一个小工具包；用户 2026-12-11：「3以后再说」。
-- **`session_before_switch`、`session_before_fork` 搬去 tau-sessions**：和 P78 的树导航同属会话操作（P78 规格书"范围外"记的候选）。
+- ~~**`session_before_switch`、`session_before_fork` 搬去 tau-sessions**~~：P79 做完（连同 `thinking_level_select` 归 host-ext、MCP 输出截断归 ext-mcp-http）。
+
+P79 之后直接 `new Agent()` 的嵌入方要在换会话、分叉前问扩展，就把 `createTreeNavigation().extension` 放进注册表（装配包缺省就有），调 `navigation.runSessionBeforeSwitch/Fork`（只拿着注册表时用 `treeNavigationOf(registry)`）；要 `thinking_level_select` 就给 host-ext 插口，调 `uiHostOf(registry).runThinkingLevelSelectBefore/notifyThinkingLevelSelected`；6 个类型改从 tau-sessions、host-ext 引；`limitToolText`/`truncateMiddle` 改从 ext-mcp-http 引。订阅写法不变；没有定义者的注册表里没人派发（原来也要宿主调派发方法才有）。gopan、tau-freehand 文档里写到的用法不碰这些。P80 之后嵌入方可以直接用 `@yophon/tau-assembly` 的 `createAssembly()` 接上标准组合，不必照这几段自己接。
+
+## 轮次结局、还债、第六轮精简、装配包（P78a–P80）
+
+本轮覆盖 P78a、P78b、P79 和 P80。自动续写和排队顺序保持原有行为。
+
+- ✅ [P78a](specs/phase-78a-turn-outcomes.md) 一轮的失败只有一条路，`response_end` 的消息即最终结果（见上表）。
+- ✅ [P78b](specs/phase-78b-debts.md) 技术债 #40 #41 #43 #45（见上表）。
+- ✅ [P79](specs/phase-79-kernel-reduction.md) 两个会话事件归 tau-sessions、`thinking_level_select` 归 host-ext、MCP 截断归 ext-mcp-http（见上表）。
+- ✅ [P80](specs/phase-80-assembly.md) `@yophon/tau-assembly`，CLI 改用（见上表）。
+
+| | P78 后 | P78a + P79 后 |
+|---|---|---|
+| `packages/kernel/src` 行数（各文件行数之和） | 7,369 | 7,266（P78a +48，P79 −151） |
+| 内核文件数 | 26 | 26 |
+| 内核公开导出 | 224 | 216 |
+| 内核事件 | 27 | 24 |
+
+只引入 `Agent`，使用 esbuild 的 ESM、neutral、minify 配置，体积从 52,956 字节增至 53,182 字节。
 
 ## 常驻 tau：一个会话，多个客户端（P56–P60）✅
 
@@ -372,11 +396,11 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
 | 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
 | 39 | Windows 上 stdio MCP 服务器的命令找不到时（包括 P64 起参数写进 `command` 的配置），显示的原因只有「MCP connection closed」：cross-spawn 经 cmd.exe 启动，cmd.exe 起来了才发现找不到，ENOENT 走传输层的错误事件，「不是内部或外部命令」进了服务器的 stderr（P64 查到） | 配错了不容易看出是命令写错 | 连接在初始化前就关闭时，原因里带上传输层的错误或 stderr 的最后几行 |
-| 40 | `smoke:quickjs:mcp` 在 Windows 上断言全部通过、打印 passed 之后，`process.exit(0)` 时偶尔报 libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`（`srcwinasync.c`），退出码 127（P66 本地三次里两次）；脚本在 `llmServer.close()` 后紧接着退出。没在 P66 之前的代码上复现确认，CI 只在 Ubuntu 跑这个冒烟 | Windows 本地跑冒烟偶尔报失败 | 退出前等服务器真正关闭（`await` close 的回调）再退；顺手确认 P66 之前是否也有 |
-| 41 | 本机（Windows，内存吃紧时）跑全量 `npm test`，`cli/test/tui-p55.test.ts` 的 `/rewind` 用例（"goes back to before a message…"、"Restore code leaves the conversation…"）偶尔超时：等第一轮回复时 write 工具跑了约 10 秒，`waitFor` 先到时；`todo-memory.test.ts` 的 TUI 用例出过一次同样的超时（memory_read 跑了 10 秒）。单独跑这两个文件次次通过（约 2 秒）；在 P69 的提交上原样跑全量也复现了同样两个用例超时，所以不是 P70 带来的（P70 实施时查到）；P78 的 CI（run 48800749198）上 Windows 那一路也碰到同样两例（写工具跑了约 11 秒，等回复超时），ubuntu 两路过 | 本机全量测试偶尔红一到两个 TUI 用例；CI 上没出现过 | 查是 node --test 的并发把 CPU/磁盘压满，还是 Defender 扫临时目录；可以给这几个 `waitFor` 放宽超时，或让 TUI 的 e2e 文件不和别的文件并发 |
 | 42 | 内核的测试工程（`packages/kernel/tsconfig.test.json`）看不到别的包对 `@yophon/tau-kernel` 的 `ExtensionEventMap` 声明合并：内核测试经 `compat.ts` 引 providers 的 index，`provider-events.ts` 里按事件名的 `defineEvent` 在那里类型不过（P77a 实施时查到；ext-compaction 的 `events.ts` 被内核测试引到时一样；P77b：host-ext 的 `index.ts` 被经权限包引到时九处报错，给 `ExtensionContext` 补成员的声明合并倒是看得见） | `provider-events.ts` 用一个带类型转换的 `define` 绕开，按名字的类型检查在那个文件里弱了一层；P77b 让只读 `ctx.ui` 的包引 `@yophon/tau-host-ext/ui`（只有契约和 `ExtensionContext` 的声明合并，不带事件），内核测试工程就不碰 host-ext 的 `index.ts` | 查清是 `moduleResolution: Bundler` 加工作区符号链接、还是内核自己作为根工程的问题；或让内核测试只引 providers 的单个协议文件 |
-| 43 | host-ext 给 `ui_prompt_start/end` 括号的那层包装（P40d 起的 `decorateUi`，P77b 起在 `hostUiContext` 里）只转出 confirm/input/select/notify/editor/selectMany：有扩展订阅 `ui_prompt_*` 时，扩展拿到的 `ctx.ui` 没有 `form` 和 HostUi 的 `addAutocompleteProvider`——MCP 表单退回逐项问，扩展的输入补全加不上（P77b 搬代码时查到，按"一字不改"没动） | CLI 自己不订阅 `ui_prompt_*`，只有装了订阅它的扩展才会碰到 | 包装时把 `form`（同样括上）和其余成员原样带上 |
 | 44 | Windows 的 CI 上 `cli/test/p55.test.ts` 的检查点清理用例，CLI 子进程启动 171 ms 就以 `0xC000001D`（非法指令）退出、没有输出（P77b 的 CI run 48790815542；本机和 ubuntu 都过，重跑全绿） | 只碰到过一次，看起来是 runner 上 node 进程的原生崩溃，和代码无关 | 再出现就把子进程的退出码和 stderr 打进断言信息，查是不是同一台 runner、同一个 node 版本 |
-| 45 | `ext-lsp/test/lsp.test.ts` 的崩溃用例（"crashes: restart on next use…"）在 CI 上失败一次：`syncAfterEdit` 里 `syncDocument` 报 `LSP server 'fake' is not running`（P78 的记录提交 `22d210d`，run 48803767352，ubuntu node 24；同样代码的上一次 run 全绿，本机单独跑三次通过）。读代码推断是第二次 `syncAfterEdit`：重启的 `start()` 先把崩溃前打开的 a.ts 重新打开，`crash-on-open` 的假服务器收到就退出；`syncAfterEdit` 接着读文件，读完之前退出事件先到，连接已清掉，`syncDocument` 就抛错。本机读文件总是先完成，所以不复现 | 只是 CI 偶尔红一次：扩展里调 `syncAfterEdit` 时吞掉错误（`extension.ts`），崩溃照样由退出事件记下，下次使用照常重启，用户看不出差别 | 测试里第二次 `syncAfterEdit` 改成允许以 not running 或成功结束，再等状态变成 failed；或让 `syncAfterEdit` 在连接于 `ensureStarted` 之后断掉时不抛 |
+| 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
+| 47 | transport 函数同步抛错（还没返回 AsyncGenerator 就抛）时 `prompt()` 照样抛出，不像流里的失败那样变成 error 回复（P78a 实施时查到） | 只有写错的 transport 会这样；别的包的测试夹具靠它抓意外的请求，所以 P78a 没动 | 改成同样走失败分支前，先把靠它的测试夹具改成显式断言 |
+| 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
+| 49 | ext-mcp-http 的 `@` 资源补全按 `ctx.ui` 对象只加一次、记录从不清（`servers.ts` 的 `completing`）：常驻服务 `/reload` 失败回退时 `resetAutocomplete()` 已清掉线程的补全，恢复的扩展不会再加回 `@` 补全（P78b 读代码查到，没有测试复现） | `/reload` 失败后该会话的 `@` 资源补全没了，重开会话恢复 | 先写复现测试；记录改按 UiHost 的补全表或在 `resetAutocomplete` 时一起清 |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

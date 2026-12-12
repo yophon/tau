@@ -3,27 +3,16 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { CompactionOptions } from "@yophon/tau-ext-compaction";
-import { childAgents, type ParentAgentConfig } from "@yophon/tau-ext-subagents";
+import { type Assembly, createAssembly } from "@yophon/tau-assembly";
 import type { UiCapability, UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
-import {
-	type Agent,
-	type AgentOptions,
-	type Extension,
-	ExtensionRegistry,
-	type InlineExtension,
-} from "@yophon/tau-kernel";
+import { type Extension, ExtensionRegistry, type InlineExtension } from "@yophon/tau-kernel";
 import type { McpServerSpec } from "@yophon/tau-protocol";
-import { createProviderEvents, type ProviderEvents } from "@yophon/tau-providers";
-import { createTreeNavigation, type TreeNavigation } from "@yophon/tau-sessions";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
-import { createHostCompaction, type HostCompaction } from "./compaction-host.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
 import { createHooksExtension } from "./hooks-extension.ts";
 import type { LspHost } from "./lsp.ts";
 import { isProjectTrusted, presentGatedResources } from "./project-trust.ts";
-import { contextTransport } from "./provider-host.ts";
 import { stdioServer } from "./secrets.ts";
 import { readSettings } from "./settings.ts";
 import { type CliExtension, createUiHost, uiOf } from "./ui-host.ts";
@@ -74,21 +63,6 @@ export function resolveExtensionFlags(
 export interface LoadedExtensions {
 	registry: ExtensionRegistry;
 	projectTrusted: boolean;
-	/**
-	 * P73: hand the subagents of this load the agent that runs them, with the options it was built
-	 * with (the kernel no longer spawns; ext-subagents' childAgents derives a child from them).
-	 */
-	attachAgent(
-		agent: Agent,
-		options: AgentOptions,
-		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport">,
-	): void;
-	/** P74: this load's compaction (an extension registered first among the built-ins). */
-	compaction: HostCompaction;
-	/** P77a: this load's provider events (their extension is in the registry; the workspace wraps each agent's transports). */
-	providerEvents: ProviderEvents;
-	/** P78: this registry's /tree navigation (its extension defines session_before_tree and session_tree here). */
-	navigation: TreeNavigation;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
 }
@@ -163,8 +137,12 @@ export async function loadExtensionRegistry(
 	recommendLsp = false,
 	/** P60: a client's MCP servers for the session (an editor's); they win over configured ones of the same name. */
 	extraMcp: readonly ClientMcpServer[] = [],
-	/** P74: the compaction's options, read at each compaction (the workspace's settings; default pi's). */
-	compactionOptions: () => CompactionOptions = () => ({}),
+	/**
+	 * P80 (D80): this load's standard extensions (@yophon/tau-assembly) — compaction, provider events,
+	 * /tree — registered right after the audit; its subagent children build from the agent the workspace
+	 * builds with it. The workspace adds its last() once the permissions are known.
+	 */
+	assembly: Assembly = createAssembly(),
 ): Promise<LoadedExtensions> {
 	// Built-ins first (tool prompt, tool_search, codemode, P24e), then the host's, then the user's extensions.
 	configureBuiltins({ cwd, projectTrusted: false, home: userHome() });
@@ -173,33 +151,16 @@ export async function loadExtensionRegistry(
 	const userSettingsExtensions = discovered
 		? (readSettings(join(userHome(), ".tau", "settings.json")).extensions ?? [])
 		: [];
-	// P73: subagents build their children from the agent the workspace attaches to this load.
-	const children = childAgents();
-	// P74: compaction is an extension. First among the built-ins, so turn_start handlers after it
-	// (loop detection, the JSON event stream) see a turn begin after its compaction, as before.
-	// P77a: the provider events are this registry's; a summary model's requests run them for the agent
-	// compacting, as its own requests do.
-	const providerEvents = createProviderEvents();
-	// P78: /tree's navigation and its two events (the kernel's until P77b), next to the compaction that summarizes.
-	const navigation = createTreeNavigation();
-	const compaction = createHostCompaction((ctx) => {
-		const options = compactionOptions();
-		const summaryModel = options.summaryModel;
-		if (!summaryModel) return options;
-		return {
-			...options,
-			summaryModel: { ...summaryModel, transport: contextTransport(providerEvents, ctx, summaryModel.transport) },
-		};
-	});
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
 	const registry = await ExtensionRegistry.load<UiHostApi>(
 		[
 			// P32c: the audit first, so it sees every call, including ones the guard blocks.
 			...(audit ? [audit] : []),
-			compaction.compaction.extension,
-			providerEvents.extension,
-			navigation.extension,
-			...builtinExtensions(children.createAgent),
+			// P74: compaction first among the rest, so turn_start handlers after it (loop detection, the
+			// JSON event stream) see a turn begin after its compaction; then P77a's provider events, P78's /tree.
+			...assembly.first(),
+			// P73: subagents build their children from the agent the workspace builds with the assembly.
+			...builtinExtensions(assembly.createChildAgent),
 			...hostExtensions,
 			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
 			...(await loadSettingsExtensions(userSettingsExtensions)),
@@ -292,7 +253,7 @@ export async function loadExtensionRegistry(
 		await registry.add([createHooksExtension(hooks)]);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp, attachAgent: children.attach, compaction, providerEvents, navigation };
+	return { registry, projectTrusted, lsp };
 }
 
 /**

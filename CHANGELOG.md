@@ -4,6 +4,54 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P80: `@yophon/tau-assembly`)
+- New pure-ES package `@yophon/tau-assembly`: `createAssembly({ compaction, retry, providerEvents, navigation,
+  permissions, images, subagents })` — one registry's standard extensions with the wiring rules written once:
+  `first()` (compaction, provider events, `/tree`), `last(tail)` (approval step, tool result images, the host's
+  `tail`, retries last), `load()`, `transport(base, context, pricing)` (`wrap(withPricing(base))`; summary and
+  fallback models' channels run the agent's provider events), `codingTools()` (images and read's `allow_large`
+  budget), `createAgent({ …AgentOptions, pricing, policy, childExtensions })` (a preflight lock per agent shared with
+  its children; subagents attached after the build; children skip the provider events and run their own
+  compaction, permissions narrowed to their mode, images and retries without fallback), `createChildAgent`.
+- CLI: `workspace.ts` and `extension-loading.ts` assemble every registry (including `/reload`'s) with it; options,
+  output and behavior are unchanged. `createHostRetry` and `contextTransport` are gone (the assembly does both);
+  `compaction-host.ts` gains `eventListeners`.
+
+### Changed (P79: session switch/fork vetoes, thinking_level_select and MCP truncation leave the kernel) — breaking for the removed registry methods, types and helpers
+- Kernel: `session_before_fork`, `session_before_switch` and `thinking_level_select` are no longer kernel events.
+  Removed `ExtensionRegistry.runSessionBeforeFork()`/`runSessionBeforeSwitch()`/`runThinkingLevelSelectBefore()`/
+  `notifyThinkingLevelSelected()`, their six types, `truncateMiddle` and `limitToolText`.
+  Event names, fields and rules are unchanged.
+- `@yophon/tau-sessions`: the tree navigation's extension also defines the two session events, run by
+  `TreeNavigation.runSessionBeforeFork()`/`runSessionBeforeSwitch()`; new `treeNavigationOf(registry)`.
+- `@yophon/tau-host-ext`: `thinking_level_select` is a UiHost event (`UiHost.runThinkingLevelSelectBefore()`/
+  `notifyThinkingLevelSelected()`).
+- `@yophon/tau-ext-mcp-http` exports `truncateMiddle`/`limitToolText`. CLI behavior is unchanged.
+
+### Fixed (P78b: debts #40, #41, #43, #45)
+- `@yophon/tau-host-ext`: when an extension subscribes to `ui_prompt_start`/`ui_prompt_end`, `ctx.ui` no longer loses
+  `form`, `addAutocompleteProvider` or other host members (`bracketDialogs`); forms are bracketed as kind `input`,
+  members are called with the host's ui as `this`, absent members stay absent.
+- `@yophon/tau-ext-lsp`: a sync no longer reports "LSP server is not running" when the server exits while the edited
+  file is being read; the crash is still recorded and the server restarts on next use.
+- Tests: TUI test waits take their limit from one place (`TUI_WAIT_MS`) and restart it while the session makes
+  progress. `smoke:quickjs:mcp` waits for its servers and esbuild to close and exits naturally.
+
+### Fixed (P78a: how a turn ends)
+- Kernel: a reply handed back with `response_end` and `stopReason` `error`/`aborted` ends its turn exactly like a
+  thrown failure — `agent_before_settle` gets `"error"` (the CLI runs StopFailure, not Stop), `finishTurn`'s `end` no
+  longer changes the outcome, a `turn_end` rerun no longer counts against `maxTurnsPerPrompt`, queued messages get a
+  continuation run; an aborted reply ends the run as aborted with the queues untouched.
+- Kernel: `agent_settled.aborted` is `true` when the run ended aborted even if the signal never fired.
+- Kernel: a stream ending without `response_end` becomes an error reply (`turn_end.failure` =
+  `TauError("stream_error")`) instead of making `prompt()` throw.
+- Kernel: on abort, already-polled steering/follow-ups go back to their own queue (no longer moved to steering,
+  committed by an abort in `turn_start`, or dropped by `max_turns`); the hidden continue-after-length request never
+  reaches `clearQueue()`.
+- Kernel: the transport iterator is closed (`return()`) as soon as `response_end` arrives — nothing more is pulled, a
+  failing cleanup no longer replaces the final message — and when the host stops iterating or a `message_update`
+  handler throws.
+
 ### Changed (P78: slash commands and /tree's navigation policy are outside the kernel) — breaking for `registerCommand`/`getCommands` on the kernel api, `ExtensionRegistry.commands`/`runCommandPrompt`, `sendUserMessage`'s `expandPromptTemplates`, `Agent.navigateTo` and the command/tree types' import path
 - Kernel: no commands and no tree-navigation policy. Removed `KernelExtensionAPI.registerCommand`/`getCommands`,
   `ExtensionRegistry.commands`/`runCommandPrompt()`/`runSessionBeforeTree()`/`notifySessionTree()`,

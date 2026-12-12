@@ -6,8 +6,14 @@
 // move itself inside the agent's operation lock. The steps, results and errors are unchanged.
 // session_before_tree and session_tree keep their names and shapes (defined here with defineEvent,
 // as P72 and P74 moved subagent_start/stop and the compaction events).
+//
+// P79 (D79): the questions a host asks before it leaves a session too — session_before_fork and
+// session_before_switch, the kernel registry's runSessionBeforeFork / runSessionBeforeSwitch until
+// P78 (pi fires them from AgentSessionRuntime, its product layer). The same extension defines them;
+// TreeNavigation runs them, with the rules they had. Names and shapes unchanged.
 import {
 	type Agent,
+	type EventBus,
 	type EventName,
 	type ExtensionAPI,
 	type ExtensionContext,
@@ -26,8 +32,29 @@ declare module "@yophon/tau-kernel" {
 	interface ExtensionEventMap {
 		session_before_tree: { event: SessionBeforeTreeEvent; result: SessionBeforeTreeResult };
 		session_tree: { event: SessionTreeEvent; result: undefined };
+		session_before_fork: { event: SessionBeforeForkEvent; result: SessionBeforeForkResult };
+		session_before_switch: { event: SessionBeforeSwitchEvent; result: SessionBeforeSwitchResult };
 	}
 }
+
+/** Fired before forking a session; may cancel the fork. */
+export interface SessionBeforeForkEvent {
+	type: "session_before_fork";
+	entryId: string;
+	position: "before" | "at";
+}
+
+/** pi also has skipConversationRestore (product-layer restore concern); tau omits it. */
+export type SessionBeforeForkResult = { cancel?: boolean } | undefined;
+
+/** Fired before the host switches to another session (pi shape). Handlers may cancel. */
+export interface SessionBeforeSwitchEvent {
+	type: "session_before_switch";
+	reason: "new" | "resume";
+	targetSessionFile?: string;
+}
+
+export type SessionBeforeSwitchResult = { cancel?: boolean } | undefined;
 
 /** What a tree navigation is about to do (pi TreePreparation). */
 export interface TreePreparation {
@@ -169,9 +196,13 @@ export interface NavigateResult {
 	editorText?: string;
 }
 
-/** /tree for one registry's agents. */
+/** /tree, and the questions before a fork or a switch, for one registry's agents. */
 export interface TreeNavigation {
-	/** Register in the agent's registry: defines session_before_tree and session_tree. Without it navigate still works, without events. */
+	/**
+	 * Register in the agent's registry: defines session_before_tree and session_tree, and (P79)
+	 * session_before_fork and session_before_switch. Without it navigate still works, without
+	 * events, and the two questions have no handlers to ask.
+	 */
 	extension: InlineExtension;
 	/**
 	 * Navigate the session tree to another entry (was Agent.navigateTo; pi navigateTree): summarize
@@ -180,6 +211,23 @@ export interface TreeNavigation {
 	 * agent, abort cancels), record the branch summary and the label, and rebuild the conversation.
 	 */
 	navigate(agent: Agent, entryId: string, options?: NavigateOptions): Promise<NavigateResult>;
+	/**
+	 * session_before_fork, before a host forks the session at an entry (P79: was the kernel
+	 * registry's runSessionBeforeFork): handlers in order, a cancel short-circuits and is returned.
+	 * A throwing handler fails the fork.
+	 */
+	runSessionBeforeFork(
+		event: Omit<SessionBeforeForkEvent, "type">,
+		ctx: ExtensionContext,
+	): Promise<NonNullable<SessionBeforeForkResult>>;
+	/**
+	 * session_before_switch, before a host switches to another session (P79: was the kernel
+	 * registry's runSessionBeforeSwitch): the first cancel wins (pi). A throwing handler fails the switch.
+	 */
+	runSessionBeforeSwitch(
+		event: Omit<SessionBeforeSwitchEvent, "type">,
+		ctx: ExtensionContext,
+	): Promise<{ cancelled: boolean }>;
 }
 
 type Channel<E, R> = {
@@ -192,6 +240,18 @@ function define<E, R>(api: ExtensionAPI, event: string): Channel<E, R> | undefin
 	return api.defineEvent(event as EventName) as unknown as Channel<E, R> | undefined;
 }
 
+/** The navigation each registry loaded first, by the registry's event bus (P79). */
+const loaded = new WeakMap<EventBus, TreeNavigation>();
+
+/**
+ * The TreeNavigation whose extension a registry loaded (P79; keyed by the registry's event bus, as
+ * @yophon/tau-ext-compaction's compactionChannels): a host that holds only the registry asks
+ * session_before_fork / session_before_switch through it. Undefined when none was loaded.
+ */
+export function treeNavigationOf(registry: { readonly events: EventBus }): TreeNavigation | undefined {
+	return loaded.get(registry.events);
+}
+
 /**
  * /tree's navigation for one registry (like createCompaction: the events it dispatches are that
  * registry's). Navigating an agent of another registry would send the events to the wrong place.
@@ -199,6 +259,8 @@ function define<E, R>(api: ExtensionAPI, event: string): Channel<E, R> | undefin
 export function createTreeNavigation(): TreeNavigation {
 	let beforeTree: Channel<SessionBeforeTreeEvent, SessionBeforeTreeResult> | undefined;
 	let tree: Channel<SessionTreeEvent, undefined> | undefined;
+	let beforeFork: Channel<SessionBeforeForkEvent, SessionBeforeForkResult> | undefined;
+	let beforeSwitch: Channel<SessionBeforeSwitchEvent, SessionBeforeSwitchResult> | undefined;
 
 	/** session_before_tree: cancel short-circuits; summary/customInstructions merge (later wins). A failing handler fails the navigation. */
 	const runBeforeTree = async (
@@ -218,13 +280,31 @@ export function createTreeNavigation(): TreeNavigation {
 		return merged;
 	};
 
-	return {
+	const navigation: TreeNavigation = {
 		extension: {
 			name: "tree-navigation",
 			factory: (api) => {
 				beforeTree = define(api, "session_before_tree");
 				tree = define(api, "session_tree");
+				beforeFork = define(api, "session_before_fork");
+				beforeSwitch = define(api, "session_before_switch");
+				// The first navigation a registry loads owns its events (P71: the first definer wins).
+				if (!loaded.has(api.events)) loaded.set(api.events, navigation);
 			},
+		},
+		async runSessionBeforeFork(event, ctx) {
+			for (const handler of beforeFork?.handlers() ?? []) {
+				const result = await handler({ type: "session_before_fork", ...event }, ctx);
+				if (result?.cancel) return result;
+			}
+			return {};
+		},
+		async runSessionBeforeSwitch(event, ctx) {
+			for (const handler of beforeSwitch?.handlers() ?? []) {
+				const result = await handler({ type: "session_before_switch", ...event }, ctx);
+				if (result?.cancel) return { cancelled: true };
+			}
+			return { cancelled: false };
 		},
 		async navigate(agent, entryId, options) {
 			const target = options?.target ?? editTarget;
@@ -323,4 +403,5 @@ export function createTreeNavigation(): TreeNavigation {
 			return editorText !== undefined ? { cancelled: false, editorText } : { cancelled: false };
 		},
 	};
+	return navigation;
 }

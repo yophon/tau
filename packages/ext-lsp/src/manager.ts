@@ -105,7 +105,10 @@ export class LspManager {
 
 	/**
 	 * After an edit or write: forget what was delivered for the file, then (queued per
-	 * file) start the server if needed and send it the file as it is on disk now.
+	 * file) start the server if needed and send it the file as it is on disk now. A server
+	 * that exits meanwhile (P78b, debt #45: a restart reopened a file it crashes on while
+	 * this read the edited one) gets nothing: its exit recorded the crash, and the next use
+	 * restarts it or reports it failed. Only starting it, or reading the file, can fail.
 	 */
 	syncAfterEdit(path: string): Promise<void> {
 		const entry = this.serverFor(path);
@@ -114,6 +117,7 @@ export class LspManager {
 		return this.enqueue(path, async () => {
 			await entry.client.ensureStarted();
 			const text = await this.options.readFile(path);
+			if (!entry.client.running) return;
 			entry.client.syncDocument(path, entry.language, text, { save: true });
 			this.synced.set(pathKey(path), Date.now());
 		});

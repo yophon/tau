@@ -23,6 +23,7 @@ import {
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
+import { beforeSwitch } from "../navigation-host.ts";
 import { withAgentTransport } from "../provider-host.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { uiOf } from "../ui-host.ts";
@@ -296,7 +297,8 @@ export class HeadlessSession {
 	/** Switch to another session the way the TUI does (session_before_switch, rebuild, session_start). */
 	async switchTo(store: SessionStore, reason: "resume" | "fork" | "new"): Promise<{ cancelled: boolean }> {
 		const target = await store.getMetadata();
-		const decision = await this.extensions.runSessionBeforeSwitch(
+		const decision = await beforeSwitch(
+			this.extensions,
 			{
 				reason: reason === "new" ? "new" : "resume",
 				...(target.filePath !== undefined ? { targetSessionFile: target.filePath } : {}),
