@@ -132,10 +132,13 @@ describe("P42b: the per-request check", () => {
 		await drain(agent, "first");
 		// A kernel bug in miniature: the projection gains a message the log never recorded.
 		const forged: AgentMessage = { role: "user", content: "not in the log", timestamp: 1 };
-		const internals = agent as unknown as { activeProjection: { entries: unknown[]; messages: AgentMessage[] } };
-		internals.activeProjection = {
-			...internals.activeProjection,
-			messages: [...internals.activeProjection.messages, forged],
+		// White-box: forge the coordinator's private projection (P88: the log is the agent's `log`).
+		const log = (agent as unknown as { log: { activeProjection: { entries: unknown[]; messages: AgentMessage[] } } })
+			.log;
+		assert.ok(Array.isArray(log.activeProjection?.messages), "the coordinator keeps `activeProjection`");
+		log.activeProjection = {
+			...log.activeProjection,
+			messages: [...log.activeProjection.messages, forged],
 		};
 		await assert.rejects(
 			drain(agent, "second"),

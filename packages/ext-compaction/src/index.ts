@@ -3,7 +3,9 @@
 // each turn, compacts, recovers from a context overflow, and defines the three compaction events;
 // the host calls compact() for /compact, usage() for how full the context is and summarizer() for
 // /tree's branch summaries (@yophon/tau-sessions' navigate). createCompactor() is the policy it uses by default: pi's
-// compaction and branch summarization. Pure ES: runs wherever the kernel runs.
+// compaction and branch summarization. createContextTools() (P87) is a separate opt-in extension:
+// tools the model calls to inspect, prune, compact and recall its own tool outputs. Pure ES: runs
+// wherever the kernel runs.
 export {
 	BRANCH_SUMMARY_MAX_TOKENS,
 	BRANCH_SUMMARY_PREAMBLE,
@@ -34,6 +36,12 @@ export {
 	serializeConversation,
 	shouldCompact,
 } from "./compaction.ts";
+export {
+	CONTEXT_EDIT_MARKER,
+	type ContextTools,
+	type ContextToolsOptions,
+	createContextTools,
+} from "./context-tools.ts";
 export {
 	type Compaction,
 	type CompactionEvent,

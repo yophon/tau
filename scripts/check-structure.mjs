@@ -23,9 +23,9 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_LIMIT = 1000;
 const LIMITS = {
-	// P62 split the files near their limits; one still above the default keeps its size after the
-	// split plus 200, rounded up to 50 (room for the next feature, not for growing back).
-	"packages/kernel/src/agent.ts": 2450,
+	// P62 split the files near their limits; one still above the default kept its size after the
+	// split plus 200, rounded up to 50. P88 split kernel/src/agent.ts below the default, so it has
+	// no exception any more.
 	"packages/kernel/src/extensions.ts": 1300,
 	// Above the default when the gate was added (2026-10-23): no further growth.
 	// P58: the session commands moved to tui/session-commands.ts (technical debt #32).

@@ -29,7 +29,7 @@ flowchart TD
 
 ## 一次提问经过哪些步骤
 
-在 [agent.ts](../packages/kernel/src/agent.ts) 里，从 `prompt()` 往下看 `runPrompt()`、`runLoop()` 和 `runTurns()`。这三个层次决定了扩展在哪个时机运行。
+[agent.ts](../packages/kernel/src/agent.ts) 的 `prompt()` 交给 [turn-loop.ts](../packages/kernel/src/turn-loop.ts) 的 `prompt()`，往下看 `runLoop()` 和 `runTurns()`。这三个层次决定了扩展在哪个时机运行。
 
 | 概念 | 边界 | 在这个例子中 |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ sequenceDiagram
 
 ### 两个工具谁先执行
 
-[tool-batch.ts](../packages/kernel/src/tool-batch.ts) 把一批调用分成三个步骤。
+[tool-batch.ts](../packages/kernel/src/tool-batch.ts) 把一批调用分成三个步骤，名额、超时和进度中继在 [tool-scheduling.ts](../packages/kernel/src/tool-scheduling.ts)。
 
 | 步骤 | 顺序 | 原因 |
 | --- | --- | --- |
@@ -89,13 +89,13 @@ sequenceDiagram
 | `maxConcurrency` | 设置一批顶层工具能同时运行的数量。嵌套调用无需排队等待父调用释放名额 |
 | `resourceKey` | 根据工具名和预检后的参数返回资源键。同批同键的调用依次执行，返回 `undefined` 表示无需互斥 |
 | `timeoutMs` | 借助 `Platform.sleep` 给每次执行设置时限。超时后通知工具取消，等它退出才释放资源 |
-| `maxPendingUpdates` | 限制尚未读取的工具进度条数。积压时丢弃旧进度，保留最终结果 |
+| `maxPendingUpdates` | 限制尚未读取的工具进度条数。积压时丢弃旧进度，保留最终结果。同一调用的 `tool_execution_update` 处理器也改为逐条运行，排队超出上限时合并掉最旧的进度 |
 
 ### 宿主何时可以停止监听
 
 用 `prompt()` 或 `resume()` 逐条读取事件时，提前退出迭代会结束本次运行。若工具批次已经开始，内核会取消尚未执行的工具，等待运行中的工具退出，按调用顺序写完结果，再释放 Agent。工具需要响应取消信号，尤其是执行时间较长的工具。
 
-窗口关闭后仍要继续运行时，用 `startPrompt()` 或 `startResume()`。两者立即启动并返回 `AgentRun`。调用 `subscribe(listener)` 接收后续事件，调用返回的函数停止监听。宿主可以单独调用 `abort()` 取消本次运行，等待 `done` 确认收尾。同步监听器抛错时会被移除，其他监听器继续接收事件，运行结束后 `done` 报告错误。
+窗口关闭后仍要继续运行时，用 `startPrompt()` 或 `startResume()`。两者立即启动并返回 `AgentRun`。调用 `subscribe(listener)` 接收后续事件，调用返回的函数停止监听。宿主可以单独调用 `abort()` 取消本次运行，等待 `done` 确认收尾。监听器同步抛错或返回被拒绝的 Promise 时会被移除，其他监听器继续接收事件。运行不等待监听器。`done` 等已返回的 Promise 全部落定，再报告运行错误或第一个监听器错误。永不落定的异步监听器会让 `done` 一直等待。
 
 ### 中途插话和追加任务
 
@@ -127,6 +127,12 @@ A 用户提问
 
 进程可能在工具改完文件后、结果写入前退出。重新打开会话只读取日志。下次提问或续跑前，内核检查当前分支最后一批工具调用，只给缺失的结果标记“执行状态未知”。恢复过程不会自动执行这些调用。需要重试时，先核对实际文件或外部服务的状态。
 
+### 让模型自己整理上下文
+
+[上下文工具](../packages/ext-compaction/src/context-tools.ts)是 `@yophon/tau-ext-compaction` 的可选扩展，默认不注册。宿主把 `createContextTools().extension` 加入注册表后，模型多出四个工具。`context_inspect` 列出当前分支最近的工具结果及其大小和状态，`context_prune` 把用完的结果换成占位文本，`context_compact` 用模型自己写的摘要替换一组结果，`context_recall` 按段取回原文。
+
+这些修改都写成 `context_edit` 条目，原始日志不变，重开会话后仍生效，只作用于当前分支。占位文本只给模型看，归属由替换内容里的结构化记录判断。宿主或其他扩展编辑过的结果不能再剪或取回，没经它处理过的结果默认也不能取回，宿主可用 `recallableTools` 放行可信的工具。`maxRecallChars`、`maxSummaryChars` 和 `maxTargets` 限制单次用量。注册它就意味着允许模型重读它见过的工具输出。
+
 ## 失败时谁决定重试
 
 | 模型通道的结果 | 内核行为 |
@@ -143,6 +149,14 @@ A 用户提问
 ```bash
 node --test packages/kernel/test/p78a.test.ts packages/kernel/test/p76.test.ts
 ```
+
+## 追踪一次提问
+
+追踪默认关闭。宿主用 `createTracer({ sink })` 创建追踪器，在构造 Agent 之前调用 `registry.setTracer(tracer)` 挂到扩展注册表上。不装扩展的 Agent 也可以传入 `ExtensionRegistry.load([])` 来挂追踪器。之后每次提问、运行、轮次、模型请求、工具调用（包括嵌套调用）和扩展处理器调用都生成一个 span，结束后交给 sink。
+
+span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`cancelled` 和 `incomplete`。属性只放模型名、工具名、轮次和用量这类低基数值，不含提示词、参数、结果、凭据或错误消息，错误只留 code 或名称。sink 抛错或返回被拒绝的 Promise 不影响 Agent。提前退出时，父 span 收尾仍开着的子 span，`tracer.close()` 收尾全部。
+
+一个追踪器只服务一个注册表和一个 Agent，子 Agent 不会链到父工具。压缩摘要和 `nextRequest()` 这类循环外的请求不自动追踪，宿主可以用 `tracer.request()` 包装通道。`input` 和 `before_agent_start` 处理器早于提问 span，会成为根 span。[追踪测试](../packages/kernel/test/p86.test.ts)展示了完整的层次。
 
 ## 如何选择接入方式
 
@@ -169,6 +183,8 @@ node --test packages/kernel/test/p78a.test.ts packages/kernel/test/p76.test.ts
 | 会话与上下文 | 1,141 | 记录消息、重建分支、移动当前节点 | [`messages.ts`](../packages/kernel/src/messages.ts)、[`session.ts`](../packages/kernel/src/session.ts)、[`projection.ts`](../packages/kernel/src/projection.ts)、[`navigation.ts`](../packages/kernel/src/navigation.ts) |
 | 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
 | 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
+
+表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)。
 
 平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
 

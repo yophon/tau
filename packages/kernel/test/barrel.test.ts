@@ -15,6 +15,22 @@ const INTERNAL = new Set([
 	"tool-batch.ts:ToolOutcome",
 	"tool-batch.ts:ToolBatchRunner",
 	"tool-batch.ts:normalizeToolOutcome",
+	// Scheduling primitives of a batch (P88 split, P85a relay); hosts pass AgentOptions.toolScheduling.
+	"tool-scheduling.ts:validateScheduling",
+	"tool-scheduling.ts:pushBounded",
+	"tool-scheduling.ts:ToolUpdate",
+	"tool-scheduling.ts:ProgressRelay",
+	"tool-scheduling.ts:ToolSlots",
+	"tool-scheduling.ts:CallTimeout",
+	// The agent's parts (P88 split); hosts use Agent and AgentRun.
+	"run-lifecycle.ts:startRun",
+	"run-lifecycle.ts:RunLifecycleHost",
+	"run-lifecycle.ts:RunLifecycle",
+	"session-coordinator.ts:SessionCoordinatorOptions",
+	"session-coordinator.ts:SessionCoordinator",
+	"turn-loop.ts:TurnLoopHost",
+	"turn-loop.ts:TurnLoopSettings",
+	"turn-loop.ts:TurnLoop",
 	// What the modules split out of agent.ts read from it (P51); not part of Agent's surface.
 	"agent-internals.ts:AgentInternals",
 	// The agent's tool set (P50 split); the agent's tool methods are the public surface.

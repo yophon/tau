@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-12。P83–P85 完成运行与订阅分离、可选的工具调度限制和中断会话恢复。下一阶段尚未排期。
+> 最后更新于 2026-12-12。P85a–P88 收紧观察者与进度钩子的失败边界，加上可选的进程内追踪和模型可调用的上下文工具，并把 `Agent` 按职责拆开。下一阶段尚未排期。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -102,6 +102,10 @@
 | [P83](specs/phase-83-run-lifecycle.md) | 迭代提前结束时写完工具结果，宿主可独立退订、取消和等待 | 2026-12-12 | D83 |
 | [P84](specs/phase-84-tool-scheduling.md) | 可配置同批并发、资源互斥、协作超时和进度上限 | 2026-12-12 | D84 |
 | [P85](specs/phase-85-interrupted-sessions.md) | 恢复中断的工具批次，校验 JSONL 会话路径 | 2026-12-12 | D85 |
+| [P85a](specs/phase-85a-reliability.md) | 异步订阅者失败只移除自己，`done` 等它们落定（运行失败时也等）。设了进度上限时进度钩子有界，不配合的超时工具占着名额直到退出 | 2026-12-12 | D85a |
+| [P86](specs/phase-86-tracing.md) | 可选的进程内追踪，提问到处理器调用各成一个 span 交给宿主 sink，不带内容 | 2026-12-12 | D86 |
+| [P87](specs/phase-87-context-tools.md) | ext-compaction 的可选上下文工具，模型可查看、剪掉、压缩和取回当前分支的工具输出 | 2026-12-12 | D87 |
+| [P88](specs/phase-88-kernel-structure.md) | `agent.ts` 拆出运行生命周期、回合循环和会话协调，`tool-batch.ts` 拆出调度原语，公开 API 不变 | 2026-12-12 | D88 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -110,7 +114,7 @@
 2026-12-09 用户：「我现在打算把压缩也拆出去，实际上我感觉压缩就是一种修改上下文的工具」「两种都要，先按扩展的方式拆出去」，顺序「可以，按你建议来，直接开干」。原则：内核只留机制（数据格式、管线、钩子、通道），策略与具体实现做成包。顺序是先搬要懂工具的（权限、压缩），最后搬工具，内核就不再需要认工具名和补丁格式。
 
 - ✅ P66 权限 → `@yophon/tau-permissions`（见上表）。
-- ✅ P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction`（见上表；用户说的"按扩展的方式"做成和 transport、policy 同一种注入缝，D67）。之后再做"模型能调用的改上下文工具"，建在同一套条目与写入路径上。
+- ✅ P67 压缩做成注入的压缩器 `@yophon/tau-ext-compaction`（见上表；用户说的"按扩展的方式"做成和 transport、policy 同一种注入缝，D67）。之后再做"模型能调用的改上下文工具"，建在同一套条目与写入路径上（P87 已做，见上表与 D87）。
 - ✅ P68 编码工具 → `@yophon/tau-tools`，导出单个工具的工厂（见上表）；context-files、prompt-shim 进 CLI；权限包与压缩包改从工具包引 `patchTargets`。
 - 以后：fallback、aside 开接口后搬出（拆 `Agent` 时）。
 
@@ -407,5 +411,6 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 47 | transport 函数同步抛错（还没返回 AsyncGenerator 就抛）时 `prompt()` 照样抛出，不像流里的失败那样变成 error 回复（P78a 实施时查到） | 只有写错的 transport 会这样；别的包的测试夹具靠它抓意外的请求，所以 P78a 没动 | 改成同样走失败分支前，先把靠它的测试夹具改成显式断言 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
 | 49 | ext-mcp-http 的 `@` 资源补全按 `ctx.ui` 对象只加一次、记录从不清（`servers.ts` 的 `completing`）：常驻服务 `/reload` 失败回退时 `resetAutocomplete()` 已清掉线程的补全，恢复的扩展不会再加回 `@` 补全（P78b 读代码查到，没有测试复现） | `/reload` 失败后该会话的 `@` 资源补全没了，重开会话恢复 | 先写复现测试；记录改按 UiHost 的补全表或在 `resetAutocomplete` 时一起清 |
+| 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

@@ -1,9 +1,17 @@
-import { AbortHandle } from "./abort.ts";
 import type { AgentEvent } from "./agent.ts";
-import { TauError, toError } from "./errors.ts";
+import { toError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, ExtensionToolContext, ToolCallEvent } from "./extensions.ts";
 import type { ToolCall, ToolResultMessage } from "./messages.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
+import {
+	CallTimeout,
+	ProgressRelay,
+	pushBounded,
+	type ToolScheduling,
+	ToolSlots,
+	type ToolUpdate,
+	validateScheduling,
+} from "./tool-scheduling.ts";
 import {
 	errorResult,
 	hasToolSchema,
@@ -12,6 +20,8 @@ import {
 	type ToolUpdateStream,
 	validateToolArgs,
 } from "./tools.ts";
+
+export type { ToolScheduling } from "./tool-scheduling.ts";
 
 /**
  * Tool batch execution, split out of the agent loop (P23b). Structure mirrors
@@ -23,205 +33,11 @@ import {
  * P84 adds host scheduling (ToolScheduling) on top of that structure without moving
  * any hook: a concurrency cap and resource keys gate when a prepared call of a parallel
  * batch starts executing (pi starts them all at once), a cooperative timeout aborts a
- * call's own signal through Platform.sleep, and a cap bounds the unread tool_update
- * backlog. Nothing here can stop arbitrary JavaScript: a timed-out or aborted call
- * keeps its slot and key until its execute settles.
+ * call's own signal through Platform.sleep, and a cap bounds the unread progress backlog
+ * (P85a: the progress hooks too). Nothing here can stop arbitrary JavaScript: a timed-out
+ * or aborted call keeps its slot and key until its execute settles. The primitives live
+ * in tool-scheduling.ts (P88).
  */
-
-/**
- * Host limits on tool execution (P84, AgentOptions.toolScheduling). Every field is
- * optional; leaving one out keeps the pre-P84 behavior for it.
- */
-export interface ToolScheduling {
-	/**
-	 * Most top-level calls of one parallel batch executing at once (a positive integer).
-	 * Calls past the cap wait in source order. Nested calls (ctx.executeTool) are not
-	 * scheduled: they run under the slot their parent holds and never wait for one.
-	 */
-	maxConcurrency?: number;
-	/**
-	 * Mutual-exclusion key of a call of a parallel batch, from the tool name and the final
-	 * arguments (after tool_call rewrites and validation). Calls sharing a key run one at a
-	 * time in source order; calls with different keys, or none (`undefined`), run in parallel.
-	 * Throwing or returning a non-string fails that call before tool_execution_start.
-	 */
-	resourceKey?: (toolName: string, args: Readonly<Record<string, unknown>>) => string | undefined;
-	/**
-	 * Cooperative timeout of each tool execution, nested calls included, in milliseconds
-	 * (positive, finite). When it elapses the call's own signal aborts with a
-	 * TauError("timeout") — the run's signal is untouched — and, once the tool exits, its
-	 * result becomes an error. Needs Platform.sleep.
-	 */
-	timeoutMs?: number;
-	/**
-	 * Most tool_update events one batch keeps while its consumer has not read them (a
-	 * positive integer); the oldest unread are dropped first. Tool results and
-	 * tool_execution_update hooks are never dropped.
-	 */
-	maxPendingUpdates?: number;
-}
-
-function invalidScheduling(message: string): TauError {
-	return new TauError("invalid_options", `toolScheduling: ${message}`);
-}
-
-function isPositiveInteger(value: unknown): value is number {
-	return typeof value === "number" && Number.isInteger(value) && value >= 1;
-}
-
-/** Check a host's ToolScheduling (JS callers get past the types) and snapshot it. */
-function validateScheduling(scheduling: unknown, platform: Platform | undefined): ToolScheduling | undefined {
-	if (scheduling === undefined) return undefined;
-	if (scheduling === null || typeof scheduling !== "object") throw invalidScheduling("expected an object");
-	const { maxConcurrency, resourceKey, timeoutMs, maxPendingUpdates } = scheduling as Record<string, unknown>;
-	if (maxConcurrency !== undefined && !isPositiveInteger(maxConcurrency)) {
-		throw invalidScheduling(`maxConcurrency must be a positive integer, got ${String(maxConcurrency)}`);
-	}
-	if (resourceKey !== undefined && typeof resourceKey !== "function") {
-		throw invalidScheduling("resourceKey must be a function");
-	}
-	if (timeoutMs !== undefined) {
-		if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-			throw invalidScheduling(`timeoutMs must be a positive finite number, got ${String(timeoutMs)}`);
-		}
-		if (typeof platform?.sleep !== "function") {
-			throw invalidScheduling("timeoutMs needs Platform.sleep, which this platform does not provide");
-		}
-	}
-	if (maxPendingUpdates !== undefined && !isPositiveInteger(maxPendingUpdates)) {
-		throw invalidScheduling(`maxPendingUpdates must be a positive integer, got ${String(maxPendingUpdates)}`);
-	}
-	return {
-		...(maxConcurrency !== undefined ? { maxConcurrency } : {}),
-		...(resourceKey !== undefined ? { resourceKey: resourceKey as ToolScheduling["resourceKey"] } : {}),
-		...(timeoutMs !== undefined ? { timeoutMs } : {}),
-		...(maxPendingUpdates !== undefined ? { maxPendingUpdates } : {}),
-	};
-}
-
-/** Queue an update, dropping the oldest unread ones beyond `max` (P84 maxPendingUpdates). */
-function pushBounded<T>(queue: T[], item: T, max: number | undefined): void {
-	if (max !== undefined) while (queue.length >= max) queue.shift();
-	queue.push(item);
-}
-
-interface SlotWaiter {
-	key: string | undefined;
-	/** Start executing; call `release` once the execution settled. */
-	start(release: () => void): void;
-	/** The run aborted while this call waited: settle it without a slot. */
-	cancel(): void;
-}
-
-/**
- * Execution slots of one parallel batch (P84): at most `max` running, one holder per
- * resource key. A freed slot goes to the earliest waiter that can run, so a call blocked
- * on its key does not hold back calls with other keys, while calls sharing a key keep
- * their source order. Aborting the run settles every waiter at once.
- */
-class ToolSlots {
-	private readonly max: number;
-	private readonly signal: TauAbortSignal | undefined;
-	private running = 0;
-	private readonly held = new Set<string>();
-	private readonly waiting: SlotWaiter[] = [];
-	private readonly onAbort = (): void => {
-		for (const waiter of this.waiting.splice(0)) waiter.cancel();
-	};
-
-	constructor(max: number, signal: TauAbortSignal | undefined) {
-		this.max = max;
-		this.signal = signal;
-		signal?.addEventListener("abort", this.onAbort, { once: true });
-	}
-
-	enqueue(waiter: SlotWaiter): void {
-		if (this.signal?.aborted) {
-			waiter.cancel();
-			return;
-		}
-		this.waiting.push(waiter);
-		this.pump();
-	}
-
-	/** Drop the run-signal listener once nothing runs or waits any more. */
-	dispose(): void {
-		this.signal?.removeEventListener("abort", this.onAbort);
-	}
-
-	private pump(): void {
-		let index = 0;
-		while (index < this.waiting.length && this.running < this.max) {
-			const waiter = this.waiting[index];
-			if (waiter.key !== undefined && this.held.has(waiter.key)) {
-				index++;
-				continue;
-			}
-			this.waiting.splice(index, 1);
-			this.running++;
-			if (waiter.key !== undefined) this.held.add(waiter.key);
-			let released = false;
-			waiter.start(() => {
-				if (released) return;
-				released = true;
-				this.running--;
-				if (waiter.key !== undefined) this.held.delete(waiter.key);
-				this.pump();
-			});
-		}
-	}
-}
-
-/**
- * Cooperative timeout of one execution (P84): the call runs on its own signal, which
- * follows the run's signal and also aborts when Platform.sleep elapses. `finish()`
- * cancels the timer and removes the run-signal listener.
- */
-class CallTimeout {
-	readonly signal: TauAbortSignal;
-	private readonly call = new AbortHandle();
-	private readonly timer = new AbortHandle();
-	private readonly upstream: TauAbortSignal | undefined;
-	private timedOut = false;
-	private finished = false;
-	private readonly onUpstreamAbort = (): void => {
-		this.call.abort(this.upstream?.reason);
-	};
-
-	constructor(ms: number, message: string, upstream: TauAbortSignal | undefined, platform: Platform) {
-		this.signal = this.call.signal;
-		this.upstream = upstream;
-		if (upstream?.aborted) {
-			this.call.abort(upstream.reason);
-			return;
-		}
-		upstream?.addEventListener("abort", this.onUpstreamAbort, { once: true });
-		let elapsed: Promise<void>;
-		try {
-			elapsed = platform.sleep?.(ms, this.timer.signal) ?? Promise.reject(new Error("Platform.sleep is missing"));
-		} catch (cause) {
-			elapsed = Promise.reject(cause);
-		}
-		elapsed.then(
-			() => {
-				if (this.finished || this.call.isAborted) return;
-				this.timedOut = true;
-				this.call.abort(new TauError("timeout", message));
-			},
-			() => {
-				// Cancelled by finish(), or a platform whose sleep failed: no timeout.
-			},
-		);
-	}
-
-	/** The execution settled: release the timer and listener; true when it had timed out. */
-	finish(): boolean {
-		this.finished = true;
-		this.timer.abort();
-		this.upstream?.removeEventListener("abort", this.onUpstreamAbort);
-		return this.timedOut;
-	}
-}
 
 /**
  * FIFO lock held for a tool call's whole preflight — tool_call hooks, validation,
@@ -260,11 +76,6 @@ export interface ToolBatchHost {
 	toolContext(ctx: ExtensionContext, toolCallId: string, signal: TauAbortSignal | undefined): ExtensionToolContext;
 	/** Log one tool result and return its AgentEvent. */
 	commit(toolCall: ToolCall, outcome: ToolOutcome, ctx: ExtensionContext, batch: ToolBatch): Promise<AgentEvent>;
-}
-
-interface ToolUpdate {
-	partialOutput: string;
-	stream?: ToolUpdateStream;
 }
 
 /** Outcome of the serial preflight stage (P18, mirrors pi's prepareToolCall shapes). */
@@ -310,23 +121,19 @@ export class ToolBatchRunner {
 			const updates: ToolUpdate[] = [];
 			let wakeUpdate: (() => void) | undefined;
 			let executionDone = false;
-			const execution = this.executeToolCall(toolCall, tools, ctx, signal, (update) => {
-				pushBounded(updates, update, this.scheduling?.maxPendingUpdates);
+			const wake = (): void => {
 				wakeUpdate?.();
 				wakeUpdate = undefined;
+			};
+			const execution = this.executeToolCall(toolCall, tools, ctx, signal, (update) => {
+				pushBounded(updates, update, this.scheduling?.maxPendingUpdates);
+				wake();
 			});
-			execution.then(
-				() => {
-					executionDone = true;
-					wakeUpdate?.();
-					wakeUpdate = undefined;
-				},
-				() => {
-					executionDone = true;
-					wakeUpdate?.();
-					wakeUpdate = undefined;
-				},
-			);
+			const done = (): void => {
+				executionDone = true;
+				wake();
+			};
+			execution.then(done, done);
 			while (!executionDone || updates.length > 0) {
 				const update = updates.shift();
 				if (update) {
@@ -612,24 +419,22 @@ export class ToolBatchRunner {
 	): Promise<ToolOutcome> {
 		const { toolCall, tool, args } = prep;
 		const parent = prep.parentToolCallId !== undefined ? { parentToolCallId: prep.parentToolCallId } : {};
-		const updateNotifications: Promise<void>[] = [];
-		// Updates after execute settled are dropped, so none lands after tool_execution_end (pi acceptingUpdates).
-		let acceptingUpdates = true;
+		const extensions = this.host.extensions;
+		// P85a: hooks first, then the event; bounded by maxPendingUpdates. Closed once execute settled,
+		// so no update lands after tool_execution_end (pi acceptingUpdates).
+		const progress = new ProgressRelay(
+			extensions
+				? ({ partialOutput, stream }) =>
+						extensions.notifyToolExecutionUpdate(
+							{ toolCallId: toolCall.id, toolName: toolCall.name, args, partialOutput, stream, ...parent },
+							ctx,
+						)
+				: undefined,
+			onUpdate,
+			this.scheduling?.maxPendingUpdates,
+		);
 		const emitUpdate = (partialOutput: string, stream?: ToolUpdateStream): void => {
-			if (!acceptingUpdates) return;
-			if (this.host.extensions) {
-				const notification = this.host.extensions
-					.notifyToolExecutionUpdate(
-						{ toolCallId: toolCall.id, toolName: toolCall.name, args, partialOutput, stream, ...parent },
-						ctx,
-					)
-					.then(() => {
-						onUpdate?.({ partialOutput, stream });
-					});
-				updateNotifications.push(notification);
-			} else {
-				onUpdate?.({ partialOutput, stream });
-			}
+			progress.push({ partialOutput, stream });
 		};
 
 		let result: ToolResult;
@@ -658,9 +463,8 @@ export class ToolBatchRunner {
 			// The tool exited; a timed-out call reports the timeout, whatever it returned afterwards.
 			if (timeout?.finish()) result = errorResult(timeoutMessage);
 		}
-		acceptingUpdates = false;
-		await Promise.all(updateNotifications);
-		await this.host.extensions?.notifyToolExecutionEnd(
+		await progress.close();
+		await extensions?.notifyToolExecutionEnd(
 			{
 				toolCallId: toolCall.id,
 				toolName: toolCall.name,
@@ -671,9 +475,9 @@ export class ToolBatchRunner {
 			ctx,
 		);
 
-		if (this.host.extensions) {
+		if (extensions) {
 			result = normalizeToolOutcome(toolCall.name, result);
-			const finalResult = await this.host.extensions.runToolResult(
+			const finalResult = await extensions.runToolResult(
 				{
 					type: "tool_result",
 					toolCallId: toolCall.id,

@@ -42,10 +42,12 @@ import type { AgentMessage, AssistantMessage, ImageContent } from "./messages.ts
 import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
 import { assertToolSchema, type Tool, type ToolInfo } from "./tools.ts";
+import type { RegistryTracer } from "./tracing.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
 export * from "./extension-events.ts";
 export * from "./extension-types.ts";
+export * from "./tracing.ts";
 
 export type { ToolInfo };
 
@@ -120,6 +122,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	private invalidated = false;
 	private hostActions: ExtensionHostActions | undefined;
 	private errorSink: ExtensionErrorSink | undefined;
+	/** P86: the opt-in tracer; undefined (the default) traces nothing and wraps nothing. */
+	private tracer: RegistryTracer | undefined;
 	private readonly channels = new Map<string, Array<(data: unknown) => void>>();
 	/** pi EventBus over a plain map (the kernel has no Node event emitter). */
 	readonly events: EventBus = {
@@ -287,7 +291,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		const on = (event: string, handler: (...args: unknown[]) => unknown): (() => void) => {
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
 			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
-			const registered = (...args: unknown[]) => handler(...args);
+			const registered = (...args: unknown[]) =>
+				this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);
 			this.list(event).push(registered);
 			return () => {
 				const list = this.handlers[event];
@@ -416,6 +421,66 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return found;
 	}
 
+	/**
+	 * Host-side, opt-in (P86): report runs, turns, requests, tools and every handler invocation to
+	 * `tracer` (createTracer). One tracer per registry, and one agent per traced registry. A tracer
+	 * that throws is ignored; undefined detaches it.
+	 */
+	setTracer(tracer: RegistryTracer | undefined): void {
+		this.tracer = tracer;
+	}
+
+	/** Report to the tracer, if any; whatever it throws stays here. */
+	private trace(report: (tracer: RegistryTracer) => void): void {
+		if (!this.tracer) return;
+		try {
+			report(this.tracer);
+		} catch {
+			// Tracing never changes what the agent does.
+		}
+	}
+
+	/** One handler invocation inside an extension span; the handler's result and errors pass through unchanged. */
+	private invokeTraced(
+		extension: string,
+		event: string,
+		handler: (...args: unknown[]) => unknown,
+		args: unknown[],
+	): unknown {
+		let end: ((failure?: { error: unknown }) => void) | undefined;
+		this.trace((tracer) => {
+			end = tracer.handler(extension, event, args[0]);
+		});
+		const finish = (failure?: { error: unknown }) => {
+			try {
+				end?.(failure);
+			} catch {
+				// As in trace().
+			}
+		};
+		let result: unknown;
+		try {
+			result = handler(...args);
+		} catch (error) {
+			finish({ error });
+			throw error;
+		}
+		if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+			return Promise.resolve(result).then(
+				(value) => {
+					finish();
+					return value;
+				},
+				(error: unknown) => {
+					finish({ error });
+					throw error;
+				},
+			);
+		}
+		finish();
+		return result;
+	}
+
 	/** Host-side: isolate notification handlers — their errors go to `sink` instead of the caller (HF-12). */
 	setErrorSink(sink: ExtensionErrorSink | undefined): void {
 		this.errorSink = sink;
@@ -472,18 +537,38 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		event: ToolCallEvent,
 		ctx: ExtensionContext,
 	): Promise<{ blocked: boolean; reason?: string; terminate?: boolean }> {
-		for (const handler of [...this.handlers.tool_call]) {
-			const result = await handler(event, ctx);
-			if (result?.block) return { blocked: true, reason: result.reason, terminate: result.terminate === true };
+		const { toolCallId, toolName, parentToolCallId } = event;
+		this.trace((tracer) =>
+			tracer.toolStart({ toolCallId, toolName, ...(parentToolCallId !== undefined ? { parentToolCallId } : {}) }),
+		);
+		try {
+			for (const handler of [...this.handlers.tool_call]) {
+				const result = await handler(event, ctx);
+				if (result?.block) {
+					this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { blocked: true }));
+					return { blocked: true, reason: result.reason, terminate: result.terminate === true };
+				}
+			}
+		} catch (error) {
+			this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { error }));
+			throw error;
 		}
 		return { blocked: false };
 	}
 
 	/** Run before_tool_execution handlers in order (P75); the first block's reason, or undefined when none blocks. */
 	async runBeforeToolExecution(event: BeforeToolExecutionEvent, ctx: ExtensionContext): Promise<string | undefined> {
-		for (const handler of [...this.handlers.before_tool_execution]) {
-			const result = await handler(event, ctx);
-			if (result?.block) return result.reason;
+		try {
+			for (const handler of [...this.handlers.before_tool_execution]) {
+				const result = await handler(event, ctx);
+				if (result?.block) {
+					this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { blocked: true }));
+					return result.reason;
+				}
+			}
+		} catch (error) {
+			this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { error }));
+			throw error;
 		}
 		return undefined;
 	}
@@ -493,19 +578,25 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		event: ToolResultEvent,
 		ctx: ExtensionContext,
 	): Promise<Pick<ToolResultEvent, "content" | "details" | "isError" | "usage" | "structuredContent">> {
-		for (const handler of [...this.handlers.tool_result]) {
-			const result = await handler(event, ctx);
-			if (!result) continue;
-			if (result.content !== undefined) {
-				event.content = result.content;
-				// New content without new structured content: the old one may no longer match (pi).
-				if (result.structuredContent === undefined) delete event.structuredContent;
+		try {
+			for (const handler of [...this.handlers.tool_result]) {
+				const result = await handler(event, ctx);
+				if (!result) continue;
+				if (result.content !== undefined) {
+					event.content = result.content;
+					// New content without new structured content: the old one may no longer match (pi).
+					if (result.structuredContent === undefined) delete event.structuredContent;
+				}
+				if (result.structuredContent !== undefined) event.structuredContent = result.structuredContent;
+				if (result.details !== undefined) event.details = result.details;
+				if (result.isError !== undefined) event.isError = result.isError;
+				if (result.usage !== undefined) event.usage = result.usage;
 			}
-			if (result.structuredContent !== undefined) event.structuredContent = result.structuredContent;
-			if (result.details !== undefined) event.details = result.details;
-			if (result.isError !== undefined) event.isError = result.isError;
-			if (result.usage !== undefined) event.usage = result.usage;
+		} catch (error) {
+			this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { error }));
+			throw error;
 		}
+		this.trace((tracer) => tracer.toolEnd(event.toolCallId, event.isError ? "error" : "ok"));
 		return {
 			content: event.content,
 			details: event.details,
@@ -615,6 +706,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			if (result?.transport) transport = result.transport;
 			if (result?.model !== undefined) model = result.model;
 		}
+		// P86: the request span wraps the transport the request really goes to, after every handler's choice.
+		const routed = transport;
+		this.trace((tracer) => {
+			transport = tracer.request(routed, model, event.turnIndex);
+		});
 		return { transport, model };
 	}
 
@@ -661,6 +757,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifyToolExecutionEnd(event: Omit<ToolExecutionEndEvent, "type">, ctx: ExtensionContext): Promise<void> {
+		this.trace((tracer) => tracer.toolExecuted(event.toolCallId, event.durationMs));
 		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx);
 	}
 
@@ -669,7 +766,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifySessionShutdown(reason: SessionShutdownEvent["reason"], ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.session_shutdown, { type: "session_shutdown", reason }, ctx);
+		try {
+			await this.dispatch(this.handlers.session_shutdown, { type: "session_shutdown", reason }, ctx);
+		} finally {
+			this.trace((tracer) => tracer.shutdown());
+		}
 	}
 
 	async notifySessionInfoChanged(name: string | undefined, ctx: ExtensionContext): Promise<void> {
@@ -677,14 +778,27 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifyAgentStart(ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.agent_start, { type: "agent_start" }, ctx);
+		this.trace((tracer) => tracer.agentStart());
+		try {
+			await this.dispatch(this.handlers.agent_start, { type: "agent_start" }, ctx);
+		} catch (error) {
+			this.trace((tracer) => tracer.agentStartFailed(error));
+			throw error;
+		}
 	}
 
 	async notifyAgentEnd(messages: readonly AgentMessage[], ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.agent_end, { type: "agent_end", messages }, ctx);
+		// Read before the handlers run: an abort during agent_end does not change how the run ended.
+		const aborted = this.tracer ? ctx.signal?.aborted === true : false;
+		try {
+			await this.dispatch(this.handlers.agent_end, { type: "agent_end", messages }, ctx);
+		} finally {
+			this.trace((tracer) => tracer.agentEnd(aborted));
+		}
 	}
 
 	async notifyTurnStart(turnIndex: number, ctx: ExtensionContext): Promise<void> {
+		this.trace((tracer) => tracer.turnStart(turnIndex));
 		const event: TurnStartEvent = { type: "turn_start", turnIndex, timestamp: Date.now() };
 		await this.dispatch(this.handlers.turn_start, event, ctx);
 	}
@@ -730,13 +844,22 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		event: Omit<TurnEndEvent, "type" | "entries" | "continue">,
 		ctx: ExtensionContext,
 	): Promise<{ entries: BoundaryDraft[]; continue: boolean }> {
-		return this.runBoundary(this.handlers.turn_end, { type: "turn_end", entries: [], continue: false, ...event }, ctx);
+		try {
+			return await this.runBoundary(
+				this.handlers.turn_end,
+				{ type: "turn_end", entries: [], continue: false, ...event },
+				ctx,
+			);
+		} finally {
+			this.trace((tracer) => tracer.turnEnd(event));
+		}
 	}
 
 	async runBeforeSettle(
 		outcome: ActivityOutcome,
 		ctx: ExtensionContext,
 	): Promise<{ entries: BoundaryDraft[]; continue: boolean }> {
+		this.trace((tracer) => tracer.beforeSettle(outcome));
 		return this.runBoundary(
 			this.handlers.agent_before_settle,
 			{ type: "agent_before_settle", entries: [], continue: false, outcome },
@@ -745,7 +868,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.agent_settled, { type: "agent_settled", aborted }, ctx);
+		try {
+			await this.dispatch(this.handlers.agent_settled, { type: "agent_settled", aborted }, ctx);
+		} finally {
+			this.trace((tracer) => tracer.settled(aborted));
+		}
 	}
 
 	/** Run one handler; with an error sink its failure is reported and counts as no result. */

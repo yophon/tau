@@ -4,6 +4,15 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P86–P87)
+- Opt-in in-process tracing. Attach `createTracer({ sink })` with `ExtensionRegistry.setTracer()` to receive one span per prompt, run, turn, model request, tool call and extension handler call. Spans carry IDs, timing, outcome and low-cardinality attributes, never prompts, arguments, results or error messages. Sink failures never affect the agent.
+- `@yophon/tau-ext-compaction` adds `createContextTools()`, an opt-in extension that lets the model inspect, prune, compact and recall tool outputs on the current branch through append-only context edits. It refuses targets edited by the host or other extensions and only recalls outputs it manages or tools listed in `recallableTools`.
+
+### Changed (P85a, P88)
+- A subscriber that throws or returns a rejected promise is removed without an unhandled rejection. `AgentRun.done` waits for the promises listeners returned, then rejects with the run's error or the first listener failure.
+- With `toolScheduling.maxPendingUpdates` set, each call's `tool_execution_update` hooks run one update at a time and coalesce the oldest queued progress. End events, result hooks and results are never dropped.
+- `agent.ts` is split into internal run lifecycle, turn loop and session coordinator modules, and tool scheduling primitives move out of `tool-batch.ts`. The `Agent` API and existing exports are unchanged.
+
 ### Added (P83–P84)
 - `Agent.startPrompt()` and `startResume()` return a live run. Hosts can unsubscribe, cancel that run, or await completion independently.
 - Hosts can set per-batch concurrency and resource keys, cooperative tool timeouts and a limit on unread progress events through `toolScheduling`.

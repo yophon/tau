@@ -174,8 +174,11 @@ test("verifyTranscript: a projection that diverges from the log is a kernel bug 
 		const registry = await ExtensionRegistry.load([
 			(api) => {
 				api.on("turn_start", () => {
-					const internals = agent as unknown as { projection: readonly AgentMessage[] };
-					internals.projection = [...internals.projection, { role: "user", content: "never logged", timestamp: 1 }];
+					// White-box: forge the coordinator's private projection (P88: the log is the agent's `log`).
+					const log = (agent as unknown as { log: { projection: readonly AgentMessage[]; messages: unknown } }).log;
+					assert.ok(Array.isArray(log.projection), "the coordinator keeps its projection in `projection`");
+					log.projection = [...log.projection, { role: "user", content: "never logged", timestamp: 1 }];
+					assert.equal(log.messages, log.projection, "the forged projection is the model-visible one");
 				});
 			},
 		]);
