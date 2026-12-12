@@ -4,6 +4,14 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P83–P84)
+- `Agent.startPrompt()` and `startResume()` return a live run. Hosts can unsubscribe, cancel that run, or await completion independently.
+- Hosts can set per-batch concurrency and resource keys, cooperative tool timeouts and a limit on unread progress events through `toolScheduling`.
+
+### Fixed (P83–P85)
+- Closing a prompt or resume iterator during a tool batch now waits for running calls and records their results before releasing the agent.
+- Continuing an interrupted session marks missing tool results on the current branch as unknown without rerunning tools. JSONL sessions reject duplicate IDs and broken active paths while tolerating a torn final line.
+
 ### Fixed (P82)
 - Concurrent writes through one session recorder now follow call order. A failed write leaves the next write attached to the last committed entry.
 - If a branch summary or label fails to save, the agent reports the error and reloads the branch that was saved. A failed refresh can be retried without duplicating queued input or compaction entries.

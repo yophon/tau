@@ -4,6 +4,7 @@ export {
 	type AgentEvent,
 	type AgentOperation,
 	type AgentOptions,
+	type AgentRun,
 	type SetModelOptions,
 } from "./agent.ts";
 export { decodeBase64, encodeBase64 } from "./base64.ts";
@@ -194,7 +195,7 @@ export {
 	estimateStringTokens,
 	estimateTokens,
 } from "./token-estimate.ts";
-export { PreflightLock } from "./tool-batch.ts";
+export { PreflightLock, type ToolScheduling } from "./tool-batch.ts";
 export {
 	applyToolModifiers,
 	assertToolSchema,

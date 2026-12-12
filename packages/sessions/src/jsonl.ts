@@ -81,7 +81,9 @@ async function readSessionMetadata(fs: FileSystem, filePath: string): Promise<Se
 	for (let i = first + 1; i <= last; i++) {
 		const line = lines[i];
 		if (line === "") continue;
-		const leading = i < last ? LEADING_TYPE.exec(line)?.[1] : undefined;
+		// A torn line from an earlier crash sits mid-file once a later append started after it (P85):
+		// one that does not end its object is parsed (and skipped), as opening the session skips it.
+		const leading = i < last && line.endsWith("}") ? LEADING_TYPE.exec(line)?.[1] : undefined;
 		const needsEntry =
 			leading === undefined || leading === "session_info" || (leading === "message" && firstMessage === undefined);
 		const entry = needsEntry ? parseEntryLine(line, filePath, i + 1) : undefined;
@@ -135,13 +137,23 @@ async function mapWithConcurrency<T, R>(
 	return results;
 }
 
+/** A parent or leaf reference as the tree links them: an entry id, or null for the root. */
+const isReference = (value: unknown): value is string | null => value === null || typeof value === "string";
+
+/**
+ * One entry line. Malformed JSON is skipped (pi parseSessionEntryLine): typically the half-written
+ * last line of a crashed run, which stays in the file as a line of its own once the next append
+ * starts on a fresh line. Skipping is safe because what it could break is checked afterwards: an
+ * entry whose parent was on the skipped line fails the open when it is on the active path (P85).
+ * A line that parses but cannot be a tree entry is structural corruption and fails (invalid_entry):
+ * no id or timestamp, a parentId that is neither an id nor null, a message entry without a message,
+ * a leaf entry without a leafId.
+ */
 function parseEntryLine(line: string, filePath: string, lineNumber: number): SessionEntry | undefined {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(line);
 	} catch {
-		// pi parseSessionEntryLine: a malformed line (typically the half-written last
-		// line of a crashed run) is skipped instead of making the whole session unreadable.
 		return undefined;
 	}
 	if (parsed === null || typeof parsed !== "object") return undefined;
@@ -149,12 +161,17 @@ function parseEntryLine(line: string, filePath: string, lineNumber: number): Ses
 	// Entry types tau does not know (a newer pi) stay in the tree as opaque chain links:
 	// skipping them would orphan their children. Projection and compaction ignore them.
 	if (typeof entry.type !== "string") return undefined;
-	if (typeof entry.id !== "string" || typeof entry.timestamp !== "string") {
-		throw new SessionError(
-			"invalid_entry",
-			`Invalid session file ${filePath}: line ${lineNumber} is missing id/timestamp`,
-		);
+	const invalid = (what: string): SessionError =>
+		new SessionError("invalid_entry", `Invalid session file ${filePath}: line ${lineNumber} ${what}`);
+	if (typeof entry.id !== "string" || typeof entry.timestamp !== "string") throw invalid("is missing id/timestamp");
+	if (!isReference(entry.parentId)) throw invalid("has no parentId (an entry id or null)");
+	if (entry.type === "message") {
+		const message = entry.message as Record<string, unknown> | null | undefined;
+		if (message === null || typeof message !== "object" || typeof message.role !== "string") {
+			throw invalid("is a message entry without a message");
+		}
 	}
+	if (entry.type === "leaf" && !isReference(entry.leafId)) throw invalid("is a leaf entry without a leafId");
 	// Validated above.
 	return parsed as unknown as SessionEntry;
 }
@@ -216,10 +233,47 @@ class JsonlSessionStore implements SessionStore {
 		this.missingNewline = missingNewline;
 	}
 
-	/** Take an entry read from the file (no write). */
-	async load(entry: SessionEntry): Promise<void> {
+	/** Take an entry read from the file (no write). A second entry with a taken id is corruption: which one a link means is unknowable. */
+	async load(entry: SessionEntry, lineNumber?: number): Promise<void> {
+		if (await this.entries.getEntry(entry.id)) {
+			const where = lineNumber === undefined ? "" : ` (line ${lineNumber})`;
+			throw new SessionError(
+				"invalid_session",
+				`Invalid session file ${this.filePath}: duplicate entry id ${entry.id}${where}`,
+			);
+		}
 		await this.entries.appendEntry(entry);
 		this.lastTimestamp = entry.timestamp;
+	}
+
+	/** Only the active path must be intact at open. Validate other branches on access. */
+	async checkActivePath(): Promise<void> {
+		try {
+			await this.getPathToRoot(await this.getLeafId());
+		} catch (error) {
+			throw new SessionError(
+				"invalid_session",
+				`Invalid session file ${this.filePath}: ${toError(error).message}`,
+				toError(error),
+			);
+		}
+	}
+
+	/** Appending under the verified current leaf is constant time. Check any other path before writing. */
+	private async checkAppend(entry: SessionEntry): Promise<void> {
+		if (await this.entries.getEntry(entry.id))
+			throw new SessionError("invalid_entry", `Entry id ${entry.id} is already taken`);
+		if (!isReference(entry.parentId)) throw new SessionError("invalid_entry", `Entry ${entry.id} has no parentId`);
+		const current = await this.getLeafId();
+		if (entry.parentId !== null && entry.parentId !== current) await this.getPathToRoot(entry.parentId);
+		if (entry.type === "leaf") {
+			if (!isReference(entry.leafId)) throw new SessionError("invalid_entry", `Leaf entry ${entry.id} has no leafId`);
+			if (entry.leafId !== null && entry.leafId !== current) {
+				if (!(await this.getEntry(entry.leafId)))
+					throw new SessionError("not_found", `Entry ${entry.leafId} not found`);
+				await this.getPathToRoot(entry.leafId);
+			}
+		}
 	}
 
 	async getMetadata(): Promise<SessionMetadata> {
@@ -258,6 +312,7 @@ class JsonlSessionStore implements SessionStore {
 	}
 
 	async appendEntry(entry: SessionEntry): Promise<void> {
+		await this.checkAppend(entry);
 		if (this.persisted) {
 			const prefix = this.missingNewline ? "\n" : "";
 			await this.fs.appendFile(this.filePath, `${prefix}${JSON.stringify(entry)}\n`);
@@ -306,10 +361,22 @@ export class JsonlSessionRepo implements SessionRepo {
 	}
 
 	private async loadStore(filePath: string): Promise<JsonlSessionStore> {
-		const text = await this.fs.readTextFile(filePath);
-		const lines = text.split("\n").filter((line) => line !== "");
-		if (lines.length === 0) throw new SessionError("invalid_session", `Invalid session file ${filePath}: empty`);
-		const header = parseHeaderLine(lines[0], filePath);
+		return this.parseStore(filePath, await this.fs.readTextFile(filePath));
+	}
+
+	/**
+	 * The store a file's text describes, as if it lived at `filePath`. Opening only reads (P85): a
+	 * torn last line stays until the first append starts after it on a fresh line. Fails on what
+	 * would make the next turn continue a broken history: a duplicate id, an active path whose
+	 * parent links are missing or circular (SessionError invalid_session), an entry line that is
+	 * not an entry (invalid_entry).
+	 */
+	private async parseStore(filePath: string, text: string): Promise<JsonlSessionStore> {
+		const lines = text.split("\n");
+		let first = 0;
+		while (first < lines.length && lines[first] === "") first++;
+		if (first >= lines.length) throw new SessionError("invalid_session", `Invalid session file ${filePath}: empty`);
+		const header = parseHeaderLine(lines[first], filePath);
 		const store = new JsonlSessionStore(
 			this.fs,
 			filePath,
@@ -318,10 +385,12 @@ export class JsonlSessionRepo implements SessionRepo {
 			true,
 			!text.endsWith("\n"),
 		);
-		for (let i = 1; i < lines.length; i++) {
+		for (let i = first + 1; i < lines.length; i++) {
+			if (lines[i] === "") continue;
 			const entry = parseEntryLine(lines[i], filePath, i + 1);
-			if (entry) await store.load(entry);
+			if (entry) await store.load(entry, i + 1);
 		}
+		await store.checkActivePath();
 		return store;
 	}
 
@@ -382,13 +451,10 @@ export class JsonlSessionRepo implements SessionRepo {
 	 */
 	async importFile(sourcePath: string): Promise<SessionStore> {
 		const text = await this.fs.readTextFile(sourcePath);
-		const first = text.split("\n").find((line) => line !== "");
-		if (first === undefined) throw new SessionError("invalid_session", `Invalid session file ${sourcePath}: empty`);
-		parseHeaderLine(first, sourcePath);
 		const normalize = (path: string): string => path.replaceAll("\\", "/").replace(/\/+$/, "");
 		const fileName = normalize(sourcePath).split("/").at(-1) ?? "session.jsonl";
 		const sourceDir = normalize(sourcePath).slice(0, -fileName.length - 1);
-		if (sourceDir === normalize(this.sessionsDir)) return this.loadStore(sourcePath);
+		if (sourceDir === normalize(this.sessionsDir)) return this.parseStore(sourcePath, text);
 		let taken: Set<string>;
 		try {
 			taken = new Set((await this.fs.listDir(this.sessionsDir)).map((file) => file.name));
@@ -399,8 +465,9 @@ export class JsonlSessionRepo implements SessionRepo {
 		let target = `${stem}.jsonl`;
 		for (let n = 1; taken.has(target); n++) target = `${stem}-${n}.jsonl`;
 		const filePath = joinSessionPath(this.sessionsDir, target);
+		const store = await this.parseStore(filePath, text);
 		await this.fs.writeTextFile(filePath, text);
-		return this.loadStore(filePath);
+		return store;
 	}
 
 	async fork(source: SessionMetadata, options?: ForkOptions): Promise<SessionStore> {

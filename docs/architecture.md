@@ -1,6 +1,6 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-12 的 P82。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-12 的 P85。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -62,7 +62,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `agent.ts` | `Agent` 类与它的公开面：`prompt`/`resume`（返回 AsyncGenerator<AgentEvent>）、`steer`/`followUp`、`moveLeaf`（P78，原 `navigateTo`）、`abort`、`setModel`/`setThinkingLevel`、工具集方法、`nextRequest`/`appendUsage`/`modelInfo`/`transport`（P73）、`appendCompaction`/`appendContextEdit`（P74）、`setLabel`、`appendMessage`。内部是运行槽、串行写入器、会话投影、扩展钩子的派发和主循环（`runLoop` 管续跑与 settle，`runTurns` 管轮内步骤）。tool-state、navigation 是从它拆出的独立块（P50），经 `agent-internals.ts` 读它的私有状态（P73 起只剩这些模块用到的成员）；pending-queue 是 P53 拆出的队列，`Agent` 的公开方法不变。P62 又拆出 `turn-stream.ts`（拉一次模型回复的流，pi 的 `streamAssistantResponse`；P78a：`response_end` 的消息即最终结果，拿到就 `return()` 关流、不再多取，宿主提前停止、处理器抛错时也关，清理时的报错不覆盖结果，流没有最终消息算失败）；同时拆出的 `turn-recovery.ts`（失败后的重试、换模型）在 P76 随重试搬出内核删掉 |
 | `agent-internals.ts` | `AgentInternals`：拆出的模块可以读的 Agent 状态与方法。Agent 里只有一个适配器（`exposeInternals`，getter 读当前值、方法转调），建一次；各模块的 host 类型是它的 `Pick`（`ToolStateHost` 等），所以每个模块碰了 Agent 的什么一眼可见，`Agent` 的公开面不因此变宽 |
 | `tool-state.ts` | 工具集（`ToolState`）：已注册工具的合并（基础工具，扩展工具按名覆盖）、active 集（声明给模型的那些）、从转录恢复的名字等它注册（pi `_pendingToolNames`）、`setDefaultTools` 的 `+/-`、按请求算 loadout（`prepareLoadout` 改描述、隐藏声明）；`withoutHiddenDeclarations` 把隐藏的声明滤出请求 |
-| `tool-batch.ts` | `ToolBatchRunner`：逐个 preflight（tool_call 钩子 → 中止检查 → 参数校验 → before_tool_execution 钩子 → tool_execution_start，全程在预检锁里）、sequential/parallel 执行与更新泵、tool_result 钩子；按请求时的工具快照分派，结果按源序提交 |
+| `tool-batch.ts` | `ToolBatchRunner` 在预检锁内依次运行工具钩子、检查中止、校验参数和通知执行开始。按请求时的工具快照分派，结果按源序提交。`ToolScheduling` 可限制同批并发、按资源键互斥、设置协作超时和未读进度上限 |
 | `nested-calls.ts` | 嵌套工具调用（照抄 pi）：`ctx.executeTool` 背后的运行器，嵌套 id `<parent>/<n>`，走同一条 preflight 管线，记在调用方 `ToolResultMessage.nestedCalls` 并累加用量；`NESTED_CALL_LIMITS`；参数超限被省略时留下字符串 `path`（D29，P67 起不分工具） |
 | `pending-queue.ts` | steering 与 follow-up 队列（照抄 pi 的 PendingMessageQueue，`QueueMode`）；P53 结构门禁到线时从 agent.ts 拆出 |
 | `navigation.ts` | `runLeafMove`（`Agent.moveLeaf` 的实际工作，P78）：在操作锁里读当前叶子（先落盘待写），跑宿主的 `plan`，写入移动（可带一条 `branch_summary` 和一个标签，标签缺省标在这条摘要上），刷新消息视图、恢复新分支的工具集；`LeafMove`/`LeafMoveResult`/`LeafMoveState`。P50–P77b 这里是整个 `/tree`（`runNavigation`、`collectEntriesForBranchSummary`、两个树事件），P78 搬去 tau-sessions |
@@ -82,6 +82,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 
 - **运行槽**：`prompt`/`resume`/`compact`/`moveLeaf` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
 - **所有 LLM 请求**（对话、压缩、分支摘要）都经 `AgentOptions.transport` 发出（必传，P70）；内核之外的请求（`/btw`、会话标题、`/handoff`、子 Agent）用 `agent.transport` 或 `agent.nextRequest()` 给的通道（P73）；压缩器的摘要请求经内核给的 `Complete`，除非请求带着摘要模型的 `route`（P67）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议（给了新 transport 而没给标签时，标签跟着新 transport），跨协议回放由 transport 的 `transformMessages` 负责（D33）。消息与 `model_change` 条目的 provider/api 标签取 `AgentOptions.model` 的覆盖，否则 transport 自带的，否则 "unknown"（P70）。每次请求前跑 `prepare_request`（P76，pi `prepareRequest`）：处理器按注册顺序依次可以换这一次请求的 transport 和模型（各自看到前一个的选择），不改 `agent.transport`/`agent.model`/`nextRequest()`，不写 `model_change`；运行的通道在运行开始时取定。ext-retry 的备用模型挂在这里。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
+- **运行与订阅**　`prompt()` 和 `resume()` 按需推进。工具批次中途关闭迭代器时，Agent 发出取消信号并继续读取这批结果，直到全部写入。`startPrompt()` 和 `startResume()` 立即运行，返回的 `AgentRun` 提供 `subscribe()`、`abort()` 和 `done`。退订不影响本次执行。
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
 - **续跑**（P81）：由排队消息触发的新运行先取插话，否则取后续消息，第一轮就携带输入。首轮原始请求、扩展显式续跑和同一运行内的工具轮保持各自的顺序。批量交付中断时，只把尚未提交的部分放回原队列头部。
 - **工具执行前**依次过 tool_call 钩子（拦、改参数）、中止检查、参数校验、`before_tool_execution` 钩子（拿到最终参数、工具和 tool_call 事件对象，可拦，第一个拦下的理由原样成为工具结果；P75，权限包挂在这里）；不装处理器全部放行。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
@@ -91,6 +92,8 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 - **摘要模型**（P53）：`createCompaction({ summaryModel })` 给了时（P67 前是 `AgentOptions.summaryModel`），压缩、轮次前半段与分支摘要的请求经 `CompleteRequest.route` 走它，不带 agent 模型的思考等级。
 
 ### 会话日志是唯一事实
+
+打开 JSONL 会话会校验条目编号和活动路径。内存存储按节点总数限制回溯步数，缺失父节点或循环会报错。其他分支在读取或切换时验证。打开文件本身不会写入。下一次提问或续跑前，Agent 检查当前分支末尾的原始日志，给缺失的工具结果补记执行状态未知。已经记录但被上下文编辑隐藏的结果不会重复补写。
 
 同一个 `SessionRecorder` 按调用顺序执行追加和分支移动。每次写入都从上一次成功提交的叶节点继续。分支移动已提交、摘要或标签写入失败时，Agent 会报告原错误，并按日志恢复当前分支的消息和工具。这个顺序保证只覆盖一个记录器。
 

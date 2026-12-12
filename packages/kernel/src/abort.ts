@@ -17,6 +17,7 @@ export class AbortHandle {
 	private aborted = false;
 	private reason: unknown;
 	private readonly listeners = new Set<() => void>();
+	private readonly upstream = new Set<() => void>();
 
 	constructor() {
 		const self = this;
@@ -45,17 +46,26 @@ export class AbortHandle {
 		if (this.aborted) return;
 		this.aborted = true;
 		this.reason = reason;
+		this.unfollow();
 		for (const listener of [...this.listeners]) listener();
 		this.listeners.clear();
 	}
 
 	/** Propagate aborts from an upstream (host) signal into this handle. */
 	follow(upstream: TauAbortSignal | undefined): void {
-		if (!upstream) return;
+		if (!upstream || this.aborted) return;
 		if (upstream.aborted) {
 			this.abort(upstream.reason);
 			return;
 		}
-		upstream.addEventListener("abort", () => this.abort(upstream.reason), { once: true });
+		const propagate = () => this.abort(upstream.reason);
+		this.upstream.add(() => upstream.removeEventListener("abort", propagate));
+		upstream.addEventListener("abort", propagate, { once: true });
+	}
+
+	/** Release upstream listeners when the operation ends without cancellation. */
+	unfollow(): void {
+		for (const release of this.upstream) release();
+		this.upstream.clear();
 	}
 }

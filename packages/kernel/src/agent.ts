@@ -63,6 +63,7 @@ import {
 	type ToolBatch,
 	ToolBatchRunner,
 	type ToolOutcome,
+	type ToolScheduling,
 } from "./tool-batch.ts";
 import { ToolState, withoutHiddenDeclarations } from "./tool-state.ts";
 import {
@@ -84,6 +85,53 @@ import { uuidv7 } from "./uuid.ts";
  * entry throws TauError("busy"). P74: a compaction no longer holds it (it is an extension's).
  */
 export type AgentOperation = "prompt" | "resume" | "navigate";
+
+/** A live run. Subscriptions receive future events only. */
+export interface AgentRun {
+	readonly done: Promise<void>;
+	subscribe(listener: (event: AgentEvent) => void): () => void;
+	abort(reason?: string): void;
+}
+
+/** Keep consuming independently of observers, without buffering a second transcript. */
+function startRun(open: (signal: TauAbortSignal) => AsyncGenerator<AgentEvent>, signal?: TauAbortSignal): AgentRun {
+	const handle = new AbortHandle();
+	handle.follow(signal);
+	const listeners = new Set<(event: AgentEvent) => void>();
+	let closed = false;
+	const done = (async () => {
+		let observerError: Error | undefined;
+		try {
+			for await (const event of open(handle.signal)) {
+				for (const listener of [...listeners]) {
+					try {
+						listener(event);
+					} catch (error) {
+						listeners.delete(listener);
+						observerError ??= toError(error);
+					}
+				}
+			}
+			if (observerError) throw observerError;
+		} finally {
+			closed = true;
+			listeners.clear();
+			handle.unfollow();
+		}
+	})();
+	return {
+		done,
+		subscribe(listener) {
+			if (!closed) listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		abort(reason = "Aborted") {
+			if (!closed) handle.abort(new TauError("aborted", reason));
+		},
+	};
+}
 
 /** What Agent.setModel switches along with the model (P28). */
 export interface SetModelOptions {
@@ -159,6 +207,8 @@ export interface AgentOptions {
 	 * batch to sequential (pi dispatch semantics).
 	 */
 	toolExecution?: ToolExecutionMode;
+	/** Optional batch limits, resource keys and cooperative tool timeouts. */
+	toolScheduling?: ToolScheduling;
 	/**
 	 * Lock serializing tool-call preflight (the tool_call and before_tool_execution hooks;
 	 * D22-2, P75). Agents a host gives the same lock (a host's child agents, several agents
@@ -360,6 +410,8 @@ export class Agent {
 		this.finishTurn = options.finishTurn;
 		this.preflightLock = options.preflightLock ?? new PreflightLock();
 		this.toolRunner = new ToolBatchRunner({
+			platform: this.platform,
+			scheduling: options.toolScheduling,
 			extensions: this.extensions,
 			preflightLock: this.preflightLock,
 			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
@@ -1014,6 +1066,7 @@ export class Agent {
 	/** Release the agent; extension messages held during a navigation land now. */
 	private endOperation(): void {
 		this.operation = undefined;
+		this.activeAbort?.unfollow();
 		this.activeAbort = undefined;
 		const held = this.heldMessages.splice(0);
 		for (const { message } of held) this.enqueueBackground(() => this.appendAndRefresh(message));
@@ -1210,19 +1263,65 @@ export class Agent {
 		this.followUpQueue.clear();
 	}
 
+	/** Only the final batch on this branch can be interrupted. Use the raw log so
+	 * context edits hiding a result never cause it to be written a second time. */
+	private async recoverInterruptedBatch(): Promise<void> {
+		await this.flushWrites();
+		const seen = new Set<string>();
+		for (let i = this.activePath.length - 1; i >= 0; i--) {
+			const entry = this.activePath[i];
+			if (entry.type === "compaction" || entry.type === "branch_summary") return;
+			if (entry.type !== "message") continue;
+			const message = entry.message;
+			if (message.role === "toolResult") {
+				seen.add(message.toolCallId);
+				continue;
+			}
+			if (message.role === "system" || message.role === "custom") continue;
+			if (message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted") return;
+			for (const call of toolCallsOf(message)) {
+				if (seen.has(call.id)) continue;
+				await this.record({
+					role: "toolResult",
+					toolCallId: call.id,
+					toolName: call.name,
+					content: [
+						{
+							type: "text",
+							text: "Execution status unknown after interruption. Check for side effects before retrying.",
+						},
+					],
+					isError: true,
+					timestamp: Date.now(),
+				});
+				seen.add(call.id);
+			}
+			return;
+		}
+	}
+
+	/** Start immediately. Unsubscribing leaves the run active. */
+	startPrompt(input: UserContent, signal?: TauAbortSignal): AgentRun {
+		return startRun((local) => this.prompt(input, local), signal);
+	}
+
+	startResume(signal?: TauAbortSignal): AgentRun {
+		return startRun((local) => this.resume(local), signal);
+	}
+
 	async *prompt(input: UserContent, signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
 		const handle = this.beginOperation("prompt", signal);
 		this.runEntered = false;
 		let finished = false;
 		let outcome: ActivityOutcome | undefined;
 		try {
-			await this.flushWrites();
+			await this.recoverInterruptedBatch();
 			outcome = yield* this.runPrompt(input, handle.signal);
 			finished = true;
 		} finally {
 			this.endOperation();
 			// A run that threw (max_turns, a hook bug) or whose consumer stopped early still settles.
-			if (!finished && this.runEntered) await this.notifySettled(handle.signal.aborted);
+			if (!finished && this.runEntered) await this.finishInterrupted(handle.signal.aborted);
 		}
 		// P78a: a run that ended aborted settles as aborted also when the signal never fired (the provider said so).
 		if (this.runEntered) yield* this.settle(handle.signal.aborted || outcome === "aborted");
@@ -1230,9 +1329,18 @@ export class Agent {
 
 	/** agent_settled once the agent is idle; runs started from its handlers go to the host afterwards. */
 	private async *settle(aborted: boolean): AsyncGenerator<AgentEvent> {
-		await this.notifySettled(aborted);
-		yield { type: "agent_settled", aborted };
-		for (const start of this.deferredStarts.splice(0)) start();
+		try {
+			await this.notifySettled(aborted);
+			yield { type: "agent_settled", aborted };
+		} finally {
+			for (const start of this.deferredStarts.splice(0)) start();
+		}
+	}
+
+	private async finishInterrupted(aborted: boolean): Promise<void> {
+		for await (const _event of this.settle(aborted)) {
+			// The original consumer is gone. Settlement still releases deferred starts.
+		}
 	}
 
 	private async notifySettled(aborted: boolean): Promise<void> {
@@ -1257,7 +1365,7 @@ export class Agent {
 		let finished = false;
 		let outcome: ActivityOutcome | undefined;
 		try {
-			await this.flushWrites();
+			await this.recoverInterruptedBatch();
 			const ctx = this.extensionContext();
 			const systemPrompt = await this.applyBeforeAgentStart(lastPromptText(this.messages), ctx);
 			await this.extensions?.notifyAgentStart(ctx);
@@ -1265,7 +1373,7 @@ export class Agent {
 			finished = true;
 		} finally {
 			this.endOperation();
-			if (!finished && this.runEntered) await this.notifySettled(handle.signal.aborted);
+			if (!finished && this.runEntered) await this.finishInterrupted(handle.signal.aborted);
 		}
 		if (this.runEntered) yield* this.settle(handle.signal.aborted || outcome === "aborted");
 	}
@@ -1599,7 +1707,19 @@ export class Agent {
 					assistantMessage = (await this.extensions.runMessageEnd(assistantMessage, ctx)) as AssistantMessage;
 				}
 				const messageEntryId = await this.record(assistantMessage);
-				yield { type: "assistant_message", message: assistantMessage };
+				let received = false;
+				try {
+					yield { type: "assistant_message", message: assistantMessage };
+					received = true;
+				} finally {
+					if (!received && replyOutcome(assistantMessage, streamFailure) === "completed") {
+						const calls = toolCallsOf(assistantMessage);
+						if (calls.length) {
+							this.abort();
+							await this.cancelUnstarted(calls, ctx);
+						}
+					}
+				}
 
 				// P78a: one path for a failed turn, whether the transport threw or handed back an error/aborted
 				// reply with response_end. Its tool calls never run (P76, pi agent-loop.ts); error/aborted are
@@ -1650,21 +1770,18 @@ export class Agent {
 					// A length stop may have cut the arguments off: fail every call instead of
 					// running possibly borked ones (pi 0.80.4). tau routes them through the
 					// immediate-result path, like any call that never executes.
-					for (const toolCall of toolCalls) {
-						yield { type: "tool_start", toolCall };
-						yield await this.commitToolResult(toolCall, errorResult(truncatedToolCallText(toolCall.name)), ctx, batch);
-					}
+					yield* this.publishBatch(this.truncatedBatch(toolCalls, ctx, batch));
 				} else {
 					// pi dispatch semantics (agent-loop.ts): global sequential config or any
 					// sequential-marked tool in the batch downgrades the whole batch.
 					const forceSequential =
 						this.toolExecution === "sequential" ||
 						toolCalls.some((tc) => toolSnapshot.get(tc.name)?.executionMode === "sequential");
-					if (forceSequential || toolCalls.length <= 1) {
-						yield* this.toolRunner.runSequential(toolCalls, toolSnapshot, ctx, signal, batch);
-					} else {
-						yield* this.toolRunner.runParallel(toolCalls, toolSnapshot, ctx, signal, batch);
-					}
+					const execution =
+						forceSequential || toolCalls.length <= 1
+							? this.toolRunner.runSequential(toolCalls, toolSnapshot, ctx, signal, batch)
+							: this.toolRunner.runParallel(toolCalls, toolSnapshot, ctx, signal, batch);
+					yield* this.publishBatch(execution);
 				}
 				// Early termination needs every finalized result of the batch to ask for it (pi).
 				const terminate = batch.terminate.length > 0 && batch.terminate.every(Boolean);
@@ -1778,6 +1895,42 @@ export class Agent {
 		await this.flushWrites();
 		await this.extensions?.notifyAgentEnd(this.messages, ctx);
 		yield { type: "agent_end", messages: this.messages };
+	}
+
+	/** Closing a consumer must not close the producer before it records the batch. */
+	private async *publishBatch(execution: AsyncGenerator<AgentEvent>): AsyncGenerator<AgentEvent> {
+		for (;;) {
+			const next = await execution.next();
+			if (next.done) return;
+			let received = false;
+			try {
+				yield next.value;
+				received = true;
+			} finally {
+				if (!received) {
+					this.abort();
+					for await (const _event of execution) {
+						// Drain in source order, including tools already running at cancellation.
+					}
+				}
+			}
+		}
+	}
+
+	private async cancelUnstarted(calls: ToolCall[], ctx: ExtensionContext): Promise<void> {
+		const batch: ToolBatch = { messages: [], entryIds: [], terminate: [] };
+		for (const call of calls) await this.commitToolResult(call, errorResult("Operation aborted"), ctx, batch);
+	}
+
+	private async *truncatedBatch(
+		calls: ToolCall[],
+		ctx: ExtensionContext,
+		batch: ToolBatch,
+	): AsyncGenerator<AgentEvent> {
+		for (const toolCall of calls) {
+			yield { type: "tool_start", toolCall };
+			yield await this.commitToolResult(toolCall, errorResult(truncatedToolCallText(toolCall.name)), ctx, batch);
+		}
 	}
 
 	/** Commit one tool result to messages/session and produce the AgentEvent pair tail. */

@@ -223,6 +223,9 @@ class EntryTree {
 		const path: SessionEntry[] = [];
 		let currentId = leafId;
 		while (currentId !== null) {
+			if (path.length >= this.byId.size && this.byId.has(currentId)) {
+				throw new SessionError("invalid_entry", `Cycle in session path: entry ${currentId} is its own ancestor`);
+			}
 			const entry = this.byId.get(currentId);
 			if (!entry) throw new SessionError("invalid_entry", `Entry ${currentId} not found while walking to root`);
 			path.push(entry);
