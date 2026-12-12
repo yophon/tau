@@ -1,92 +1,47 @@
 # tau
 
-[![CI](https://github.com/yophon/tau/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yophon/tau/actions/workflows/ci.yml)
-[![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.19-417e38)](https://nodejs.org/)
-[![License](https://img.shields.io/badge/license-MIT-4263a3)](LICENSE)
+**English** · [简体中文](README.zh-CN.md) · [Kernel guide (中文)](docs/kernel.md) · [Architecture (中文)](docs/architecture.md) · [Changelog](CHANGELOG.md)
 
-**English** · [简体中文](README.zh-CN.md)　|　[Quick start](#quick-start) · [Embed the kernel](#embedding-the-kernel) · [Kernel guide (中文)](docs/kernel.md) · [Changelog](CHANGELOG.md)
+**tau is a runtime-agnostic, embeddable coding agent kernel.** The kernel uses pure ECMAScript with zero runtime dependencies. The host chooses the model, exposes tools and decides how to store sessions.
 
-**tau is a terminal coding agent and an embeddable TypeScript kernel.** Bring your own model to inspect a repository, edit files and run tests. Use the same execution loop in a browser, an editor or an application with its own tools.
+The same agent loop runs in Node.js, browsers and a bare QuickJS engine. Platform adapters support WeChat mini-programs and React Native.
 
-| Task | Starting point |
+## Inside the kernel
+
+| Module | Responsibility |
 | --- | --- |
-| Work on a repository | Inspect changes with `/diff`, restore a checkpoint with `/rewind` or try an idea in a [separate worktree](docs/worktrees.md) |
-| Resume a conversation | Continue with `-c`, switch branches with `/tree` or join from [another terminal or a phone](#resident-server) |
-| Add capabilities | Connect [MCP and language servers](docs/connectors.md), write an [extension](examples/extensions/guard.ts) or delegate to [subagents](docs/subagents.md) |
-| Build a client | Use [JSON, RPC or ACP](docs/rpc.md) or the [tau session protocol](docs/protocol.md) |
+| [Agent loop](packages/kernel/src/agent.ts) | Coordinate model requests and tool calls, handle steering, follow-ups and cancellation |
+| [Extensions](packages/kernel/src/extensions.ts) | Run handlers on input, model requests, tool calls and turn boundaries |
+| [Tool execution](packages/kernel/src/tool-batch.ts) | Check calls one at a time, run them in parallel when allowed and record results in call order |
+| [Sessions and context](packages/kernel/src/projection.ts) | Rebuild the messages the model sees from the active branch of the session log |
+| [Platform and capabilities](packages/kernel/src/platform.ts) | Define how the host supplies networking, filesystem and shell access |
+| [Utilities](packages/kernel/src/index.ts) | Provide error types, UTF-8 decoding, stream parsing and token estimates |
+
+Ask the agent to check the startup instructions in `README.md` against `package.json`. On the first turn, the model requests both files. Even if the README arrives first, the kernel records both results in the order requested. On the second turn, the model sees both files and reports any discrepancy.
+
+The [kernel guide (中文)](docs/kernel.md) traces this request from input to reply, including what happens when you steer the agent, switch branches or cancel.
+
+## What the host controls
+
+- **Models** plug in through [`ChatTransport`](packages/kernel/src/transport.ts). Use [tau-providers](packages/providers/) for OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic Messages or Gemini, or bring your own transport.
+- **Runtime APIs** come from [`Platform`](packages/kernel/src/platform.ts). It supplies networking, decoding, random bytes and optional sleep. See the [WeChat](packages/host-weapp/) and [React Native](packages/host-rn/) adapters.
+- **Tools** depend on the capabilities the host provides. The [browser example](examples/browser/src/app.ts) reads and edits files in browser storage without a shell.
+- **Policies** live in extensions. Choose [approvals](packages/permissions/), [context compaction](packages/ext-compaction/), [retries and fallback](packages/ext-retry/) or [subagents](packages/ext-subagents/) independently.
 
 ## Quick start
 
-Use **Node.js 22.19 or later**, npm and Git. Run the CLI directly from source. The help command works without a model key.
+Use Node.js 22.19 or later for the local tooling. This runs a two-turn conversation with a tool call inside a bare QuickJS engine. No API key is required.
 
 ```bash
 git clone https://github.com/yophon/tau.git
 cd tau
 npm ci --ignore-scripts
-npm run tau -- --help
+npm run smoke:quickjs
 ```
-
-Choose a model that supports Chat Completions. This example uses OpenAI. For a compatible service, substitute its base URL and model ID. Set `TAU_API_KEY` in your environment or secret manager, then try a read-only task.
-
-```bash
-export TAU_BASE_URL=https://api.openai.com/v1
-export TAU_MODEL=gpt-4.1-mini
-npm run tau -- --permission-mode read-only -p "Read package.json and tell me how to run the tests"
-```
-
-<details>
-<summary>Run in Windows PowerShell</summary>
-
-```powershell
-$env:TAU_BASE_URL = "https://api.openai.com/v1"
-$env:TAU_MODEL = "gpt-4.1-mini"
-npm run tau -- --permission-mode read-only -p "Read package.json and tell me how to run the tests"
-```
-
-</details>
-
-Run `npm run tau` to open the interactive terminal. Type `/help` for commands or press `?` for shortcuts. The default `supervised` mode normally asks before file writes and shell commands. Headless runs deny actions that require confirmation. See [permission modes and rules](docs/permissions.md).
-
-If a one-shot command prints the answer but stays open, retry with `--no-session --no-mcp --no-extensions` before `-p`. This skips session persistence, MCP servers and user or project extensions for that run only. Re-enable them one at a time to isolate the cause.
-
-Below, `tau` stands for the CLI. From the checkout, use `npm run tau -- -c` for `tau -c`. For pipes and editor integrations that require clean stdout, invoke `node packages/cli/src/main.ts` directly.
-
-### Models
-
-<details>
-<summary>Save a model, choose a protocol or configure fallback</summary>
-
-Save frequently used models in `~/.tau/models.json`. The `$TAU_API_KEY` reference keeps the actual key outside the file.
-
-```json
-{
-  "providers": {
-    "work": {
-      "baseUrl": "https://api.openai.com/v1",
-      "api": "openai-completions",
-      "apiKey": "$TAU_API_KEY",
-      "models": [{ "id": "gpt-4.1-mini" }]
-    }
-  }
-}
-```
-
-Check the configuration with `tau --list-models`, start with `tau -m work/gpt-4.1-mini` or switch with `/model` during a session. Restart a running server with `tau serve restart` to reload its configuration.
-
-| Protocol | `--provider` | `api` in `models.json` |
-| --- | --- | --- |
-| OpenAI-compatible Chat Completions | `openai` | `openai-completions` |
-| OpenAI Responses | `openai-responses` | `openai-responses` |
-| Anthropic Messages | `anthropic` | `anthropic-messages` |
-| Gemini | `google` | `google-generative-ai` |
-
-Set `contextWindow` for automatic compaction and a context meter. Repeat `--fallback-model provider/id` to try another model when retries run out before the first answer. See [settings](docs/settings.md) and [credentials](docs/connectors.md).
-
-</details>
 
 ## Embedding the kernel
 
-`@yophon/tau-kernel` uses ECMAScript and an injectable `Platform` with zero runtime dependencies. Save this example as `ask.ts` at the repository root and run `node ask.ts` with the environment from the quick start. It streams an answer without giving the model file or shell tools.
+Use `new Agent()` to choose your own transport and tools. To run this example against an OpenAI-compatible endpoint, set `TAU_BASE_URL`, `TAU_MODEL` and `TAU_API_KEY` in your environment and run `node ask.ts` from the repository root.
 
 ```ts
 import { Agent, defaultPlatform } from "@yophon/tau-kernel";
@@ -107,48 +62,22 @@ for await (const event of agent.prompt("What does git diff --stat show?")) {
 }
 ```
 
-Use [`createAssembly()`](packages/assembly/src/index.ts) to reuse the CLI's compaction, retries, provider events and parent/child agent setup. The [assembly tests](packages/assembly/test/assembly.test.ts) show minimal and full configurations. The [browser example](examples/browser/src/app.ts) adds tools backed by browser storage.
+Use [`createAssembly()`](packages/assembly/src/index.ts) for standard extension ordering and parent/child agent setup. The [assembly examples](packages/assembly/test/assembly.test.ts) cover minimal and full configurations. Configure an [approval policy](docs/permissions.md) before exposing file writes or shell commands.
 
-> [!IMPORTANT]
-> The kernel and default assembly leave approvals to the host. Configure [`tau-permissions`](packages/permissions/src/) and an approval flow before exposing file writes or shell commands.
+## Example hosts
 
-The [kernel guide (中文)](docs/kernel.md) follows a two-file read through the loop, session branches and cancellation. The [architecture reference (中文)](docs/architecture.md) maps packages to source files.
-
-## Resident server
-
-Run `tau serve start` to share a session across terminals. The server keeps working after a terminal closes. Use `tau -c` to continue, `/resume` to choose a session, `tau serve status` to inspect the server and `tau serve stop` to shut it down. The TUI starts the server on demand by default. Use `--no-daemon` to run in the current process.
-
-<details>
-<summary>Connect from a phone</summary>
-
-Remote access is off by default. On a trusted network, run `tau serve remote on` followed by `tau serve pair`. Scan the QR code or enter the address and one-time code in a browser. List devices with `tau serve devices` and remove access with `tau serve revoke <name>`.
-
-Local network connections use plain HTTP by default. For encryption, bind to localhost with `tau serve remote on --listen ws://127.0.0.1:7700` and connect over an HTTPS tunnel. See the [session protocol](docs/protocol.md).
-
-</details>
-
-## Scripts and editors
-
-| Command | Purpose |
+| Example | Run from the checkout |
 | --- | --- |
-| `tau --mode json -p "review the diff"` | Stream JSONL events |
-| `tau --mode rpc` | Read JSONL commands from stdin |
-| `tau --mode acp` | Connect an ACP editor such as Zed |
-| `tau serve` | Manage sessions across clients using the tau protocol |
+| [Terminal CLI](packages/cli/) | `npm run tau` to use your model interactively, `npm run tau -- --help` for options |
+| [Browser](examples/browser/) | `npm run demo:browser` to serve the demo with browser-backed file tools |
+| [QuickJS with MCP](scripts/smoke-quickjs-mcp.mjs) | `npm run smoke:quickjs:mcp` to call an MCP server through the host's network adapter |
 
-## Documentation
+The CLI defaults to `supervised` permissions. See [settings](docs/settings.md), [connectors](docs/connectors.md), [editor integration](docs/rpc.md) and the [resident server](docs/protocol.md).
 
-Most guides are in Simplified Chinese.
+## Development
 
-| Topic | References |
-| --- | --- |
-| Everyday use | [Settings](docs/settings.md) · [Permissions](docs/permissions.md) · [Status line](docs/statusline.md) · [Memory](docs/memory.md) · [Audit](docs/audit.md) |
-| Integration | [Hooks](docs/hooks.md) · [Connectors](docs/connectors.md) · [Subagents](docs/subagents.md) · [Worktrees](docs/worktrees.md) |
-| Development | [Kernel guide](docs/kernel.md) · [Architecture](docs/architecture.md) · [Contributing](docs/development.md) · [Device checks](docs/device-acceptance.md) |
-| Project history | [Roadmap](docs/roadmap.md) · [Specs](docs/specs/) · [Decisions](docs/decisions.md) · [Retrospectives](docs/retrospectives/) · [Archive](archive/README.md) |
+`npm run check:purity` checks the kernel for direct dependencies on host APIs. Run `npm run check` for all checks and `npm test` for the full test suite.
 
-Use `npm run check` for formatting, types and package boundaries, and `npm test` for the full suite. Run `npm run smoke:quickjs` to exercise the kernel in a bare JS engine or `npm run demo:browser` for the browser example.
+[Development guide](docs/development.md) · [Design decisions](docs/decisions.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
 
-## License
-
-[MIT](LICENSE). The architecture and extension API draw on [pi](https://github.com/earendil-works/pi) (MIT).
+The architecture and extension API draw on [pi](https://github.com/earendil-works/pi) (MIT).
