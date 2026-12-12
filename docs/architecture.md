@@ -1,11 +1,11 @@
 # tau 架构
 
-> 最后更新：2026-12-12（P80：新的纯 ES 包 `@yophon/tau-assembly` 把一个注册表的标准组合和接线顺序写在一处，CLI 改用它装配。P79：`session_before_fork`/`session_before_switch` 归 tau-sessions 的导航，`thinking_level_select` 归 host-ext，MCP 输出截断归 ext-mcp-http，内核事件 24 个。P78b：host-ext 的 `ui_prompt_*` 包装带上 `form` 与其余可选成员。P78a：三种失败的轮次走同一条路，`response_end` 的消息即最终结果，中止时队列原样。P78：内核里没有"命令"和"树导航策略"的概念——命令表、命令的执行、`command_prompt`、"把文字当输入处理"搬去 `@yophon/tau-host-ext`（`UiHost.runCommand` 是各宿主共用的一份分发，扩展发命令用 `runCommandText`），`/tree` 的策略（去哪个节点、摘要、标签、交回编辑器的文字）和 `session_before_tree`/`session_tree` 搬去 `@yophon/tau-sessions`（`createTreeNavigation`）；内核只留 `Agent.moveLeaf`，P77b 的过渡口子 `commandOutput` 拿掉。P77b：内核里没有界面和项目信任的概念——`UiCapability`、表单（`ui-form.ts`）、`ctx.ui`、`setUi`、`decorateUi`、`isProjectTrusted` 搬去 `@yophon/tau-host-ext`；内核只有中性的 `AgentOptions.hostContext`（宿主往扩展上下文里加成员，原样转交）和过渡用的宿主动作 `commandOutput`；CLI 经 `hostUiContext` 交出 `ui`，用户看到的不变。P77a：内核里没有协议回调、计价、图片处理的概念。）
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-12 的 P80。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
 
-tau 是运行时无关的 coding agent 内核：内核只依赖 ECMAScript 语言标准加一个可注入的 `Platform` 缝隙；文件系统、shell、UI 等宿主能力都由插件提供。BYOK only；内核不认任何协议，只有 `ChatTransport` 注入缝，OpenAI 兼容、Anthropic Messages、OpenAI Responses、Gemini 四种协议在 `@yophon/tau-providers`（D21、D70）。
+tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通过 `Platform` 提供网络等基础能力，按需提供文件系统、Shell 和界面。模型通过 `ChatTransport` 接入，`@yophon/tau-providers` 实现了 OpenAI 兼容 Chat Completions、OpenAI Responses、Anthropic Messages 和 Gemini 四种协议（D21、D70）。
 
 ## 分层
 

@@ -1,0 +1,158 @@
+# tau 内核导读
+
+[项目首页](../README.zh-CN.md) · [架构参考](architecture.md) · [设计决策](decisions.md) · [内核源码](../packages/kernel/src/)
+
+假设你在终端里问 tau：“读一下 `package.json` 和 `README.md`，看看文档里的启动命令还能不能用。”模型决定先读两个文件，再根据结果回答。两个读取谁先完成？中途说“只看 Windows”会发生什么？关掉终端后，下一次请求怎么接上之前的对话？
+
+这些问题分别涉及工具调度、消息队列和会话日志。沿着这次请求走一遍，就能看清 `@yophon/tau-kernel` 的职责，以及接入一个新宿主时需要提供什么。
+
+## 从应用到内核
+
+```mermaid
+flowchart TD
+    CLI["tau CLI"] --> A["tau-assembly"]
+    App["嵌入 tau 的应用"] --> A
+    App --> K["tau-kernel · Agent"]
+    A -->|创建并配置| K
+    A -->|按顺序注册| E["扩展 · 压缩、权限、重试"]
+    K -->|生命周期事件| E
+    K -->|ChatTransport| M["模型通道 · tau-providers 或自定义实现"]
+    K -->|Tool.execute| T["工具 · tau-tools 或自定义工具"]
+    K -->|SessionRecorder| S["会话日志 · 内存或宿主提供的存储"]
+    M --> P["Platform · 网络、解码、随机数、等待"]
+    T --> H["宿主提供的文件系统、Shell 等能力"]
+```
+
+在 [CLI 工作区](../packages/cli/src/workspace.ts) 里，宿主选择模型、读取配置、准备可用工具和权限策略。[装配包](../packages/assembly/src/index.ts) 把这些选项组合起来。内核拿到的是模型信息、一个能流式返回回复的函数，以及本次运行可用的工具和扩展。
+
+如果只做一个对话窗口，可以直接构造 `Agent`，传入 `model` 和 `transport`。没有注册文件工具时，模型无法通过这些工具读取工作区。要在浏览器里编辑文件，可以像[浏览器示例](../examples/browser/src/app.ts)那样传入文件系统，只开放需要的工具。
+
+## 一次提问经过哪些步骤
+
+在 [agent.ts](../packages/kernel/src/agent.ts) 里，从 `prompt()` 往下看 `runPrompt()`、`runLoop()` 和 `runTurns()`。这三个层次决定了扩展在哪个时机运行。
+
+| 概念 | 边界 | 在这个例子中 |
+| --- | --- | --- |
+| Prompt | 宿主提交一次输入，直到相关运行全部结束 | “检查文档里的启动命令” |
+| Run | 从 `agent_start` 到 `agent_end` 的一次连续运行 | 读取文件、对比内容、给出结论 |
+| Turn | 一次模型请求及其触发的整批工具调用 | 第一轮提出两个读取请求，第二轮根据结果回答 |
+
+一次 Prompt 通常包含一个 Run。若 `agent_end` 处理器又排入消息，或 `agent_before_settle` 补充上下文并请求继续，同一个 Prompt 还能启动下一次 Run。若配置了 `maxTurnsPerPrompt`，这些 Run 共用轮次预算。
+
+```mermaid
+sequenceDiagram
+    participant U as 宿主
+    participant A as Agent
+    participant L as 会话日志
+    participant M as 模型通道
+    participant T as 读取工具
+    U->>A: prompt("检查启动命令")
+    A->>L: 记录提示词、工具声明和用户消息
+    A->>M: 第 1 轮，发送当前上下文
+    M-->>A: 请求依次读取 package.json 和 README.md
+    A->>L: 记录含两次工具调用的助手消息
+    A->>T: 逐个预检，允许时并行执行
+    T-->>A: README.md 先完成
+    T-->>A: package.json 后完成
+    A->>L: 依次记录 package.json、README.md 的结果
+    A->>M: 第 2 轮，发送含两份结果的上下文
+    M-->>A: 流式回答并发出 response_end
+    A->>L: 记录最终回复
+    A-->>U: agent_end，随后 agent_settled
+```
+
+### 第一轮如何准备请求
+
+1. `input` 处理器可以改写或接管输入。`before_agent_start` 可以改系统提示词、注入消息。Agent 记录本次使用的提示词和工具声明。
+2. `turn_start` 给压缩等扩展一个处理上下文的机会。Agent 提交本轮待处理的消息，固定本轮可用工具的快照，并等待排队的日志写入完成。
+3. Agent 从当前分支的消息构造请求。`context` 处理器可调整本次要发送的内容，`prepare_request` 可选择本次使用的模型和通道。
+4. [turn-stream.ts](../packages/kernel/src/turn-stream.ts) 把文本增量等事件交给宿主。收到 `response_end` 就关闭迭代器，保留最终消息。`message_end` 处理器处理完后，Agent 将消息记入日志。
+
+宿主通过 `for await` 消费 `AgentEvent`，例如用 `text_delta` 刷新聊天窗口。扩展通过 `api.on(...)` 订阅生命周期事件，例如用 `turn_end` 检查本轮结果。两套接口的用途和事件集合各不相同。
+
+### 两个工具谁先执行
+
+[tool-batch.ts](../packages/kernel/src/tool-batch.ts) 把一批调用分成三个步骤。
+
+| 步骤 | 顺序 | 原因 |
+| --- | --- | --- |
+| 预检 | 按模型声明的顺序逐个检查 | 扩展可以改写、拒绝或要求审批，审批对话框应逐个出现 |
+| 执行 | 允许并发时可以同时读两个文件 | 进度按实际到达顺序显示。全局串行或任一工具要求串行时，整批串行执行 |
+| 提交 | 按模型声明的顺序记录结果 | 即使 README 先读完，下一轮仍按原顺序看到两份结果 |
+
+本轮使用请求发出前的工具快照。执行期间新注册的工具，从下一次请求开始生效。如果输出上限截断了带工具调用的回复，内核会为这些调用记录错误结果，避免执行可能不完整的参数。
+
+### 中途插话和追加任务
+
+| 操作 | 下一步 |
+| --- | --- |
+| `agent.steer("只看 Windows")` | 在下一次检查插话队列时取出。若工具正在执行，会先完成当前批次 |
+| `agent.followUp("再看看测试命令")` | 等当前任务本来要停下时再取出，继续请求模型 |
+| `agent.abort()` | 通知正在运行的操作取消，未提交的排队消息保留在原队列 |
+| `agent.clearQueue()` | 同时取回并清空两队，宿主可把尚未发送的文字放回编辑器 |
+
+只想撤掉一种消息，可以用 `clearSteeringQueue()` 或 `clearFollowUpQueue()`。插话与后续消息的区别也会影响自动续写。CLI 开启续写后，如果纯文本回答被截断，已有插话会优先送给模型，普通的后续任务则等续写结束再处理。
+
+## 模型下次能看到什么
+
+[session.ts](../packages/kernel/src/session.ts) 负责记录会话条目，[projection.ts](../packages/kernel/src/projection.ts) 根据当前分支、压缩记录和上下文编辑重建消息。这个过程叫**投影**。`agent.messages` 给出当前投影，扩展还可以在请求发出前调整本次上下文。
+
+```text
+A 用户提问
+└─ B 助手请求读取两个文件
+   └─ C、D 两份工具结果
+      ├─ E 针对所有平台的回答
+      └─ F 用户补充“只看 Windows”
+         └─ G 针对 Windows 的回答  ← 当前节点
+```
+
+当前节点在 G 时，投影沿 A、B、C、D、F、G 这条路径生成。E 仍保存在另一条分支上。压缩也能改变模型看到的内容，同时保留原有条目。普通追加可以增量更新投影，切换分支、压缩或编辑上下文时会重新构建。
+
+直接创建的 Agent 默认使用内存日志。跨进程恢复需要宿主提供持久存储，例如 [tau-sessions](../packages/sessions/src/) 的 `JsonlSessionRepo`。终端关闭后仍可继续执行，则依赖 [CLI 常驻服务](protocol.md) 持有运行中的会话。保存历史和维持运行是两项独立能力。
+
+## 失败时谁决定重试
+
+| 模型通道的结果 | 内核行为 |
+| --- | --- |
+| 收到正常的 `response_end` | 以最终消息为准，清理流时的错误不会覆盖回复 |
+| 迭代抛错或流结束却没有最终消息 | 将失败记录为助手消息，`turn_end.failure` 提供错误信息 |
+| 最终消息标明 `error` | 本轮以失败结束，跳过工具调用。仅由消息报告的错误没有额外的 `failure` |
+| 最终消息标明 `aborted` | 保留排队输入，结束运行，即使外部信号未触发也会报告 `agent_settled.aborted` |
+
+[重试扩展](../packages/ext-retry/src/control.ts) 根据通道抛出的错误判断是否退避、重试或切换备用模型。[压缩扩展](../packages/ext-compaction/src/) 可以处理上下文溢出。扩展要重新执行失败的一轮，需要先处理上下文中的失败回复，再通过 `turn_end` 请求继续。获准重跑的尝试不额外占用轮次预算。
+
+要验证这些边界，可以运行[失败与取消测试](../packages/kernel/test/p78a.test.ts)和[请求路由测试](../packages/kernel/test/p76.test.ts)。
+
+```bash
+node --test packages/kernel/test/p78a.test.ts packages/kernel/test/p76.test.ts
+```
+
+## 如何选择接入方式
+
+| 需求 | 起点 | 宿主负责 |
+| --- | --- | --- |
+| 自己控制模型、工具与事件 | [`new Agent()`](../README.zh-CN.md#嵌入内核) | 提供 `model`、`transport`，按需注册工具与扩展 |
+| 复用 CLI 的组合规则 | [`createAssembly()`](../packages/assembly/src/index.ts) | 选择启用的能力，传入宿主工具、会话存储、权限策略和交互方式 |
+| 扩展已有 CLI | [扩展示例](../examples/extensions/guard.ts) | 注册工具或订阅事件，由 CLI 管理生命周期 |
+| 接入编辑器或独立客户端 | [RPC 与 ACP](rpc.md) · [会话协议](protocol.md) | 处理交互、审批和事件显示 |
+
+`createAssembly()` 默认启用压缩、模型事件、树导航和重试。`assembly.load([...])` 把压缩放在前面、重试放在最后。`assembly.createAgent(...)` 为父子 Agent 共享预检锁，子 Agent 有各自的压缩和重试状态。配置权限策略时，子 Agent 的权限按其模式进一步收窄。[装配测试](../packages/assembly/test/assembly.test.ts) 展示了完整和精简两种配置。
+
+**接入前先决定工具权限。** 裸内核没有默认审批策略，装配包也需要宿主显式提供 `permissions`。若允许写文件或执行命令，应先配置[权限策略](permissions.md)和审批交互。CLI 的默认 `supervised` 模式由 CLI 配置。
+
+## 源码地图
+
+以下按职责分组，每个文件只计一次。以 [`0f1878d`](https://github.com/yophon/tau/commit/0f1878d) 为准，`packages/kernel/src` 共 26 个 TypeScript 文件、7,266 行，包含注释和空行。公开入口导出 216 个名字（含类型），内核定义 24 个事件，运行时依赖数为零。
+
+| 模块 | 行数 | 职责 | 文件 |
+| --- | ---: | --- | --- |
+| 执行与调度 | 2,106 | 运行循环、流式响应、排队与中止 | [`agent.ts`](../packages/kernel/src/agent.ts)、[`agent-internals.ts`](../packages/kernel/src/agent-internals.ts)、[`turn-stream.ts`](../packages/kernel/src/turn-stream.ts)、[`pending-queue.ts`](../packages/kernel/src/pending-queue.ts)、[`abort.ts`](../packages/kernel/src/abort.ts) |
+| 扩展系统 | 1,548 | 注册处理器、派发事件、合并处理结果 | [`extensions.ts`](../packages/kernel/src/extensions.ts)、[`extension-events.ts`](../packages/kernel/src/extension-events.ts)、[`extension-types.ts`](../packages/kernel/src/extension-types.ts) |
+| 工具执行 | 1,318 | 工具快照、串行预检、并发执行、嵌套调用 | [`tool-batch.ts`](../packages/kernel/src/tool-batch.ts)、[`tool-state.ts`](../packages/kernel/src/tool-state.ts)、[`nested-calls.ts`](../packages/kernel/src/nested-calls.ts)、[`tools.ts`](../packages/kernel/src/tools.ts) |
+| 会话与上下文 | 1,141 | 记录消息、重建分支、移动当前节点 | [`messages.ts`](../packages/kernel/src/messages.ts)、[`session.ts`](../packages/kernel/src/session.ts)、[`projection.ts`](../packages/kernel/src/projection.ts)、[`navigation.ts`](../packages/kernel/src/navigation.ts) |
+| 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
+| 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
+
+平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
+
+继续阅读 [架构参考](architecture.md) 可以查找各包的实现位置、事件顺序和术语。设计取舍记录在[决策文档](decisions.md)，后续计划见[路线图](roadmap.md)。
