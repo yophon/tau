@@ -79,7 +79,9 @@ test("P97: a second agent on the registry takes the binding; the first one's ctx
 	oldCtx.shutdown?.();
 	assert.equal(host.shutdowns, 1, "the bound agent's ctx reaches the host");
 
-	const second = new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
+	const build = () => new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
+	assert.throws(build, { code: "busy" });
+	const second = await registry.handover(build);
 	assert.throws(() => oldCtx.shutdown?.(), isStale);
 	assert.throws(() => oldCtx.abort?.(), isStale);
 	assert.throws(() => first.extensionContext().shutdown?.(), isStale, "every ctx of the old agent is stale");
@@ -95,14 +97,15 @@ test("P97: a second agent on the registry takes the binding; the first one's ctx
 	assert.ok(second.messages.some((message) => message.role === "custom"));
 	assert.ok(!first.messages.some((message) => message.role === "custom"), "the old agent's log is not written");
 
-	// The old agent still runs and logs on its own: only commands to the host are refused.
-	await collect(first.prompt("still mine"));
-	assert.equal(first.messages.at(-1)?.role, "assistant");
-	await oldCtx.appendUsage?.({ kind: "test", usage: emptyUsage(), model: "m", provider: "script" });
+	await assert.rejects(collect(first.prompt("stale")), isStale);
+	assert.throws(
+		() => oldCtx.appendUsage?.({ kind: "test", usage: emptyUsage(), model: "m", provider: "script" }),
+		isStale,
+	);
 	assert.equal(host.submitted.length, 0);
 });
 
-test("P97: messages a stale agent held during a navigation land in its own log without starting a run", async () => {
+test("P107: navigation prevents rebinding and releases its held messages", async () => {
 	const registry = await ExtensionRegistry.load([]);
 	let resumed = 0;
 	registry.attachHostActions({ resumeTurn: () => resumed++ });
@@ -114,7 +117,9 @@ test("P97: messages a stale agent held during a navigation land in its own log w
 		// While the first agent navigates, an extension sends a message that asks for a turn, then a
 		// host builds the next agent on the same registry before the navigation ends.
 		registry.hostAction("sendMessage")?.({ customType: "held", content: "after the move" }, { triggerTurn: true });
-		new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
+		assert.throws(() => new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry }), {
+			code: "busy",
+		});
 		return undefined;
 	});
 	await move;
@@ -123,8 +128,8 @@ test("P97: messages a stale agent held during a navigation land in its own log w
 		first.messages.some((message) => message.role === "custom"),
 		"the held message lands where it was sent",
 	);
-	assert.equal(resumed, 0, "no run starts on the agent that replaced it");
-	assert.ok(errors.some((line) => /stale/.test(line)));
+	assert.equal(resumed, 1);
+	assert.deepEqual(errors, []);
 });
 
 test("P97: two agents on their own registries interleave without sharing actions, queues or logs", async () => {
@@ -162,13 +167,21 @@ test("P97: the standard loop composed with noToolExecution declares no tools and
 	};
 	const seen: TransportRequest[] = [];
 	const call: ToolCall = { type: "toolCall", id: "c1", name: "echo", arguments: {} };
+	const parts = { loop: createTurnLoop, session: createSessionLog, tools: noToolExecution };
+	// P108: tools passed in the options would never be declared, so the agent refuses them; an
+	// extension's tool stays registered and undeclared.
+	assert.throws(
+		() => new AgentCore({ model: { id: "m" }, transport: scripted([]), tools: [echo] }, parts),
+		(error: unknown) => error instanceof TauError && error.code === "unsupported",
+	);
+	const registry = await ExtensionRegistry.load([(api) => api.registerTool(echo)]);
 	const agent = new AgentCore(
 		{
 			model: { id: "m" },
 			transport: scripted([{ text: "calling", toolCalls: [call] }, { text: "done" }], seen),
-			tools: [echo],
+			extensions: registry,
 		},
-		{ loop: createTurnLoop, session: createSessionLog, tools: noToolExecution },
+		parts,
 	);
 	assert.deepEqual(agent.getDeclaredTools(), []);
 	const events = await collect(agent.prompt("go"));

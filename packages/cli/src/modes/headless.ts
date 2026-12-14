@@ -5,6 +5,7 @@
  * (session_before_switch, rebuild, session_start), and runs the slash commands
  * that make sense without a screen.
  */
+
 import {
 	type Agent,
 	type AgentMessage,
@@ -22,6 +23,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { agentPermissionMode, setAgentPermissionMode } from "../agent-permissions.ts";
+import { closeExtensions } from "../close-extensions.ts";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { beforeSwitch } from "../navigation-host.ts";
 import { withAgentTransport } from "../provider-host.ts";
@@ -191,7 +193,7 @@ export class HeadlessSession {
 		} finally {
 			// P99: what the extensions still hold (connections, language servers, timers) is released.
 			try {
-				await this.extensions.dispose();
+				await closeExtensions(this.extensions);
 			} finally {
 				this.options.workspace.close?.();
 			}
@@ -338,9 +340,13 @@ export class HeadlessSession {
 		);
 		if (decision.cancelled) return { cancelled: true };
 		const restored = await restoreSession(store);
+		const recorder = await SessionRecorder.open(store);
+		const agent = await this.extensions.handover(() =>
+			this.options.workspace.buildAgent(restored.messages, recorder, this.extensions),
+		);
 		this.store = store;
-		this.recorder = await SessionRecorder.open(store);
-		this.agent = this.options.workspace.buildAgent(restored.messages, this.recorder, this.extensions);
+		this.recorder = recorder;
+		this.agent = agent;
 		await this.extensions.notifySessionStart(reason === "new" ? "startup" : "resume", this.agent.extensionContext());
 		return { cancelled: false };
 	}

@@ -152,8 +152,10 @@ test("P94: MiniAgent refuses tool calls with paired error results and never runs
 	};
 	const seen: TransportRequest[] = [];
 	const settled: boolean[] = [];
+	// P108: MiniAgent runs no tools, so tools come from an extension (registered, never declared).
 	const registry = await ExtensionRegistry.load([
 		(api) => {
+			api.registerTool(echo);
 			api.on("agent_settled", (event) => {
 				settled.push(event.aborted);
 			});
@@ -162,7 +164,6 @@ test("P94: MiniAgent refuses tool calls with paired error results and never runs
 	const agent = new MiniAgent({
 		model: { id: "mini-model" },
 		transport: scripted("mini", [{ text: "let me", toolCalls: [call("c1", "echo")] }, { text: "plain" }], seen),
-		tools: [echo],
 		extensions: registry,
 	});
 	const events: AgentEvent[] = [];
@@ -295,7 +296,13 @@ test("P94: an Agent and a MiniAgent in one process share no queue, log, model or
 			[{ text: "mini partial", gate: new Promise(() => {}) }, { text: "mini again" }],
 			miniSeen,
 		),
-		tools: [echo, secret],
+		// P108: an agent that runs no tools takes the same tools from an extension, never declared.
+		extensions: await ExtensionRegistry.load([
+			(api) => {
+				api.registerTool(echo);
+				api.registerTool(secret);
+			},
+		]),
 	});
 
 	const stdRun = std.startPrompt("std question");

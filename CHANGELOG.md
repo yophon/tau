@@ -4,6 +4,11 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P107–P109, breaking)
+- A registry accepts one Agent. Use `await registry.handover(build)` while idle for a synchronous replacement, or load separate registries for concurrent sessions. In event and tool handlers, use the invocation's `ctx.writer` for session actions. Factory actions and old writers expire on handover. Track cancellable work with `ctx.tasks.register` and inspect `registry.close()` for incomplete cleanup.
+- Drivers get a frozen hook object. Declare optional `LoopFactory.capabilities` and pass them to the assembly plan. Entries can specify `needs` and `driver`. Unsupported input and explicit tools on a tool-free Agent now fail early.
+- Treat history and streamed partials as read-only. Without context handlers a request can share deeply frozen messages. Transports that edit message contents must copy them first.
+
 ### Changed (P92–P93, breaking)
 - Each extension gets a scoped EventBus. Use `api.events.registryKey` as the stable per-registry key in WeakMaps. Custom EventBus implementations must expose the same key on all views of a registry.
 - `KernelExtensionAPI.setSessionName()` (and `ExtensionHostActions.setSessionName`) now returns a plain `Promise<void>` and shares `Agent.setSessionName()` with hosts: the name is written and the projection refreshed, then `session_info_changed` runs outside the session writer, so a listener may await writes (another rename included). A failed write rejects and emits no notification; extension-initiated failures are also reported to the registry as `setSessionName` diagnostics, so an unawaited call never becomes an unhandled rejection. Failures are never deferred to `flush()`. Queued extension inputs are likewise processed outside the session writer. Hosts must stop calling `notifySessionInfoChanged()` after a rename; the CLI no longer does.

@@ -2,6 +2,8 @@
 // operation that holds the agent (prompt, resume, navigate) with its abort handle, and settlement —
 // agent_settled once the agent is idle, with runs its handlers start held until they returned
 // (pi 0.87.1 AgentSession settle; pi agent.ts subscribe for the handle's listener rules).
+// P108: the loop flag belongs to the run — enterLoop() only inside a prompt or resume, and releasing
+// the operation leaves the loop also when a driver threw or was stopped before exitLoop().
 import { AbortHandle } from "./abort.ts";
 import type { AgentEvent, AgentOperation, AgentRun } from "./agent-core.ts";
 import { TauError, toError } from "./errors.ts";
@@ -148,9 +150,10 @@ export class RunLifecycle {
 		return handle;
 	}
 
-	/** Release the agent; the host lands what waited for it. */
+	/** Release the agent; the host lands what waited for it. No loop outlives its operation (P108). */
 	release(): void {
 		this.current = undefined;
+		this.streaming = false;
 		this.active?.unfollow();
 		this.active = undefined;
 		this.host.released();
@@ -162,8 +165,11 @@ export class RunLifecycle {
 		else start();
 	}
 
-	/** The turn loop starts: the run will settle. */
+	/** The turn loop starts: the run will settle. P108: only a prompt or resume has a loop. */
 	enterLoop(): void {
+		if (this.current !== "prompt" && this.current !== "resume") {
+			throw new TauError("invalid_state", `enterLoop() outside a prompt or resume (${this.current ?? "idle"})`);
+		}
 		this.streaming = true;
 		this.entered = true;
 	}
@@ -176,7 +182,8 @@ export class RunLifecycle {
 	 * One prompt or resume: hold the agent while `body` runs, release it, then settle when the
 	 * run reached the loop. A run that threw (max_turns, a hook bug) or whose consumer stopped
 	 * early still settles, without the consumer seeing agent_settled. P78a: a run that ended
-	 * aborted settles as aborted also when the signal never fired (the provider said so).
+	 * aborted settles as aborted also when the signal never fired (the provider said so). P108: it
+	 * settles once, and leaves the loop on release also when the driver never called exitLoop().
 	 */
 	async *run(
 		operation: "prompt" | "resume",

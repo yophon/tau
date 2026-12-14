@@ -35,6 +35,12 @@ const INTERNAL = new Set([
 	"extension-scope.ts:staleExtensionError",
 	// P101: one registry's service table; extensions use api.provide / api.service.
 	"services.ts:ServiceTable",
+	"agent-binding.ts:AgentBindings",
+	"message-copy.ts:isDeepFrozen",
+	"message-copy.ts:copyJson",
+	"message-copy.ts:copyMessages",
+	"message-copy.ts:requestMessages",
+	"extension-tasks.ts:ExtensionTasks",
 	"run-lifecycle.ts:startRun",
 	"run-lifecycle.ts:RunLifecycleHost",
 	"run-lifecycle.ts:RunLifecycle",
@@ -70,6 +76,9 @@ const INTERNAL = new Set([
 	"loop-contract.ts:LoopHookPort",
 	"loop-contract.ts:LoopPorts",
 	"loop-contract.ts:LoopFactory",
+	// P108: what a loop takes and dispatches, and whether an agent declares tools; ./compose has the type.
+	"loop-contract.ts:LoopCapabilities",
+	"loop-ports.ts:loopRunsTools",
 	"loop-input.ts:LoopInputHost",
 	"loop-input.ts:LoopInput",
 	"loop-input.ts:rewrittenInput",

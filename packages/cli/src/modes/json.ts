@@ -4,8 +4,10 @@
  * Nothing else is written to stdout; diagnostics go to stderr. There is no
  * one to ask, so calls that would need approval are denied (headless D20).
  */
+
 import { randomUUID } from "node:crypto";
 import type { Agent, ExtensionRegistry, SessionStore, UserContent } from "@yophon/tau-kernel";
+import { closeExtensions } from "../close-extensions.ts";
 import { listenToCompactions } from "../compaction-host.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { agentEventRecord, subscribeSessionEvents } from "./events.ts";
@@ -67,7 +69,7 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 		try {
 			await extensions.notifySessionShutdown("quit", agent.extensionContext());
 		} finally {
-			await extensions.dispose();
+			await closeExtensions(extensions);
 		}
 		stopRecords();
 	}

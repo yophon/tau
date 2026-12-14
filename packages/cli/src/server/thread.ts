@@ -508,7 +508,9 @@ export class HubThread {
 		const recorder = store ? await SessionRecorder.open(store) : undefined;
 		const display = session.modelDisplay;
 		const thinking = session.agent.thinkingLevel;
-		session.agent = workspace.buildAgent(restored?.messages, recorder, session.extensions);
+		session.agent = await session.extensions.handover(() =>
+			workspace.buildAgent(restored?.messages, recorder, session.extensions),
+		);
 		session.store = store;
 		session.recorder = recorder;
 		this.stopped = true;

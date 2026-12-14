@@ -124,7 +124,7 @@ export function createLoopDetectionExtension(options: LoopDetectionOptions = {})
 			if (!warned && warnAfter > 0 && trailingRepeats(history) >= warnAfter) {
 				warned = true;
 				// yo-agent's reminder, before the stop.
-				api.sendMessage(
+				(ctx.writer ?? api).sendMessage(
 					{
 						customType: LOOP_WARNING_TYPE,
 						content: `You have called ${event.toolName} with the same arguments ${warnAfter} times in a row. If this is not a deliberate retry, change the arguments or try another approach; repeating the same call will stop this turn.`,

@@ -124,7 +124,7 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			// Wakeups belong to a running loop only (not restored), so they are not logged.
 			if (change.type === "create" && change.job.kind === "wakeup") return;
 			try {
-				bound?.api.appendEntry(CRON_ENTRY, change);
+				(bound?.ctx?.writer ?? bound?.api)?.appendEntry(CRON_ENTRY, change);
 			} catch {
 				// No session to log to (a host without one): the task still runs here.
 			}
@@ -136,7 +136,7 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 	let lastSessionId: string | undefined;
 
 	const setWakeupTool = (on: boolean) => {
-		const api = bound?.api;
+		const api = bound?.ctx?.writer ?? bound?.api;
 		try {
 			const active = api?.getActiveTools() ?? [];
 			if (on && !active.includes("schedule_wakeup")) api?.setActiveTools([...active, "schedule_wakeup"]);
@@ -171,7 +171,8 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			// MCP prompt commands reach the model as text in a scheduled fire (Claude Code).
 			// P78: a command runs through host-ext's runCommandText (was sendUserMessage's expandPromptTemplates).
 			const expand = !job.prompt.startsWith("/mcp__");
-			if (!(expand && commandsOf(binding.api).runCommandText?.(job.prompt))) binding.api.sendUserMessage(job.prompt);
+			if (!(expand && commandsOf(binding.api).runCommandText?.(job.prompt)))
+				(binding.ctx?.writer ?? binding.api).sendUserMessage(job.prompt);
 		} catch (error) {
 			if (iteration && before) Object.assign(iteration, before);
 			throw error;

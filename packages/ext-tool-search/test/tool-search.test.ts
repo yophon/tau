@@ -76,21 +76,24 @@ test("tool_search loads deferred tools for the next request; it registers inacti
 			api.registerTool(tool("plain", "A direct tool."));
 		},
 	]);
-	const agent = new Agent(
-		withCompat({
-			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
-			platform: fakePlatform(
-				[
-					makeSseResponse(textTurn("no search yet")),
-					makeSseResponse(toolCallTurn("tool_search", { query: "issues" })),
-					makeSseResponse(toolCallTurn("tool_search", { query: "kubernetes" })),
-					makeSseResponse(textTurn("done")),
-				],
-				requests,
-			),
-			extensions: registry,
-		}),
-	);
+	const build = () =>
+		new Agent(
+			withCompat({
+				config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+				platform: fakePlatform(
+					[
+						makeSseResponse(textTurn("no search yet")),
+						makeSseResponse(toolCallTurn("tool_search", { query: "issues" })),
+						makeSseResponse(toolCallTurn("tool_search", { query: "kubernetes" })),
+						makeSseResponse(textTurn("done")),
+					],
+					requests,
+				),
+				extensions: registry,
+			}),
+		);
+	build();
+	const agent = await registry.handover(build);
 	const names = (index: number) =>
 		((requests[index] as { tools?: { function: { name: string } }[] }).tools ?? []).map((entry) => entry.function.name);
 	await drain(agent.prompt("first"));

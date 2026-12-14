@@ -194,7 +194,7 @@ export function createHooksExtension(
 			const extra = contextText(outcomes, true);
 			if (extra !== undefined) {
 				if (event.streamingBehavior) {
-					api.sendMessage(
+					(ctx.writer ?? api).sendMessage(
 						{ customType: HOOK_CONTEXT, content: extra, display: false },
 						{ deliverAs: event.streamingBehavior },
 					);

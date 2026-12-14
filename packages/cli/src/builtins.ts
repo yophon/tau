@@ -15,7 +15,7 @@ import { type CreateChildAgent, createSubagentsExtension, type SubagentsOptions 
 import { createToolSearchExtension } from "@yophon/tau-ext-tool-search";
 import { createWebExtension, type WebSearchConfig } from "@yophon/tau-ext-web";
 import { NodeFileSystem } from "@yophon/tau-host-node";
-import type { Agent, AgentMessage, Extension, FileSystem, ToolInfo } from "@yophon/tau-kernel";
+import type { AgentMessage, Extension, FileSystem, ToolInfo } from "@yophon/tau-kernel";
 import { sessionDirSlug } from "@yophon/tau-sessions";
 import { mainCheckoutOf } from "./git-paths.ts";
 import { resolveConfigValue } from "./models.ts";
@@ -277,11 +277,10 @@ function declaredToolsSection(declared: readonly ToolInfo[]): string {
  * hidden declaration must not be named (pi 1.0.4). P101: the agent is the one built
  * on this registry, never another workspace's.
  */
-function createToolPrompt(prompt: () => { agent: Agent; defaultPrompt: boolean } | undefined): Extension {
+function createToolPrompt(useDefault: () => boolean): Extension {
 	return (api) => {
-		api.on("before_agent_start", (event) => {
-			const attached = prompt();
-			if (!attached?.defaultPrompt) return undefined;
+		api.on("before_agent_start", (event, ctx) => {
+			if (!useDefault() || !ctx.declaredTools) return undefined;
 			const lines = event.systemPrompt.split("\n");
 			const index = lines.findIndex((line) => line.startsWith(TOOL_LINE_PREFIX));
 			if (index < 0) return undefined;
@@ -291,7 +290,7 @@ function createToolPrompt(prompt: () => { agent: Agent; defaultPrompt: boolean }
 				end++;
 				while (end < lines.length && lines[end].startsWith("- ")) end++;
 			}
-			lines.splice(index, end - index, declaredToolsSection(attached.agent.getDeclaredTools()));
+			lines.splice(index, end - index, declaredToolsSection([...ctx.declaredTools()]));
 			return { systemPrompt: lines.join("\n") };
 		});
 	};
@@ -336,8 +335,7 @@ export interface CliBuiltins {
 	readonly extensions: CliExtension[];
 	/** Read the settings again for the load's trust decision (the extensions built before keep their own). */
 	configure(place: BuiltinsPlace): void;
-	/** Point the prompt's tool line at this agent; `defaultPrompt` false leaves a custom prompt alone. */
-	attachPromptAgent(agent: Agent, defaultPrompt: boolean): void;
+	setDefaultPromptEnabled(enabled: boolean): void;
 }
 
 export interface BuiltinsOptions extends BuiltinsPlace {
@@ -357,12 +355,12 @@ export interface BuiltinsOptions extends BuiltinsPlace {
  */
 export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
 	let settings = readBuiltinsSettings(options);
-	let prompt: { agent: Agent; defaultPrompt: boolean } | undefined;
+	let defaultPrompt = false;
 	const { isolate } = options;
 	const extensions: CliExtension[] = [
 		// P32b: first, so a blocked read never reaches another extension and results are masked early.
 		createSecretGuard({ home: settings.home, envAllow: settings.envAllow }),
-		createToolPrompt(() => prompt),
+		createToolPrompt(() => defaultPrompt),
 		createSettingsResources(() => settings.blockImages),
 		// P41a (pi): skills and prompt templates, built in; the directories and flags come from here.
 		createResourcesExtension({
@@ -429,8 +427,8 @@ export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
 		configure: (place) => {
 			settings = readBuiltinsSettings(place);
 		},
-		attachPromptAgent: (agent, defaultPrompt) => {
-			prompt = { agent, defaultPrompt };
+		setDefaultPromptEnabled: (enabled) => {
+			defaultPrompt = enabled;
 		},
 	};
 }

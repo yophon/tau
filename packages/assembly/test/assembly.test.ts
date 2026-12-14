@@ -307,8 +307,8 @@ it("P96: interleaved child creation uses the caller's transport and policy", asy
 		navigation: false,
 		permissions: { policy: () => createDefaultPolicy({ mode: "supervised" }) },
 	});
-	const registry = await assembly.load([]);
-	const build = (id: string) => {
+	const build = async (id: string) => {
+		const registry = await assembly.load([]);
 		const policy = createDefaultPolicy({ mode: "supervised" });
 		const original = policy.forChild.bind(policy);
 		return assembly.createAgent({
@@ -325,8 +325,8 @@ it("P96: interleaved child creation uses the caller's transport and policy", asy
 			},
 		});
 	};
-	const a = build("a");
-	const b = build("b");
+	const a = await build("a");
+	const b = await build("b");
 	for (const parent of [a, b, a]) {
 		const child = await assembly.createChildAgent({}, parent.extensionContext());
 		assert.equal(child.transport, parent.transport);
@@ -361,7 +361,7 @@ it("P98: inherited preflight uses the spawning parent's policy and fails closed 
 	const other = assembly.createAgent({
 		platform,
 		model,
-		extensions: registry,
+		extensions: await assembly.load([]),
 		transport: parent.transport,
 		policy: createDefaultPolicy({ mode: "bypass" }),
 		childExtensions: () => [

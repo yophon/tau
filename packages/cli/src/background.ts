@@ -98,6 +98,7 @@ const MAX_PENDING_NOTICES = 50;
 
 /** P101: one load of the extension and whether its session is running (between session_start and session_shutdown). */
 interface BackgroundBinding {
+	writer?: ExtensionContext["writer"];
 	readonly api: CliExtensionAPI;
 	live: boolean;
 	gone: boolean;
@@ -123,7 +124,7 @@ export function createBackgroundExtension(
 		const binding = bound;
 		if (binding && !binding.gone && (binding.live || !started)) {
 			try {
-				binding.api.sendMessage(
+				(binding.writer ?? binding.api).sendMessage(
 					{ customType, content, display: true, details },
 					{ deliverAs: "followUp", triggerTurn: true },
 				);
@@ -210,7 +211,8 @@ export function createBackgroundExtension(
 			binding.live = false;
 			if (bound === binding) bound = undefined;
 		}, "background binding");
-		api.on("session_start", () => {
+		api.on("session_start", (_event, ctx) => {
+			binding.writer = ctx.writer;
 			started = true;
 			binding.live = true;
 			bound = binding;

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServiceKey, ExtensionRegistry } from "@yophon/tau-kernel";
-import { createAssembly, loadPlan, type PlanEntry, planExtensions } from "../src/index.ts";
+import { createTurnLoop } from "@yophon/tau-kernel/standard";
+import {
+	createAssembly,
+	type DriverCapabilities,
+	loadPlan,
+	type PlanEntry,
+	type PlanNeed,
+	planExtensions,
+} from "../src/index.ts";
 
 const entry = (id: string, depends: Partial<PlanEntry> = {}): PlanEntry => ({ id, extension: () => {}, ...depends });
 
@@ -201,4 +209,216 @@ test("P101: direct adds check requirements before setup, rollback cannot pin a p
 	assert.equal(count, 1);
 	await registry.unload("a");
 	await registry.dispose();
+});
+
+test("P108: a need sets its provider up first, pins it, and is checked against who really provides the key", async () => {
+	const key = createServiceKey<() => number>("clock");
+	const log: string[] = [];
+	const clock = entry("clock", {
+		extension: async (api) => {
+			// Provided by a child: still the service of the entry the plan names.
+			await api.plugin({ name: "impl", factory: (child) => child.provide(key, () => 42) });
+			api.onDispose(() => {
+				log.push("clock released");
+			});
+		},
+	});
+	const consumer = (need: PlanNeed, more: Partial<PlanEntry> = {}) =>
+		entry("consumer", {
+			needs: [need],
+			extension: (api) => {
+				log.push(`consumer saw ${api.service(key)?.()}`);
+			},
+			...more,
+		});
+	const plan = [consumer({ provider: "clock", key }), clock];
+	assert.deepEqual(
+		planExtensions(plan).entries.map((e) => e.id),
+		["clock", "consumer"],
+	);
+	const registry = await loadPlan(plan);
+	assert.deepEqual(registry.loadErrors, []);
+	assert.deepEqual(log, ["consumer saw 42"]);
+	await assert.rejects(registry.unload("clock"), /consumer -> clock/);
+	assert.equal(registry.service(key)?.(), 42);
+	await registry.unload("consumer");
+	await registry.unload("clock");
+	assert.deepEqual(log, ["consumer saw 42", "clock released"]);
+
+	// A key of the same name is another service: the required consumer never starts, the candidate is released.
+	log.length = 0;
+	await assert.rejects(
+		loadPlan([consumer({ provider: "clock", key: createServiceKey<() => number>("clock") }), clock]),
+		/consumer needs service "clock" from clock, which does not provide it/,
+	);
+	assert.deepEqual(log, ["clock released"]);
+
+	// The key exists, but the entry named is not its provider: an optional consumer is skipped, with its dependents.
+	log.length = 0;
+	const skipped = await loadPlan([
+		entry("report", { requires: ["consumer"], optional: true }),
+		consumer({ provider: "time", key }, { optional: true }),
+		entry("time"),
+		clock,
+	]);
+	assert.deepEqual(
+		skipped.loadErrors.map((failure) => `${failure.extension}: ${failure.error.message}`),
+		[
+			'consumer: consumer needs service "clock" from time, which does not provide it',
+			"report: report requires failed extension consumer",
+		],
+	);
+	assert.deepEqual(log, []);
+	assert.equal(skipped.service(key)?.(), 42);
+	await skipped.dispose();
+});
+
+test("P108: a need on an absent or failed provider fails a required consumer and skips an optional one", async () => {
+	const key = createServiceKey<number>("store");
+	let count = 0;
+	const consumer = entry("consumer", {
+		needs: [{ provider: "store", key }],
+		extension: () => {
+			count++;
+		},
+	});
+	assert.throws(() => planExtensions([consumer]), /Missing required extension: consumer -> store/);
+	assert.deepEqual(planExtensions([{ ...consumer, optional: true }]), {
+		entries: [],
+		warnings: ["Skipping optional extension: consumer -> store"],
+	});
+	const broken = entry("store", {
+		optional: true,
+		extension: (api) => {
+			api.provide(key, 1);
+			throw Error("no disk");
+		},
+	});
+	await assert.rejects(loadPlan([consumer, broken]), /consumer requires failed extension store/);
+	const registry = await loadPlan([{ ...consumer, optional: true }, broken]);
+	assert.deepEqual(
+		registry.loadErrors.map((failure) => failure.extension),
+		["store", "consumer"],
+	);
+	assert.equal(count, 0);
+	// Loaded by name while the child that provides the key failed: `requires` alone starts the consumer without it.
+	const hollow = entry("store", {
+		extension: async (api) => {
+			const disk = { name: "disk", factory: () => Promise.reject(Error("no disk")) };
+			await api.plugin(disk, { optional: true }).catch(() => undefined);
+		},
+	});
+	await assert.rejects(
+		loadPlan([consumer, hollow]),
+		/consumer needs service "store" from store, which does not provide it/,
+	);
+	assert.equal(count, 0);
+	const byName = await loadPlan([entry("consumer", { requires: ["store"], extension: consumer.extension }), hollow]);
+	assert.equal(count, 1);
+	assert.equal(byName.service(key), undefined);
+	await byName.dispose();
+	assert.throws(
+		() => planExtensions([entry("bad", { needs: [{ provider: "", key }] })]),
+		/bad: a need names its provider's id and the shared service key/,
+	);
+});
+
+test("P108: a cycle through needs is diagnosed with its keys before any setup runs", async () => {
+	const key = createServiceKey<number>("store");
+	let count = 0;
+	const run = () => {
+		count++;
+	};
+	const a = entry("a", { needs: [{ provider: "b", key }], extension: run });
+	const b = entry("b", { requires: ["a"], extension: run });
+	assert.throws(() => planExtensions([a, b]), /Dependency cycle: a -> b -> a \(a needs "store" from b\)$/);
+	// The cycle itself, without the way into it; an optional group does not hide it.
+	assert.throws(
+		() => planExtensions([entry("start", { requires: ["a"] }), { ...a, optional: true }, { ...b, optional: true }]),
+		/Dependency cycle: a -> b -> a \(a needs "store" from b\)$/,
+	);
+	assert.throws(
+		() => planExtensions([entry("self", { needs: [{ provider: "self", key }] })]),
+		/Dependency cycle: self -> self \(self needs "store" from self\)$/,
+	);
+	await assert.rejects(loadPlan([a, b]), /Dependency cycle: a -> b -> a/);
+	assert.equal(count, 0);
+});
+
+test("P108: driver capabilities fail required entries and skip optional ones, with the reason", async () => {
+	const driver: DriverCapabilities = { events: ["turn_end"], steering: false, tools: false };
+	const seen: string[] = [];
+	const make = (id: string, more: Partial<PlanEntry> = {}) =>
+		entry(id, {
+			extension: () => {
+				seen.push(id);
+			},
+			...more,
+		});
+	const audit = make("audit", {
+		driver: { events: ["turn_end", "agent_end"], steering: true, followUp: true, tools: true },
+	});
+	const lacks = 'the driver lacks event "agent_end", steering input, tools';
+	assert.throws(
+		() => planExtensions([audit], driver),
+		new RegExp(`^Error: Unsupported required extension: audit \\(${lacks}\\)$`),
+	);
+	assert.throws(
+		() => planExtensions([make("queue", { driver: { followUp: true } })], { followUp: false }),
+		/Unsupported required extension: queue \(the driver lacks follow-up input\)/,
+	);
+	// What the driver does not declare is not checked; no declared driver checks nothing.
+	for (const open of [undefined, {}, { events: ["turn_end", "agent_end"] }, { steering: true, followUp: true }]) {
+		assert.deepEqual(planExtensions([audit], open), { entries: [audit], warnings: [] });
+	}
+	// The kernel's declaration for the standard loop fits this shape and refuses nothing a run offers.
+	assert.ok(createTurnLoop.capabilities?.events?.includes("agent_end"));
+	assert.deepEqual(planExtensions([audit], createTurnLoop.capabilities), { entries: [audit], warnings: [] });
+	// A dependent follows the entry it cannot have.
+	const optional = { ...audit, optional: true };
+	assert.throws(
+		() => planExtensions([make("report", { requires: ["audit"] }), optional], driver),
+		new RegExp(`^Error: Missing required extension: report -> audit \\(${lacks}\\)$`),
+	);
+	const registry = await loadPlan(
+		[
+			make("report", { requires: ["audit"], optional: true }),
+			optional,
+			make("plain", { driver: { events: ["turn_end"], followUp: true } }),
+		],
+		undefined,
+		driver,
+	);
+	assert.deepEqual(seen, ["plain"]);
+	assert.deepEqual(registry.loadErrors, []);
+	assert.deepEqual(registry.warnings, [
+		`Skipping optional extension: report -> audit (${lacks})`,
+		`Skipping optional extension: audit (${lacks})`,
+	]);
+	await registry.dispose();
+});
+
+test("P108: tools registered under a driver that runs none are reported, and assembly.load passes the capabilities", async () => {
+	const probe = {
+		name: "probe",
+		description: "probe",
+		parameters: { type: "object", properties: {} },
+		execute: async () => ({ content: [] }),
+	};
+	const tooled = entry("tooled", { extension: (api) => api.registerTool(probe) });
+	const silent = await loadPlan([tooled, entry("plain")], undefined, { tools: false });
+	assert.deepEqual(silent.warnings, ["tooled registered tools the driver does not run: probe"]);
+	assert.equal(silent.tools.has("probe"), true);
+	assert.deepEqual((await loadPlan([tooled], undefined, { events: [] })).warnings, []);
+
+	const assembly = createAssembly({ compaction: false, navigation: false, providerEvents: false, retry: false });
+	const steer = entry("steer", { driver: { steering: true } });
+	await assert.rejects(
+		assembly.load([steer], { driver: { steering: false } }),
+		/Unsupported required extension: steer \(the driver lacks steering input\)/,
+	);
+	const registry = await assembly.load([{ ...steer, optional: true }, tooled], { driver: { steering: false } });
+	assert.deepEqual(registry.warnings, ["Skipping optional extension: steer (the driver lacks steering input)"]);
+	assert.equal(registry.tools.has("probe"), true);
+	assert.deepEqual((await assembly.load([steer], { driver: { steering: true } })).loadErrors, []);
 });

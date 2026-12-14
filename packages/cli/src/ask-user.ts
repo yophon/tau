@@ -151,6 +151,7 @@ export interface AskUserHost {
 }
 
 interface Pending {
+	writer?: import("@yophon/tau-kernel").ExtensionContext["writer"];
 	id: string;
 	questions: AskQuestion[];
 	ui: UiCapability;
@@ -193,9 +194,12 @@ export function createAskUserExtension(host: AskUserHost): CliExtension {
 					return;
 				}
 				if (at >= 0) parked.splice(at, 1);
-				api.sendUserMessage(`${ANSWER_PREFIX}${pending.id}]\n${formatAnswers(pending.questions, answers)}`, {
-					deliverAs: "steer",
-				});
+				(pending.writer ?? api).sendUserMessage(
+					`${ANSWER_PREFIX}${pending.id}]\n${formatAnswers(pending.questions, answers)}`,
+					{
+						deliverAs: "steer",
+					},
+				);
 			});
 
 		const reopen = (): string | undefined => {
@@ -294,7 +298,7 @@ export function createAskUserExtension(host: AskUserHost): CliExtension {
 						details: { questions: questions.map((q) => q.question), answered: true },
 					};
 				}
-				const pending: Pending = { id: `q${++counter}`, questions, ui, generation };
+				const pending: Pending = { id: `q${++counter}`, questions, ui, generation, writer: ctx?.writer };
 				void open(pending);
 				return {
 					content: [

@@ -1,5 +1,8 @@
 // P96: explicit dependencies (DSH Cordis inject), stable setup order (pi) and a candidate
 // registry (OpenCode's grouped activation). Hosts decide which code is trusted before planning.
+// P108: an entry also names the services it consumes by provider and shared key (DSH's contract
+// keys), checked against who published them, and what it needs of the loop driver. Both are settled
+// before the entry's setup runs; a declaration does not replace running the combination.
 import {
 	type Extension,
 	ExtensionRegistry,
@@ -8,11 +11,46 @@ import {
 	type NoHostApi,
 } from "@yophon/tau-kernel";
 
+/** A service an entry consumes (P108). */
+export interface PlanNeed {
+	/** The id of the entry that provides it, itself or through an api.plugin child. */
+	readonly provider: string;
+	/** The key object the provider and its consumers share (createServiceKey). */
+	readonly key: { readonly name: string };
+}
+
+/**
+ * What a loop driver supports and, with the same members, what an entry needs of one (P108). Only
+ * declared members count: an absent one promises and requires nothing, so a host that declares no
+ * capabilities (the standard loop) loads every entry.
+ */
+export interface DriverCapabilities {
+	/**
+	 * The events a run dispatches. Not the agent's own (session_start, session_shutdown, model_select,
+	 * session_info_changed): no driver lists those, so an entry does not ask a driver for them.
+	 */
+	readonly events?: readonly string[];
+	/** It consumes steering input queued during a run. */
+	readonly steering?: boolean;
+	/** It consumes follow-up input queued for after a run. */
+	readonly followUp?: boolean;
+	/** It declares tools to the model and runs their calls. */
+	readonly tools?: boolean;
+}
+
 export interface PlanEntry<H extends object = NoHostApi> {
 	readonly id: string;
 	readonly extension: Extension<H> | InlineExtension<H>;
 	/** Hard dependencies. A failed dependency also prevents this entry from starting. */
 	readonly requires?: readonly string[];
+	/**
+	 * Services consumed (P108). Each provider is a hard dependency as in `requires` (set up first, not
+	 * unloaded before this entry) and must really provide the key when this entry's setup starts. A
+	 * service looked up only when it is used is not listed: it degrades when absent.
+	 */
+	readonly needs?: readonly PlanNeed[];
+	/** What this entry needs of the loop driver (P108), checked against the capabilities the host declares. */
+	readonly driver?: DriverCapabilities;
 	/** Ordering only. A missing target can belong to an omitted optional group. */
 	readonly before?: readonly string[];
 	readonly after?: readonly string[];
@@ -25,28 +63,65 @@ export interface ExtensionPlan<H extends object = NoHostApi> {
 	readonly warnings: readonly string[];
 }
 
-/** Validate every edge before calling factories. Use declaration order to break ties. */
-export function planExtensions<H extends object = NoHostApi>(input: readonly PlanEntry<H>[]): ExtensionPlan<H> {
+/** What an entry wants of the driver that `driver` declares it lacks, if anything. */
+function lacking(wanted: DriverCapabilities | undefined, driver: DriverCapabilities | undefined): string | undefined {
+	if (!wanted || !driver) return undefined;
+	const events = driver.events && new Set(driver.events);
+	const lacks = (wanted.events ?? [])
+		.filter((event) => events?.has(event) === false)
+		.map((event) => `event "${event}"`);
+	if (wanted.steering && driver.steering === false) lacks.push("steering input");
+	if (wanted.followUp && driver.followUp === false) lacks.push("follow-up input");
+	if (wanted.tools && driver.tools === false) lacks.push("tools");
+	return lacks.length ? `the driver lacks ${lacks.join(", ")}` : undefined;
+}
+
+/**
+ * Validate every edge before calling factories. Use declaration order to break ties. `driver` (P108):
+ * an entry that needs what it lacks is unavailable, as a missing one is.
+ */
+export function planExtensions<H extends object = NoHostApi>(
+	input: readonly PlanEntry<H>[],
+	driver?: DriverCapabilities,
+): ExtensionPlan<H> {
 	const nodes = new Map<string, PlanEntry<H>>();
 	const warnings: string[] = [];
 	for (const entry of input) {
 		if (!entry.id.trim()) throw new Error("Empty extension id");
 		if (nodes.has(entry.id)) throw new Error(`Duplicate extension id: ${entry.id}`);
 		const inline = typeof entry.extension === "function" ? undefined : entry.extension.requires;
-		nodes.set(
-			entry.id,
-			inline?.length ? { ...entry, requires: [...new Set([...inline, ...(entry.requires ?? [])])] } : entry,
-		);
+		const providers = (entry.needs ?? []).map((need) => {
+			if (typeof need.provider !== "string" || !need.provider.trim() || typeof need.key !== "object" || !need.key)
+				throw new Error(`${entry.id}: a need names its provider's id and the shared service key`);
+			return need.provider;
+		});
+		// A need's provider is a hard dependency too: ordered, propagated and pinned like a named one.
+		const requires = [...new Set([...(inline ?? []), ...(entry.requires ?? []), ...providers])];
+		nodes.set(entry.id, inline?.length || providers.length ? { ...entry, requires } : entry);
 	}
 	const edges = new Map<string, Set<string>>();
 	for (const id of nodes.keys()) edges.set(id, new Set());
 	// Propagate missing required dependencies through optional groups. Keep diagnostic paths.
 	const missing = new Map<string, string>();
+	for (const [id, entry] of nodes) {
+		const lacks = lacking(entry.driver, driver);
+		if (lacks !== undefined) missing.set(id, `${id} (${lacks})`);
+	}
+	const unsupported = new Set(missing.keys());
+	/** A cycle's path; an edge that is a need also names its key. */
+	const cycle = (ids: string[]): string => {
+		const notes = ids.flatMap((id, i) =>
+			(nodes.get(id)?.needs ?? [])
+				.filter((need) => need.provider === ids[i + 1])
+				.map((need) => `${id} needs "${need.key.name}" from ${need.provider}`),
+		);
+		return ids.join(" -> ") + (notes.length ? ` (${notes.join(", ")})` : "");
+	};
 	const path: string[] = [];
 	const visited = new Set<string>();
 	function dependencies(id: string): void {
-		if (visited.has(id)) return;
-		if (path.includes(id)) throw new Error(`Dependency cycle: ${[...path, id].join(" -> ")}`);
+		if (visited.has(id) || unsupported.has(id)) return;
+		if (path.includes(id)) throw new Error(`Dependency cycle: ${cycle([...path.slice(path.indexOf(id)), id])}`);
 		path.push(id);
 		for (const dep of nodes.get(id)?.requires ?? []) {
 			if (nodes.has(dep)) dependencies(dep);
@@ -64,7 +139,8 @@ export function planExtensions<H extends object = NoHostApi>(input: readonly Pla
 	for (const [id, entry] of nodes) {
 		const reason = missing.get(id);
 		if (reason !== undefined) {
-			if (!entry.optional) throw new Error(`Missing required extension: ${reason}`);
+			if (!entry.optional)
+				throw new Error(`${unsupported.has(id) ? "Unsupported" : "Missing"} required extension: ${reason}`);
 			warnings.push(`Skipping optional extension: ${reason}`);
 			edges.delete(id);
 		}
@@ -102,39 +178,57 @@ export function planExtensions<H extends object = NoHostApi>(input: readonly Pla
 	return { entries, warnings };
 }
 
-/** Prepare in a private registry. Do not expose the candidate to an Agent before this resolves. */
+/**
+ * Prepare in a private registry. Do not expose the candidate to an Agent before this resolves.
+ * `driver` (P108): what the loop driver of the agents this registry is for supports.
+ */
 export async function loadPlan<H extends object = NoHostApi>(
 	entries: readonly PlanEntry<H>[],
 	host?: HostExtensionPoints<H>,
+	driver?: DriverCapabilities,
 ): Promise<ExtensionRegistry<H>> {
-	const plan = planExtensions(entries);
+	const plan = planExtensions(entries, driver);
 	const registry = host ? await ExtensionRegistry.load<H>([], { host }) : new ExtensionRegistry<H>();
-	return installPlan(registry, plan);
+	return installPlan(registry, plan, driver);
 }
 
 /** Only for an unpublished registry, including a host waiting for a project trust decision. */
 async function installPlan<H extends object>(
 	registry: ExtensionRegistry<H>,
 	plan: ExtensionPlan<H>,
+	driver: DriverCapabilities | undefined,
 ): Promise<ExtensionRegistry<H>> {
 	const failed = new Set<string>();
+	const blocked = (entry: PlanEntry<H>): string | undefined => {
+		const unavailable = entry.requires?.find((id) => failed.has(id));
+		if (unavailable !== undefined) return `${entry.id} requires failed extension ${unavailable}`;
+		// Its providers are published by now: the registry says who really provides each key.
+		const need = entry.needs?.find((item) => !registry.hasProvider(item.key, item.provider));
+		return need && `${entry.id} needs service "${need.key.name}" from ${need.provider}, which does not provide it`;
+	};
 	registry.warnings.push(...plan.warnings);
 	try {
 		for (const entry of plan.entries) {
-			const unavailable = entry.requires?.find((id) => failed.has(id));
-			if (unavailable !== undefined) {
-				const error = new Error(`${entry.id} requires failed extension ${unavailable}`);
+			const reason = blocked(entry);
+			if (reason !== undefined) {
+				const error = new Error(reason);
 				if (!entry.optional) throw error;
 				failed.add(entry.id);
 				registry.loadErrors.push({ extension: entry.id, error });
 				continue;
 			}
 			const factory = typeof entry.extension === "function" ? entry.extension : entry.extension.factory;
+			const known = driver?.tools === false ? new Set(registry.tools.keys()) : undefined;
 			const report = await registry.add([
 				{ name: entry.id, factory, ...(entry.requires ? { requires: entry.requires } : {}) },
 			]);
 			const failure = report.errors.find((item) => item.extension === entry.id);
-			if (!failure) continue;
+			if (!failure) {
+				const tools = known ? [...registry.tools.keys()].filter((name) => !known.has(name)) : [];
+				if (tools.length)
+					registry.warnings.push(`${entry.id} registered tools the driver does not run: ${tools.join(", ")}`);
+				continue;
+			}
 			if (!entry.optional)
 				throw new Error(`Required extension ${entry.id} failed: ${failure.error.message}`, {
 					cause: failure.error,

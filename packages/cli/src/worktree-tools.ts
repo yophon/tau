@@ -139,16 +139,20 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 	return (api) => {
 		const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
 		/** Where the session works now, recorded so a resumed session returns there. */
-		const record = (worktree: CurrentWorktree | undefined): void => {
+		const record = (worktree: CurrentWorktree | undefined, writer: Pick<typeof api, "appendEntry">): void => {
 			try {
-				api.appendEntry(WORKTREE_ENTRY, bindingOf(worktree));
+				writer.appendEntry(WORKTREE_ENTRY, bindingOf(worktree));
 			} catch {
 				// A host without a session log: nothing to resume.
 			}
 		};
-		const move = async (target: string, worktree: CurrentWorktree | undefined): Promise<void> => {
+		const move = async (
+			target: string,
+			worktree: CurrentWorktree | undefined,
+			writer: Pick<typeof api, "appendEntry">,
+		): Promise<void> => {
 			await host.move(target, worktree);
-			record(worktree);
+			record(worktree, writer);
 		};
 
 		// Claude Code: a session resumed after it ended inside a worktree goes back into it; a
@@ -203,7 +207,7 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 					} catch (error) {
 						return fail(`Could not create the worktree: ${error instanceof Error ? error.message : String(error)}`);
 					}
-					await move(session.path, { session, original });
+					await move(session.path, { session, original }, ctx?.writer ?? api);
 					return {
 						content: [
 							{
@@ -245,7 +249,7 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 					if (typeof reopened === "string") return fail(`Could not enter ${target}: ${reopened}.`);
 					session = reopened.session;
 				}
-				await move(session.path, { session, original });
+				await move(session.path, { session, original }, ctx?.writer ?? api);
 				return {
 					content: [
 						{
@@ -278,7 +282,7 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 				},
 				required: ["action"],
 			},
-			execute: async (args) => {
+			execute: async (args, _signal, _onUpdate, ctx) => {
 				const action = args.action;
 				if (action !== "keep" && action !== "remove") return fail('action must be "keep" or "remove".');
 				const now = host.current();
@@ -295,7 +299,7 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 					);
 				}
 				// Out of the directory first: Windows will not remove the directory a process stands in.
-				await move(original, undefined);
+				await move(original, undefined, ctx?.writer ?? api);
 				let message: string;
 				if (action === "remove") {
 					try {

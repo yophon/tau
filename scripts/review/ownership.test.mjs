@@ -55,7 +55,7 @@ const definition = (label) => ({
 		});
 		// pi style: a handler answers through the api it captured at setup, not through ctx.
 		pi.on("turn_end", (_event, ctx) => {
-			pi.sendMessage(
+			(ctx.writer ?? pi).sendMessage(
 				{ customType: "probe", content: `${label}:${ctx.sessionManager.getSessionId?.() ?? "?"}` },
 				{ triggerTurn: false },
 			);
@@ -63,43 +63,35 @@ const definition = (label) => ({
 	},
 });
 
-test("C1 shared registry: A's turn_end answers through the api and lands in B's log, silently", async () => {
+test("C1 implicit rebinding is rejected before the second agent can receive writes", async () => {
 	const registry = await ExtensionRegistry.load([definition("shared")]);
-	const errors = [];
-	registry.setErrorSink(({ event, error }) => errors.push(`${event}:${error.message}`));
-	const a = new Agent({ model: { id: "m" }, transport: scripted([{ text: "a" }]), extensions: registry });
-	const b = new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
-	await drain(a.prompt("hi from A"));
+	const build = () => new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
+	const a = build();
+	assert.throws(build, { code: "busy" });
+	await drain(a.prompt("hi"));
 	await a.flush();
-	await b.flush();
-	assert.equal(notes(a).length, 0, "A's own handler output never reaches A");
-	assert.equal(notes(b).length, 1, "it lands in B, which never ran");
-	assert.deepEqual(errors, [], "no stale_extension error, no report: the misdelivery is silent");
-	// Contrast: the same old agent's ctx refuses the host action (P97 binding), the api does not.
-	assert.throws(
-		() => a.extensionContext().shutdown?.(),
-		(e) => e.code === "stale_extension",
-	);
+	assert.equal(notes(a).length, 1);
+	await registry.dispose();
 });
 
-test("C2 shared registry: one tool closure counts both agents' calls", async () => {
-	moduleWide = 0;
-	const registry = await ExtensionRegistry.load([definition("shared")]);
-	const a = new Agent({
-		model: { id: "m" },
-		transport: scripted([{ text: "", toolCalls: [call("a1")] }, { text: "a" }]),
-		extensions: registry,
-	});
-	const b = new Agent({
-		model: { id: "m" },
-		transport: scripted([{ text: "", toolCalls: [call("b1")] }, { text: "b" }]),
-		extensions: registry,
-	});
-	await drain(a.prompt("A"));
-	await drain(b.prompt("B"));
-	const results = (agent) => agent.messages.filter((m) => m.role === "toolResult").map((m) => m.content[0].text);
-	assert.deepEqual(results(a), ["per=1 module=1"]);
-	assert.deepEqual(results(b), ["per=2 module=2"], "B sees A's count: state owned by the registry, not the agent");
+test("C2 failed handover restores the original writer and queued writes are flushed", async () => {
+	const registry = await ExtensionRegistry.load([]);
+	const build = () => new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry });
+	const old = build();
+	const writer = old.extensionContext().writer;
+	await assert.rejects(
+		registry.handover(() => {
+			build();
+			throw Error("failed");
+		}),
+		/failed/,
+	);
+	writer.sendMessage({ customType: "test", content: "old" });
+	const next = await registry.handover(build);
+	assert.deepEqual(notes(old), ["old"]);
+	assert.throws(() => writer.sendMessage({ customType: "test", content: "stale" }), { code: "stale_extension" });
+	assert.deepEqual(notes(next), []);
+	await registry.dispose();
 });
 
 test("C3 shared definition, independent registries: interleaved tenants keep their own state and logs", async () => {
@@ -138,7 +130,7 @@ test("C3 shared definition, independent registries: interleaved tenants keep the
 	);
 });
 
-test("C4 late callbacks: a timer fired after rebinding writes into the new agent; after dispose it throws", async () => {
+test("C4 late callbacks: a callback captured by the factory goes stale on handover", async () => {
 	let late;
 	const registry = await ExtensionRegistry.load([
 		{
@@ -150,10 +142,11 @@ test("C4 late callbacks: a timer fired after rebinding writes into the new agent
 	late("for A");
 	await a.flush();
 	assert.deepEqual(notes(a), ["for A"]);
-	const b = new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry }); // resume/fork/new session
-	late("A's timer, fired late");
-	await b.flush();
-	assert.deepEqual(notes(b), ["A's timer, fired late"], "the stale callback is re-targeted, not refused");
+	const b = await registry.handover(
+		() => new Agent({ model: { id: "m" }, transport: scripted([]), extensions: registry }),
+	);
+	assert.throws(() => late("A timer"), { code: "stale_extension" });
+	assert.deepEqual(notes(b), []);
 	await registry.dispose();
 	assert.throws(
 		() => late("after dispose"),

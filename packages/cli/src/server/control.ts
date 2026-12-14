@@ -2,6 +2,7 @@
 // model and reasoning switches with their extension hooks, permission mode, names and labels, tools,
 // compaction and moves in the tree (jobs), `!` commands, /btw, /reload, /handoff, checkpoints.
 // Each follows the TUI code it replaces (tui/sessions.ts, tui/runs.ts, tui/commands.ts).
+
 import {
 	type Agent,
 	TauError,
@@ -14,6 +15,7 @@ import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
 import { askAside } from "../aside.ts";
+import { closeExtensions } from "../close-extensions.ts";
 import { compactAgent } from "../compaction-host.ts";
 import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
@@ -334,9 +336,9 @@ async function switchExtensions(thread: HubThread): Promise<void> {
 	thread.extensionsVersion++;
 	// Only now that the new registry took over: an api/ctx captured from the old one throws instead of
 	// reaching the new agent (pi runtime invalidate), and what the old extensions hold is released.
-	await previousExtensions
-		.dispose()
-		.catch((error) => thread.notice("warning", `Old extensions were not fully released: ${errorText(error)}`));
+	await closeExtensions(previousExtensions).catch((error) =>
+		thread.notice("warning", `Old extensions were not fully released: ${errorText(error)}`),
+	);
 }
 
 /** A candidate that will not be used: the workspace goes back, its registry is disposed (errors are said). */

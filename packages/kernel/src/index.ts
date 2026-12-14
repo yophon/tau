@@ -33,6 +33,13 @@ export {
 	type TauErrorCode,
 	toError,
 } from "./errors.ts";
+export type {
+	ExtensionTaskHandle,
+	ExtensionTasksCloseOptions,
+	ExtensionTasksCloseReport,
+	ExtensionTasksState,
+} from "./extension-tasks.ts";
+export type { SessionWriter } from "./extension-types.ts";
 export {
 	type ActivityOutcome,
 	type AgentBeforeSettleEvent,

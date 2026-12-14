@@ -425,7 +425,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			api.events.emit(SUBAGENT_TASK_CHANNEL, copy);
 		};
 
-		const save = async (record: SubagentRecord): Promise<void> => {
+		const save = async (record: SubagentRecord, store: { fs: FileSystem; dir: string } | undefined): Promise<void> => {
 			if (!store || options.persist === false) return;
 			const meta: StoredMeta = {
 				id: record.id,
@@ -529,6 +529,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			prefix: string,
 		): Promise<AgentRunResult> => {
 			if (!options.createAgent) throw new Error("Subagents are not available in this host.");
+			const originStore = store;
 			record.status = "running";
 			record.stoppedBy = undefined;
 			delete record.endedAt;
@@ -612,13 +613,14 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 				record.handle = undefined;
 				record.endedAt = Date.now();
 				emitTask(record);
-				await save(record);
+				await save(record, originStore);
 			}
 		};
 
 		/** Run a record in the background; its result comes back as a follow-up message. */
 		const runInBackground = (record: SubagentRecord, prompt: string, ctx: ExtensionContext, resumed: boolean): void => {
 			const controller = new AbortController();
+			const task = ctx.tasks?.register(record.id, () => controller.abort());
 			record.controller = controller;
 			// A host AbortSignal satisfies the kernel's structural TauAbortSignal.
 			const run = runRecord(record, prompt, ctx, controller.signal as unknown as TauAbortSignal, undefined, "")
@@ -626,9 +628,9 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 				.finally(() => {
 					record.controller = undefined;
 					if (record.run === run) record.run = undefined;
-					if (controller.signal.aborted) return;
+					if (task?.finish() === false || controller.signal.aborted) return;
 					const label = record.name ? `${record.id} "${record.name}"` : record.id;
-					api.sendMessage(
+					(ctx.writer ?? api).sendMessage(
 						{
 							customType: "subagent_result",
 							content: `Background subagent ${label} (${record.agent}) ${record.status === "done" ? "finished" : "failed"}${resumed ? " (resumed)" : ""}: ${firstLine(record.task)}\n\n${record.result ?? ""}\n\n[agent id: ${record.id}]`,
@@ -637,6 +639,10 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 						},
 						{ deliverAs: "followUp", triggerTurn: true },
 					);
+				})
+				.catch((error) => {
+					// Completion after handover stays with the saved record, never the new session.
+					if (error?.code !== "stale_extension") ctx.ui?.notify(String(error), "error");
 				});
 			record.run = run;
 		};
@@ -706,7 +712,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 						);
 						const byName = new Map(available.map((agent) => [agent.name, agent]));
 						const parentOnly = new Set(options.parentOnlyTools ?? []);
-						const parentTools = api
+						const parentTools = (ctx.writer ?? api)
 							.getActiveTools()
 							.filter((name) => name !== toolName && name !== SEND_MESSAGE_TOOL && !parentOnly.has(name));
 						const tasks = steps(args.tasks, "tasks");

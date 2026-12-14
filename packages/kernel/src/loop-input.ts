@@ -3,8 +3,11 @@
 // held for the next run or until the current turn ends, and the declarations the last loadout hid
 // from requests. The agent writes it (steer, followUp, sendMessage); the loop decides when it is
 // consumed. Input handlers that fail while queued fail the run that consumes them (finishInputs).
-import { toError } from "./errors.ts";
+// P108: input the loop declared it does not take (LoopCapabilities) is refused before an input
+// handler sees it or a queue holds it, so nothing waits for a loop that never consumes it.
+import { TauError, toError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, InputSource, QueuedInputDisposition } from "./extensions.ts";
+import type { LoopCapabilities } from "./loop-contract.ts";
 import {
 	type CustomMessage,
 	type ImageContent,
@@ -20,6 +23,24 @@ export interface LoopInputHost {
 	extensionContext(): ExtensionContext;
 }
 
+/** A queue the loop never consumes (P108): enqueueing is refused, so no input waits there for nothing. */
+class RefusedQueue extends PendingMessageQueue {
+	private readonly kind: string;
+
+	constructor(mode: QueueMode, kind: string) {
+		super(mode);
+		this.kind = kind;
+	}
+
+	override enqueue(): void {
+		throw this.refusal();
+	}
+
+	refusal(): TauError {
+		return new TauError("unsupported", `This agent's loop takes no ${this.kind} input; nothing was queued`);
+	}
+}
+
 export class LoopInput {
 	readonly steering: PendingMessageQueue;
 	readonly followUp: PendingMessageQueue;
@@ -33,10 +54,17 @@ export class LoopInput {
 	/** Declared tools that prepareLoadout hooks leave out of requests (pi _hiddenDeclarations). */
 	private hidden: ReadonlySet<string> = new Set();
 
-	constructor(host: LoopInputHost, steeringMode: QueueMode, followUpMode: QueueMode) {
+	/** How the queues drain, and whether the loop consumes them (P108: undeclared = consumed, as before). */
+	constructor(
+		host: LoopInputHost,
+		queues: { steeringMode: QueueMode; followUpMode: QueueMode } & Pick<LoopCapabilities, "steering" | "followUp">,
+	) {
 		this.host = host;
-		this.steering = new PendingMessageQueue(steeringMode);
-		this.followUp = new PendingMessageQueue(followUpMode);
+		const { steeringMode, followUpMode } = queues;
+		this.steering =
+			queues.steering === false ? new RefusedQueue(steeringMode, "steering") : new PendingMessageQueue(steeringMode);
+		this.followUp =
+			queues.followUp === false ? new RefusedQueue(followUpMode, "follow-up") : new PendingMessageQueue(followUpMode);
 	}
 
 	/** Tools the last loadout left out of requests. */
@@ -78,8 +106,15 @@ export class LoopInput {
 		return this.extensionInputs !== undefined;
 	}
 
+	/** Refuse input the loop does not consume (P108) before an input handler sees it. */
+	private assertTakes(behavior: "steer" | "followUp"): void {
+		const queue = behavior === "steer" ? this.steering : this.followUp;
+		if (queue instanceof RefusedQueue) throw queue.refusal();
+	}
+
 	/** Input handlers can await session writes, so they must never hold the log writer. */
 	enqueueExtensionInput(content: UserContent, behavior: "steer" | "followUp"): void {
+		this.assertTakes(behavior);
 		const previous = this.extensionInputs ?? Promise.resolve();
 		this.extensionInputs = previous.then(async () => {
 			try {
@@ -110,6 +145,7 @@ export class LoopInput {
 		behavior: "steer" | "followUp",
 		source: InputSource,
 	): Promise<QueuedInputDisposition> {
+		this.assertTakes(behavior);
 		const queue = behavior === "steer" ? this.steering : this.followUp;
 		const extensions = this.host.extensions;
 		if (!extensions) {

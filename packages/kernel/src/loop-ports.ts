@@ -2,11 +2,13 @@
 // object of its own with only the operations loop-contract.ts lists — never the agent, its log or its
 // lifecycle themselves. P100: a request's tools reach the driver as an opaque view (RequestTools), the
 // session as custom entries rather than the recorder, and an agent that runs no tools declares none.
+// P108: the hook port is a frozen object of the loop's hook calls bound to the registry, and whether
+// an agent declares tools also follows its loop's declaration (loopRunsTools).
 import type { AgentLog, ToolExecution } from "./agent-parts.ts";
 import { TauError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import type { LoopCommitter } from "./loop-commit.ts";
-import type { LoopModelPort, LoopPorts, RequestTools } from "./loop-contract.ts";
+import type { LoopFactory, LoopHooks, LoopModelPort, LoopPorts, RequestTools } from "./loop-contract.ts";
 import type { LoopInput } from "./loop-input.ts";
 import type { NestedToolCallRunner } from "./nested-calls.ts";
 import { toToolDeclaration } from "./projection.ts";
@@ -22,6 +24,8 @@ export interface LoopPortParts {
 	readonly toolState: ToolState;
 	readonly committer: LoopCommitter;
 	readonly toolExecution: ToolExecution;
+	/** Whether requests declare tools (loopRunsTools). */
+	readonly runsTools: boolean;
 	readonly nestedCalls: NestedToolCallRunner;
 	readonly model: LoopModelPort;
 	readonly extensions: ExtensionRegistry | undefined;
@@ -29,8 +33,51 @@ export interface LoopPortParts {
 	context(): ExtensionContext;
 }
 
+/** Every hook call a loop makes; the hook port has exactly these (P108). */
+const LOOP_HOOKS: { readonly [K in keyof LoopHooks]: true } = {
+	runInput: true,
+	runBeforeAgentStart: true,
+	notifyAgentStart: true,
+	notifyTurnStart: true,
+	runContext: true,
+	runPrepareRequest: true,
+	notifyMessageStart: true,
+	notifyMessageUpdate: true,
+	runTurnEnd: true,
+	runBeforeSettle: true,
+	notifyAgentEnd: true,
+	reportError: true,
+};
+
+/** The loop's hook calls on `registry` (P108): forwarding functions in a frozen object, not the registry. */
+function loopHooks(registry: ExtensionRegistry): LoopHooks {
+	const hooks: Record<string, unknown> = {};
+	for (const name of Object.keys(LOOP_HOOKS) as (keyof LoopHooks)[]) {
+		hooks[name] = (...args: unknown[]) => Reflect.apply(registry[name], registry, args);
+	}
+	return Object.freeze(hooks) as LoopHooks;
+}
+
+/**
+ * Whether an agent declares tools (P97, P108): its tool execution runs them and its loop did not
+ * declare it runs none. Tools in AgentOptions for an agent that declares none are refused with
+ * TauError("unsupported") instead of staying registered and silently never declared; tools that
+ * extensions register stay in the catalog, undeclared, as before.
+ */
+export function loopRunsTools(loop: LoopFactory, execution: ToolExecution, tools: readonly Tool[]): boolean {
+	const runs = execution.runsTools && loop.capabilities?.tools !== false;
+	if (!runs && tools.length > 0) {
+		const names = tools.map((tool) => tool.name).join(", ");
+		throw new TauError(
+			"unsupported",
+			`AgentOptions.tools (${names}): this agent runs no tools — its tool execution or loop declares none — so the model would never see them`,
+		);
+	}
+	return runs;
+}
+
 export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
-	const { input, log, lifecycle, toolState, committer, toolExecution, nestedCalls } = parts;
+	const { input, log, lifecycle, toolState, committer, toolExecution, runsTools, nestedCalls } = parts;
 	const requests = new WeakMap<RequestTools, ReadonlyMap<string, Tool>>();
 	const toolsOf = (view: RequestTools): ReadonlyMap<string, Tool> => {
 		const tools = requests.get(view);
@@ -78,12 +125,12 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 		tools: {
 			clearPending: () => toolState.pendingTools.clear(),
 			computeLoadout: () => {
-				if (!toolExecution.runsTools) return { declared: [], hidden: new Set<string>() };
+				if (!runsTools) return { declared: [], hidden: new Set<string>() };
 				const { declared, hidden } = toolState.computeLoadout();
 				return { declared: declared.filter(hasToolSchema).map(toToolDeclaration), hidden };
 			},
 			requestTools: () => {
-				const tools: ReadonlyMap<string, Tool> = toolExecution.runsTools ? toolState.activeTools() : new Map();
+				const tools: ReadonlyMap<string, Tool> = runsTools ? toolState.activeTools() : new Map();
 				const view: RequestTools = Object.freeze({
 					has: (name: string) => tools.has(name),
 					executionMode: (name: string) => tools.get(name)?.executionMode,
@@ -98,7 +145,7 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 			clearNested: () => nestedCalls.clear(),
 		},
 		hooks: {
-			extensions: parts.extensions,
+			extensions: parts.extensions ? loopHooks(parts.extensions) : undefined,
 			context: () => parts.context(),
 		},
 	};

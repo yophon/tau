@@ -558,13 +558,14 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const activateReachingTools = (target: ExtensionAPI, state: ServerState): void => {
 		const exposures = configuredExposures(state.config);
 		if (!exposures.has("codemode") && !exposures.has("deferred")) return;
-		const registered = new Set(target.getAllTools().map((tool) => tool.name));
-		const active = target.getActiveTools();
+		const session = sessionCtx?.writer ?? target;
+		const registered = new Set(session.getAllTools().map((tool) => tool.name));
+		const active = session.getActiveTools();
 		const wanted = [
 			...(exposures.has("codemode") && registered.has("codemode") ? ["codemode"] : []),
 			...(exposures.has("deferred") && registered.has("tool_search") ? ["tool_search"] : []),
 		].filter((name) => !active.includes(name));
-		if (wanted.length > 0) target.setActiveTools([...active, ...wanted]);
+		if (wanted.length > 0) session.setActiveTools([...active, ...wanted]);
 	};
 
 	const registerTools = (target: ExtensionAPI, state: ServerState, tools: McpToolInfo[]): void => {
@@ -661,7 +662,8 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 		});
 		// Read only, like reading a file (pi readOnlyHint).
 		for (const tool of tools) target.registerTool({ ...tool, risk: "low" });
-		if (wasDirect) target.setActiveTools(target.getActiveTools().filter((name) => !RESOURCE_TOOL_NAMES.has(name)));
+		const session = sessionCtx?.writer ?? target;
+		if (wasDirect) session.setActiveTools(session.getActiveTools().filter((name) => !RESOURCE_TOOL_NAMES.has(name)));
 	};
 
 	const createTauTool = (state: ServerState, name: string, info: McpToolInfo, namespace: ToolNamespace): Tool => ({
@@ -872,7 +874,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 		// for the servers it names (or all, when it searches), tool_search for every server.
 		// A direct MCP call waits only for its own server (pi).
 		extensionApi.on("tool_call", async (event, ctx) => {
-			const tool = extensionApi.getAllTools().find((candidate) => candidate.name === event.toolName);
+			const tool = (ctx.writer ?? extensionApi).getAllTools().find((candidate) => candidate.name === event.toolName);
 			if (!tool) return undefined;
 			const reach = tool.reachesTools?.(event.input);
 			const owner = toolOwners.get(event.toolName)?.split("\0", 1)[0];

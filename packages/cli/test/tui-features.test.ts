@@ -72,8 +72,8 @@ const surfaces: CliExtension = (api) => {
 	});
 	api.registerCommand("mark", {
 		description: "append a custom entry",
-		handler: () => {
-			api.appendEntry("marker", { ok: true });
+		handler: (_args, ctx) => {
+			ctx.writer!.appendEntry("marker", { ok: true });
 			return "MARKED";
 		},
 	});

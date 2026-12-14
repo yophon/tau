@@ -105,7 +105,7 @@ export const todoExtension: CliExtension = (api) => {
 			},
 			required: ["todos"],
 		},
-		execute: async (args) => {
+		execute: async (args, _signal, _update, ctx) => {
 			let todos: TodoItem[];
 			try {
 				todos = parseTodos(args.todos);
@@ -116,7 +116,7 @@ export const todoExtension: CliExtension = (api) => {
 				};
 			}
 			written = todos;
-			api.appendEntry("todos", { todos });
+			(ctx?.writer ?? api).appendEntry("todos", { todos });
 			const text = todos.length === 0 ? "The todo list is empty." : `Todo list updated:\n${formatTodos(todos)}`;
 			return { content: [{ type: "text", text }] };
 		},

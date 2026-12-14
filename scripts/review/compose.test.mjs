@@ -40,19 +40,18 @@ const plugin = (log) => (api) => {
 	for (const name of ["input", "turn_start", "tool_call", "agent_settled"]) api.on(name, () => void log.push(name));
 };
 
-test("single turn without tools: tools given in options are kept but silently never declared", async () => {
+test("single turn without tools: conflicting options are refused", async () => {
 	const transport = scripted("hello");
 	const tools = [{ ...echo, execute: async () => textResult("ran") }];
+	const parts = { loop: createTurnLoop, session: createSessionLog, tools: noToolExecution };
+	assert.throws(() => new AgentCore({ model: { id: "m" }, transport, tools }, parts), { code: "unsupported" });
 	const agent = new AgentCore(
-		{ model: { id: "m" }, transport, tools },
+		{ model: { id: "m" }, transport },
 		{ loop: createTurnLoop, session: createSessionLog, tools: noToolExecution },
 	);
 	assert.equal((await drain(agent.prompt("hi"))).at(-1), "agent_settled");
 	assert.equal(transport.requests.length, 1);
-	assert.deepEqual(
-		agent.getAllTools().map((t) => t.name),
-		["echo"],
-	);
+	assert.deepEqual(agent.getAllTools(), []);
 	assert.deepEqual(agent.getDeclaredTools(), []);
 	assert.equal(agent.messages.length, 2);
 });
@@ -134,7 +133,9 @@ test("hook port identity and a host adapter exposing only the loop methods", asy
 	const extensions = await ExtensionRegistry.load([plugin(log)]);
 	const narrow = (ports, ...options) => {
 		const source = ports.hooks.extensions;
-		assert.equal(source, extensions);
+		assert.notEqual(source, extensions);
+		assert.ok(Object.isFrozen(source));
+		assert.equal("tools" in source, false);
 		const methods = [
 			"runInput",
 			"runBeforeAgentStart",
@@ -162,22 +163,20 @@ test("hook port identity and a host adapter exposing only the loop methods", asy
 	await extensions.dispose();
 });
 
-test("nextRequest: the empty registry still copies nested message values", async () => {
+test("nextRequest: nested values are immutable or isolated", async () => {
 	for (const extensions of [undefined, new ExtensionRegistry()]) {
 		const agent = new Agent({ model: { id: "m" }, transport: scripted(), extensions });
 		await agent.appendMessage({ role: "user", content: [{ type: "text", text: "original" }], timestamp: 1 });
 		const { request } = await agent.nextRequest();
 		assert.notEqual(request.messages, agent.messages);
-		assert.equal(request.messages[0].content === agent.messages[0].content, !extensions);
-		if (extensions) {
-			request.messages[0].content[0].text = "copy";
-			assert.equal(agent.messages[0].content[0].text, "original");
-			await extensions.dispose();
-		}
+		const part = request.messages[0].content[0];
+		if (!Object.isFrozen(part)) part.text = "copy";
+		assert.equal(agent.messages[0].content[0].text, "original");
+		await extensions?.dispose();
 	}
 });
 
-test("driver exception after enterLoop without exitLoop leaves appendMessage busy", async () => {
+test("driver exception after enterLoop without exitLoop still releases the agent", async () => {
 	const loop = (ports) => {
 		async function* fail() {
 			ports.run.enterLoop();
@@ -191,5 +190,5 @@ test("driver exception after enterLoop without exitLoop leaves appendMessage bus
 		{ loop, session: createSessionLog, tools: noToolExecution },
 	);
 	await assert.rejects(drain(agent.prompt("hi")), /driver failed/);
-	await assert.rejects(agent.appendMessage({ role: "user", content: "again", timestamp: 1 }), { code: "busy" });
+	await agent.appendMessage({ role: "user", content: "again", timestamp: 1 });
 });

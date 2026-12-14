@@ -19,6 +19,7 @@ import {
 } from "@yophon/tau-kernel";
 import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { SessionRepo } from "@yophon/tau-sessions";
+import { closeExtensions } from "../close-extensions.ts";
 import { compactAgent, type HostAgentEvent, listenToCompactions } from "../compaction-host.ts";
 import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
@@ -628,9 +629,10 @@ export async function runRepl(context: ReplContext): Promise<void> {
 						continue;
 					}
 					const restored = await restoreSession(newStore);
+					const newRecorder = await SessionRecorder.open(newStore);
+					agent = await extensions.handover(() => buildAgent(restored.messages, newRecorder));
 					store = newStore;
-					recorder = await SessionRecorder.open(newStore);
-					agent = buildAgent(restored.messages, recorder);
+					recorder = newRecorder;
 					await extensions.notifySessionStart("resume", agent.extensionContext());
 					console.log(
 						dim(`Forked to ${meta.filePath ?? meta.id} (${conversationLength(restored.messages)} messages).`),
@@ -651,7 +653,7 @@ export async function runRepl(context: ReplContext): Promise<void> {
 		await extensions.notifySessionShutdown("quit", agent.extensionContext());
 	} finally {
 		try {
-			await extensions.dispose();
+			await closeExtensions(extensions);
 		} finally {
 			workspace.close?.();
 		}

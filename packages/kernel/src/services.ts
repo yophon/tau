@@ -7,7 +7,8 @@
  * published until it is unloaded, its setup failed or the registry was disposed. A second provider of
  * a key is refused and its whole extension (with its children) rolled back, even if its setup caught
  * the error. Lookups see one registry's published values only: no global directory, no reflection,
- * no proxies, no restart of consumers.
+ * no proxies, no restart of consumers. P108: hasProvider answers who provides a key now, so a plan
+ * checks the provider a consumer named against the registry instead of trusting the declaration.
  */
 import { TauError } from "./errors.ts";
 import type { ExtensionScope } from "./extension-scope.ts";
@@ -92,10 +93,25 @@ export class ServiceTable {
 	/** The published value of `key`, or undefined (none, not yet published, withdrawn or stale). */
 	get<T>(key: ServiceKey<T>): T | undefined {
 		assertKey(key, "service");
+		return this.live(key)?.value as T | undefined;
+	}
+
+	/**
+	 * P108: whether the extension named `name` provides `key` now. `name` is a top-level name, as in
+	 * `requires` and unload(): a service one of its api.plugin children provides is its own (it is
+	 * withdrawn with it), and a child's own name is no provider. False while the key is only claimed
+	 * by a setup in progress, once the provider left, and for an object that is not a key.
+	 */
+	hasProvider(key: object, name: string): boolean {
+		let scope = this.live(key)?.scope;
+		while (scope?.parent) scope = scope.parent;
+		return scope !== undefined && scope.name === name;
+	}
+
+	/** `key`'s entry while its provider is published and live. */
+	private live(key: object): { scope: ExtensionScope; value: unknown } | undefined {
 		const entry = this.published.get(key);
-		if (!entry) return undefined;
-		if (entry.scope.published && entry.scope.alive()) return entry.value as T;
-		return undefined;
+		return entry?.scope.published && entry.scope.alive() ? entry : undefined;
 	}
 
 	/** Who holds `key`: a live published provider or a live setup that claimed it (stale claims are dropped). */

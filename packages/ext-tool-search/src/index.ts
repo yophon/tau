@@ -367,14 +367,14 @@ export function createToolSearchTool(options: ToolSearchToolOptions = {}): Tool 
 		exposure: "model-only",
 		// A query can match any tool that is not declared yet.
 		reachesTools: () => "all",
-		execute: async (args) => {
+		execute: async (args, _signal, _onUpdate, ctx) => {
 			const query = typeof args.query === "string" ? args.query : "";
 			if (query.trim() === "") throw new Error("query must not be empty");
 			const max = args.limit ?? DEFAULT_TOOL_SEARCH_LIMIT;
 			if (typeof max !== "number" || !Number.isInteger(max) || max <= 0) {
 				throw new Error("limit must be a positive integer");
 			}
-			const tools = options.tools ? searchAndLoad(options.tools, query, max) : [];
+			const tools = options.tools ? searchAndLoad(ctx?.writer ?? options.tools, query, max) : [];
 			const text =
 				tools.length === 0
 					? "No matching tools found."

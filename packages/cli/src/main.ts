@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 
 import { existsSync, statSync } from "node:fs";
-
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-
 import {
 	defaultPlatform,
 	restoreSession,
@@ -23,10 +21,9 @@ import {
 	TOOL_EXECUTION_MODES,
 	USAGE,
 } from "./args.ts";
-
 import type { AuditHost, AuditTrigger } from "./audit.ts";
-
 import { checkpointBackend, setResourceFlags } from "./builtins.ts";
+import { closeExtensions } from "./close-extensions.ts";
 
 import {
 	type ActiveEndpoint,
@@ -666,7 +663,7 @@ async function main(): Promise<void> {
 		try {
 			await extensions.notifySessionShutdown("quit", agent.extensionContext());
 		} finally {
-			await extensions.dispose();
+			await closeExtensions(extensions);
 		}
 		readline.close();
 		// Scripts read the exit code: an error, abort or truncated reply is a failure (pi print mode).

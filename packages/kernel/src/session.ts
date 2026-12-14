@@ -138,7 +138,12 @@ export interface SessionMetadata {
 	messageCount?: number;
 }
 
-/** Mirrors pi's SessionStorage (harness/types.ts), minus find/label (P5). */
+/**
+ * Mirrors pi's SessionStorage (harness/types.ts), minus find/label (P5). Entries are append-only and
+ * the agent's projection shares their messages, so a store does not change an entry it handed out
+ * (InMemorySessionStore deep-freezes them). A store that keeps them mutable stays correct, only slower:
+ * every request then copies them (P109, message-copy.ts).
+ */
 export interface SessionStore {
 	getMetadata(): Promise<SessionMetadata>;
 	getLeafId(): Promise<string | null>;

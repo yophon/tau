@@ -778,7 +778,7 @@ export function createCodemodeTool(
 				onUpdate ? (text) => onUpdate(text) : undefined,
 				ctx,
 				options,
-				appendEntry,
+				ctx?.writer?.appendEntry ?? appendEntry,
 			);
 		},
 	};

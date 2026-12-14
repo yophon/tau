@@ -1,6 +1,7 @@
 // Loading extensions and the system prompt's sources (P50: split out of main.ts): the global,
 // trusted-project, settings and -e extensions with their load report, extension flags (pi -e,
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
+
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type Assembly, createAssembly, loadPlan } from "@yophon/tau-assembly";
@@ -10,6 +11,7 @@ import type { Extension, ExtensionRegistry, InlineExtension } from "@yophon/tau-
 import type { PermissionVoter } from "@yophon/tau-permissions";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { type BuiltinsOptions, type CliBuiltins, createBuiltins, toolLine } from "./builtins.ts";
+import { closeExtensions } from "./close-extensions.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
 import { createHooksExtension } from "./hooks-extension.ts";
 import type { LspHost } from "./lsp.ts";
@@ -222,7 +224,7 @@ export async function loadExtensionRegistry(
 	try {
 		return await loadRest(registry, builtins, userExtensions, cwd, ui, mcp, hooks, recommendLsp, extraMcp, hookVoter);
 	} catch (error) {
-		await registry.dispose().catch(() => undefined);
+		await closeExtensions(registry).catch(() => undefined);
 		throw error;
 	}
 }

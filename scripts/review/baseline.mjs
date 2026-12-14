@@ -25,9 +25,10 @@ function make(chunks = 1, extensions) {
 	transport.api = transport.provider = "mock";
 	return new Agent({ model, transport, extensions });
 }
+const repetitions = 7;
 async function sample(name, count, work) {
 	const values = [];
-	for (let i = 0; i < 7; i++) {
+	for (let i = 0; i < repetitions; i++) {
 		global.gc();
 		const start = performance.now();
 		const cleanup = await work();
@@ -43,9 +44,15 @@ for (const [concurrency, listeners] of [
 	[32, 0],
 	[1, 1],
 ]) {
-	const registry = listeners ? await ExtensionRegistry.load([(api) => api.on("message_update", () => {})]) : undefined;
+	const registries = [];
+	if (listeners) {
+		for (let i = 0; i < repetitions; i++) {
+			registries.push(await ExtensionRegistry.load([(api) => api.on("message_update", () => {})]));
+		}
+	}
 	const n = 8192;
 	await sample(`delta x${concurrency} hooks ${listeners}`, n, async () => {
+		const registry = registries.pop();
 		const agents = Array.from({ length: concurrency }, () => make(n / concurrency, registry));
 		let received = 0;
 		await Promise.all(
@@ -55,8 +62,8 @@ for (const [concurrency, listeners] of [
 			}),
 		);
 		assert.equal(received, n);
+		return () => registry?.dispose();
 	});
-	await registry?.dispose();
 }
 const bus = new ExtensionRegistry();
 let calls = 0;

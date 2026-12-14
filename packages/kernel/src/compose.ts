@@ -7,6 +7,7 @@
 //
 // A loop driver is trusted host code: the ports are narrow (tool declarations and an opaque request
 // view, the hook calls a loop makes, custom entries) but nothing here sandboxes it.
+// P108: its factory may declare what the loop takes and dispatches (LoopCapabilities).
 export {
 	AgentCore,
 	type AgentEvent,
@@ -24,6 +25,7 @@ export type {
 	ToolExecutionHost,
 } from "./agent-parts.ts";
 export type {
+	LoopCapabilities,
 	LoopCommitPort,
 	LoopDriver,
 	LoopFactory,

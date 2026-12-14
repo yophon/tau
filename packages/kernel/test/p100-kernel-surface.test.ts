@@ -72,6 +72,7 @@ test("P100: compose and standard export exactly the composition surface", () => 
 		"AgentOptions",
 		"AgentParts",
 		"AgentRun",
+		"LoopCapabilities",
 		"LoopCommitPort",
 		"LoopDriver",
 		"LoopFactory",

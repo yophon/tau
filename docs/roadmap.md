@@ -17,13 +17,13 @@
 
 ## 内核改造调研
 
-[P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](kernel-review-p102.md) · [实验与基准](kernel-lab-p104.md) · [待评审设计](kernel-design-p106.md)。建议先隔离会话写入端，保持每个活跃 Agent 一份注册表。下表描述生产能力。
+[P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](kernel-review-p102.md) · [实验与基准](kernel-lab-p104.md) · [原设计](kernel-design-p106.md)。[P107–P109](specs/phase-107-109-ownership.md) 已落实会话交接、驱动与服务校验、消息隔离，保持每个活跃 Agent 一份注册表。下表描述生产能力。
 
 [微内核设计](microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。[P100 宿主复审](kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
 
 | 候选方向 | 优先级 | 重新评估或验证的条件 |
 | --- | --- | --- |
-| 类型化服务容器 | 已完成首轮验证 | 停止子任务、导航与事件通道随扩展发布和撤销。工作区已知的依赖继续直接传入 |
+| 类型化服务容器 | 已接入装配计划 | `needs` 校验服务键和提供者。 停止子任务、导航与事件通道随扩展发布和撤销。工作区已知的依赖继续直接传入 |
 | 运行中多版本热切换 | 暂缓 | 宿主确需运行中更新，且能明确后台任务、撤权和独占资源交接规则 |
 | 插件沙箱 | 宿主层预留 | 有运行不受信任插件的实际需求后，按平台验证隔离与能力授权 |
 
@@ -142,7 +142,10 @@ gopan 继续暂停同步，动态服务自动重启和极端并发目标暂缓�
 | [P99](specs/phase-99-idle-reload.md) | 空闲重载 | 2026-12-14 | D99 |
 | [P100](specs/phase-100-kernel-surface.md) | 内核公开入口 | 2026-12-14 | D100 |
 | [P101](specs/phase-101-scoped-services.md) | 工作区隔离、调度交接与类型化服务 | 2026-12-14 | D101 |
-| [P102–P106](specs/phase-102-106-kernel-review.md) | 第二轮架构复审、候选原型与设计提案 | 2026-12-14 | 待评审 |
+| [P102–P106](specs/phase-102-106-kernel-review.md) | 第二轮架构复审、候选原型与设计提案 | 2026-12-14 | 已评审 |
+| [P107](specs/phase-107-109-ownership.md) | 显式交接、会话写入与任务关闭 | 2026-12-14 | D107 |
+| [P108](specs/phase-107-109-ownership.md) | 驱动能力与服务依赖校验 | 2026-12-14 | D108 |
+| [P109](specs/phase-107-109-ownership.md) | 请求副本与冻结历史 | 2026-12-14 | D109 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 

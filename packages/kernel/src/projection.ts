@@ -181,6 +181,9 @@ export function normalizeMessageContent(message: AgentMessage): AgentMessage {
 	return sessionEntryToContextMessages({ type: "message", id: "", parentId: null, timestamp: "", message })[0];
 }
 
+/** Content a projection puts in for missing content; shared, so frozen. */
+const NO_CONTENT = Object.freeze([]) as never[];
+
 function entryTime(entry: SessionEntry): number {
 	return Date.parse(entry.timestamp) || 0;
 }
@@ -188,42 +191,52 @@ function entryTime(entry: SessionEntry): number {
 /**
  * Messages one entry contributes to context. Session files are parsed without
  * validation, so null/missing content is normalized here (pi 0.80.4).
+ * P109: the history is a read-only snapshot. A logged message is the store's object (the in-memory
+ * store deep-freezes it, P22); a message made here is frozen when made, around the entry's own
+ * values. A request shares what is frozen through and copies the rest (message-copy.ts).
  */
 export function sessionEntryToContextMessages(entry: SessionEntry): AgentMessage[] {
 	switch (entry.type) {
 		case "message": {
 			const message = entry.message;
-			if (message.role === "system" && message.content == null) return [{ ...message, content: "" }];
+			if (message.role === "system" && message.content == null) return [Object.freeze({ ...message, content: "" })];
 			if (
 				(message.role === "user" || message.role === "assistant" || message.role === "toolResult") &&
 				message.content == null
 			) {
-				return [{ ...message, content: [] }];
+				return [Object.freeze({ ...message, content: NO_CONTENT })];
 			}
 			return [message];
 		}
 		case "custom_message":
 			return [
-				{
+				Object.freeze({
 					role: "custom",
 					customType: entry.customType,
-					content: entry.content ?? [],
+					content: entry.content ?? NO_CONTENT,
 					display: entry.display,
 					details: entry.details,
 					timestamp: entryTime(entry),
-				},
+				}),
 			];
 		case "branch_summary":
 			return entry.summary
-				? [{ role: "branchSummary", summary: entry.summary, fromId: entry.fromId, timestamp: entryTime(entry) }]
+				? [
+						Object.freeze({
+							role: "branchSummary",
+							summary: entry.summary,
+							fromId: entry.fromId,
+							timestamp: entryTime(entry),
+						}),
+					]
 				: [];
 		case "compaction": {
-			const summary: AgentMessage = {
+			const summary: AgentMessage = Object.freeze({
 				role: "compactionSummary",
 				summary: entry.summary,
 				tokensBefore: entry.tokensBefore,
 				timestamp: entryTime(entry),
-			};
+			});
 			return entry.systemMessage ? [entry.systemMessage, summary] : [summary];
 		}
 		default:
@@ -290,9 +303,9 @@ function applyContextEdit(
 		// A string replacement for assistant/toolResult content normalizes to one text block (pi).
 		const content =
 			(message.role === "assistant" || message.role === "toolResult") && typeof replacement.content === "string"
-				? [{ type: "text" as const, text: replacement.content }]
+				? Object.freeze([Object.freeze({ type: "text" as const, text: replacement.content })])
 				: replacement.content;
-		return { ...message, content } as AgentMessage;
+		return Object.freeze({ ...message, content }) as AgentMessage;
 	});
 }
 

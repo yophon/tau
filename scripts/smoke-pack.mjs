@@ -148,8 +148,14 @@ const custom = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "
 await drain(custom.prompt("hi"));
 if (text(custom) !== "own driver") throw new Error(\`custom driver: \${text(custom)}\`);
 
-const toolless = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "calling", calls: [call] }, { text: "done" }]), tools: [echo] },
-	{ loop: createTurnLoop, session: createSessionLog, tools: noToolExecution });
+const parts = { loop: createTurnLoop, session: createSessionLog, tools: noToolExecution };
+try {
+	new AgentCore({ model: { id: "m" }, transport: replies([]), tools: [echo] }, parts);
+	throw new Error("explicit tools must be rejected when tool execution is disabled");
+} catch (error) {
+	if (error.code !== "unsupported") throw error;
+}
+const toolless = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "calling", calls: [call] }, { text: "done" }]) }, parts);
 await drain(toolless.prompt("go"));
 const refused = toolless.messages.find((message) => message.role === "toolResult");
 if (ran !== 0 || !JSON.stringify(refused.content).includes(NO_TOOLS_TEXT) || toolless.getDeclaredTools().length !== 0) {
@@ -299,6 +305,10 @@ const loop: LoopFactory = (ports) => ({
 const parts: AgentParts = { loop, session: createSessionLog, tools: noToolExecution };
 const composed: AgentCore = new AgentCore({ model: { id: "m" }, transport: agent.transport }, parts);
 const standardParts: AgentParts = { loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution };
+const caps: import("@yophon/tau-kernel/compose").LoopCapabilities | undefined = createTurnLoop.capabilities;
+const writer: import("@yophon/tau-kernel").SessionWriter | undefined = composed.extensionContext().writer;
+void caps;
+void writer;
 void composed;
 void standardParts;
 `;

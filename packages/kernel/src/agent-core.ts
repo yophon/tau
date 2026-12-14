@@ -21,7 +21,8 @@ import type {
 import { LoopCommitter } from "./loop-commit.ts";
 import type { LoopDriver, LoopPorts } from "./loop-contract.ts";
 import { LoopInput } from "./loop-input.ts";
-import { buildLoopPorts } from "./loop-ports.ts";
+import { buildLoopPorts, loopRunsTools } from "./loop-ports.ts";
+import { requestMessages } from "./message-copy.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -213,8 +214,8 @@ export class AgentCore {
 	private readonly toolState = new ToolState(this.internals);
 	/** The session log, its projection and the writer (P88: session-coordinator.ts; P97: AgentParts.session). */
 	private readonly log: AgentLog;
-	/** Preflight, scheduling and execution of tool calls (P97: AgentParts.tools). */
-	private readonly toolExecution: ToolExecution;
+	/** Whether requests declare tools: the tool execution runs them and the loop takes them (P97, P108). */
+	private readonly runsTools: boolean;
 	/** This agent's binding to its registry (P97): the host's actions, while no later agent bound it. */
 	private readonly binding: ReturnType<ExtensionRegistry["bindAgent"]> | undefined;
 	/** The operation holding the agent and how runs settle (P88: run-lifecycle.ts). */
@@ -279,8 +280,7 @@ export class AgentCore {
 		const followUpMode = options.followUpMode ?? "one-at-a-time";
 		this.input = new LoopInput(
 			{ extensions: this.extensions, extensionContext: () => this.extensionContext() },
-			steeringMode,
-			followUpMode,
+			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
 		// The committer reads the nested-call records the runner writes: one store for both (P94).
 		const nestedRecords = new NestedCallRecords();
@@ -293,7 +293,7 @@ export class AgentCore {
 			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
 			commit: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
 		});
-		this.toolExecution = toolExecution;
+		this.runsTools = loopRunsTools(parts.loop, toolExecution, this.baseTools);
 		const nestedCalls = new NestedToolCallRunner(
 			{
 				getTools: () => this.toolState.callableTools(),
@@ -315,91 +315,97 @@ export class AgentCore {
 			followUpMode,
 		});
 		// P97: bound last, so a constructor that fails above leaves the registry with its earlier agent.
-		this.binding = options.extensions?.bindAgent({
-			sendMessage: (input, sendOptions) => {
-				const message: CustomMessage = {
-					role: "custom",
-					customType: input.customType,
-					content: input.content,
-					display: input.display ?? true,
-					details: input.details,
-					timestamp: Date.now(),
-				};
-				// pi semantics (agent-session.sendCustomMessage): nextTurn always holds;
-				// while streaming, deliverAs picks the queue (default steer); while idle
-				// the message lands immediately and triggerTurn may start a run.
-				if (sendOptions?.deliverAs === "nextTurn") {
-					this.input.holdForNextTurn(message);
-					return;
-				}
-				if (this.lifecycle.looping) {
-					// Streaming with triggerTurn:false must not steer: it lands after the current
-					// turn_end without asking for a request (pi 0.84.2/0.84.4).
-					if (sendOptions?.triggerTurn === false) this.input.holdAfterTurn(message);
-					else if (sendOptions?.deliverAs === "followUp") this.input.followUp.enqueue(message);
-					else this.input.steering.enqueue(message);
-					return;
-				}
-				// A navigation is moving the leaf: append once it ends, so the message lands on the
-				// resulting path instead of an abandoned one.
-				if (this.lifecycle.operation === "navigate") {
-					this.heldMessages.push({ message, triggerTurn: sendOptions?.triggerTurn === true });
-					return;
-				}
-				this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
-				if (sendOptions?.triggerTurn) {
-					const resume = this.hostAction("resumeTurn");
-					if (resume) this.lifecycle.startOrDefer(resume);
-				}
+		this.binding = options.extensions?.bindAgent(
+			{
+				sendMessage: (input, sendOptions) => {
+					const message: CustomMessage = {
+						role: "custom",
+						customType: input.customType,
+						content: input.content,
+						display: input.display ?? true,
+						details: input.details,
+						timestamp: Date.now(),
+					};
+					// pi semantics (agent-session.sendCustomMessage): nextTurn always holds;
+					// while streaming, deliverAs picks the queue (default steer); while idle
+					// the message lands immediately and triggerTurn may start a run.
+					if (sendOptions?.deliverAs === "nextTurn") {
+						this.input.holdForNextTurn(message);
+						return;
+					}
+					if (this.lifecycle.looping) {
+						// Streaming with triggerTurn:false must not steer: it lands after the current
+						// turn_end without asking for a request (pi 0.84.2/0.84.4).
+						if (sendOptions?.triggerTurn === false) this.input.holdAfterTurn(message);
+						else if (sendOptions?.deliverAs === "followUp") this.input.followUp.enqueue(message);
+						else this.input.steering.enqueue(message);
+						return;
+					}
+					// A navigation is moving the leaf: append once it ends, so the message lands on the
+					// resulting path instead of an abandoned one.
+					if (this.lifecycle.operation === "navigate") {
+						this.heldMessages.push({ message, triggerTurn: sendOptions?.triggerTurn === true });
+						return;
+					}
+					this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
+					if (sendOptions?.triggerTurn) {
+						const resume = this.hostAction("resumeTurn");
+						if (resume) this.lifecycle.startOrDefer(resume);
+					}
+				},
+				sendUserMessage: (content, sendOptions) => {
+					// pi semantics: always triggers a turn. Streaming → steer/followUp; idle →
+					// the host submits a fresh prompt (no host action → the call is a no-op
+					// beyond a queued message, so require it explicitly).
+					if (this.lifecycle.looping) {
+						// Queued input from an extension passes the input handlers too (pi source "extension").
+						const behavior = sendOptions?.deliverAs === "followUp" ? "followUp" : "steer";
+						this.input.enqueueExtensionInput(content, behavior);
+						return;
+					}
+					// Between prompt() starting and the loop running (input, before_agent_start)
+					// the agent is neither idle nor streaming: a host submitPrompt would be
+					// refused and the message silently lost, so say so (HF-11).
+					const operation = this.lifecycle.operation;
+					if (operation === "prompt" || operation === "resume") {
+						throw new TauError(
+							"busy",
+							"sendUserMessage() before the agent loop started; use sendMessage({ deliverAs })",
+						);
+					}
+					if (operation !== undefined) {
+						throw new TauError("busy", "sendUserMessage() while navigating; use sendMessage({ deliverAs })");
+					}
+					const submit = this.hostAction("submitPrompt");
+					if (!submit) {
+						throw new TauError("no_host", "sendUserMessage() while idle requires a host that provides submitPrompt");
+					}
+					this.lifecycle.startOrDefer(() => submit(content));
+				},
+				appendEntry: (customType, data) => {
+					this.log.appendInBackground((session) => session.appendCustom(customType, data));
+				},
+				setSessionName: (name) => this.setSessionName(name),
+				setLabel: (entryId, label) => {
+					// pi throws for an unknown target; the check runs on the last refreshed log.
+					if (!this.log.hasEntry(entryId)) throw new SessionError("not_found", `Entry ${entryId} not found`);
+					this.log.appendInBackground((session) => session.appendLabel(entryId, label));
+				},
+				abort: () => {
+					this.abort("Aborted by extension");
+				},
+				getActiveTools: () => this.toolState.getActiveTools(),
+				getAllTools: () => this.toolState.getAllTools(),
+				setActiveTools: (toolNames) => this.toolState.setActiveTools(toolNames),
+				getSessionName: () => this.log.metadata?.name,
+				setModel: (model) => this.switchModelForExtension(model),
+				getThinkingLevel: () => this.currentThinkingLevel,
+				setThinkingLevel: (level) => this.setThinkingLevel(level),
+				// P78: host extension points that run extension code (host-ext's commands) take the context here.
+				extensionContext: () => this.extensionContext(),
 			},
-			sendUserMessage: (content, sendOptions) => {
-				// pi semantics: always triggers a turn. Streaming → steer/followUp; idle →
-				// the host submits a fresh prompt (no host action → the call is a no-op
-				// beyond a queued message, so require it explicitly).
-				if (this.lifecycle.looping) {
-					// Queued input from an extension passes the input handlers too (pi source "extension").
-					const behavior = sendOptions?.deliverAs === "followUp" ? "followUp" : "steer";
-					this.input.enqueueExtensionInput(content, behavior);
-					return;
-				}
-				// Between prompt() starting and the loop running (input, before_agent_start)
-				// the agent is neither idle nor streaming: a host submitPrompt would be
-				// refused and the message silently lost, so say so (HF-11).
-				const operation = this.lifecycle.operation;
-				if (operation === "prompt" || operation === "resume") {
-					throw new TauError("busy", "sendUserMessage() before the agent loop started; use sendMessage({ deliverAs })");
-				}
-				if (operation !== undefined) {
-					throw new TauError("busy", "sendUserMessage() while navigating; use sendMessage({ deliverAs })");
-				}
-				const submit = this.hostAction("submitPrompt");
-				if (!submit) {
-					throw new TauError("no_host", "sendUserMessage() while idle requires a host that provides submitPrompt");
-				}
-				this.lifecycle.startOrDefer(() => submit(content));
-			},
-			appendEntry: (customType, data) => {
-				this.log.appendInBackground((session) => session.appendCustom(customType, data));
-			},
-			setSessionName: (name) => this.setSessionName(name),
-			setLabel: (entryId, label) => {
-				// pi throws for an unknown target; the check runs on the last refreshed log.
-				if (!this.log.hasEntry(entryId)) throw new SessionError("not_found", `Entry ${entryId} not found`);
-				this.log.appendInBackground((session) => session.appendLabel(entryId, label));
-			},
-			abort: () => {
-				this.abort("Aborted by extension");
-			},
-			getActiveTools: () => this.toolState.getActiveTools(),
-			getAllTools: () => this.toolState.getAllTools(),
-			setActiveTools: (toolNames) => this.toolState.setActiveTools(toolNames),
-			getSessionName: () => this.log.metadata?.name,
-			setModel: (model) => this.switchModelForExtension(model),
-			getThinkingLevel: () => this.currentThinkingLevel,
-			setThinkingLevel: (level) => this.setThinkingLevel(level),
-			// P78: host extension points that run extension code (host-ext's commands) take the context here.
-			extensionContext: () => this.extensionContext(),
-		});
+			this,
+		);
 	}
 
 	/** Names of the active tools, the ones declared to the model (pi getActiveTools). */
@@ -442,8 +448,8 @@ export class AgentCore {
 	 * without hidden declarations. Hosts build their system prompt's tool list from it.
 	 */
 	getDeclaredTools(): ToolInfo[] {
-		// P97: an agent composed to run no tools declares none, whatever is registered.
-		if (!this.toolExecution.runsTools) return [];
+		// P97, P108: an agent whose tool execution or loop runs no tools declares none, whatever is registered.
+		if (!this.runsTools) return [];
 		return this.toolState.getDeclaredTools();
 	}
 
@@ -510,6 +516,18 @@ export class AgentCore {
 	extensionContext(): ExtensionContext {
 		const agent = this;
 		const ctx: ExtensionContext = {
+			...(this.binding
+				? {
+						writer: this.binding.writer,
+						tasks: {
+							register: (label: string, cancel?: () => void) => {
+								this.binding?.check();
+								return this.extensions!.registerTask(label, cancel);
+							},
+						},
+					}
+				: {}),
+			declaredTools: () => this.getDeclaredTools(),
 			get messages() {
 				return agent.messages;
 			},
@@ -517,22 +535,22 @@ export class AgentCore {
 			// P73, P74: neutral reads and writes (the CLI's /btw, @yophon/tau-ext-compaction build on them).
 			nextRequest: (options) => this.nextRequest(options),
 			appendUsage: (entry) => {
-				this.extensions?.assertActive();
+				this.binding?.check();
 				return this.appendUsage(entry);
 			},
 			appendCompaction: (result) => {
-				this.extensions?.assertActive();
+				this.binding?.check();
 				return this.appendCompaction(result);
 			},
 			appendContextEdit: (targetId, replacement) => {
-				this.extensions?.assertActive();
+				this.binding?.check();
 				return this.appendContextEdit(targetId, replacement);
 			},
 			get modelInfo() {
 				return agent.modelInfo;
 			},
 			abort: () => {
-				this.extensions?.assertActive();
+				this.binding?.check();
 				const hostAbort = this.hostAction("abort");
 				if (hostAbort) hostAbort();
 				else this.abort("Aborted by extension");
@@ -543,7 +561,7 @@ export class AgentCore {
 			},
 			hasPendingMessages: () => this.hasQueuedMessages(),
 			shutdown: () => {
-				this.extensions?.assertActive();
+				this.binding?.check();
 				this.hostAction("shutdown")?.();
 			},
 			cwd: this.capabilities.paths?.cwd ?? this.capabilities.fs?.cwd ?? "",
@@ -742,15 +760,15 @@ export class AgentCore {
 	 * provider callbacks, prices — the host's wrapped transport adds). `{ context: false }` leaves the
 	 * messages empty and runs no `context` handler: the channel only, for requests that bring their
 	 * own messages. `model` (P74): the request is for another model (a summary model on its own transport).
-	 * Sends nothing, records nothing; works while a run is in flight (it sees the committed
-	 * messages, not the reply being written).
+	 * Sends nothing, records nothing; works while a run is in flight (it sees the committed messages,
+	 * not the reply being written). The messages are the caller's own (P109, message-copy.ts).
 	 */
 	async nextRequest(options: { context?: boolean; model?: string } = {}): Promise<NextRequest> {
+		this.binding?.check();
 		const ctx = this.extensionContext();
 		let messages: AgentMessage[] = [];
 		if (options.context !== false) {
-			messages = [...this.messages];
-			if (this.extensions) messages = await this.extensions.runContext(messages, ctx);
+			messages = await (this.extensions?.runContext(this.messages, ctx) ?? requestMessages(this.messages));
 			messages = withoutHiddenDeclarations(messages, this.input.hiddenDeclarations);
 		}
 		const model = options.model ?? this.currentModel;
@@ -868,7 +886,10 @@ export class AgentCore {
 	 * without tool results gets them first (P85).
 	 */
 	prompt(input: UserContent, signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
-		return this.lifecycle.run("prompt", signal, (local) => this.loop.prompt(input, local));
+		return this.lifecycle.run("prompt", signal, (local) => {
+			this.binding?.check();
+			return this.loop.prompt(input, local);
+		});
 	}
 
 	/**
@@ -878,7 +899,10 @@ export class AgentCore {
 	 * model should answer (a user/custom message).
 	 */
 	resume(signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
-		return this.lifecycle.run("resume", signal, (local) => this.loop.resume(local));
+		return this.lifecycle.run("resume", signal, (local) => {
+			this.binding?.check();
+			return this.loop.resume(local);
+		});
 	}
 
 	/**
@@ -920,6 +944,7 @@ export class AgentCore {
 			toolState: this.toolState,
 			committer,
 			toolExecution,
+			runsTools: this.runsTools,
 			nestedCalls,
 			model: {
 				get model() {

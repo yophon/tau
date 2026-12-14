@@ -5,11 +5,15 @@
 // (loop-contract.ts) — the input state is loop-input.ts's, commits loop-commit.ts's, the run's
 // operation and settlement run-lifecycle.ts's, the log session-coordinator.ts's. Only the default
 // entry (agent.ts) and the standard parts' entry (standard.ts, P100) import this module.
+// P108: createTurnLoop declares what the loop takes and dispatches (LoopCapabilities): every input,
+// tool batches and every run event.
+
 import type { AgentEvent } from "./agent-core.ts";
 import { TauError } from "./errors.ts";
 import type { ActivityOutcome, BoundaryDraft, ExtensionContext } from "./extensions.ts";
-import type { LoopDriver, LoopFactory, LoopPorts, TurnLoopSettings } from "./loop-contract.ts";
+import type { LoopCapabilities, LoopDriver, LoopFactory, LoopPorts, TurnLoopSettings } from "./loop-contract.ts";
 import { rewrittenInput } from "./loop-input.ts";
+import { requestMessages } from "./message-copy.ts";
 import {
 	type AgentMessage,
 	type AssistantMessage,
@@ -358,8 +362,9 @@ export class TurnLoop implements LoopDriver {
 				const toolSnapshot = tools.requestTools();
 				await log.flushWrites();
 				if (this.settings.verifyTranscript) await log.assertTranscriptMatchesLog();
-				let request: AgentMessage[] = [...log.messages];
-				if (extensions) request = await extensions.runContext(request, ctx);
+				let request: AgentMessage[] = extensions
+					? await extensions.runContext(log.messages, ctx)
+					: requestMessages(log.messages);
 				request = withoutHiddenDeclarations(request, input.hiddenDeclarations);
 				// P76 (pi prepareRequest): where this one request goes; the agent's model stays as it is.
 				const route = extensions
@@ -642,8 +647,43 @@ export class TurnLoop implements LoopDriver {
 	}
 }
 
+/**
+ * What the standard loop takes and dispatches (P108): steering, follow-ups, tool batches (their events
+ * need a tool execution that runs tools) and every event of a run. Pure, so bundles without it drop it.
+ */
+const STANDARD_CAPABILITIES: LoopCapabilities = /* @__PURE__ */ Object.freeze({
+	events: /* @__PURE__ */ Object.freeze([
+		"input",
+		"before_agent_start",
+		"agent_start",
+		"turn_start",
+		"context",
+		"context_with_system",
+		"prepare_request",
+		"message_start",
+		"message_update",
+		"message_end",
+		"tool_call",
+		"before_tool_execution",
+		"tool_execution_start",
+		"tool_execution_update",
+		"tool_execution_end",
+		"tool_result",
+		"turn_end",
+		"agent_before_settle",
+		"agent_end",
+		"agent_settled",
+	]),
+	steering: true,
+	followUp: true,
+	tools: true,
+});
+
 /** The standard loop's factory: the default entry (agent.ts) passes it, nothing else imports it. */
-export const createTurnLoop: LoopFactory = (ports, settings) => new TurnLoop(ports, settings);
+export const createTurnLoop: LoopFactory = /* @__PURE__ */ Object.assign(
+	(ports: LoopPorts, settings: TurnLoopSettings): LoopDriver => new TurnLoop(ports, settings),
+	{ capabilities: STANDARD_CAPABILITIES },
+);
 
 /** Text of the latest user/custom message — the "prompt" a resumed run answers. */
 function lastPromptText(messages: readonly AgentMessage[]): string {

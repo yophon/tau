@@ -73,7 +73,7 @@ async function load(
 			hostContext: () => ({ isProjectTrusted: () => options.projectTrusted }),
 		}),
 	);
-	builtins.attachPromptAgent(agent, true);
+	builtins.setDefaultPromptEnabled(true);
 	return { builtins, registry, agent };
 }
 

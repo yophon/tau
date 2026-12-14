@@ -50,6 +50,7 @@ import {
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
 import type { CliBuiltins } from "./builtins.ts";
+import { closeExtensions } from "./close-extensions.ts";
 import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
@@ -546,12 +547,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				},
 				discard: async () => {
 					restore();
-					await candidate.dispose();
+					await closeExtensions(candidate);
 				},
 			};
 		} catch (error) {
 			restore();
-			await registry?.dispose().catch(() => undefined);
+			if (registry) await closeExtensions(registry).catch(() => undefined);
 			throw error;
 		}
 	};
@@ -796,7 +797,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			// P44 (Claude Code): PostToolBatch after each batch of tool calls.
 			finishTurn: async (turn, signal) => {
 				const batch = await postToolBatch(hookRunner, turn, signal);
-				const send = agentExtensions.hostAction("sendMessage");
+				const send = built.extensionContext().writer?.sendMessage;
 				if (batch.context !== undefined) {
 					send?.({ customType: "hook_context", content: batch.context, display: false }, { triggerTurn: false });
 				}
@@ -830,7 +831,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			(options.tools ?? []).some((entry) => !entry.startsWith("+") && !entry.startsWith("-"));
 		if (active && explicitTools) built.setActiveTools(active);
 		else if (active) built.setDefaultTools(active, options.tools ?? []);
-		builtinsOf.get(agentExtensions)?.attachPromptAgent(built, promptSources.system === undefined);
+		builtinsOf.get(agentExtensions)?.setDefaultPromptEnabled(promptSources.system === undefined);
 		attachPermissionPolicy(built, policy);
 		currentAgent = built;
 		sessionAgent = built;

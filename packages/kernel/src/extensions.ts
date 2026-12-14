@@ -1,3 +1,4 @@
+import { AgentBindings } from "./agent-binding.ts";
 import { TauError, toError } from "./errors.ts";
 import type {
 	ActivityOutcome,
@@ -28,6 +29,7 @@ import type {
 	TurnStartEvent,
 } from "./extension-events.ts";
 import { createEventBus, ExtensionScope, staleExtensionError } from "./extension-scope.ts";
+import { ExtensionTasks, type ExtensionTasksCloseOptions } from "./extension-tasks.ts";
 import type {
 	Extension,
 	ExtensionAPI,
@@ -41,6 +43,7 @@ import type {
 	KernelExtensionAPI,
 	NoHostApi,
 } from "./extension-types.ts";
+import { copyMessages, requestMessages } from "./message-copy.ts";
 import type { AgentMessage, AssistantMessage, ImageContent } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
@@ -138,7 +141,9 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	private host: HostExtensionPoints<H> | undefined;
 	private extensionCount = 0;
 	private invalidated = false;
-	private hostActions: ExtensionHostActions | undefined;
+	private readonly tasks = new ExtensionTasks();
+	private readonly releaseErrors: Error[] = [];
+	private readonly bindings = new AgentBindings(() => this.assertActive());
 	private errorSink: ExtensionErrorSink | undefined;
 	/** P86: the opt-in tracer; undefined (the default) traces nothing and wraps nothing. */
 	private tracer: RegistryTracer | undefined;
@@ -281,7 +286,10 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			...(parent ? { parent } : {}),
 			optional: optional === true,
 			registryActive: () => !this.invalidated,
-			reportDispose: (error) => this.reportError("extension_dispose", error),
+			reportDispose: (error) => {
+				if (this.invalidated) this.releaseErrors.push(error);
+				this.reportError("extension_dispose", error);
+			},
 			warnPublished: (message) => this.warnings.push(message),
 		});
 	}
@@ -384,9 +392,22 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * (tools, handlers) are left as they were: the registry is stale.
 	 */
 	dispose(): Promise<void> {
-		this.invalidated = true;
-		this.disposal ??= this.disposeAll();
+		this.disposal ??= this.close().then(() => undefined);
 		return this.disposal;
+	}
+
+	registerTask(label: string, cancel?: () => void) {
+		this.assertActive();
+		return this.tasks.register(label, cancel);
+	}
+
+	/** P107: stop accepting writes synchronously. Cancellation alone does not release resources. */
+	close(options: ExtensionTasksCloseOptions = {}) {
+		this.invalidated = true;
+		return this.tasks.close(async () => {
+			await this.disposeAll();
+			if (this.releaseErrors.length) throw new Error(this.releaseErrors.map((e) => e.message).join(", "));
+		}, options);
 	}
 
 	private async disposeAll(): Promise<void> {
@@ -498,8 +519,10 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 */
 	private createApi(scope: ExtensionScope): ExtensionAPI<H> {
 		const name = scope.name;
+		const checkBinding = this.bindings.capture();
 		const action = <K extends keyof ExtensionHostActions>(key: K): NonNullable<ExtensionHostActions[K]> => {
 			scope.assertPublished(key);
+			checkBinding();
 			return this.requireHostActions(key);
 		};
 		const on = (event: string, handler: (...args: unknown[]) => unknown): (() => void) => {
@@ -668,6 +691,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return this.services.get(key);
 	}
 
+	/** Check the declared provider, not just the presence of a matching key. */
+	hasProvider(key: object, name: string): boolean {
+		return this.services.hasProvider(key, name);
+	}
+
 	/** Who owns a non-kernel event: "host", or the extension that defined it (P71). */
 	eventOwner(event: string): string | undefined {
 		return this.eventOwners.get(event);
@@ -690,45 +718,26 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * actions without clobbering the rest.
 	 */
 	attachHostActions(actions: ExtensionHostActions): void {
-		this.hostActions = { ...this.hostActions, ...actions };
+		this.bindings.attach(actions);
 	}
 
-	/** P97: the agent bound last (bindAgent); every earlier binding is stale. */
-	private boundAgent: object | undefined;
+	/** P107: only one agent may use a registry at a time. */
+	bindAgent(actions: ExtensionHostActions, owner: { readonly isIdle: boolean; flush(): Promise<void> }) {
+		return this.bindings.bind(actions, owner);
+	}
 
-	/**
-	 * Bind an agent to this registry (P97, microkernel G12): attach its core actions, as
-	 * attachHostActions, and return its binding. Binding another agent (the CLI's fork, resume or new
-	 * session reusing the registry in turn) makes the earlier binding stale: the agent asks its binding
-	 * for the host's actions (submitPrompt, resumeTurn, abort, shutdown), and a stale one throws
-	 * TauError("stale_extension"), so an old agent's ctx never reaches the agent or host that replaced it.
-	 */
-	bindAgent(actions: ExtensionHostActions): {
-		readonly current: boolean;
-		hostAction<K extends keyof ExtensionHostActions>(name: K): ExtensionHostActions[K];
-	} {
-		const token = {};
-		this.boundAgent = token;
-		this.attachHostActions(actions);
-		const registry = this;
-		return {
-			get current() {
-				return registry.boundAgent === token;
-			},
-			hostAction(name) {
-				if (registry.boundAgent !== token) throw staleExtensionError();
-				return registry.hostActions?.[name];
-			},
-		};
+	/** Flush the previous agent and synchronously construct its replacement. */
+	handover<T extends { readonly isIdle: boolean; flush(): Promise<void> }>(build: () => T): Promise<T> {
+		return this.bindings.handover(build);
 	}
 
 	/** Look up a host action if any host attached it (Agent-internal helper). */
 	hostAction<K extends keyof ExtensionHostActions>(name: K): ExtensionHostActions[K] {
-		return this.hostActions?.[name];
+		return this.bindings.lookup(name);
 	}
 
 	private requireHostActions<K extends keyof ExtensionHostActions>(action: K): NonNullable<ExtensionHostActions[K]> {
-		const found = this.hostActions?.[action];
+		const found = this.hostAction(action);
 		if (!found) {
 			throw new TauError("no_host", `${String(action)}() requires a host that provides this action`);
 		}
@@ -969,11 +978,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * `context` handlers see the conversation only and the prompt/tool state is
 	 * restored after each (a changed list is re-headed with the replayed system
 	 * message); `context_with_system` handlers then see the full transcript and
-	 * their output is used as returned. Works on a JSON copy, so in-place edits
-	 * never reach the session log's projection.
+	 * their output is used as returned. Handlers edit fresh copies in place; with none, the request
+	 * shares only what is frozen through (P109, message-copy.ts). Neither reaches the log's projection.
 	 */
 	async runContext(messages: readonly AgentMessage[], ctx: ExtensionContext): Promise<AgentMessage[]> {
-		let current = JSON.parse(JSON.stringify(messages)) as AgentMessage[];
+		const { context, context_with_system } = this.handlers;
+		if (context.length === 0 && context_with_system.length === 0) return requestMessages(messages);
+		let current = copyMessages(messages);
 		for (const handler of [...this.handlers.context]) {
 			const visible = current.filter((message) => message.role !== "system");
 			const snapshot = visible.slice();

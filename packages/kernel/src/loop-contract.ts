@@ -9,6 +9,9 @@
 // P100: public through @yophon/tau-kernel/compose. A driver is trusted host code (no sandbox), yet its
 // ports stay narrow: tool declarations and an opaque per-request view instead of executable tools, the
 // hook calls a loop makes instead of the registry, custom entries instead of the session recorder.
+// P108: the hook port is narrow at run time too (bound methods, not the registry), and a factory may
+// declare what its loop takes (LoopCapabilities): the agent refuses input the loop never consumes
+// before it is queued, and declares no tools for a loop that runs none.
 import type { AgentEvent, AgentOptions } from "./agent-core.ts";
 import type { ActivityOutcome, ExtensionContext, ExtensionRegistry, ThinkingLevel } from "./extensions.ts";
 import type { LoopCommitter } from "./loop-commit.ts";
@@ -53,7 +56,12 @@ export type LoopInputPort = Pick<
 	| "setHiddenDeclarations"
 >;
 
-/** The run boundary: mark entering and leaving the loop (agent_settled follows), cancel the run. */
+/**
+ * The run boundary: mark entering and leaving the loop (agent_settled follows), cancel the run. P108:
+ * enterLoop() outside a prompt or resume is a TauError("invalid_state"). A run that entered the loop
+ * leaves it when the run ends, also when the driver threw or its consumer stopped before exitLoop(),
+ * and settles once.
+ */
 export interface LoopRunPort {
 	enterLoop(): void;
 	exitLoop(): void;
@@ -120,9 +128,8 @@ export interface LoopToolPort {
 	clearNested(): void;
 }
 
-/** The hook calls a loop makes (P100: a view of the registry's type, not the registry's whole surface). */
-export type LoopHooks = Pick<
-	ExtensionRegistry,
+/** The registry methods a loop calls. */
+type LoopHookName =
 	| "runInput"
 	| "runBeforeAgentStart"
 	| "notifyAgentStart"
@@ -134,8 +141,13 @@ export type LoopHooks = Pick<
 	| "runTurnEnd"
 	| "runBeforeSettle"
 	| "notifyAgentEnd"
-	| "reportError"
->;
+	| "reportError";
+
+/**
+ * The hook calls a loop makes (P100). P108: also at run time — a frozen object of these methods bound
+ * to the registry, never the registry itself, so a driver reaches none of its other members.
+ */
+export type LoopHooks = { readonly [K in LoopHookName]: ExtensionRegistry[K] };
 
 /** Hooks: the loop's hook calls (absent = no extensions) and the context handlers get. */
 export interface LoopHookPort {
@@ -153,5 +165,30 @@ export interface LoopPorts {
 	readonly hooks: LoopHookPort;
 }
 
-/** Builds an agent's loop once, when the agent is constructed. */
-export type LoopFactory = (ports: LoopPorts, settings: TurnLoopSettings) => LoopDriver;
+/**
+ * What a loop takes and what its runs dispatch (P108), read once when an agent is built. The agent
+ * refuses input the loop does not take with TauError("unsupported") before an input handler sees it
+ * or a queue holds it, and declares no tools for a loop that runs none. A host's assembly checks
+ * `events` against the events its extensions need. An omitted member declares nothing: that input
+ * is queued and tools are declared as before P108.
+ */
+export interface LoopCapabilities {
+	/**
+	 * The extension events a run can dispatch: through the hooks, the commits (message_start,
+	 * message_end), the tool batches it runs (the tool events, when the tool execution runs tools) and
+	 * entering the loop (agent_settled). The standard loop lists every one of them.
+	 */
+	readonly events?: readonly string[];
+	/** Whether the loop consumes steering; false refuses steer() and, while it runs, steering sendMessage/sendUserMessage. */
+	readonly steering?: boolean;
+	/** Whether the loop consumes follow-ups; false refuses followUp() and, while it runs, deliverAs "followUp". */
+	readonly followUp?: boolean;
+	/** Whether the loop runs tool batches; false declares no tools to the model and refuses AgentOptions.tools. */
+	readonly tools?: boolean;
+}
+
+/** Builds an agent's loop once, when the agent is constructed; `capabilities` says what the loop takes (P108). */
+export interface LoopFactory {
+	(ports: LoopPorts, settings: TurnLoopSettings): LoopDriver;
+	readonly capabilities?: LoopCapabilities;
+}

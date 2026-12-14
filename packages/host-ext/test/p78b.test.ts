@@ -260,6 +260,9 @@ describe("P78b: hostUiContext with a ui_prompt_* subscriber", () => {
 		assert.equal(providers.length, 1, "the extension's completion reached the host");
 
 		const plain: UiCapability = { confirm: host.confirm, input: host.input, select: host.select, notify: host.notify };
-		assert.equal(await ask?.handler("", build(plain).extensionContext()), "false none");
+		assert.equal(
+			await ask?.handler("", (await registry.handover(() => build(plain))).extensionContext()),
+			"false none",
+		);
 	});
 });

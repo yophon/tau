@@ -1,5 +1,6 @@
 // The extension API, the context handlers get, and what extensions register (P62: split out of
 // extensions.ts; pi coding-agent core/extensions/types.ts). The events are in extension-events.ts.
+
 import type { FileSystem, Shell } from "./capabilities.ts";
 import type {
 	CustomMessageInput,
@@ -11,6 +12,7 @@ import type {
 	ResultOf,
 	ThinkingLevel,
 } from "./extension-events.ts";
+import type { ExtensionTasks } from "./extension-tasks.ts";
 import type { AgentMessage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
@@ -41,6 +43,11 @@ export interface ExtensionCapabilities {
  * @yophon/tau-host-ext's declaration merge); the kernel only passes them on.
  */
 export interface ExtensionContext {
+	/** P107: actions fixed to this agent, stale after handover. */
+	readonly writer?: SessionWriter;
+	readonly tasks?: Pick<ExtensionTasks, "register">;
+	/** Declarations visible to this model, without executable tools. */
+	declaredTools?(): readonly ToolInfo[];
 	messages: readonly AgentMessage[];
 	capabilities?: ExtensionCapabilities;
 	/**
@@ -384,6 +391,22 @@ export interface SendMessageOptions {
 	/** Delivery while streaming: steer (default), followUp, or hold for the next user turn. */
 	deliverAs?: "steer" | "followUp" | "nextTurn";
 }
+
+export type SessionWriter = Required<
+	Pick<
+		ExtensionHostActions,
+		| "sendMessage"
+		| "sendUserMessage"
+		| "appendEntry"
+		| "setSessionName"
+		| "setLabel"
+		| "setModel"
+		| "setThinkingLevel"
+		| "getAllTools"
+		| "getActiveTools"
+		| "setActiveTools"
+	>
+>;
 
 /** Actions an attached Agent/host provides to back the extension action methods. */
 export interface ExtensionHostActions {

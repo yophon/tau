@@ -41,9 +41,16 @@ import {
 import { createTreeNavigation, type TreeNavigation } from "@yophon/tau-sessions";
 import { createCodingTools, createToolResultImages, type ReadToolOptions } from "@yophon/tau-tools";
 
-import { loadPlan, type PlanEntry } from "./plan.ts";
+import { type DriverCapabilities, loadPlan, type PlanEntry } from "./plan.ts";
 
-export { type ExtensionPlan, loadPlan, type PlanEntry, planExtensions } from "./plan.ts";
+export {
+	type DriverCapabilities,
+	type ExtensionPlan,
+	loadPlan,
+	type PlanEntry,
+	type PlanNeed,
+	planExtensions,
+} from "./plan.ts";
 
 /** The approval step (P75): the policy and who asks. */
 export interface AssemblyPermissions {
@@ -112,10 +119,13 @@ export interface Assembly {
 	 * (the host's output event stream: it sees the shrunk images), then the retries, which must be last.
 	 */
 	last(tail?: readonly AnyExtension[]): AnyExtension[];
-	/** A registry of first(), `extensions`, then last(tail). */
+	/**
+	 * A registry of first(), `extensions`, then last(tail). `driver` (P108): what the loop driver of the
+	 * agents built over it supports; an entry that needs more fails the load, or is skipped when optional.
+	 */
 	load(
 		extensions: readonly (AnyExtension | PlanEntry)[],
-		options?: { tail?: readonly AnyExtension[] },
+		options?: { tail?: readonly AnyExtension[]; driver?: DriverCapabilities },
 	): Promise<ExtensionRegistry>;
 	/** An agent's channel: its provider events around the priced `base` (wrap(withPricing(base))). */
 	transport(base: ChatTransport, context: () => ExtensionContext, pricing?: AssemblyPricing): ChatTransport;
@@ -268,14 +278,18 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 			});
 			const lastEntries = last(loadOptions.tail);
 			// Keep the host's front and back boundaries even when a user supplies order constraints.
-			return loadPlan([
-				...first,
-				...middle.map((entry) => ({
-					...entry,
-					after: [...first.map((item) => item.id), ...(entry.after ?? [])],
-				})),
-				...lastEntries.map((entry) => ({ ...entry, after: middle.map((item) => item.id) })),
-			]);
+			return loadPlan(
+				[
+					...first,
+					...middle.map((entry) => ({
+						...entry,
+						after: [...first.map((item) => item.id), ...(entry.after ?? [])],
+					})),
+					...lastEntries.map((entry) => ({ ...entry, after: middle.map((item) => item.id) })),
+				],
+				undefined,
+				loadOptions.driver,
+			);
 		},
 		transport,
 		codingTools: (capabilities, toolOptions = {}) =>

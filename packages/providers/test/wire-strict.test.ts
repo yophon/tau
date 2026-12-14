@@ -340,13 +340,16 @@ test("before_provider_headers runs per request, summaries included; a transport 
 	assert.equal(requests[1].cacheRetention, "none");
 	assert.deepEqual(requests[1].headers, { "x-trace": "t2", authorization: null });
 
-	const bare: Agent = new Agent(
-		withCompat({
-			config,
-			platform: fakePlatform([]),
-			transport: providerEvents.wrap(recording([], false), () => bare.extensionContext()),
-			extensions: registry,
-		}),
+	const bare: Agent = await registry.handover(
+		() =>
+			new Agent(
+				withCompat({
+					config,
+					platform: fakePlatform([]),
+					transport: providerEvents.wrap(recording([], false), () => bare.extensionContext()),
+					extensions: registry,
+				}),
+			),
 	);
 	// P77a: the request fails (an error reply), where prompt() used to throw.
 	await drain(bare.prompt("hi"));
