@@ -56,6 +56,7 @@ export {
 	type EditableContextOptions,
 } from "./editable-context.ts";
 export { type ContextItem, editableNotes, parseItems, repairPairs } from "./editable-items.ts";
+export type { EditableResultsOptions } from "./editable-results.ts";
 export {
 	checkpointPathFor,
 	createFileStore,

@@ -65,7 +65,10 @@ const read: Tool = {
 	name: "read",
 	description: "read",
 	parameters: { type: "object", properties: {} },
-	execute: async () => ({ content: [{ type: "text", text: "FILE-A" }], details: { host: "HOST-ONLY" } }),
+	execute: async (args) => ({
+		content: [{ type: "text", text: args.large ? `${"a".repeat(8000)}MIDDLE${"z".repeat(8000)}` : "FILE-A" }],
+		details: { host: "HOST-ONLY" },
+	}),
 };
 
 async function open(
@@ -422,4 +425,69 @@ test("P89: options are checked", () => {
 	assert.throws(() => createEditableContext({ store, path: "/w.json" }), TypeError);
 	assert.throws(() => createEditableContext({ fs: {} as never }), TypeError);
 	assert.equal(createEditableContext({ path: "/w.json" }).store.path, "/w.json");
+});
+
+test("P91: refusing a mid-task summary restores every tool pair and the original request once", async () => {
+	const input = "keep this exact request";
+	const log = newLog();
+	const large = "x".repeat(12000);
+	const { agent, requests } = await open(
+		log,
+		[
+			() => [call("early", "read", { path: large })],
+			() => [call("recent", "read")],
+			() => tooLong(),
+			(request) => {
+				const text = wire(request);
+				assert.match(text, /keep this exact request[\s\S]*SHORT[\s\S]*recent/);
+				assert.doesNotMatch(text, /xxxx/);
+				return new HttpError(400, "messages: invalid");
+			},
+			(request) => {
+				const text = wire(request);
+				assert.ok(text.includes(large));
+				assert.doesNotMatch(text, /SHORT/);
+				assert.equal(text.split(input).length, 2);
+				for (const id of ["early", "recent"]) {
+					assert.equal(text.split(`"id":"${id}"`).length, 2);
+					assert.equal(text.split(`"toolCallId":"${id}"`).length, 2);
+				}
+				return "finished";
+			},
+		],
+		{ budget: { summarize: async () => "SHORT" } },
+	);
+	await run(agent, input);
+	assert.equal(requests.length, 5);
+	assert.ok((await logText(log)).includes(large));
+	allStepsRan();
+});
+
+test("P91: a real agent can page from the preview without storing the full output in its copy", async () => {
+	const log = newLog();
+	const { agent, store } = await open(
+		log,
+		[
+			() => [call("big", "read", { large: true })],
+			(request) => {
+				const last = request.at(-1);
+				assert.ok(last?.role === "toolResult" && last.content[0]?.type === "text");
+				assert.doesNotMatch(wire(request), /MIDDLE|HOST-ONLY/);
+				assert.match(wire(request), /\[tau\] turn 1/);
+				const id = /read_tool_result with id "([^"]+)"/.exec(last.content[0].text)?.[1];
+				assert.ok(id);
+				return [call("page", "read_tool_result", { id, offset: 8000, maxChars: 6 })];
+			},
+			(request) => {
+				assert.match(wire(request), /MIDDLE/);
+				assert.doesNotMatch(wire(request), /HOST-ONLY/);
+				return "finished";
+			},
+		],
+		{ results: { thresholdTokens: 1000 } },
+	);
+	await run(agent, "inspect the middle");
+	assert.ok((await logText(log)).includes("a".repeat(8000)));
+	assert.ok(!(await store.read("s"))?.includes("a".repeat(8000)));
+	allStepsRan();
 });

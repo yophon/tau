@@ -7,7 +7,9 @@
 // a meter line after tool turns. tau's changes: the copy is a projection of the log anchored by entry
 // ids (new log messages are appended to it, a branch switch or another session rebuilds it rather
 // than mixing in stale messages), storage is injected (file or memory), errored replies never enter
-// it, and the budget fallback (editable-budget.ts) summarizes the copy, never the log.
+// it, and the budget fallback (editable-budget.ts) summarizes the copy, never the log. P90 (D90): the
+// checkpoint is a journal over the session tree (editable-history.ts), so switching back to a branch
+// restores the copy saved at its nearest valid point, with the messages logged after it.
 import {
 	type AgentMessage,
 	type Extension,
@@ -15,12 +17,15 @@ import {
 	emptyUsage,
 	type FileSystem,
 	HttpError,
+	type ProjectedEntry,
 	type ReadonlySessionManager,
 	type TurnEndEvent,
 } from "@yophon/tau-kernel";
 import { classifyFailure } from "@yophon/tau-providers";
 import { compactWorking, type EditableBudget, isOverflow } from "./editable-budget.ts";
+import { CopyJournal, projectionHashes } from "./editable-history.ts";
 import { type ContextItem, editableNotes, logItem, meterLine, parseItems, repairPairs } from "./editable-items.ts";
+import { createEditableResults, type EditableResultsOptions } from "./editable-results.ts";
 import { createFileStore, createMemoryStore, type EditableContextStore, serializeItems } from "./editable-store.ts";
 
 export interface EditableContextOptions {
@@ -38,6 +43,8 @@ export interface EditableContextOptions {
 	meter?: boolean;
 	/** The window fallback on the working copy (default {}: only when the known window is nearly used up or overflowed); false: none. */
 	budget?: EditableBudget | false;
+	/** Preview oversized tool text and register read_tool_result. Disabled by results:false or budget:false. */
+	results?: EditableResultsOptions | false;
 }
 
 export interface EditableContext {
@@ -50,32 +57,23 @@ export interface EditableContext {
 /** customType of the notes this extension adds to the working copy. */
 const NOTE_TYPE = "editable_note";
 
-/** What the checkpoint records; the working copy's text is the store's other half. */
-interface Checkpoint {
-	version: 1;
-	sessionId: string;
-	/** The last log entry of the branch projected into the copy; null: none yet. */
+interface State {
+	/** The checkpoint: the copies saved along the session tree, the meter's totals. */
+	journal: CopyJournal;
+	/** The last log entry of the branch projected into the copy, and the projection's hash there; null: none yet. */
 	anchor: string | null;
+	hash: string | null;
+	/** The copy as the next request sends it. */
+	items: ContextItem[];
 	/** The copy as last written to the store. */
 	working: ContextItem[];
-	/** The last accepted copy while an edit is pending; null: same as `working`. */
-	good: ContextItem[] | null;
+	/** The last accepted copy. */
+	good: ContextItem[];
 	/**
 	 * Leading items of the copy that came from an edit or a summary no request has gone through with
 	 * (0: an empty edit); a refusal restores `good` followed by the items after them. null: none.
 	 */
 	pending: number | null;
-	/** Completed turns, for the meter. */
-	turns: number;
-	startedAt: number;
-}
-
-interface State {
-	cp: Checkpoint;
-	/** The copy as the next request sends it. */
-	items: ContextItem[];
-	/** The last accepted copy. */
-	good: ContextItem[];
 	/** The store's text as last written; undefined: whatever is there is stale and gets replaced, not adopted. */
 	saved: string | undefined;
 	lastCheckpoint: string | undefined;
@@ -89,11 +87,18 @@ interface State {
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** A log message as the working copy holds it (logItem): system messages and failed replies never enter it. */
+/** System messages and failed replies never enter the working copy. */
+const enters = (message: AgentMessage): boolean =>
+	message.role !== "system" &&
+	!(
+		message.role === "assistant" &&
+		(message.stopReason === "error" || message.stopReason === "aborted" || message.stopReason === "pending")
+	);
+
+/** A log message as the working copy holds it (logItem). */
 function toItems(message: AgentMessage): ContextItem[] {
+	if (!enters(message)) return [];
 	switch (message.role) {
-		case "system":
-			return [];
 		case "compactionSummary":
 		case "branchSummary":
 			return [
@@ -105,10 +110,8 @@ function toItems(message: AgentMessage): ContextItem[] {
 					timestamp: message.timestamp,
 				},
 			];
-		case "assistant":
-			return message.stopReason === "error" || message.stopReason === "aborted" || message.stopReason === "pending"
-				? []
-				: [logItem(message)];
+		case "system":
+			return [];
 		default:
 			return [logItem(message)];
 	}
@@ -125,34 +128,6 @@ function refused(event: TurnEndEvent): boolean {
 }
 
 /**
- * The checkpoint, or undefined when missing or malformed. It is as untrusted as the copy: its items
- * go through parseItems (no system message or tool declaration gets in). `saved`: the copy's text as
- * it was written with the checkpoint.
- */
-function readCheckpoint(text: string | undefined, sessionId: string): { cp: Checkpoint; saved: string } | undefined {
-	if (text === undefined) return undefined;
-	try {
-		const cp = JSON.parse(text) as Partial<Checkpoint>;
-		if (!Array.isArray(cp.working) || !(cp.good === null || Array.isArray(cp.good))) return undefined;
-		const working = parseItems(JSON.stringify(cp.working));
-		const good = cp.good === null ? null : parseItems(JSON.stringify(cp.good));
-		const { pending } = cp;
-		const inRange =
-			typeof pending === "number" && Number.isSafeInteger(pending) && pending >= 0 && pending <= working.length;
-		const ok =
-			cp.version === 1 &&
-			cp.sessionId === sessionId &&
-			(cp.anchor === null || typeof cp.anchor === "string") &&
-			(pending === null ? good === null : inRange && good !== null) &&
-			typeof cp.turns === "number" &&
-			typeof cp.startedAt === "number";
-		return ok ? { cp: { ...(cp as Checkpoint), working, good }, saved: serializeItems(cp.working) } : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/**
  * The editable working context as one opt-in extension (P89). Before each request (`context`) the
  * copy takes the log's new messages, adopts an edit, gets its notes, has its tool pairs repaired and
  * — when due — its older part summarized, is saved, and is sent in place of the conversation (the
@@ -166,6 +141,7 @@ function readCheckpoint(text: string | undefined, sessionId: string): { cp: Chec
 export function createEditableContext(options: EditableContextOptions = {}): EditableContext {
 	const { fs, path, meter = true } = options;
 	const budget = options.budget === undefined ? {} : options.budget;
+	const results = budget === false || options.results === false ? undefined : createEditableResults(options.results);
 	if (options.store && (fs || path !== undefined)) {
 		throw new TypeError("createEditableContext: give either store or fs/path");
 	}
@@ -190,26 +166,21 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 
 	const load = async (manager: ReadonlySessionManager): Promise<State> => {
 		const sessionId = manager.getSessionId();
-		if (state?.cp.sessionId === sessionId) return state;
+		if (state?.journal.sessionId === sessionId) return state;
 		const text = await store.readCheckpoint(sessionId);
-		const read = readCheckpoint(text, sessionId);
-		const cp = read?.cp ?? {
-			version: 1,
-			sessionId,
-			anchor: null,
-			working: [],
-			good: null,
-			pending: null,
-			turns: 0,
-			startedAt: Date.now(),
-		};
-		const restored = cp.anchor !== null;
+		const journal = CopyJournal.parse(text, sessionId) ?? new CopyJournal(sessionId);
+		const copy = journal.current();
 		state = {
-			cp,
-			items: clone(cp.working),
-			good: clone(cp.good ?? cp.working),
-			saved: restored ? read?.saved : undefined,
-			lastCheckpoint: restored ? text : undefined,
+			journal,
+			anchor: copy?.anchor ?? null,
+			hash: copy?.hash ?? null,
+			items: clone(copy?.working ?? []),
+			working: copy?.working ?? [],
+			good: copy?.good ?? clone(copy?.working ?? []),
+			pending: copy?.pending ?? null,
+			// The store's copy is the checkpoint's: an edit made there since is adopted.
+			saved: copy && serializeItems(copy.working),
+			lastCheckpoint: text,
 			notes: [],
 			retried: false,
 			overflowTried: false,
@@ -218,40 +189,74 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 	};
 
 	/**
-	 * Append the branch's messages logged since the anchor; rebuild when the anchor left the branch or
-	 * a context_edit changed an entry already in the copy (a host's redaction must not stay in it).
+	 * Append the branch's messages logged since the anchor. When the anchor left the branch (another
+	 * branch, a log compaction) or the projection up to it changed (a host's edit), the copy saved at
+	 * the branch's nearest valid point is restored and the messages after it appended; with none, the
+	 * copy is rebuilt from the projection. Saved copies the projection rewrote are dropped first.
 	 */
 	const sync = (st: State, manager: ReadonlySessionManager): void => {
 		const { entries } = manager.buildSessionProjection();
-		let at = st.cp.anchor === null ? -1 : entries.findIndex((entry) => entry.sourceEntry.id === st.cp.anchor);
-		const edited = entries.slice(at + 1).some(({ sourceEntry: edit }) => {
-			if (at === -1 || edit.type !== "context_edit") return false;
-			const target = entries.findIndex((entry) => entry.sourceEntry.id === edit.targetId);
-			if (target === -1 || target > at) return false;
-			// Omitting a failed reply (a retry's own edit) changes nothing: it never entered the copy.
-			const source = entries[target].sourceEntry;
-			return !(source.type === "message" && toItems(source.message).length === 0);
-		});
-		if ((st.cp.anchor !== null && at === -1) || edited) {
-			// Another branch, a compaction of the log or a host's edit: the old copy would carry messages not on it.
-			st.notes.push(
-				"[tau] the session's history changed (another branch, a compaction or an edit of earlier messages); the working context was rebuilt from it.",
-			);
+		const entersCopy = (entry: ProjectedEntry) => entry.messages.some(enters);
+		const hashes = projectionHashes(entries, entersCopy);
+		const index = new Map(entries.map((entry, i) => [entry.sourceEntry.id, i]));
+		st.journal.check(
+			(anchor) => hashes[index.get(anchor) ?? -1],
+			// A P89 checkpoint holds no hash: it is valid unless a later edit rewrote what it holds.
+			(anchor) => {
+				const at = index.get(anchor) ?? -1;
+				// The projection already omits a deleted message even in a slice taken before the edit.
+				return !entries
+					.slice(at + 1)
+					.some(
+						({ sourceEntry }) =>
+							sourceEntry.type === "context_edit" && (index.get(sourceEntry.targetId) ?? Infinity) <= at,
+					);
+			},
+		);
+		if (st.hash === null) st.hash = st.journal.current()?.hash ?? null;
+		let at = entries.length - 1;
+		for (; at >= 0; at--) {
+			const id = entries[at].sourceEntry.id;
+			if (id === st.anchor && st.hash === hashes[at]) break;
+			const found = st.journal.find(id);
+			if (!found || found.hash !== hashes[at]) continue;
+			st.journal.restore(found.index);
+			st.items = found.working;
+			st.working = clone(found.working);
+			st.good = found.good ?? clone(found.working);
+			st.pending = found.pending;
+			break;
+		}
+		const moved =
+			st.anchor !== null && (at === -1 || entries[at].sourceEntry.id !== st.anchor || st.hash !== hashes[at]);
+		if (at === -1 && moved) {
 			st.items = [];
+			st.working = [];
 			st.good = [];
-			st.cp.working = [];
-			st.cp.pending = null;
-			st.saved = undefined;
-			at = -1;
+			st.pending = null;
 		}
 		for (const entry of entries.slice(at + 1)) for (const message of entry.messages) st.items.push(...toItems(message));
-		st.cp.anchor = entries.at(-1)?.sourceEntry.id ?? st.cp.anchor;
+		if (moved) {
+			// The store holds the other copy: replaced, not adopted.
+			st.saved = undefined;
+			const how =
+				at === -1
+					? "was rebuilt from it"
+					: "was restored as saved at the nearest point still on this branch, followed by what was logged after it";
+			st.notes.push(
+				`[tau] the session's history changed (another branch, a compaction or an edit of earlier messages); the working context ${how}.`,
+			);
+		}
+		if (entries.length > 0) {
+			st.anchor = entries[entries.length - 1].sourceEntry.id;
+			st.hash = hashes[entries.length - 1];
+		}
 	};
 
 	/** Adopt an edit of the stored copy, followed by what came after it was written. */
 	const adopt = async (st: State): Promise<void> => {
 		if (st.saved === undefined) return;
-		const text = await store.read(st.cp.sessionId);
+		const text = await store.read(st.journal.sessionId);
 		if (text === undefined || text === st.saved) return;
 		const where = store.path ?? "the working context";
 		let edited: ContextItem[];
@@ -266,26 +271,33 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 			return;
 		}
 		const repaired = repairPairs(edited);
-		const before = st.cp.working.length;
+		const before = st.working.length;
 		const newer = st.items.slice(before);
 		st.items = [...repaired, ...newer];
-		st.cp.pending = repaired.length;
+		st.pending = repaired.length;
 		st.saved = text;
 		const kept = newer.length > 0 ? `, ${newer.length} newer kept after it` : "";
 		const fixed = repaired.length !== edited.length ? ", tool pairs repaired" : "";
 		st.notes.push(`[tau] loaded your edit of ${where} (${before} -> ${repaired.length} items${kept}${fixed}).`);
 	};
 
-	/** Write the copy (when changed) and then the checkpoint; without a pending edit the copy is the accepted one. */
+	/**
+	 * Write the copy (when changed) and then the checkpoint, the copy recorded at its anchor; without a
+	 * pending edit the copy is the accepted one.
+	 */
 	const save = async (st: State): Promise<void> => {
+		const { journal } = st;
 		const text = serializeItems(st.items);
-		if (text !== st.saved) await store.write(st.cp.sessionId, text);
+		if (text !== st.saved) await store.write(journal.sessionId, text);
 		st.saved = text;
-		st.cp.working = clone(st.items);
-		if (st.cp.pending === null) st.good = clone(st.items);
-		st.cp.good = st.cp.pending === null ? null : st.good;
-		const checkpoint = JSON.stringify(st.cp);
-		if (checkpoint !== st.lastCheckpoint) await store.writeCheckpoint(st.cp.sessionId, checkpoint);
+		st.working = clone(st.items);
+		if (st.pending === null) st.good = clone(st.items);
+		if (st.anchor !== null) {
+			const good = st.pending === null ? null : st.good;
+			journal.save({ anchor: st.anchor, hash: st.hash, working: st.working, good, pending: st.pending });
+		}
+		const checkpoint = JSON.stringify(journal);
+		if (checkpoint !== st.lastCheckpoint) await store.writeCheckpoint(journal.sessionId, checkpoint);
 		st.lastCheckpoint = checkpoint;
 	};
 
@@ -295,12 +307,11 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 		try {
 			const compacted = await compactWorking(st.items, ctx, budget, force);
 			if (!compacted) return false;
-			// Pending like an edit: a refusal restores the last accepted copy and every item after
-			// `base`, so the ones the summary replaced past it join what is restored.
-			const cut = st.items.length - compacted.length + 1;
-			const base = st.cp.pending ?? st.good.length;
-			if (cut > base) st.good.push(...clone(st.items.slice(base, cut)));
-			st.cp.pending = 1 + Math.max(0, base - cut);
+			// Pending like an edit, the whole summarized copy: a refusal restores the copy as it was before
+			// the summary (the last accepted one with every unedited item after it), then what came after.
+			// So the summary may replace any part of the copy, not just a prefix.
+			st.good = st.pending === null ? clone(st.items) : [...st.good, ...clone(st.items.slice(st.pending))];
+			st.pending = compacted.length;
 			st.items = compacted;
 			return true;
 		} catch (error) {
@@ -320,10 +331,10 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 				st.notes.push("[tau] the request did not fit the context window; older working context was summarized.");
 			return done;
 		}
-		if (st.cp.pending === null || st.retried || !refused(event)) return false;
+		if (st.pending === null || st.retried || !refused(event)) return false;
 		st.retried = true;
-		st.items = [...clone(st.good), ...st.items.slice(st.cp.pending)];
-		st.cp.pending = null;
+		st.items = [...clone(st.good), ...st.items.slice(st.pending)];
+		st.pending = null;
 		st.notes.push(
 			`[tau] the provider rejected the request built from your edited working context (${(event.message.errorMessage ?? "rejected").slice(0, 1000)}); the last accepted version was restored, with the messages since your edit after it.`,
 		);
@@ -331,6 +342,7 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 	};
 
 	const extension: Extension = (api) => {
+		results?.register(api);
 		api.on("session_start", () => {
 			state = undefined;
 		});
@@ -347,8 +359,8 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 		api.on("message_end", (event) => {
 			const message = event.message;
 			if (state && message.role === "assistant" && ["stop", "toolUse", "length"].includes(message.stopReason)) {
-				state.good = clone(state.cp.working);
-				state.cp.pending = null;
+				state.good = clone(state.working);
+				state.pending = null;
 				state.retried = false;
 				state.overflowTried = false;
 			}
@@ -361,7 +373,9 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 			sync(st, manager);
 			await adopt(st);
 			st.items = repairPairs(st.items);
-			await compact(st, ctx, false);
+			if (results) st.items = results.preview(st.items, ctx);
+			// A refusal must replay the restored copy without immediately summarizing it again.
+			if (!st.retried && !st.overflowTried) await compact(st, ctx, false);
 			if (st.notes.length > 0) {
 				const content = st.notes.splice(0).join("\n");
 				st.items.push({ role: "custom", customType: NOTE_TYPE, content, display: false, timestamp: Date.now() });
@@ -383,23 +397,24 @@ export function createEditableContext(options: EditableContextOptions = {}): Edi
 				return { continue: true };
 			}
 			if (event.outcome === "completed") {
-				st.cp.turns++;
+				st.journal.turns++;
 				await adopt(st);
+				if (results && event.toolResults.length > 0) st.items = results.preview(st.items, ctx);
 				const last = st.items.at(-1);
 				if (event.toolResults.length > 0 && last?.role === "toolResult") {
 					const lines = st.notes.splice(0);
 					if (meter) {
-						const elapsed = Date.now() - st.cp.startedAt;
+						const elapsed = Date.now() - st.journal.startedAt;
 						const window = ctx.modelInfo?.contextWindow;
 						// Totals over the session; the context part is the copy's (with the current system
 						// message), estimated without the replies' usage while an edit or summary is pending:
 						// that usage measured the copy before it.
 						const system = ctx.messages.filter((message) => message.role === "system").slice(-1);
 						const working =
-							st.cp.pending === null
+							st.pending === null
 								? st.items
 								: st.items.map((item) => (item.role === "assistant" ? { ...item, usage: emptyUsage() } : item));
-						lines.push(meterLine(ctx.messages, st.cp.turns, elapsed, window, [...system, ...working]));
+						lines.push(meterLine(ctx.messages, st.journal.turns, elapsed, window, [...system, ...working]));
 					}
 					if (lines.length > 0) last.content.push({ type: "text", text: lines.join("\n") });
 				}

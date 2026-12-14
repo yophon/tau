@@ -4,6 +4,11 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P90–P91)
+- The editable working context keeps a copy per point of the session tree. Switching back to a branch restores the copy saved at its nearest valid ancestor, including pending edits and their accepted fallback, and appends the messages logged after it. Checkpoints are delta-encoded, so normal appends store each item about once. A record whose earlier messages the host since edited or compacted is dropped, and the copy is rebuilt from the projection. P89 checkpoints still load. A branch point that was never saved resumes from the nearest saved ancestor.
+- Within one long request, the window fallback may also summarize completed older tool loops after the latest user message. That message stays verbatim, and the newest tool loop and every tool call/result pair stay intact. A request too large by itself is left to the host, not truncated.
+- Oversized text tool results are shown in the working copy as a head-and-tail preview. The full text stays in the session log, and the new `read_tool_result` tool pages through it on the current branch only. It skips results the host edited. `EditableContextOptions.results` (`EditableResultsOptions | false`) tunes or disables this. `budget: false` disables both the fallback and previews. The CLI and assembly are unchanged.
+
 ### Added (P89)
 - `@yophon/tau-ext-compaction` adds `createEditableContext()`, an opt-in extension that sends a working copy of the conversation in place of the session projection. The model drops, shortens or reorders it with the host's file tools, or the host rewrites it through an injected store. The session log, system prompt and tool declarations are unchanged. Edits are validated and tool pairs repaired. A request the provider refuses restores the last accepted copy once. Window fallback summarizes only the working copy. It is off by default and not used together with `createCompaction()` or `createContextTools()`.
 
