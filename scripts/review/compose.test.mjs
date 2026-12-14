@@ -176,3 +176,20 @@ test("nextRequest: the empty registry still copies nested message values", async
 		}
 	}
 });
+
+test("driver exception after enterLoop without exitLoop leaves appendMessage busy", async () => {
+	const loop = (ports) => {
+		async function* fail() {
+			ports.run.enterLoop();
+			yield { type: "text_delta", delta: "x" };
+			throw new Error("driver failed");
+		}
+		return { prompt: fail, resume: fail };
+	};
+	const agent = new AgentCore(
+		{ model: { id: "m" }, transport: scripted() },
+		{ loop, session: createSessionLog, tools: noToolExecution },
+	);
+	await assert.rejects(drain(agent.prompt("hi")), /driver failed/);
+	await assert.rejects(agent.appendMessage({ role: "user", content: "again", timestamp: 1 }), { code: "busy" });
+});

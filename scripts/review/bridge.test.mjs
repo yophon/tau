@@ -13,9 +13,7 @@ function pluginSide() {
 	const held = []; // work kept back until the host's "release" frame
 	// `origin`: the host request being served (hermes wire). `claim`: an identity the frame asserts.
 	const cap = (name, text, origin, claim) =>
-		new Promise((resolve) => {
-			parentPort.postMessage({ id: waiting.push(resolve), method: "cap", name, text, origin, ...claim });
-		});
+		new Promise((ok) => parentPort.postMessage({ id: waiting.push(ok), method: "cap", name, text, origin, ...claim }));
 	const tools = {
 		shout: async (text, id) => `${await cap("upper", text, id)}!`,
 		forge: (text, id) => cap("reverse", text, id, { tenant: "B" }),
@@ -32,6 +30,7 @@ function pluginSide() {
 }
 
 const CAPS = { upper: (text) => text.toUpperCase(), reverse: (text) => [...text].reverse().join("") };
+const workers = [];
 const until = async (done, deadline = Date.now() + 5000) => {
 	while (!done() && Date.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
 };
@@ -40,7 +39,6 @@ const until = async (done, deadline = Date.now() + 5000) => {
 class Host {
 	trustFrame = false;
 	tenants = new Map();
-	workers = [];
 	dropped = [];
 	/** Start or restart a tenant's plugin side: a new Worker is a new generation, ids restart at 1. */
 	start(tenant, grants) {
@@ -49,7 +47,7 @@ class Host {
 		const worker = new Worker(new URL(import.meta.url));
 		const slot = { tenant, grants: new Set(grants), pending: new Map(), nextId: 1, worker };
 		worker.on("message", (frame) => this.#receive(slot, frame));
-		this.workers.push(worker);
+		workers.push(worker);
 		this.tenants.set(tenant, slot);
 		return slot;
 	}
@@ -75,9 +73,7 @@ class Host {
 			if (frame.method === "cap") from.worker.postMessage({ id: frame.id, error: "stale_generation" });
 		} else if (frame.method === "cap") {
 			// Checked when the frame arrives, so a grant revoked or a call cancelled meanwhile refuses it.
-			let error;
-			if (!slot.pending.has(frame.origin)) error = "origin_gone";
-			else if (!slot.grants.has(frame.name)) error = "not_granted";
+			const error = !slot.pending.has(frame.origin) ? "origin_gone" : !slot.grants.has(frame.name) && "not_granted";
 			if (error) this.dropped.push(`${error}:${frame.name}`);
 			from.worker.postMessage({ id: frame.id, ...(error ? { error } : { result: CAPS[frame.name](frame.text) }) });
 		} else if (slot.pending.has(frame.id)) {
@@ -86,32 +82,25 @@ class Host {
 		} else this.dropped.push("late_reply");
 	}
 }
-const withHost = async (trustFrame, script) => {
-	const host = Object.assign(new Host(), { trustFrame });
-	const guard = new Promise((_, reject) => setTimeout(reject, 10_000, new Error("timed out")).unref());
-	try {
-		return await Promise.race([script(host), guard]);
-	} finally {
-		await Promise.all(host.workers.map((worker) => worker.terminate()));
-	}
-};
 
 if (!isMainThread) pluginSide();
-const { test } = isMainThread ? await import("node:test") : { test() {} };
+const { test, after } = isMainThread ? await import("node:test") : { test() {}, after() {} };
+const it = (title, run) => test(title, { timeout: 10_000 }, run); // a lost frame fails its test, not the run
+after(() => Promise.all(workers.map((worker) => worker.terminate())));
 
-test("B1 grant and revoke are checked when the capability frame arrives, not when the call left", async () => {
-	await withHost(false, async (host) => {
-		const a = host.start("A", ["upper"]);
-		assert.equal(await host.invoke(a, "shout", "tau"), "TAU!");
-		const leaving = host.invoke(a, "shout", "tau"); // on the port already ...
-		a.grants.delete("upper"); // ... and revoked before the plugin's capability frame comes back
-		assert.equal(await leaving, "refused:not_granted!");
-		assert.equal(await host.invoke(a, "ambient", ""), `${process.pid}:function`, "same pid, whole node:fs");
-	});
+it("B1 grant and revoke are checked when the capability frame arrives, not when the call left", async () => {
+	const host = new Host();
+	const a = host.start("A", ["upper"]);
+	assert.equal(await host.invoke(a, "shout", "tau"), "TAU!");
+	const leaving = host.invoke(a, "shout", "tau"); // on the port already ...
+	a.grants.delete("upper"); // ... and revoked before the plugin's capability frame comes back
+	assert.equal(await leaving, "refused:not_granted!");
+	assert.equal(await host.invoke(a, "ambient", ""), `${process.pid}:function`, "same pid, whole node:fs");
 });
 
-test("B2 tenants: identity is the port a frame arrived on; a host that trusts the frame's claim leaks", async () => {
-	const script = async (host) => {
+it("B2 tenants: identity is the port a frame arrived on; a host that trusts the frame's claim leaks", async () => {
+	const script = async (trustFrame) => {
+		const host = Object.assign(new Host(), { trustFrame });
 		const a = host.start("A", ["upper"]);
 		const b = host.start("B", ["upper", "reverse"]);
 		const busy = host.invoke(b, "after", "b"); // B's request 1 is in flight
@@ -119,13 +108,14 @@ test("B2 tenants: identity is the port a frame arrived on; a host that trusts th
 		b.worker.postMessage({ method: "release" });
 		return [forged, await busy, host.dropped];
 	};
-	assert.deepEqual(await withHost(false, script), ["refused:not_granted", "B", ["not_granted:reverse"]]);
+	assert.deepEqual(await script(false), ["refused:not_granted", "B", ["not_granted:reverse"]]);
 	// Counterexample: A used B's grant under B's in-flight request, and nothing was reported.
-	assert.deepEqual(await withHost(true, script), ["cba", "B", []]);
+	assert.deepEqual(await script(true), ["cba", "B", []]);
 });
 
-test("B3 generations: ids restart at 1; the replaced side's late frames are dropped, else they answer the new call", async () => {
-	const script = async (host) => {
+it("B3 generations: ids restart at 1; the replaced side's late frames are dropped, else they answer the new call", async () => {
+	const script = async (trustFrame) => {
+		const host = Object.assign(new Host(), { trustFrame });
 		const old = host.start("A", ["upper"]);
 		const lost = host.invoke(old, "after", "old"); // generation 1, request 1: calls `upper` once released
 		const next = host.start("A", ["upper"]); // restart; the old worker is still alive
@@ -135,27 +125,25 @@ test("B3 generations: ids restart at 1; the replaced side's late frames are drop
 		old.worker.postMessage({ method: "release" });
 		await until(() => host.dropped.length === 2 || next.pending.size === 0);
 		next.worker.postMessage({ method: "release" });
-		const answer = await fresh;
 		await until(() => host.dropped.length === 2);
-		return [answer, host.dropped];
+		return [await fresh, host.dropped];
 	};
-	assert.deepEqual(await withHost(false, script), ["NEW", ["stale_generation:cap", "stale_generation:reply"]]);
-	// Counterexample: generation 1 used the grant under generation 2's request 1 and answered it; the
-	// new side's own capability call and answer were then the ones refused and dropped.
-	assert.deepEqual(await withHost(true, script), ["OLD", ["origin_gone:upper", "late_reply"]]);
+	assert.deepEqual(await script(false), ["NEW", ["stale_generation:cap", "stale_generation:reply"]]);
+	// Counterexample: generation 1 used the grant under generation 2's request 1 and answered it; the new
+	// side's own capability call and answer were the ones refused and dropped.
+	assert.deepEqual(await script(true), ["OLD", ["origin_gone:upper", "late_reply"]]);
 });
 
-test("B4 cancel frees the caller at once; the late capability call and late reply are refused, not re-targeted", async () => {
-	await withHost(false, async (host) => {
-		const a = host.start("A", ["upper"]);
-		const abort = new AbortController();
-		const cancelled = host.invoke(a, "after", "x", abort.signal);
-		abort.abort();
-		await assert.rejects(cancelled, /aborted/);
-		assert.equal(a.pending.size, 0, "nothing waits on the host");
-		a.worker.postMessage({ method: "release" }); // the plugin side ignored the cancel and finishes anyway
-		await until(() => host.dropped.length === 2);
-		assert.deepEqual(host.dropped, ["origin_gone:upper", "late_reply"]);
-		assert.equal(await host.invoke(a, "seen", ""), "cancels=1", "cooperative: the frame crossed, the work went on");
-	});
+it("B4 cancel frees the caller at once; the late capability call and late reply are refused, not re-targeted", async () => {
+	const host = new Host();
+	const a = host.start("A", ["upper"]);
+	const abort = new AbortController();
+	const cancelled = host.invoke(a, "after", "x", abort.signal);
+	abort.abort();
+	await assert.rejects(cancelled, /aborted/);
+	assert.equal(a.pending.size, 0, "nothing waits on the host");
+	a.worker.postMessage({ method: "release" }); // the plugin side ignored the cancel and finishes anyway
+	await until(() => host.dropped.length === 2);
+	assert.deepEqual(host.dropped, ["origin_gone:upper", "late_reply"]);
+	assert.equal(await host.invoke(a, "seen", ""), "cancels=1", "cooperative: the frame crossed, the work went on");
 });
