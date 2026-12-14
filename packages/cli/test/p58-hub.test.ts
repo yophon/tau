@@ -87,7 +87,10 @@ function testHost(responses: Scripted[], options: { isolate?: boolean } = {}) {
 				sessionRepo: repoFor(spec.cwd),
 				shell: { exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }) },
 				setPermissionMode: () => undefined,
-				reloadExtensions: async () => installPermissions(await ExtensionRegistry.load([]), spec.onApproval),
+				prepareReload: async () => {
+					const registry = await installPermissions(await ExtensionRegistry.load([]), spec.onApproval);
+					return { registry, commit: () => undefined, discard: () => registry.dispose() };
+				},
 				buildAgent: (
 					messages: AgentMessage[] | undefined,
 					session: SessionRecorder | undefined,

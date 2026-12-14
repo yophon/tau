@@ -20,6 +20,7 @@ import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTur
 import {
 	type ApprovalRequest,
 	createDefaultPolicy,
+	createPermissionVoter,
 	createToolPermissions,
 	resolvePolicyAction,
 	stricterMode,
@@ -197,10 +198,12 @@ describe("P75 createToolPermissions", () => {
 
 	it("votes: allow skips risk asks but not an ask rule; ask forces one (P35, P37a)", async () => {
 		const run = async (policy: ToolPolicy, vote: "allow" | "ask") => {
+			const voter = createPermissionVoter();
 			const requests: ApprovalRequest[] = [];
 			const runs: string[] = [];
 			const agent = await agentWith(
 				{
+					allowVotesFrom: voter,
 					policy,
 					ask: async (request) => {
 						requests.push(request);
@@ -212,7 +215,7 @@ describe("P75 createToolPermissions", () => {
 				{
 					extensions: [
 						(api) => {
-							api.on("tool_call", (event) => votePermission(event, vote));
+							api.on("tool_call", (event) => voter.vote(event, vote));
 						},
 					],
 				},

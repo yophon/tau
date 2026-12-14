@@ -647,9 +647,9 @@ export class HubThread {
 		return this.completions.count;
 	}
 
-	/** After a reload the new extensions add their providers again. */
-	resetAutocomplete(): void {
-		this.completions.reset();
+	/** After a reload the new extensions add their providers again; P99: returns what restores the old ones. */
+	resetAutocomplete(): () => void {
+		return this.completions.reset();
 	}
 
 	/** The providers' suggestions for the input; a newer request aborts the one before. */

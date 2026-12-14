@@ -2,7 +2,14 @@
 // model and reasoning switches with their extension hooks, permission mode, names and labels, tools,
 // compaction and moves in the tree (jobs), `!` commands, /btw, /reload, /handoff, checkpoints.
 // Each follows the TUI code it replaces (tui/sessions.ts, tui/runs.ts, tui/commands.ts).
-import { TauError, type ThinkingLevel, type ToolCall, type UserContent, userContentText } from "@yophon/tau-kernel";
+import {
+	type Agent,
+	TauError,
+	type ThinkingLevel,
+	type ToolCall,
+	type UserContent,
+	userContentText,
+} from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import { type ClientRequests, ERROR_CODES, JsonRpcError, type NativeEvent } from "@yophon/tau-protocol";
 import { isPermissionMode } from "../args.ts";
@@ -15,6 +22,7 @@ import { withAgentTransport } from "../provider-host.ts";
 import { uiOf } from "../ui-host.ts";
 import { errorText, formatShellOutput } from "../util.ts";
 import { toWireEntries } from "../wire.ts";
+import type { ReloadCandidate } from "../workspace.ts";
 import type { HubThread } from "./thread.ts";
 
 type Result<M extends keyof ClientRequests> = ClientRequests[M]["result"];
@@ -264,42 +272,78 @@ export function clearQueue(thread: HubThread): Result<"thread/clearQueue"> {
 }
 
 /**
- * /reload (tui/sessions.ts reloadExtensions), as a job: the extensions shut down, load again and
- * start with reason "reload"; on failure the old ones come back.
+ * /reload (tui/sessions.ts reloadExtensions), as a job. P99: only while the session is idle — the
+ * job slot keeps turns out, and prompts the extensions submit meanwhile wait for the job to end. The
+ * extensions load again beside the ones in use (workspace.prepareReload); a candidate that fails is
+ * discarded and the old ones never notice. Then the switch: the old ones shut down (their language
+ * servers and MCP connections are exclusive), the new ones start with reason "reload", and the old
+ * registry is disposed. A new one that fails to start brings the old ones back ("resume").
  */
-export function reload(thread: HubThread): Promise<void> {
-	return thread.runTask("reload", "Reloading extensions", async () => {
-		const { session, workspace } = thread;
-		const previousExtensions = session.extensions;
-		const previousAgent = session.agent;
-		let previousShutdown = false;
-		try {
-			await previousExtensions.notifySessionShutdown("quit", previousAgent.extensionContext());
-			previousShutdown = true;
-			thread.resetAutocomplete();
-			const nextExtensions = await workspace.reloadExtensions(thread.ui);
-			const nextAgent = workspace.buildAgent([...previousAgent.messages], session.recorder, nextExtensions);
-			// Host actions first, then session_start: a handler that submits a prompt there must find
-			// the new agent (P23e, pi bindExtensions order).
-			session.agent = nextAgent;
-			thread.keepModel(session.modelDisplay, previousAgent.thinkingLevel);
-			session.adoptRegistry(nextExtensions);
-			await thread.ensureSessionEvents();
-			await nextExtensions.notifySessionStart("reload", nextAgent.extensionContext());
-			// Only now that the new registry took over: an api/ctx captured from the old one throws
-			// instead of reaching the new agent (pi runtime invalidate).
-			previousExtensions.invalidate();
-			thread.lastSessionStart = "reload";
-			thread.extensionsVersion++;
-		} catch (error) {
-			session.agent = previousAgent;
-			session.adoptRegistry(previousExtensions);
-			if (previousShutdown) {
-				await previousExtensions.notifySessionStart("resume", previousAgent.extensionContext()).catch(() => undefined);
-			}
-			throw new JsonRpcError(ERROR_CODES.internalError, `Reload failed: ${errorText(error)}`);
+export async function reload(thread: HubThread): Promise<void> {
+	const release = thread.session.hold();
+	try {
+		await thread.runTask("reload", "Reloading extensions", () => switchExtensions(thread));
+	} finally {
+		release();
+	}
+}
+
+async function switchExtensions(thread: HubThread): Promise<void> {
+	const { session, workspace } = thread;
+	const previousExtensions = session.extensions;
+	const previousAgent = session.agent;
+	// The candidate, beside the extensions in use: nothing is shut down, no completion is lost.
+	let candidate: ReloadCandidate | undefined;
+	let nextAgent: Agent;
+	try {
+		candidate = await workspace.prepareReload(thread.ui);
+		candidate.commit();
+		nextAgent = workspace.buildAgent([...previousAgent.messages], session.recorder, candidate.registry);
+	} catch (error) {
+		await discardCandidate(thread, candidate);
+		throw new JsonRpcError(ERROR_CODES.internalError, `Reload failed: ${errorText(error)}`);
+	}
+	const restoreCompletion = thread.resetAutocomplete();
+	let previousShutdown = false;
+	try {
+		await previousExtensions.notifySessionShutdown("quit", previousAgent.extensionContext());
+		previousShutdown = true;
+		// Host actions first, then session_start: a handler that submits a prompt there must find
+		// the new agent (P23e, pi bindExtensions order).
+		session.agent = nextAgent;
+		thread.keepModel(session.modelDisplay, previousAgent.thinkingLevel);
+		session.adoptRegistry(candidate.registry);
+		await thread.ensureSessionEvents();
+		await candidate.registry.notifySessionStart("reload", nextAgent.extensionContext());
+	} catch (error) {
+		session.agent = previousAgent;
+		session.adoptRegistry(previousExtensions);
+		restoreCompletion();
+		await discardCandidate(thread, candidate);
+		if (previousShutdown) {
+			// What the old ones shut down they open again; one that cannot is said so, not hidden.
+			await previousExtensions
+				.notifySessionStart("resume", previousAgent.extensionContext())
+				.catch((restart) =>
+					thread.notice("error", `Extensions did not start again after the failed reload: ${errorText(restart)}`),
+				);
 		}
-	});
+		throw new JsonRpcError(ERROR_CODES.internalError, `Reload failed: ${errorText(error)}`);
+	}
+	thread.lastSessionStart = "reload";
+	thread.extensionsVersion++;
+	// Only now that the new registry took over: an api/ctx captured from the old one throws instead of
+	// reaching the new agent (pi runtime invalidate), and what the old extensions hold is released.
+	await previousExtensions
+		.dispose()
+		.catch((error) => thread.notice("warning", `Old extensions were not fully released: ${errorText(error)}`));
+}
+
+/** A candidate that will not be used: the workspace goes back, its registry is disposed (errors are said). */
+async function discardCandidate(thread: HubThread, candidate: ReloadCandidate | undefined): Promise<void> {
+	await candidate
+		?.discard()
+		.catch((error) => thread.notice("warning", `The reload candidate was not fully released: ${errorText(error)}`));
 }
 
 /** /handoff (P37b): the prompt for a new session, as a job; the client then starts that session. */

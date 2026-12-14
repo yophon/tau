@@ -103,10 +103,24 @@ if (violations.length > 0) {
 	process.exit(1);
 }
 
-for (const { dir, external } of PURE_PACKAGES) {
+/** P100: every entry the package exports from src (the kernel's ./compose and ./standard too), minus `skip`. */
+function entryPoints(dir, skip) {
+	const pkg = JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8"));
+	const targets = Object.values(pkg.exports ?? {}).filter(
+		(target) => typeof target === "string" && target.startsWith("./src/") && target.endsWith(".ts"),
+	);
+	const entries = new Set([join(root, "packages", dir, "src", "index.ts")]);
+	for (const target of targets) {
+		if (!skip.some((name) => target.endsWith(name))) entries.add(join(root, "packages", dir, target));
+	}
+	return [...entries];
+}
+
+for (const { dir, external, skip = [] } of PURE_PACKAGES) {
 	try {
 		await build({
-			entryPoints: [join(root, "packages", dir, "src", "index.ts")],
+			entryPoints: entryPoints(dir, skip),
+			outdir: join(root, "packages", dir, "purity-out"),
 			bundle: true,
 			platform: "neutral",
 			format: "esm",

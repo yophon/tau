@@ -17,7 +17,7 @@ import {
 	type ThinkingLevel,
 	type Tool,
 } from "@yophon/tau-kernel";
-import type { PermissionMode } from "@yophon/tau-permissions";
+import { inheritedApprovalGate, type PermissionMode } from "@yophon/tau-permissions";
 
 /**
  * What a child is built from: the parent as the host built it. `agent` is read when a child
@@ -133,10 +133,12 @@ export function parentAgentConfig(
  * the project trust), capabilities, child extensions (P74:
  * compaction; P75: permissions; P76: retries), queue modes, tool execution and preflight lock (P77a: the
  * parent's transport carries its prices, the host's childExtensions its image shrinking); the parent's
- * tool_call and tool_result hooks on the child's calls (only those: replaying agent, turn, context
- * or message events would reset host state or leak the parent's context into the child; a vote a
- * parent's tool_call hook leaves on the event lands on the child's call), then the host's
- * childExtensions(request). `request.model` is not applied here (createChildAgent does).
+ * tool_call, before_tool_execution (P98: `inherited`) and tool_result hooks on the child's calls
+ * (only those: replaying agent, turn, context or message events would reset host state or leak the
+ * parent's context into the child; a vote a parent's tool_call hook leaves on the event lands on the
+ * child's call), then the host's childExtensions(request), then P98's inheritedApprovalGate. A
+ * grandchild goes through the child's registry, so every ancestor's guards apply. `request.model`
+ * is not applied here (createChildAgent does).
  */
 export async function childAgentOptions(parent: ParentAgentConfig, request: ChildAgentRequest): Promise<AgentOptions> {
 	const registry = parent.registry;
@@ -147,11 +149,27 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 					if (decision.blocked) return { block: true, reason: decision.reason, terminate: decision.terminate };
 					return undefined;
 				});
+				// P98: the child's final, fixed arguments go past the parent's guards and approval step too
+				// (marked inherited: they restrict, the child's own step asks). A failure denies the call.
+				api.on("before_tool_execution", async (event, ctx) => {
+					const reason = await registry.runBeforeToolExecution({ ...event, inherited: true }, ctx);
+					return reason === undefined ? undefined : { block: true, reason };
+				});
 				api.on("tool_result", (event, ctx) => registry.runToolResult(event, ctx));
 			}
 		: undefined;
-	const childExtensions = [...(guard ? [guard] : []), ...(parent.childExtensions?.(request) ?? [])];
+	const childExtensions = [
+		...(guard ? [guard] : []),
+		...(parent.childExtensions?.(request) ?? []),
+		// P98: an approval the parent's policy wanted, that no step of the child's took up, denies the call.
+		...(guard ? [inheritedApprovalGate()] : []),
+	];
 	const guards = childExtensions.length > 0 ? await ExtensionRegistry.load(childExtensions) : undefined;
+	if (guards?.loadErrors.length) {
+		const error = guards.loadErrors[0];
+		await guards.dispose();
+		throw new Error(`Child extension ${error.extension} failed: ${error.error.message}`, { cause: error.error });
+	}
 	const registered = new Map(parent.baseTools.map((tool) => [tool.name, tool]));
 	for (const [name, tool] of registry?.tools ?? []) registered.set(name, tool);
 	const picked =
@@ -217,14 +235,15 @@ export function childAgents(): {
 		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport">,
 	): void;
 } {
-	let parent: (() => ParentAgentConfig) | undefined;
+	const parents = new WeakMap<object, () => ParentAgentConfig>();
 	return {
-		createAgent: (request) => {
+		createAgent: (request, ctx) => {
+			const parent = ctx.sessionManager && parents.get(ctx.sessionManager);
 			if (!parent) throw new Error("Subagents are not available in this host.");
 			return createChildAgent(parent(), request);
 		},
 		attach: (agent, options, extra) => {
-			parent = () => parentAgentConfig(agent, options, extra);
+			parents.set(agent.sessionManager(), () => parentAgentConfig(agent, options, extra));
 		},
 	};
 }

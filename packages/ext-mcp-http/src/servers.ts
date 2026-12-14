@@ -54,6 +54,7 @@ import {
 	McpSubscriptionError,
 	type McpToolInfo,
 } from "./client.ts";
+import { isTransientError, messageOf } from "./connection-errors.ts";
 import {
 	ELICITATION_CAPABILITY,
 	type McpElicitHandler,
@@ -72,8 +73,8 @@ import {
 	renderServersSection,
 	toToolExposure,
 } from "./exposure.ts";
-import { type McpAuth, McpHttpError, McpSessionExpiredError } from "./http.ts";
-import { McpAbortError, McpConnectionClosedError, McpError, McpProbeExitedError, McpTimeoutError } from "./jsonrpc.ts";
+import { type McpAuth, McpSessionExpiredError } from "./http.ts";
+import { McpAbortError, McpError, McpProbeExitedError } from "./jsonrpc.ts";
 import {
 	createMentionProvider,
 	findMentions,
@@ -275,27 +276,6 @@ export function progressLine(progress: McpProgress): string {
 	return `Progress ${amount}${progress.message ? ` · ${progress.message}` : ""}\n`;
 }
 
-function messageOf(cause: unknown): string {
-	return cause instanceof Error ? cause.message : String(cause);
-}
-
-/**
- * Network failures and overloaded or restarting servers, worth another connect
- * attempt (pi isTransientError). Errors the Platform's fetch throws count as
- * network failures; protocol, session, timeout and abort errors do not.
- */
-function isTransientError(error: unknown): boolean {
-	if (error instanceof McpHttpError) {
-		return error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 501);
-	}
-	return !(
-		error instanceof McpError ||
-		error instanceof McpTimeoutError ||
-		error instanceof McpAbortError ||
-		error instanceof McpConnectionClosedError
-	);
-}
-
 export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const states: ServerState[] = [];
 	for (const config of options.servers) {
@@ -320,6 +300,8 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const clients = new Set<McpClient>();
 	let generation = 0;
 	let api: ExtensionAPI | undefined;
+	/** P99: the registry that loaded it was disposed: connections are closed and none open again. */
+	let disposed = false;
 	/** The session_start context, to notify about unavailable servers. */
 	let sessionCtx: ExtensionContext | undefined;
 	let waitedForStartup = false;
@@ -455,6 +437,8 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	/** Current client of the server, reconnecting when it dropped (a call is the retry trigger). */
 	const clientFor = async (state: ServerState): Promise<McpClient> => {
 		if (state.client?.connectionState === "connected") return state.client;
+		// P99: a tool call after the disposal does not open a connection nobody would close.
+		if (disposed) throw new Error(`MCP server "${state.config.name}": the extension was disposed`);
 		const { client } = await openClient(state, false);
 		state.client = client;
 		return client;
@@ -757,6 +741,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const connectOne = (state: ServerState): Promise<McpServerStatus> => {
 		const server = state.config.name;
 		if (state.conflict) return Promise.resolve(report({ server, state: "offline", error: state.conflict }));
+		if (disposed) return Promise.resolve(report({ server, state: "offline", error: "extension disposed" }));
 		if (state.client?.connectionState === "connected") {
 			return Promise.resolve({ server, state: "connected", toolCount: state.tools.size });
 		}
@@ -988,6 +973,15 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 		extensionApi.on("session_shutdown", async () => {
 			// Registered tools stay (they resolve the live client per call); a later
 			// connect() reconnects and registers them again.
+			sessionCtx = undefined;
+			await close();
+		});
+
+		// P99: the registry's disposal (a /reload replaced it, or a discarded candidate) closes every
+		// connection even without a session_shutdown; one still connecting is closed when it arrives
+		// (the generation check in connectOne), and nothing reconnects afterwards.
+		extensionApi.onDispose(async () => {
+			disposed = true;
 			sessionCtx = undefined;
 			await close();
 		});

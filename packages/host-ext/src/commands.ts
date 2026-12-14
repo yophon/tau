@@ -13,7 +13,6 @@ import {
 	type ExtensionContext,
 	type ExtensionHandler,
 	type ExtensionRegistryHandle,
-	type HostStaging,
 	type ImageContent,
 	TauError,
 	toError,
@@ -110,10 +109,14 @@ export interface RunCommandOptions {
 /** The commands of one host (one registry). */
 export interface CommandTable {
 	readonly commands: ReadonlyMap<string, RegisteredCommand>;
-	/** The maps an extension's setup changes, for the host's rollback. */
+	/** The maps registrations fill; the host clears them before replaying the live registrations (P95). */
 	readonly maps: Map<string, unknown>[];
-	/** The api members one extension gets. */
-	api(extension: string, staging: HostStaging): CommandHostApi;
+	/**
+	 * The api members one extension gets. P95: a registration is handed to `register` as a replay
+	 * (it fills the maps); the host publishes it with the extension and replays the live ones in
+	 * order when one goes, so suffixes come out as if the unloaded extension never registered.
+	 */
+	api(extension: string, register: (replay: () => void) => void): CommandHostApi;
 	runCommand(name: string, args: string, ctx: ExtensionContext, options?: RunCommandOptions): Promise<CommandOutcome>;
 }
 
@@ -215,7 +218,7 @@ export function createCommandTable(
 		commands,
 		maps: [commands, commandOwners, commandOccurrences],
 		runCommand,
-		api(extension) {
+		api(extension, register) {
 			return {
 				registerCommand: (commandName, options) => {
 					if (typeof commandName !== "string" || commandName === "") {
@@ -230,7 +233,7 @@ export function createCommandTable(
 							`Command "/${commandName}" registered by extension "${extension}" must define handler().`,
 						);
 					}
-					addCommand(commandName, options, extension);
+					register(() => addCommand(commandName, options, extension));
 				},
 				getCommands: () =>
 					[...commands.values()].map((command) => ({

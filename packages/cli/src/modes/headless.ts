@@ -98,6 +98,8 @@ export class HeadlessSession {
 	private bashController: AbortController | undefined;
 	private compactController: AbortController | undefined;
 	private stopped = false;
+	/** P99: holds taken by a /reload; while any is held, prompts the extensions submit wait. */
+	private holds = 0;
 	/** P57: the extensions after a /reload (the workspace keeps the registry it opened with). */
 	private registry: ExtensionRegistry | undefined;
 
@@ -132,6 +134,24 @@ export class HeadlessSession {
 		return this.compacting;
 	}
 
+	/**
+	 * P99: keep runs the extensions start (submitPrompt, resumeTurn) from starting until the
+	 * returned release, so a /reload switches agents only while the session is idle. They wait in
+	 * order and start, on the agent in use then, once the last hold is released.
+	 */
+	hold(): () => void {
+		this.holds++;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			this.holds--;
+			if (this.holds > 0 || this.running || this.stopped) return;
+			const next = this.pending.shift();
+			if (next !== undefined) void this.run(next);
+		};
+	}
+
 	/** Host actions first, then session_start (P23e order). */
 	async start(reason: "startup" | "resume"): Promise<void> {
 		this.attachHostActions();
@@ -144,11 +164,11 @@ export class HeadlessSession {
 		if (onError) this.extensions.setErrorSink(({ event, error }) => onError(event, error));
 		this.extensions.attachHostActions({
 			submitPrompt: (content) => {
-				if (this.running) this.pending.push(content);
+				if (this.running || this.holds > 0) this.pending.push(content);
 				else void this.run(content);
 			},
 			resumeTurn: () => {
-				if (this.running) {
+				if (this.running || this.holds > 0) {
 					if (!this.pending.includes(null)) this.pending.push(null);
 				} else void this.run(null);
 			},
@@ -164,7 +184,12 @@ export class HeadlessSession {
 		this.stopped = true;
 		this.controller?.abort();
 		await this.running?.catch(() => undefined);
-		await this.extensions.notifySessionShutdown("quit", this.agent.extensionContext());
+		try {
+			await this.extensions.notifySessionShutdown("quit", this.agent.extensionContext());
+		} finally {
+			// P99: what the extensions still hold (connections, language servers, timers) is released.
+			await this.extensions.dispose();
+		}
 	}
 
 	/** Run one prompt (or resume with null) to the end; runs queue behind each other. */

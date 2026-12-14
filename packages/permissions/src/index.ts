@@ -4,7 +4,10 @@
 // register createToolPermissions({ policy: createDefaultPolicy(), ask }) for the stance the
 // CLI has. Pure ES (no host APIs).
 export {
+	createPermissionVoter,
 	createToolPermissions,
+	inheritedApprovalGate,
+	type PermissionVoter,
 	permissionVote,
 	type ToolPermissionsOptions,
 	votePermission,

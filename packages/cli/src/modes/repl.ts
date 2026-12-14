@@ -646,7 +646,11 @@ export async function runRepl(context: ReplContext): Promise<void> {
 		// P34f: name the session after its first turn (in the background; failures are silent).
 		if (recorder && autoTitleOn(workspace.settings().autoTitle)) void autoTitle(agent, recorder, titled);
 	}
-	await extensions.notifySessionShutdown("quit", agent.extensionContext());
+	try {
+		await extensions.notifySessionShutdown("quit", agent.extensionContext());
+	} finally {
+		await extensions.dispose();
+	}
 	replStatus?.set("clear");
 	readline.close();
 	if (pipedLines && !lastTurnOk) process.exitCode = 1;

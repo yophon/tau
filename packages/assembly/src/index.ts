@@ -19,13 +19,18 @@ import {
 	type ChatTransport,
 	type Extension,
 	type ExtensionContext,
-	ExtensionRegistry,
+	type ExtensionRegistry,
 	type ImageProcessor,
 	type InlineExtension,
 	PreflightLock,
 	type Tool,
 } from "@yophon/tau-kernel";
-import { type ApprovalRequest, createToolPermissions, type PermissionPolicy } from "@yophon/tau-permissions";
+import {
+	type ApprovalRequest,
+	createToolPermissions,
+	type PermissionPolicy,
+	type PermissionVoter,
+} from "@yophon/tau-permissions";
 import {
 	createProviderEvents,
 	type ModelPricing,
@@ -36,10 +41,16 @@ import {
 import { createTreeNavigation, type TreeNavigation } from "@yophon/tau-sessions";
 import { createCodingTools, createToolResultImages, type ReadToolOptions } from "@yophon/tau-tools";
 
+import { loadPlan, type PlanEntry } from "./plan.ts";
+
+export { type ExtensionPlan, loadPlan, type PlanEntry, planExtensions } from "./plan.ts";
+
 /** The approval step (P75): the policy and who asks. */
 export interface AssemblyPermissions {
 	/** The policy of an agent built without one (and before any agent is built). */
 	policy: () => PermissionPolicy;
+	/** Only this host's voter can relax a risk-based approval. */
+	allowVotesFrom?: PermissionVoter;
 	/** The host's approval UI; absent: ctx.ui.confirm, and with neither a call that needs approval is denied. */
 	ask?: (request: ApprovalRequest) => Promise<boolean>;
 }
@@ -94,13 +105,18 @@ export interface Assembly {
 	readonly contextUsage: ReadToolOptions["contextUsage"] | undefined;
 	/** Register before the rest: compaction, provider events, navigation, then the subagents option's extension. */
 	first(): AnyExtension[];
+	/** Required built-ins for hosts composing a plan before project trust is known. */
+	firstPlan(): PlanEntry[];
 	/**
 	 * Register after the rest: the approval step, the images (after every other tool_result handler), `tail`
 	 * (the host's output event stream: it sees the shrunk images), then the retries, which must be last.
 	 */
 	last(tail?: readonly AnyExtension[]): AnyExtension[];
 	/** A registry of first(), `extensions`, then last(tail). */
-	load(extensions: readonly AnyExtension[], options?: { tail?: readonly AnyExtension[] }): Promise<ExtensionRegistry>;
+	load(
+		extensions: readonly (AnyExtension | PlanEntry)[],
+		options?: { tail?: readonly AnyExtension[] },
+	): Promise<ExtensionRegistry>;
 	/** An agent's channel: its provider events around the priced `base` (wrap(withPricing(base))). */
 	transport(base: ChatTransport, context: () => ExtensionContext, pricing?: AssemblyPricing): ChatTransport;
 	/** @yophon/tau-tools' createCodingTools with this assembly's image processor and read budget. */
@@ -158,26 +174,43 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 	const contextUsage: ReadToolOptions["contextUsage"] | undefined = compaction
 		? (ctx) => (ctx ? compaction.usage(ctx) : undefined)
 		: undefined;
-	/** The policy of the agent last built (one agent per registry at a time). */
-	let current: PermissionPolicy | undefined;
-	const first: AnyExtension[] = [
-		...(compaction ? [compaction.extension] : []),
-		...(events ? [events.extension] : []),
-		...(navigation ? [navigation.extension] : []),
-		...(options.subagents
-			? [createSubagentsExtension({ ...options.subagents, createAgent: children.createAgent })]
-			: []),
-	];
-	const last = (tail: readonly AnyExtension[] = []): AnyExtension[] => {
+	// The stable session view identifies the agent which dispatched the hook, including after a rebind.
+	const policies = new WeakMap<object, PermissionPolicy>();
+	// Ancestor guards see the child's execution context (including its cwd). Resolve the
+	// policy of the parent which created that child, even if another Agent was attached later.
+	const createChildAgent: CreateChildAgent = async (request, ctx) => {
+		const policy = ctx.sessionManager && policies.get(ctx.sessionManager);
+		const child = await children.createAgent(request, ctx);
+		if (policy) policies.set(child.sessionManager(), policy);
+		return child;
+	};
+	const first: PlanEntry[] = [];
+	if (compaction) first.push({ id: "tau:compaction", extension: compaction.extension });
+	if (events) first.push({ id: "tau:provider-events", extension: events.extension });
+	if (navigation) first.push({ id: "tau:navigation", extension: navigation.extension });
+	if (options.subagents)
+		first.push({
+			id: "tau:subagents",
+			extension: createSubagentsExtension({ ...options.subagents, createAgent: createChildAgent }),
+		});
+	const last = (tail: readonly AnyExtension[] = []): PlanEntry[] => {
 		const permissions = readPermissions();
-		return [
-			...(permissions
-				? [createToolPermissions({ policy: () => current ?? permissions.policy(), ask: permissions.ask })]
-				: []),
-			...(options.images ? [createToolResultImages(options.images)] : []),
-			...tail,
-			...(retry ? [retry.extension] : []),
-		];
+		const entries: PlanEntry[] = [];
+		if (permissions)
+			entries.push({
+				id: "tau:permissions",
+				extension: createToolPermissions({
+					policy: (ctx: ExtensionContext) =>
+						(ctx.sessionManager && policies.get(ctx.sessionManager)) ?? permissions.policy(),
+					ask: permissions.ask,
+					allowVotesFrom: permissions.allowVotesFrom,
+				}),
+			});
+		if (options.images) entries.push({ id: "tau:images", extension: createToolResultImages(options.images) });
+		for (const [i, extension] of tail.entries())
+			entries.push({ id: typeof extension === "function" ? `tau:tail:${i}` : extension.name, extension });
+		if (retry) entries.push({ id: "tau:retry", extension: retry.extension });
+		return entries;
 	};
 	/** A child's extensions, in the parent's order. */
 	const childExtensions =
@@ -201,6 +234,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 							createToolPermissions({
 								policy: parentPolicy.forChild(request.mode),
 								ask: permissions.ask,
+								allowVotesFrom: permissions.allowVotesFrom,
 								marks: {
 									...(request.label !== undefined ? { subagent: request.label } : {}),
 									...(request.detached ? { detached: true } : {}),
@@ -222,14 +256,26 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 		retry,
 		providerEvents: events,
 		navigation,
-		createChildAgent: children.createAgent,
+		createChildAgent,
 		contextUsage,
-		first: () => [...first],
-		last,
+		first: () => first.map((entry) => entry.extension),
+		firstPlan: () => first.map((entry) => ({ ...entry })),
+		last: (tail) => last(tail).map((entry) => entry.extension),
 		async load(extensions, loadOptions = {}) {
-			const registry = await ExtensionRegistry.load([...first, ...extensions]);
-			await registry.add(last(loadOptions.tail));
-			return registry;
+			const middle: PlanEntry[] = extensions.map((item, i) => {
+				if (typeof item !== "function" && "extension" in item) return item;
+				return { id: typeof item === "function" ? `extension #${i + 1}` : item.name, extension: item, optional: true };
+			});
+			const lastEntries = last(loadOptions.tail);
+			// Keep the host's front and back boundaries even when a user supplies order constraints.
+			return loadPlan([
+				...first,
+				...middle.map((entry) => ({
+					...entry,
+					after: [...first.map((item) => item.id), ...(entry.after ?? [])],
+				})),
+				...lastEntries.map((entry) => ({ ...entry, after: middle.map((item) => item.id) })),
+			]);
 		},
 		transport,
 		codingTools: (capabilities, toolOptions = {}) =>
@@ -246,7 +292,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				preflightLock: rest.preflightLock ?? new PreflightLock(),
 			};
 			const agent = new Agent(built);
-			current = policy;
+			if (policy) policies.set(agent.sessionManager(), policy);
 			children.attach(agent, built, {
 				...(events ? { childTransport: unwrapProviderEvents } : {}),
 				childExtensions: childExtensions(policy, extra),

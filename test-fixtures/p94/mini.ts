@@ -20,9 +20,11 @@ import {
 	toolCallsOf,
 	type UserContent,
 } from "../../packages/kernel/src/messages.ts";
+import { noToolExecution } from "../../packages/kernel/src/no-tools.ts";
 import type { TauAbortSignal } from "../../packages/kernel/src/platform.ts";
 import { diffSystemPromptSections, getCurrentSystemMessage } from "../../packages/kernel/src/projection.ts";
-import type { ToolBatch } from "../../packages/kernel/src/tool-batch.ts";
+import { createSessionLog } from "../../packages/kernel/src/session-coordinator.ts";
+import type { ToolBatch } from "../../packages/kernel/src/tool-outcome.ts";
 import { errorResult } from "../../packages/kernel/src/tools.ts";
 import { pullResponse } from "../../packages/kernel/src/turn-stream.ts";
 
@@ -165,9 +167,12 @@ class MiniLoop implements LoopDriver {
 
 export const createMiniLoop: LoopFactory = (ports, settings) => new MiniLoop(ports, settings);
 
-/** The Agent body with the one-shot driver: same constructor, prompt and resume as Agent. */
+/**
+ * The Agent body with the one-shot driver: same constructor, prompt and resume as Agent. P97: with the
+ * standard session log and no tool execution, so its bundle has no tool batch scheduler either.
+ */
 export class MiniAgent extends AgentCore {
 	constructor(options: AgentOptions) {
-		super(options, createMiniLoop);
+		super(options, { loop: createMiniLoop, session: createSessionLog, tools: noToolExecution });
 	}
 }

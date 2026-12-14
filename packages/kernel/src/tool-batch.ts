@@ -1,8 +1,9 @@
 import type { AgentEvent } from "./agent-core.ts";
 import { toError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, ExtensionToolContext, ToolCallEvent } from "./extensions.ts";
-import type { ToolCall, ToolResultMessage } from "./messages.ts";
+import type { ToolCall } from "./messages.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
+import { normalizeToolOutcome, type ToolBatch, type ToolOutcome } from "./tool-outcome.ts";
 import {
 	CallTimeout,
 	ProgressRelay,
@@ -21,6 +22,8 @@ import {
 	validateToolArgs,
 } from "./tools.ts";
 
+// P97: outcome and batch shapes live in tool-outcome.ts (the committer and tool-free compositions use them).
+export type { ToolBatch, ToolOutcome } from "./tool-outcome.ts";
 export type { ToolScheduling } from "./tool-scheduling.ts";
 
 /**
@@ -37,6 +40,12 @@ export type { ToolScheduling } from "./tool-scheduling.ts";
  * (P85a: the progress hooks too). Nothing here can stop arbitrary JavaScript: a timed-out
  * or aborted call keeps its slot and key until its execute settles. The primitives live
  * in tool-scheduling.ts (P88).
+ *
+ * P98 (docs/microkernel.md §5; DSH dsh-tools pipeline.ts runs policy, then guards, then re-checks):
+ * rewrite → validate and fix (a frozen JSON copy) → guards and the permission step → re-check
+ * the abort → execute a copy → tool_result → commit in source order. A rewrite or guard that throws,
+ * rejects or returns something invalid fails only its own call, as an error result it never ran
+ * past; the execution notifications stay observational (reported, with or without an error sink).
  */
 
 /**
@@ -89,15 +98,6 @@ type PreparedToolCall = {
 	resourceKey?: string;
 };
 type ToolCallPreparation = PreparedToolCall | { kind: "immediate"; toolCall: ToolCall; result: ToolResult };
-/** A tool result plus how long tool.execute took (absent when it never ran). */
-export type ToolOutcome = ToolResult & { durationMs?: number };
-
-/** What a tool batch committed: result messages, their entry ids, and each result's terminate hint. */
-export interface ToolBatch {
-	messages: ToolResultMessage[];
-	entryIds: string[];
-	terminate: boolean[];
-}
 
 export class ToolBatchRunner {
 	private readonly host: ToolBatchHost;
@@ -282,9 +282,19 @@ export class ToolBatchRunner {
 		parentToolCallId?: string,
 		keyed = false,
 	): Promise<ToolCallPreparation> {
-		return this.host.preflightLock.run(() =>
-			this.preflightLocked(toolCall, tools, ctx, signal, parentToolCallId, keyed),
-		);
+		return this.host.preflightLock.run(async () => {
+			try {
+				return await this.preflightLocked(toolCall, tools, ctx, signal, parentToolCallId, keyed);
+			} catch (cause) {
+				// P98: a preflight that fails fails its call, never the batch or the run, and never lets it run.
+				this.host.extensions?.reportError("tool_preflight", cause);
+				return {
+					kind: "immediate",
+					toolCall,
+					result: errorResult(`Tool call failed before it ran: ${toError(cause).message}`),
+				};
+			}
+		});
 	}
 
 	private async preflightLocked(
@@ -322,12 +332,30 @@ export class ToolBatchRunner {
 				input: args,
 				...parent,
 			};
-			const decision = await this.host.extensions.runToolCall(call, ctx);
+			let decision: Awaited<ReturnType<ExtensionRegistry["runToolCall"]>>;
+			try {
+				decision = await this.host.extensions.runToolCall(call, ctx);
+			} catch (cause) {
+				// P98: a rewrite or guard that throws, rejects or returns something invalid blocks its call.
+				this.host.extensions.reportError("tool_call", cause);
+				return {
+					kind: "immediate",
+					toolCall,
+					result: errorResult(`Tool call blocked: a tool_call handler failed (${toError(cause).message})`),
+				};
+			}
 			if (decision.blocked) {
 				const blocked = errorResult(`Tool call blocked: ${decision.reason ?? "blocked by extension"}`);
 				return { kind: "immediate", toolCall, result: decision.terminate ? { ...blocked, terminate: true } : blocked };
 			}
-			args = call.input;
+			// P98: the rewritten arguments are fixed here — a plain JSON object, copied away from anything a
+			// handler still holds, so what the guards approve is what validation saw and the tool gets.
+			const rewritten = fixedArguments(call.input);
+			if (typeof rewritten === "string") {
+				this.host.extensions.reportError("tool_call", rewritten);
+				return { kind: "immediate", toolCall, result: errorResult(`Tool call blocked: ${rewritten}`) };
+			}
+			args = rewritten;
 		}
 
 		// Abort check (pi v0.80.3 prepareToolCall): once the run is aborted, no further
@@ -355,25 +383,38 @@ export class ToolBatchRunner {
 			};
 		}
 
+		// P98: frozen from here on — guards, approval, the execution events, the resource key and the
+		// tool_result handlers all read this one value; the tool gets a copy of it (executePreparedToolCall).
+		args = deepFreeze(args);
+
 		// P75 (D75): the last word before a call runs, on its final, valid arguments — what a
 		// permission package decides on (pi's beforeToolCall). A block is a normal error tool
 		// result: the loop continues and the model can change course; tool_execution_start never
 		// fires for it, and it never carries terminate (D20).
 		if (this.host.extensions && call) {
-			const reason = await this.host.extensions.runBeforeToolExecution(
-				{
-					type: "before_tool_execution",
-					toolCallId: toolCall.id,
-					toolName: toolCall.name,
-					input: args,
-					tool,
-					call,
-					...parent,
-					...(signal ? { signal } : {}),
-				},
-				ctx,
-			);
+			let reason: string | undefined;
+			try {
+				reason = await this.host.extensions.runBeforeToolExecution(
+					{
+						type: "before_tool_execution",
+						toolCallId: toolCall.id,
+						toolName: toolCall.name,
+						input: args,
+						tool,
+						call,
+						...parent,
+						...(signal ? { signal } : {}),
+					},
+					ctx,
+				);
+			} catch (cause) {
+				// P98: guards and the permission step only ever restrict: a failing one denies its call.
+				this.host.extensions.reportError("before_tool_execution", cause);
+				reason = `Tool call blocked: a before_tool_execution handler failed (${toError(cause).message})`;
+			}
 			if (reason !== undefined) return { kind: "immediate", toolCall, result: errorResult(reason) };
+			// P98: re-checked after the guards — an approval that resolved after the run was aborted does not start it.
+			if (signal?.aborted) return { kind: "immediate", toolCall, result: abortedResult() };
 		}
 
 		// P84: the resource key comes from the final arguments; a failing key function fails
@@ -455,7 +496,9 @@ export class ToolBatchRunner {
 			// durationMs covers tool.execute only: the preflight ran before (pi 1.1.0).
 			const startedAt = Date.now();
 			try {
-				result = await tool.execute(args, callSignal, emitUpdate, this.host.toolContext(ctx, toolCall.id, callSignal));
+				// P98: a copy of the fixed arguments: a tool that edits its own args cannot change what the hooks saw.
+				const own = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
+				result = await tool.execute(own, callSignal, emitUpdate, this.host.toolContext(ctx, toolCall.id, callSignal));
 			} catch (cause) {
 				result = errorResult(cause instanceof Error ? cause.message : String(cause));
 			}
@@ -536,25 +579,33 @@ function outputProcessingFailed(toolName: string, executed: ToolResult): ToolRes
 	};
 }
 
+/**
+ * P98: the arguments a tool_call chain left, as a fresh plain JSON object, or why they are not
+ * one (a handler that replaced `input` with something else, or made it unserializable).
+ */
+function fixedArguments(input: unknown): Record<string, unknown> | string {
+	if (typeof input !== "object" || input === null || Array.isArray(input)) {
+		return `a tool_call handler replaced the arguments with ${Array.isArray(input) ? "an array" : String(input === null ? "null" : typeof input)}`;
+	}
+	let copy: unknown;
+	try {
+		copy = JSON.parse(JSON.stringify(input));
+	} catch (cause) {
+		return `a tool_call handler left arguments that are not JSON (${toError(cause).message})`;
+	}
+	return copy as Record<string, unknown>;
+}
+
+/** P98: freeze a JSON value and everything in it. */
+function deepFreeze<T>(value: T): T {
+	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const nested of Object.values(value)) deepFreeze(nested);
+	}
+	return value;
+}
+
 /** Result for a tool call that was never started because its run was aborted. */
 function abortedResult(): ToolResult {
 	return errorResult("Operation aborted");
-}
-
-/**
- * Validate what a tool (or a tool_result handler) returned. A result without a
- * `content` array — e.g. an extension still returning the pre-P23 `{ output }`
- * — becomes an error result the model can see, instead of an empty success.
- */
-export function normalizeToolOutcome(toolName: string, outcome: ToolOutcome): ToolOutcome {
-	if (Array.isArray(outcome?.content)) return outcome;
-	const legacy = typeof (outcome as { output?: unknown } | undefined)?.output === "string";
-	return {
-		...errorResult(
-			legacy
-				? `Tool ${toolName} returned { output } — tools return { content: [{ type: "text", text }] } since P23`
-				: `Tool ${toolName} returned an invalid result (expected { content })`,
-		),
-		...(outcome?.durationMs !== undefined ? { durationMs: outcome.durationMs } : {}),
-	};
 }

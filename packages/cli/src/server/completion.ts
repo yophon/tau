@@ -21,10 +21,19 @@ export class ThreadCompletion {
 		return this.providers.length;
 	}
 
-	/** After a reload the new extensions add their providers again. */
-	reset(): void {
+	/**
+	 * After a reload the new extensions add their providers again. P99: returns what puts the old
+	 * providers back, for a reload that fails after the switch began (the old extensions remember
+	 * that they added theirs, technical debt 49).
+	 */
+	reset(): () => void {
+		const previous = this.providers;
 		this.providers = [];
 		this.chain = undefined;
+		return () => {
+			this.providers = previous;
+			this.chain = undefined;
+		};
 	}
 
 	/** A session handed over to another keeps the providers its extensions added. */

@@ -8,8 +8,10 @@ import type { ExtensionContext } from "./extensions.ts";
 import type { AssistantMessage } from "./messages.ts";
 import type { ChatStreamEvent } from "./transport.ts";
 
-/** What pulling a response reads of the agent. */
-export type TurnStreamHost = Pick<AgentInternals, "extensions">;
+/** What pulling a response reads of the agent: the one hook it calls (P100: a loop's hook port fits). */
+export interface TurnStreamHost {
+	readonly extensions: Pick<NonNullable<AgentInternals["extensions"]>, "notifyMessageUpdate"> | undefined;
+}
 
 /** The final message, or why there is none — never both (P78a: response_end is final). */
 export type StreamedResponse =

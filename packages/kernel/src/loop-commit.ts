@@ -13,7 +13,7 @@ import {
 } from "./messages.ts";
 import type { NestedCallRecords } from "./nested-calls.ts";
 import type { SessionCoordinator } from "./session-coordinator.ts";
-import { normalizeToolOutcome, type ToolBatch, type ToolOutcome } from "./tool-batch.ts";
+import { normalizeToolOutcome, type ToolBatch, type ToolOutcome } from "./tool-outcome.ts";
 import type { ToolResult } from "./tools.ts";
 
 /** What committing reads: the hooks, the log writer and the nested-call records. */

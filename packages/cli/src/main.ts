@@ -663,7 +663,11 @@ async function main(): Promise<void> {
 			if (!ok) break;
 			ok = await runTurn(agent, message, readline);
 		}
-		await extensions.notifySessionShutdown("quit", agent.extensionContext());
+		try {
+			await extensions.notifySessionShutdown("quit", agent.extensionContext());
+		} finally {
+			await extensions.dispose();
+		}
 		readline.close();
 		// Scripts read the exit code: an error, abort or truncated reply is a failure (pi print mode).
 		if (!ok) process.exitCode = 1;

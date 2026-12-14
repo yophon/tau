@@ -1,13 +1,17 @@
-// The Agent body (P94: agent.ts until P93). Everything an agent is besides its loop: the run
-// lifecycle, the log, input state, commits, tools and nested calls, the extension context and the
-// public surface. The loop comes from the factory the entry passes (loop-contract.ts): agent.ts, the
-// default entry, passes the standard one (turn-loop.ts); this module never imports it, so an entry
-// with another factory bundles no standard loop.
+// The Agent body (P94: agent.ts until P93). Everything an agent is besides its parts: the run
+// lifecycle, input state, commits, the tool set and nested calls, the extension context, the binding
+// to its registry and the public surface. P97: the loop driver, the session log and the tool
+// execution come from the factories the entry passes (agent-parts.ts): agent.ts, the default entry,
+// passes the standard ones (turn-loop.ts, session-coordinator.ts, batch-tools.ts); this module
+// imports none of them, so a composition bundles only the parts it names.
 import type { AgentInternals } from "./agent-internals.ts";
+import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
 import { SessionError, TauError } from "./errors.ts";
+import { staleExtensionError } from "./extension-scope.ts";
 import type {
 	ExtensionCapabilities,
 	ExtensionContext,
+	ExtensionHostActions,
 	ExtensionRegistry,
 	ExtensionToolContext,
 	QueuedInputDisposition,
@@ -15,8 +19,9 @@ import type {
 	ThinkingLevel,
 } from "./extensions.ts";
 import { LoopCommitter } from "./loop-commit.ts";
-import type { LoopDriver, LoopFactory, LoopPorts } from "./loop-contract.ts";
+import type { LoopDriver, LoopPorts } from "./loop-contract.ts";
 import { LoopInput } from "./loop-input.ts";
+import { buildLoopPorts } from "./loop-ports.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -40,8 +45,7 @@ import type {
 	SessionRecorder,
 	UsageEntryInput,
 } from "./session.ts";
-import { SessionCoordinator } from "./session-coordinator.ts";
-import { PreflightLock, ToolBatchRunner, type ToolScheduling } from "./tool-batch.ts";
+import type { PreflightLock, ToolScheduling } from "./tool-batch.ts";
 import { ToolState, withoutHiddenDeclarations } from "./tool-state.ts";
 import {
 	assertToolSchema,
@@ -207,8 +211,12 @@ export class AgentCore {
 	private readonly internals: AgentInternals = this.exposeInternals();
 	/** The tool set (P50: tool-state.ts). */
 	private readonly toolState = new ToolState(this.internals);
-	/** The session log, its projection and the writer (P88: session-coordinator.ts). */
-	private readonly log: SessionCoordinator;
+	/** The session log, its projection and the writer (P88: session-coordinator.ts; P97: AgentParts.session). */
+	private readonly log: AgentLog;
+	/** Preflight, scheduling and execution of tool calls (P97: AgentParts.tools). */
+	private readonly toolExecution: ToolExecution;
+	/** This agent's binding to its registry (P97): the host's actions, while no later agent bound it. */
+	private readonly binding: ReturnType<ExtensionRegistry["bindAgent"]> | undefined;
 	/** The operation holding the agent and how runs settle (P88: run-lifecycle.ts). */
 	private readonly lifecycle: RunLifecycle;
 	/** Queues, held messages and hidden declarations (P94: loop-input.ts). */
@@ -226,19 +234,18 @@ export class AgentCore {
 	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
-	private readonly toolExecution: ToolExecutionMode;
+	private readonly executionMode: ToolExecutionMode;
 	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
 	private readonly heldMessages: { message: CustomMessage; triggerTurn: boolean }[] = [];
-	private readonly preflightLock: PreflightLock;
 	/** Calls tools make through ctx.executeTool(), and their record per model-issued call. */
 	private readonly nestedCalls: NestedToolCallRunner;
 
 	/**
-	 * Build the agent and its loop (P94), in order: the log and input state, the committer, tool
-	 * execution with nested calls, the driver from `loopFactory`, then the extensions' host actions.
-	 * The factory runs once; the agent keeps its driver for life.
+	 * Build the agent from its parts (P94, P97), in order: the log and input state, the committer,
+	 * the tool execution with nested calls, the loop driver, then the binding to the extensions.
+	 * Each factory runs once; the agent keeps its parts for life.
 	 */
-	constructor(options: AgentOptions, loopFactory: LoopFactory) {
+	constructor(options: AgentOptions, parts: AgentParts) {
 		this.platform = options.platform ?? defaultPlatform();
 		// The types require both; a JS caller that leaves the transport out gets a plain message (P70).
 		if (!options.transport) {
@@ -254,7 +261,7 @@ export class AgentCore {
 		this.extensions = options.extensions;
 		this.hostContext = options.hostContext;
 		this.capabilities = { ...options.capabilities, platform: this.platform };
-		this.log = new SessionCoordinator({
+		this.log = parts.session({
 			session: options.session,
 			seed: (options.initialMessages ?? []).map(normalizeMessageContent),
 			platform: this.platform,
@@ -267,7 +274,7 @@ export class AgentCore {
 		});
 		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
-		this.toolExecution = options.toolExecution ?? "parallel";
+		this.executionMode = options.toolExecution ?? "parallel";
 		const steeringMode = options.steeringMode ?? "one-at-a-time";
 		const followUpMode = options.followUpMode ?? "one-at-a-time";
 		this.input = new LoopInput(
@@ -278,36 +285,37 @@ export class AgentCore {
 		// The committer reads the nested-call records the runner writes: one store for both (P94).
 		const nestedRecords = new NestedCallRecords();
 		const committer = new LoopCommitter({ extensions: this.extensions, log: this.log, nested: nestedRecords });
-		this.preflightLock = options.preflightLock ?? new PreflightLock();
-		const toolRunner = new ToolBatchRunner({
+		const toolExecution = parts.tools({
 			platform: this.platform,
-			scheduling: options.toolScheduling,
 			extensions: this.extensions,
-			preflightLock: this.preflightLock,
+			scheduling: options.toolScheduling,
+			preflightLock: options.preflightLock,
 			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
 			commit: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
 		});
+		this.toolExecution = toolExecution;
 		const nestedCalls = new NestedToolCallRunner(
 			{
 				getTools: () => this.toolState.callableTools(),
-				isSequential: () => this.toolExecution === "sequential",
+				isSequential: () => this.executionMode === "sequential",
 				runToolCall: (toolCall, tools, parentToolCallId, signal, onUpdate) =>
-					toolRunner.runNested(toolCall, tools, this.extensionContext(), parentToolCallId, signal, onUpdate),
+					toolExecution.runNested(toolCall, tools, this.extensionContext(), parentToolCallId, signal, onUpdate),
 			},
 			nestedRecords,
 		);
 		this.nestedCalls = nestedCalls;
-		this.loop = loopFactory(this.loopPorts(committer, toolRunner, nestedCalls), {
+		this.loop = parts.loop(this.loopPorts(committer, toolExecution, nestedCalls), {
 			systemPrompt: options.systemPrompt,
 			maxTurnsPerPrompt: options.maxTurnsPerPrompt ?? DEFAULT_MAX_TURNS,
 			continueAfterLength: Math.max(0, options.continueAfterLength ?? 0),
-			toolExecution: this.toolExecution,
+			toolExecution: this.executionMode,
 			verifyTranscript: options.verifyTranscript ?? true,
 			finishTurn: options.finishTurn,
 			steeringMode,
 			followUpMode,
 		});
-		options.extensions?.attachHostActions({
+		// P97: bound last, so a constructor that fails above leaves the registry with its earlier agent.
+		this.binding = options.extensions?.bindAgent({
 			sendMessage: (input, sendOptions) => {
 				const message: CustomMessage = {
 					role: "custom",
@@ -340,7 +348,7 @@ export class AgentCore {
 				}
 				this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
 				if (sendOptions?.triggerTurn) {
-					const resume = this.extensions?.hostAction("resumeTurn");
+					const resume = this.hostAction("resumeTurn");
 					if (resume) this.lifecycle.startOrDefer(resume);
 				}
 			},
@@ -364,7 +372,7 @@ export class AgentCore {
 				if (operation !== undefined) {
 					throw new TauError("busy", "sendUserMessage() while navigating; use sendMessage({ deliverAs })");
 				}
-				const submit = this.extensions?.hostAction("submitPrompt");
+				const submit = this.hostAction("submitPrompt");
 				if (!submit) {
 					throw new TauError("no_host", "sendUserMessage() while idle requires a host that provides submitPrompt");
 				}
@@ -434,6 +442,8 @@ export class AgentCore {
 	 * without hidden declarations. Hosts build their system prompt's tool list from it.
 	 */
 	getDeclaredTools(): ToolInfo[] {
+		// P97: an agent composed to run no tools declares none, whatever is registered.
+		if (!this.toolExecution.runsTools) return [];
 		return this.toolState.getDeclaredTools();
 	}
 
@@ -523,7 +533,7 @@ export class AgentCore {
 			},
 			abort: () => {
 				this.extensions?.assertActive();
-				const hostAbort = this.extensions?.hostAction("abort");
+				const hostAbort = this.hostAction("abort");
 				if (hostAbort) hostAbort();
 				else this.abort("Aborted by extension");
 			},
@@ -534,7 +544,7 @@ export class AgentCore {
 			hasPendingMessages: () => this.hasQueuedMessages(),
 			shutdown: () => {
 				this.extensions?.assertActive();
-				this.extensions?.hostAction("shutdown")?.();
+				this.hostAction("shutdown")?.();
 			},
 			cwd: this.capabilities.paths?.cwd ?? this.capabilities.fs?.cwd ?? "",
 			get model() {
@@ -688,7 +698,21 @@ export class AgentCore {
 	private landHeldMessages(): void {
 		const held = this.heldMessages.splice(0);
 		for (const { message } of held) this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
-		if (held.some((entry) => entry.triggerTurn)) this.extensions?.hostAction("resumeTurn")?.();
+		if (!held.some((entry) => entry.triggerTurn)) return;
+		// P97: a stale agent finishes its own log, but never starts a run on the agent that replaced it.
+		if (this.binding && !this.binding.current) {
+			this.extensions?.reportError("sendMessage", staleExtensionError());
+			return;
+		}
+		this.hostAction("resumeTurn")?.();
+	}
+
+	/**
+	 * The host's action through this agent's binding (P97): TauError("stale_extension") once another
+	 * agent bound the registry, so this agent's ctx never commands the host on that agent's behalf.
+	 */
+	private hostAction<K extends keyof ExtensionHostActions>(name: K): ExtensionHostActions[K] {
+		return this.binding?.hostAction(name);
 	}
 
 	/**
@@ -885,48 +909,18 @@ export class AgentCore {
 	 */
 	private loopPorts(
 		committer: LoopCommitter,
-		toolRunner: ToolBatchRunner,
+		toolExecution: ToolExecution,
 		nestedCalls: NestedToolCallRunner,
 	): LoopPorts {
 		const agent = this;
-		const { input, log, lifecycle, toolState } = this;
-		return {
-			input: {
-				steering: input.steering,
-				followUp: input.followUp,
-				hasQueuedMessages: () => input.hasQueuedMessages(),
-				get hasPendingInputs() {
-					return input.hasPendingInputs;
-				},
-				finishInputs: () => input.finishInputs(),
-				takeNextTurn: () => input.takeNextTurn(),
-				takeAfterTurn: () => input.takeAfterTurn(),
-				get hiddenDeclarations() {
-					return input.hiddenDeclarations;
-				},
-				setHiddenDeclarations: (hidden) => input.setHiddenDeclarations(hidden),
-			},
-			run: {
-				enterLoop: () => lifecycle.enterLoop(),
-				exitLoop: () => lifecycle.exitLoop(),
-				abort: () => this.abort(),
-			},
-			session: {
-				get messages() {
-					return log.messages;
-				},
-				recoverInterruptedBatch: () => log.recoverInterruptedBatch(),
-				flushWrites: () => log.flushWrites(),
-				assertTranscriptMatchesLog: () => log.assertTranscriptMatchesLog(),
-				record: (message, onRecorded) => log.record(message, onRecorded),
-				appendEntry: (write) => log.appendEntry(write),
-			},
-			commit: {
-				commitMessage: (message, ctx) => committer.commitMessage(message, ctx),
-				commitMessageWithId: (message, ctx, onRecorded) => committer.commitMessageWithId(message, ctx, onRecorded),
-				commitReply: (message, ctx) => committer.commitReply(message, ctx),
-				commitToolResult: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
-			},
+		return buildLoopPorts({
+			input: this.input,
+			log: this.log,
+			lifecycle: this.lifecycle,
+			toolState: this.toolState,
+			committer,
+			toolExecution,
+			nestedCalls,
 			model: {
 				get model() {
 					return agent.currentModel;
@@ -939,19 +933,10 @@ export class AgentCore {
 				},
 				labels: () => this.labels(),
 			},
-			tools: {
-				clearPending: () => toolState.pendingTools.clear(),
-				computeLoadout: () => toolState.computeLoadout(),
-				activeTools: () => toolState.activeTools(),
-				runSequential: (calls, tools, ctx, signal, batch) => toolRunner.runSequential(calls, tools, ctx, signal, batch),
-				runParallel: (calls, tools, ctx, signal, batch) => toolRunner.runParallel(calls, tools, ctx, signal, batch),
-				clearNested: () => nestedCalls.clear(),
-			},
-			hooks: {
-				extensions: this.extensions,
-				context: () => this.extensionContext(),
-			},
-		};
+			extensions: this.extensions,
+			abort: () => this.abort(),
+			context: () => this.extensionContext(),
+		});
 	}
 
 	/** What the split-out modules read (P51: agent-internals.ts): getters read the current values. */

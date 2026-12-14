@@ -64,7 +64,11 @@ export async function runJsonMode(options: JsonModeOptions): Promise<number> {
 		stopListening();
 		stopRetries();
 		process.off("SIGINT", onSignal);
-		await extensions.notifySessionShutdown("quit", agent.extensionContext());
+		try {
+			await extensions.notifySessionShutdown("quit", agent.extensionContext());
+		} finally {
+			await extensions.dispose();
+		}
 		stopRecords();
 	}
 	if (aborted || stopReason === "aborted") return 130;

@@ -321,7 +321,10 @@ export interface BeforeToolExecutionEvent {
 	type: "before_tool_execution";
 	toolCallId: string;
 	toolName: string;
-	/** The arguments the tool will get: tool_call handlers' rewrites applied, validated. */
+	/**
+	 * The arguments the tool will get: tool_call handlers' rewrites applied, validated. P98: frozen
+	 * (nested fields too), so what a guard approves is what runs; the tool gets a copy.
+	 */
 	input: Readonly<Record<string, unknown>>;
 	/** The registered tool (fields other packages add to Tool by declaration merging included). */
 	tool: Tool;
@@ -331,6 +334,12 @@ export interface BeforeToolExecutionEvent {
 	parentToolCallId?: string;
 	/** The run's signal: a handler waiting on someone should give up when it fires. */
 	signal?: TauAbortSignal;
+	/**
+	 * P98: set when an ancestor's registry runs this event for a descendant's call (a subagent's
+	 * tool call goes past the parent's guards too). A guard restricts here as anywhere; a step that
+	 * would ask should leave the asking to the descendant's own approval step (@yophon/tau-permissions).
+	 */
+	inherited?: boolean;
 }
 
 /** A block: `reason` becomes the call's error result as it is (no terminate, no execution events). */

@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-14。P94 已分离默认入口与循环驱动。下一项候选为 P95 扩展作用域和注册隔离。P92 统一工具结果改写失败与会话改名的通知，P93 让每个扩展的注册与事件总线订阅随自己的 setup 回滚和失效。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-14。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -17,7 +17,7 @@
 
 ## 内核改造调研
 
-[微内核设计评审稿](microkernel.md) 对照 DSH、pi 和 OpenCode，列出 P94–P100 的候选顺序。[P94 可替换的 Agent Loop](specs/phase-94-loop-contract.md) 已实施，详见 [行为、性能和平台记录](p94-validation.md)。P95 及后续仍为设计提案。
+[微内核设计](microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。在途版本并存、动态服务和极端并发目标暂缓。
 
 ## 已完成阶段
 
@@ -125,6 +125,12 @@
 | [P92](specs/phase-92-kernel-outcomes.md) | 工具通知失败只报告不改结果，`tool_result` 改写失败给安全占位；扩展的 `setSessionName` 返回 Promise，与宿主共用写入、刷新、通知流程 | 2026-12-14 | D92 |
 | [P93](specs/phase-93-extension-lifetime.md) | 并发 `add()` 按调用顺序加载，每个 setup 的注册与事件总线订阅各自回滚，失败或失效后已交出的 api、总线和通道一律拒绝 | 2026-12-14 | D93 |
 | [P94](specs/phase-94-loop-contract.md) | Agent 构造时选择内部循环驱动，输入与提交由同一主体管理。单次问答夹具可独立打包，在两代 QuickJS 上运行 | 2026-12-14 | D94 |
+| [P95](specs/phase-95-extension-scopes.md) | 扩展作用域 | 2026-12-14 | D95 |
+| [P96](specs/phase-96-composition.md) | 静态装配 | 2026-12-14 | D96 |
+| [P97](specs/phase-97-agent-binding.md) | Agent 绑定与实现选择 | 2026-12-14 | D97 |
+| [P98](specs/phase-98-tool-policy.md) | 工具预检与授权 | 2026-12-14 | D98 |
+| [P99](specs/phase-99-idle-reload.md) | 空闲重载 | 2026-12-14 | D99 |
+| [P100](specs/phase-100-kernel-surface.md) | 内核公开入口 | 2026-12-14 | D100 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -429,7 +435,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
 | 47 | transport 函数同步抛错（还没返回 AsyncGenerator 就抛）时 `prompt()` 照样抛出，不像流里的失败那样变成 error 回复（P78a 实施时查到） | 只有写错的 transport 会这样；别的包的测试夹具靠它抓意外的请求，所以 P78a 没动 | 改成同样走失败分支前，先把靠它的测试夹具改成显式断言 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
-| 49 | ext-mcp-http 的 `@` 资源补全按 `ctx.ui` 对象只加一次、记录从不清（`servers.ts` 的 `completing`）：常驻服务 `/reload` 失败回退时 `resetAutocomplete()` 已清掉线程的补全，恢复的扩展不会再加回 `@` 补全（P78b 读代码查到，没有测试复现） | `/reload` 失败后该会话的 `@` 资源补全没了，重开会话恢复 | 先写复现测试；记录改按 UiHost 的补全表或在 `resetAutocomplete` 时一起清 |
+| 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/p99-reload.test.ts) |
 | 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { votePermission } from "../src/extension.ts";
+import { createPermissionVoter } from "../src/extension.ts";
 import type { ApprovalRequest } from "../src/index.ts";
 import {
 	bashPatternMatches,
@@ -324,14 +324,16 @@ test("a hook's allow skips risk approvals but not an ask rule", async () => {
 	const run = async (set: PermissionRules) => {
 		const { tool, runs } = probe("bash");
 		const requests: ApprovalRequest[] = [];
+		const voter = createPermissionVoter();
 		const registry = await ExtensionRegistry.load([
 			(api) => {
-				api.on("tool_call", (event) => votePermission(event, "allow"));
+				api.on("tool_call", (event) => voter.vote(event, "allow"));
 			},
 		]);
 		const agent = new Agent(
 			withCompat(
 				await withPermissions({
+					allowVotesFrom: voter,
 					config,
 					platform: fakePlatform([
 						makeSseResponse(toolCallTurn("bash", { command: "git push --force" })),

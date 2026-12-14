@@ -417,3 +417,8 @@ export class SessionCoordinator {
 		});
 	}
 }
+
+/** The standard session log (P97: AgentParts.session); one per agent, over its own or the host's recorder. */
+export function createSessionLog(options: SessionCoordinatorOptions): SessionCoordinator {
+	return new SessionCoordinator(options);
+}

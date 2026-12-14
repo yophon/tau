@@ -7,6 +7,11 @@
  * host's `ask`, else ctx.ui.confirm, else a denial; an abort while waiting denies. Every
  * denial text is the kernel's, so the model reads the same tool results. A `context_with_system`
  * handler takes whole-tool-denied tools off each request's declarations.
+ *
+ * P98 (docs/microkernel.md §5): guards only restrict and the host names the one source that may
+ * loosen (`allowVotesFrom`, createPermissionVoter). Run by an ancestor for a descendant's call
+ * (`event.inherited`), the step denies what its policy denies and hands what it would ask to the
+ * descendant's own step; inheritedApprovalGate denies it when the descendant has none.
  */
 
 // P77b: ctx.ui is typed by the host-ext declaration merge (types only).
@@ -21,26 +26,94 @@ import type {
 } from "@yophon/tau-kernel";
 import type { ApprovalRequest, ToolPolicy } from "./types.ts";
 
-const votes = new WeakMap<ToolCallEvent, "allow" | "ask">();
+/** P98: who voted "allow" on a call — a host's voter, or `ANYONE` for the open votePermission. */
+const ANYONE: object = Object.freeze({});
+const askVotes = new WeakSet<ToolCallEvent>();
+const allowVotes = new WeakMap<ToolCallEvent, Set<object>>();
+
+function recordVote(call: ToolCallEvent, decision: "allow" | "ask", voter: object): void {
+	if (decision === "ask") {
+		askVotes.add(call);
+		return;
+	}
+	const voters = allowVotes.get(call) ?? new Set<object>();
+	voters.add(voter);
+	allowVotes.set(call, voters);
+}
 
 /**
  * A tool_call handler's say on the approval step (P35, Claude Code's PreToolUse
  * permissionDecision; was the kernel's ToolCallEventResult.permission): "allow" runs the call
  * without asking where the policy would ask, "ask" asks where it would allow. The policy's own
  * denials (read-only mode, deny rules) still deny. Across handlers "ask" wins over "allow".
+ * P98: anyone may vote "ask". Only the voter's own vote, explicitly trusted by the host,
+ * can relax an approval. Open "allow" votes remain visible to permissionVote for diagnostics.
  */
 export function votePermission(call: ToolCallEvent, decision: "allow" | "ask"): void {
-	if (decision === "ask" || votes.get(call) === undefined) votes.set(call, decision);
+	recordVote(call, decision, ANYONE);
 }
 
-/** The vote the tool_call handlers left on `call`, if any. */
+/** The vote the tool_call handlers left on `call`, if any ("ask" wins). */
 export function permissionVote(call: ToolCallEvent): "allow" | "ask" | undefined {
-	return votes.get(call);
+	if (askVotes.has(call)) return "ask";
+	return (allowVotes.get(call)?.size ?? 0) > 0 ? "allow" : undefined;
+}
+
+/**
+ * P98: the one source a host trusts to loosen its approval step (createPermissionVoter). The host
+ * hands it to the code that may vote "allow" (the CLI's PreToolUse hooks) and to createToolPermissions
+ * as `allowVotesFrom`; an extension that only has votePermission can still ask, never allow.
+ */
+export interface PermissionVoter {
+	vote(call: ToolCallEvent, decision: "allow" | "ask"): void;
+}
+
+/** A fresh voter: its "allow" votes count only where an approval step names it in `allowVotesFrom` (P98). */
+export function createPermissionVoter(): PermissionVoter {
+	const voter: PermissionVoter = {
+		vote: (call, decision) => recordVote(call, decision, voter),
+	};
+	return Object.freeze(voter);
+}
+
+/** The vote an approval step reads: "ask" from anyone, "allow" only from the trusted voter when it names one. */
+function trustedVote(call: ToolCallEvent, from: PermissionVoter | undefined): "allow" | "ask" | undefined {
+	if (askVotes.has(call)) return "ask";
+	const voters = allowVotes.get(call);
+	if (!voters) return undefined;
+	return from && voters.has(from) ? "allow" : undefined;
+}
+
+/**
+ * P98: approvals an ancestor's policy asked for on a descendant's call (an inherited
+ * before_tool_execution). The descendant's own approval step takes them up and asks; without
+ * one, inheritedApprovalGate denies the call. Keyed by the call's tool_call event.
+ */
+const deferredAsks = new WeakMap<ToolCallEvent, string[]>();
+
+/**
+ * P98: the last before_tool_execution handler of a child whose parent has an approval step
+ * (@yophon/tau-ext-subagents adds it after the host's child extensions): a call an ancestor's policy
+ * wanted approved, that no approval step of the child's own took up, is denied — never run unasked.
+ */
+export function inheritedApprovalGate(): Extension {
+	return (api) => {
+		api.on("before_tool_execution", (event) => {
+			if (event.inherited) return undefined;
+			const pending = deferredAsks.get(event.call);
+			if (!pending) return undefined;
+			deferredAsks.delete(event.call);
+			return {
+				block: true,
+				reason: `Denied by policy: approval required (${pending[0]}), but no approval handler is available`,
+			};
+		});
+	};
 }
 
 export interface ToolPermissionsOptions {
 	/** The policy; a function is read on every call (a host that swaps policies, e.g. per session). */
-	policy: ToolPolicy | (() => ToolPolicy);
+	policy: ToolPolicy | ((ctx: ExtensionContext) => ToolPolicy);
 	/**
 	 * Asks the user (the host's approval UI). Absent: ctx.ui.confirm with the wording the
 	 * kernel used; with neither, a call that needs approval is denied — never silently allowed.
@@ -48,23 +121,29 @@ export interface ToolPermissionsOptions {
 	ask?: (request: ApprovalRequest) => Promise<boolean>;
 	/** Put on every request this agent makes (a subagent's label; a child that outlives the parent's run). */
 	marks?: { subagent?: string; detached?: boolean };
+	/**
+	 * P98: the only source whose "allow" votes skip this step's risk-based asks (createPermissionVoter).
+	 * Absent: no vote can bypass a risk-based approval.
+	 */
+	allowVotesFrom?: PermissionVoter;
 }
 
 /** The approval step: before_tool_execution decides and asks; context_with_system drops whole-tool-denied declarations. */
 export function createToolPermissions(options: ToolPermissionsOptions): Extension {
-	const policyNow = (): ToolPolicy => (typeof options.policy === "function" ? options.policy() : options.policy);
+	const policyNow = (ctx: ExtensionContext): ToolPolicy =>
+		typeof options.policy === "function" ? options.policy(ctx) : options.policy;
 	const marks = {
 		...(options.marks?.subagent !== undefined ? { subagent: options.marks.subagent } : {}),
 		...(options.marks?.detached ? { detached: true } : {}),
 	};
 	return (api) => {
 		api.on("before_tool_execution", async (event, ctx) => {
-			const reason = await decide(policyNow(), event, ctx, options.ask, marks);
+			const reason = await decide(policyNow(ctx), event, ctx, options.ask, marks, options.allowVotesFrom);
 			return reason === undefined ? undefined : { block: true, reason };
 		});
 		// context_with_system: plain context handlers never see the system messages that declare tools.
-		api.on("context_with_system", (event) => {
-			const policy = policyNow();
+		api.on("context_with_system", (event, ctx) => {
+			const policy = policyNow(ctx);
 			if (!policy.deniesTool) return undefined;
 			const messages = withoutDeniedDeclarations(event.messages, (name) => policy.deniesTool?.(name) === true);
 			return messages === event.messages ? undefined : { messages };
@@ -79,6 +158,7 @@ async function decide(
 	ctx: ExtensionContext,
 	ask: ((request: ApprovalRequest) => Promise<boolean>) | undefined,
 	marks: { subagent?: string; detached?: boolean },
+	allowVotesFrom: PermissionVoter | undefined,
 ): Promise<string | undefined> {
 	const cwd = ctx.capabilities?.fs?.cwd;
 	const args = event.input as Record<string, unknown>;
@@ -89,13 +169,26 @@ async function decide(
 		toolCallId: event.toolCallId,
 		...(cwd !== undefined ? { cwd } : {}),
 	});
-	const riskText = decision.reason ?? decision.riskText ?? `${decision.risk}-risk tool call`;
-	if (decision.action === "deny") return `Denied by policy: ${riskText}`;
+	const ownRiskText = decision.reason ?? decision.riskText ?? `${decision.risk}-risk tool call`;
+	if (decision.action === "deny") return `Denied by policy: ${ownRiskText}`;
 	// A hook's "allow" skips risk-based approvals but not an ask rule (Claude Code, P37a).
-	const vote = votes.get(event.call);
+	const vote = trustedVote(event.call, allowVotesFrom);
 	const askRule = decision.rule?.kind === "ask";
-	const asks = askRule || (vote === undefined ? decision.action === "ask" : vote === "ask");
+	const ownAsk = askRule || (vote === undefined ? decision.action === "ask" : vote === "ask");
+	// P98: an ancestor's policy on a descendant's call only restricts. Its denials stand; an approval it
+	// wants is left to the descendant's own step (with its marks), which no "allow" vote can skip.
+	if (event.inherited) {
+		if (!ownAsk) return undefined;
+		const refusal = policy.deniesAsks?.();
+		if (refusal !== undefined) return `Denied by policy: approval required (${ownRiskText}), and ${refusal}`;
+		deferredAsks.set(event.call, [...(deferredAsks.get(event.call) ?? []), ownRiskText]);
+		return undefined;
+	}
+	const inherited = deferredAsks.get(event.call);
+	deferredAsks.delete(event.call);
+	const asks = ownAsk || inherited !== undefined;
 	if (!asks) return undefined;
+	const riskText = ownAsk ? ownRiskText : (inherited?.[0] ?? ownRiskText);
 	// P53c (yo-agent's ci, Claude Code's dontAsk): a policy may refuse to ask; what would ask is denied.
 	const refusal = policy.deniesAsks?.();
 	if (refusal !== undefined) return `Denied by policy: approval required (${riskText}), and ${refusal}`;
@@ -106,7 +199,7 @@ async function decide(
 		toolName: event.toolName,
 		args,
 		risk: decision.risk,
-		reason: decision.reason,
+		reason: ownAsk ? decision.reason : (decision.reason ?? riskText),
 		...(decision.rule ? { rule: decision.rule } : {}),
 		...(decision.protectedPath ? { protectedPath: decision.protectedPath } : {}),
 		...(event.parentToolCallId !== undefined ? { parentToolCallId: event.parentToolCallId } : {}),

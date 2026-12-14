@@ -228,12 +228,54 @@ export interface KernelExtensionAPI {
 	 * Register a tool the model can call. Across extensions the first registration of
 	 * a name wins (later ones become warnings); the same extension registering a name
 	 * again replaces its tool. Fields other packages add to Tool by declaration merging
-	 * (@yophon/tau-permissions' `risk`, P75) ride along as they are.
+	 * (@yophon/tau-permissions' `risk`, P75) ride along as they are. P95: during setup the
+	 * tool is staged and published with the extension; after that (an MCP server connecting)
+	 * it joins at once, from the next request. Unloading the extension takes its tools out.
 	 */
 	registerTool(tool: Tool): void;
 
-	/** The registry's event bus, shared with the other extensions (pi `pi.events`). */
+	/**
+	 * Replace this extension's whole tool catalog at once (P95, microkernel.md G7): names not in
+	 * `tools` are removed, the rest registered as by registerTool; every schema is checked before
+	 * anything changes. Applies from the next request.
+	 */
+	replaceTools(tools: readonly Tool[]): void;
+
+	/**
+	 * The registry's event bus, shared with the other extensions (pi `pi.events`). P95: during
+	 * setup, subscriptions start and emits go out only once the extension is published (a failed
+	 * setup never receives or sends); subscriptions end when the extension is unloaded.
+	 */
 	readonly events: EventBus;
+
+	/**
+	 * Set up a child extension inside this one (P95, Cordis-style scope). Only during this
+	 * extension's setup; the child's registrations are published together with the parent's, in
+	 * call order, and it is disposed before the parent. A required child's failure fails the
+	 * parent even if the parent catches it (G1); an `optional` one is rolled back and reported.
+	 * The parent's load waits for children it did not await. A child running an ancestor's setup
+	 * function is refused. Does not go through the registry's add() (G5: no top-level write). The
+	 * child gets an api like its parent's (the same host members); `A` only types it.
+	 */
+	plugin<A extends KernelExtensionAPI = KernelExtensionAPI>(
+		child: ((api: A) => void | Promise<void>) | { name: string; factory: (api: A) => void | Promise<void> },
+		options?: ExtensionPluginOptions,
+	): Promise<void>;
+
+	/**
+	 * Release `cleanup` when this extension goes: unloaded, its registry disposed or invalidated, or
+	 * its setup failed. Allowed after setup too (a connection that opens later). Cleanups run latest
+	 * first, children's before the parent's, each at most once; a failure is reported (event
+	 * `extension_dispose`) with `label` and not retried. Called after the extension went, it runs
+	 * `cleanup` at once and throws stale_extension (G2). Returns a function that forgets it.
+	 */
+	onDispose(cleanup: () => void | Promise<void>, label?: string): () => void;
+}
+
+/** Options of api.plugin (P95). */
+export interface ExtensionPluginOptions {
+	/** The parent loads without this child when it fails (reported in the load errors). Default false. */
+	optional?: boolean;
 }
 
 /**
@@ -270,11 +312,20 @@ export interface ExtensionLoadError {
 }
 
 /**
- * What a host hands an extension's setup besides its api (P71): a place to register what the
- * host undoes when the setup throws, and warnings for conflicts the host resolved.
+ * What a host hands an extension's setup besides its api (P71): a place to stage the host's
+ * registrations with the extension, and warnings for conflicts the host resolved.
  */
 export interface HostStaging {
-	/** Undo one registration if this extension's setup throws (after the kernel's own rollback). */
+	/**
+	 * Stage one registration (P95): `apply` runs when the extension is published (at once if it
+	 * already is) and returns how to take it back when the extension is unloaded. A failed setup
+	 * never applies it. `apply` must not run extension code (it runs inside the publish step).
+	 */
+	publish(apply: () => (() => void) | undefined): void;
+	/**
+	 * A registration the host already made visible (before P95): `undo` runs if this extension's
+	 * setup fails or it is unloaded. Prefer publish(): this one is visible during the setup.
+	 */
 	onRollback(undo: () => void): void;
 	/** Report a conflict the host resolved (first registration kept); joins the registry's warnings. */
 	warn(message: string): void;

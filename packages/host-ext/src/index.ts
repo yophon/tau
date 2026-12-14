@@ -460,6 +460,12 @@ export function createUiHost(): UiHost {
 		flags,
 		flagOwners,
 	];
+	/** P95: the published registrations in order; the maps are what replaying them gives. */
+	const registrations: (() => void)[] = [];
+	const replayAll = () => {
+		for (const map of maps) map.clear();
+		for (const replay of registrations) replay();
+	};
 	const channel = <K extends (typeof UI_HOST_EVENTS)[number]>(event: K): EventChannel<K> | undefined =>
 		registry?.channel(event);
 	const getFlag = (name: string): boolean | string | undefined => flagValues.get(name) ?? flags.get(name)?.default;
@@ -474,45 +480,52 @@ export function createUiHost(): UiHost {
 			hosts.set(attached, host);
 		},
 		api(name, staging) {
-			// Everything this extension's setup registers here is undone with its setup (like the kernel's snapshot).
-			const copies = maps.map((map) => new Map(map));
-			staging.onRollback(() => {
-				maps.forEach((map, index) => {
-					map.clear();
-					for (const [key, value] of copies[index]) map.set(key, value);
+			// P95: each registration is published with this extension (a failed setup's never shows) and
+			// taken out when it is unloaded: the maps are replayed from the live registrations in order,
+			// so names, suffixes and first-wins flags come out as if it had never registered.
+			const register = (replay: () => void, check?: () => void) =>
+				staging.publish(() => {
+					check?.();
+					registrations.push(replay);
+					replay();
+					return () => {
+						const index = registrations.indexOf(replay);
+						if (index < 0) return;
+						registrations.splice(index, 1);
+						replayAll();
+					};
 				});
-			});
 			return {
-				...commandTable.api(name, staging),
+				...commandTable.api(name, register),
 				registerShortcut: (shortcutName, options) => {
-					shortcuts.set(shortcutName, { name: shortcutName, ...options });
+					register(() => shortcuts.set(shortcutName, { name: shortcutName, ...options }));
 				},
 				registerMessageRenderer: (rendererName, options) => {
-					messageRenderers.set(rendererName, { name: rendererName, ...options });
+					register(() => messageRenderers.set(rendererName, { name: rendererName, ...options }));
 				},
 				registerEntryRenderer: (rendererName, options) => {
-					entryRenderers.set(rendererName, { name: rendererName, ...options });
+					register(() => entryRenderers.set(rendererName, { name: rendererName, ...options }));
 				},
 				registerMarkdownTransformer: (transformer) => {
 					if (typeof transformer !== "function") {
 						throw new TauError("invalid_extension", `registerMarkdownTransformer in "${name}" needs a function.`);
 					}
-					markdownTransformerMap.set(name, transformer);
+					register(() => markdownTransformerMap.set(name, transformer));
 				},
 				registerToolRenderer: (rendererName, options) => {
-					toolRenderers.set(rendererName, { name: rendererName, ...options });
+					register(() => toolRenderers.set(rendererName, { name: rendererName, ...options }));
 				},
 				registerWidget: (widgetName, options) => {
-					widgets.set(widgetName, { name: widgetName, ...options });
+					register(() => widgets.set(widgetName, { name: widgetName, ...options }));
 				},
 				registerHeaderItem: (itemName, options) => {
-					headerItems.set(itemName, { name: itemName, ...options });
+					register(() => headerItems.set(itemName, { name: itemName, ...options }));
 				},
 				registerFooterItem: (itemName, options) => {
-					footerItems.set(itemName, { name: itemName, ...options });
+					register(() => footerItems.set(itemName, { name: itemName, ...options }));
 				},
 				registerDiagnostic: (diagnosticName, options) => {
-					diagnostics.set(diagnosticName, { name: diagnosticName, ...options });
+					register(() => diagnostics.set(diagnosticName, { name: diagnosticName, ...options }));
 				},
 				registerFlag: (flagName, options) => {
 					if (options.default !== undefined && typeof options.default !== options.type) {
@@ -521,13 +534,18 @@ export function createUiHost(): UiHost {
 							`Invalid default for flag "${flagName}": expected ${options.type}, got ${typeof options.default}`,
 						);
 					}
-					const owner = flagOwners.get(flagName);
-					if (owner !== undefined) {
-						staging.warn(`Flag "--${flagName}" conflicts with ${owner}`);
-						return;
-					}
-					flagOwners.set(flagName, name);
-					flags.set(flagName, { name: flagName, ...options });
+					// First registration wins; the conflict is reported when this one is published.
+					register(
+						() => {
+							if (flagOwners.has(flagName)) return;
+							flagOwners.set(flagName, name);
+							flags.set(flagName, { name: flagName, ...options });
+						},
+						() => {
+							const owner = flagOwners.get(flagName);
+							if (owner !== undefined) staging.warn(`Flag "--${flagName}" conflicts with ${owner}`);
+						},
+					);
 				},
 				getFlag: (flagName) => getFlag(flagName),
 			};

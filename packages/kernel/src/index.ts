@@ -65,6 +65,7 @@ export {
 	type ExtensionHostActions,
 	type ExtensionLoadError,
 	type ExtensionPaths,
+	type ExtensionPluginOptions,
 	ExtensionRegistry,
 	type ExtensionRegistryHandle,
 	type ExtensionToolContext,

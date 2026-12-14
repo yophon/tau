@@ -3,10 +3,11 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Assembly, createAssembly } from "@yophon/tau-assembly";
+import { type Assembly, createAssembly, loadPlan } from "@yophon/tau-assembly";
 import type { UiCapability, UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
-import { type Extension, ExtensionRegistry, type InlineExtension } from "@yophon/tau-kernel";
+import type { Extension, ExtensionRegistry, InlineExtension } from "@yophon/tau-kernel";
+import type { PermissionVoter } from "@yophon/tau-permissions";
 import type { McpServerSpec } from "@yophon/tau-protocol";
 import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
@@ -35,23 +36,20 @@ export function resolveExtensionFlags(
 		const name = token.slice(2, equals === -1 ? undefined : equals);
 		const flag = uiOf(registry).flags.get(name);
 		if (!flag) {
-			console.error(`Unknown option: ${token}`);
-			process.exit(1);
+			throw new Error(`Unknown option: ${token}`);
 		}
 		if (flag.type === "boolean") {
 			if (equals !== -1) {
 				const inline = token.slice(equals + 1).toLowerCase();
 				if (inline !== "" && inline !== "true") {
-					console.error(`Boolean option ${token} does not accept a value other than true`);
-					process.exit(1);
+					throw new Error(`Boolean option ${token} does not accept a value other than true`);
 				}
 			}
 			values[name] = true;
 		} else {
 			const value = equals === -1 ? extras[++i] : token.slice(equals + 1);
 			if (value === undefined || value.startsWith("--")) {
-				console.error(`Missing value for ${token}`);
-				process.exit(1);
+				throw new Error(`Missing value for ${token}`);
 			}
 			values[name] = value;
 		}
@@ -65,6 +63,40 @@ export interface LoadedExtensions {
 	projectTrusted: boolean;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
+}
+
+/** P99: the host's appends per registry, one after another (the registry itself does not queue them, P95). */
+const appending = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * P99: add extensions to a registry the host loads, after the host's earlier appends to it have
+ * finished (the trust decision's project extensions, MCP, language servers, hooks, the workspace's
+ * own). Host code only: a setup that awaited this on its own registry would wait for itself.
+ */
+export function appendExtensions<H extends object>(
+	registry: ExtensionRegistry<H>,
+	extensions: Parameters<ExtensionRegistry<H>["add"]>[0],
+): ReturnType<ExtensionRegistry<H>["add"]> {
+	const run = (appending.get(registry) ?? Promise.resolve()).then(() => registry.add(extensions));
+	appending.set(
+		registry,
+		run.then(
+			() => undefined,
+			() => undefined,
+		),
+	);
+	return run;
+}
+
+/**
+ * P99: the CLI's own extensions must load (the audit, the standard ones, the built-ins, the host's,
+ * language servers, hooks, permissions): without them the session would run unaudited or unguarded.
+ * A failure throws; the user's and the project's extensions are optional and only reported.
+ */
+export function requireLoaded(errors: readonly { extension: string; error: Error }[], what: string): void {
+	if (errors.length === 0) return;
+	const list = errors.map(({ extension, error }) => `${extension}: ${error.message}`).join("; ");
+	throw new Error(`${what} failed to load (${list})`);
 }
 
 /** P41b (pi -e, -ne): extensions named on the command line, and whether the discovered and configured ones stay out. */
@@ -143,6 +175,7 @@ export async function loadExtensionRegistry(
 	 * builds with it. The workspace adds its last() once the permissions are known.
 	 */
 	assembly: Assembly = createAssembly(),
+	hookVoter?: PermissionVoter,
 ): Promise<LoadedExtensions> {
 	// Built-ins first (tool prompt, tool_search, codemode, P24e), then the host's, then the user's extensions.
 	configureBuiltins({ cwd, projectTrusted: false, home: userHome() });
@@ -151,28 +184,53 @@ export async function loadExtensionRegistry(
 	const userSettingsExtensions = discovered
 		? (readSettings(join(userHome(), ".tau", "settings.json")).extensions ?? [])
 		: [];
+	// The user's extension files are imported before anything loads (their modules' top-level code runs now).
+	const userExtensions = [
+		...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
+		...(await loadSettingsExtensions(userSettingsExtensions)),
+		...(await loadSettingsExtensions(extensionFlags.paths)),
+	];
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
-	const registry = await ExtensionRegistry.load<UiHostApi>(
+	// Audit sees even blocked calls. Project code is only imported after the trust decision below.
+	const registry = await loadPlan<UiHostApi>(
 		[
-			// P32c: the audit first, so it sees every call, including ones the guard blocks.
-			...(audit ? [audit] : []),
-			// P74: compaction first among the rest, so turn_start handlers after it (loop detection, the
-			// JSON event stream) see a turn begin after its compaction; then P77a's provider events, P78's /tree.
-			...assembly.first(),
-			// P73: subagents build their children from the agent the workspace builds with the assembly.
-			...builtinExtensions(assembly.createChildAgent),
-			...hostExtensions,
-			...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
-			...(await loadSettingsExtensions(userSettingsExtensions)),
-			...(await loadSettingsExtensions(extensionFlags.paths)),
+			...(audit ? [{ id: "cli:audit", extension: audit }] : []),
+			...assembly.firstPlan(),
+			...builtinExtensions(assembly.createChildAgent).map((extension, i) => ({ id: `cli:builtin:${i}`, extension })),
+			...hostExtensions.map((extension, i) => ({ id: `cli:host:${i}`, extension })),
 		],
-		{ host: createUiHost().points },
+		createUiHost().points,
 	);
 	// A failing notification handler (an unreachable MCP server in session_start, a
 	// buggy turn_end) is reported and skipped instead of taking the CLI down (HF-12).
 	registry.setErrorSink(({ event, error }) => {
 		process.stderr.write(`[extension error in ${event}] ${error.message}\n`);
 	});
+	// P99: a load that fails part-way (a required extension, the trust question, the MCP config)
+	// releases what it loaded so far; the caller keeps the registry it had (a /reload's old one).
+	try {
+		return await loadRest(registry, userExtensions, cwd, ui, mcp, hooks, recommendLsp, extraMcp, hookVoter);
+	} catch (error) {
+		await registry.dispose().catch(() => undefined);
+		throw error;
+	}
+}
+
+/** The rest of loadExtensionRegistry, after the required first batch: every append waits for the one before. */
+async function loadRest(
+	registry: ExtensionRegistry<UiHostApi>,
+	userExtensions: InlineExtension[],
+	cwd: string,
+	ui: UiCapability | undefined,
+	mcp: boolean,
+	hooks: HookRunner | undefined,
+	recommendLsp: boolean,
+	extraMcp: readonly ClientMcpServer[],
+	hookVoter?: PermissionVoter,
+): Promise<LoadedExtensions> {
+	const discovered = !extensionFlags.none;
+	// Optional: a user extension that fails is rolled back, reported and skipped (pi).
+	if (userExtensions.length > 0) await appendExtensions(registry, userExtensions);
 	const extensionsDir = join(cwd, ".tau", "extensions");
 	// List first, decide trust, and only then import: importing runs the modules' top-level
 	// code, so an untrusted directory must never get that far (cd into a repo ≠ run its code).
@@ -186,10 +244,11 @@ export async function loadExtensionRegistry(
 	if (present.length > 0) {
 		projectTrusted = await isProjectTrusted(registry, cwd, ui, present);
 		if (projectTrusted) {
-			if (projectFiles.length > 0) await registry.add(await importExtensionFiles(projectFiles));
+			// Optional, after the trust decision and in order: project files, then the project's settings list.
+			if (projectFiles.length > 0) await appendExtensions(registry, await importExtensionFiles(projectFiles));
 			// P40c: the project's settings.json extensions, resolved against its .tau directory.
 			const listed = discovered ? (readSettings(join(cwd, ".tau", "settings.json")).extensions ?? []) : [];
-			if (listed.length > 0) await registry.add(await loadSettingsExtensions(listed));
+			if (listed.length > 0) await appendExtensions(registry, await loadSettingsExtensions(listed));
 		} else {
 			if (projectFiles.length > 0) {
 				console.log(dim(`Skipped ${projectFiles.length} project extension(s): directory not trusted.`));
@@ -221,7 +280,8 @@ export async function loadExtensionRegistry(
 			const { createMcpExtension } = await import("@yophon/tau-ext-mcp");
 			const { createElicitHandler } = await import("./mcp-elicit.ts");
 			const { openUrl } = await import("./open-url.ts");
-			await registry.add([
+			// Optional: a configuration that cannot load is reported, the session goes on without it.
+			await appendExtensions(registry, [
 				createMcpExtension({
 					servers,
 					// P43 (pi): the working directory as the root, resource tools, images to the model;
@@ -245,12 +305,15 @@ export async function loadExtensionRegistry(
 		recommend: recommendLsp,
 	});
 	for (const error of lsp.errors) console.log(dim(`lsp: ${error}`));
-	await registry.add([lsp.extension]);
+	requireLoaded((await appendExtensions(registry, [lsp.extension])).errors, "The language server extension");
 	// User hooks (P35): ~/.tau/settings.json and, when trusted, the project's.
 	if (hooks) {
 		hooks.configure(loadHookConfig({ home: userHome(), cwd, projectTrusted }));
 		for (const diagnostic of hooks.diagnostics) console.log(dim(`hooks: ${diagnostic}`));
-		await registry.add([createHooksExtension(hooks)]);
+		requireLoaded(
+			(await appendExtensions(registry, [createHooksExtension(hooks, { voter: hookVoter })])).errors,
+			"The hooks extension",
+		);
 	}
 	reportExtensionLoad(registry);
 	return { registry, projectTrusted, lsp };

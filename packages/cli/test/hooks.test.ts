@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Agent, type AgentEvent, ExtensionRegistry, type Tool, toolResultText } from "@yophon/tau-kernel";
-import { createDefaultPolicy } from "@yophon/tau-permissions";
+import { createDefaultPolicy, createPermissionVoter } from "@yophon/tau-permissions";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { withPermissions } from "../../permissions/test/with-permissions.ts";
@@ -172,6 +172,7 @@ describe("hooks at the kernel's events", () => {
 			"allow",
 			`process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { command: input.tool_input.command + " --dry-run" } } }));`,
 		);
+		const voter = createPermissionVoter();
 		const approvedByHook: string[] = [];
 		const { hooks } = runner({ PreToolUse: [group(allow)] }, dir, { onHookApproval: (id) => approvedByHook.push(id) });
 		const run = async (mode: "supervised" | "read-only") => {
@@ -180,13 +181,14 @@ describe("hooks at the kernel's events", () => {
 			const agent = new Agent(
 				withCompat(
 					await withPermissions({
+						allowVotesFrom: voter,
 						config: { baseUrl: "https://fake.test/v1", model: "fake" },
 						platform: fakePlatform([
 							makeSseResponse(toolCallTurn("bash", { command: "deploy" })),
 							makeSseResponse(textTurn("ok")),
 						]),
 						tools: [tool],
-						extensions: await ExtensionRegistry.load([createHooksExtension(hooks)]),
+						extensions: await ExtensionRegistry.load([createHooksExtension(hooks, { voter })]),
 						policy: createDefaultPolicy({ mode: mode }),
 						onApproval: async () => {
 							asked++;

@@ -97,6 +97,8 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 	let toolRegistered = false;
 	let fs: FileSystem | undefined;
 	let cwd = options.cwd;
+	/** P99: the registry that loaded it was disposed: its servers are shut down and none start again. */
+	let disposed = false;
 	/** Files edited or written since the last turn end. */
 	const edited = new Map<string, string>();
 	const wait = {
@@ -107,7 +109,7 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 	const currentCwd = (): string => cwd ?? fs?.cwd ?? ".";
 
 	const ensureManager = (ctx: ExtensionContext): LspManager | undefined => {
-		if (manager) return manager;
+		if (manager || disposed) return manager;
 		const platform: Platform | undefined = ctx.capabilities?.platform;
 		fs = fs ?? ctx.capabilities?.fs;
 		cwd = cwd ?? ctx.cwd ?? fs?.cwd;
@@ -229,6 +231,16 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 		});
 
 		extensionApi.on("session_shutdown", async () => {
+			const closing = manager;
+			manager = undefined;
+			edited.clear();
+			await closing?.shutdown();
+		});
+
+		// P99: the registry's disposal (a /reload replaced it, or a discarded candidate) shuts the servers
+		// down even when no session_shutdown came, and a later use does not start them again.
+		extensionApi.onDispose(async () => {
+			disposed = true;
 			const closing = manager;
 			manager = undefined;
 			edited.clear();

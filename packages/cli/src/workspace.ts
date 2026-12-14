@@ -30,6 +30,7 @@ import {
 import {
 	type ApprovalRequest,
 	createDefaultPolicy,
+	createPermissionVoter,
 	type PermissionMode,
 	type PermissionPolicy,
 } from "@yophon/tau-permissions";
@@ -48,15 +49,17 @@ import {
 	createAuditExtension,
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
-import { attachPromptAgent, setSubagentIsolation } from "./builtins.ts";
+import { attachPromptAgent, setSubagentIsolation, snapshotBuiltins } from "./builtins.ts";
 import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
 import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
 import {
+	appendExtensions,
 	type ClientMcpServer,
 	defaultSystemPrompt,
 	loadExtensionRegistry,
+	requireLoaded,
 	resolveExtensionFlags,
 	systemPromptSources,
 } from "./extension-loading.ts";
@@ -133,6 +136,22 @@ export type WorkspaceSpec = {
 	/** P35: ask the trust question through `ui` (default true; false when no client opened the session, P56). */
 	trustPrompt?: boolean;
 };
+
+/**
+ * P99: a /reload's extensions, loaded beside the ones in use. Until commit() the workspace is as it
+ * was: its trust decision, settings, system prompt sources, project context, shell settings and
+ * language servers. The hook configuration and the built-ins' settings are process objects the load
+ * sets for itself; discard() puts them back with everything commit() and agents built since changed,
+ * then disposes the candidate's registry. The caller switches only to a complete candidate
+ * (server/control.ts reload).
+ */
+export interface ReloadCandidate {
+	readonly registry: ExtensionRegistry;
+	/** The candidate's trust, settings and language servers become the workspace's. */
+	commit(): void;
+	/** Throw the candidate away: the workspace is as before prepareReload, its registry disposed. */
+	discard(): Promise<void>;
+}
 
 /** P80: one load's assembly, and who listens to its compaction and retries (the modes, through the agent). */
 interface Assembled {
@@ -302,6 +321,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	 * modes subscribe to, and the retries last (P76). Options are read each time they are used (settings
 	 * change on /reload); the compaction and retry events go to whichever mode is running the agent.
 	 */
+	const hookVoter = createPermissionVoter();
 	const assemble = (): Assembled => {
 		const compactionEvents = eventListeners<CompactionEvent>();
 		const retryEvents = eventListeners<RetryEvent>();
@@ -309,7 +329,11 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			compaction: () => ({ ...compactionOptions(), onEvent: compactionEvents.emit }),
 			retry: () => ({ ...retryOptions(), onEvent: retryEvents.emit }),
 			// Before any agent: the mode the next one gets.
-			permissions: () => ({ policy: () => policyFor(workspaceMode ?? run.permissionMode), ask: onWorkspaceApproval }),
+			permissions: () => ({
+				policy: () => policyFor(workspaceMode ?? run.permissionMode),
+				ask: onWorkspaceApproval,
+				allowVotesFrom: hookVoter,
+			}),
 			images: imageProcessor,
 		});
 		return {
@@ -329,6 +353,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		workspaceHost === "tui",
 		spec.extraMcpServers ?? [],
 		first.assembly,
+		hookVoter,
 	);
 	const extensions = loaded.registry;
 	/** P80: each load's assembly (a reload brings a new registry). */
@@ -374,7 +399,17 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		},
 	});
 	for (const diagnostic of permissions.diagnostics()) console.error(dim(`permissions: ${diagnostic}`));
-	await extensions.add([createPermissionsExtension(permissions), createStatusLineExtension(userHome())]);
+	// P99: the workspace's own extensions are required (the permission commands, the status line, and below
+	// the approval step and the session tap): without one the workspace does not open.
+	requireLoaded(
+		(
+			await appendExtensions(extensions, [
+				createPermissionsExtension(permissions),
+				createStatusLineExtension(userHome()),
+			])
+		).errors,
+		"The workspace's extensions",
+	);
 	// P66: each agent gets its own policy (the mode lives there); rules, directories and the audit are shared.
 	const policyFor = (mode: PermissionMode): PermissionPolicy =>
 		createDefaultPolicy({
@@ -417,36 +452,106 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		}
 		return retryFor.options;
 	};
-	await extensions.add(first.assembly.last([sessionEventTap(extensions)]));
+	requireLoaded(
+		(await appendExtensions(extensions, first.assembly.last([sessionEventTap(extensions)]))).errors,
+		"The standard extensions",
+	);
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
-	const reloadExtensions = async (reloadUi: UiCapability | undefined): Promise<ExtensionRegistry> => {
-		// /reload also re-reads AGENTS.md / CLAUDE.md, as pi's resource loader does.
-		projectContext = await loadProjectContext();
-		const parts = assemble();
-		const next = await loadExtensionRegistry(
-			cwd,
-			spec.trustPrompt === false ? undefined : reloadUi,
-			hostExtensions,
-			(spec.mcp ?? true) && options.noMcp !== true,
-			auditExtension,
-			hookRunner,
-			workspaceHost === "tui",
-			spec.extraMcpServers ?? [],
-			parts.assembly,
-		);
-		projectTrusted = next.projectTrusted;
-		currentLsp = next.lsp;
-		assembled.set(next.registry, parts);
-		workspaceSettings = readWorkspaceSettings();
-		promptSources = readPromptSources();
-		applyShellSettings();
-		await next.registry.add([
-			createPermissionsExtension(permissions),
-			createStatusLineExtension(userHome()),
-			...parts.assembly.last([sessionEventTap(next.registry)]),
-		]);
-		uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
-		return next.registry;
+	/**
+	 * P99: what a /reload candidate may change in the workspace and the process (the hook
+	 * configuration, the built-ins' settings, the agent the prompt and TAU_SESSION_* follow),
+	 * and a function that puts it all back.
+	 */
+	const snapshotWorkspace = (): (() => void) => {
+		const saved = {
+			projectTrusted,
+			currentLsp,
+			workspaceSettings,
+			promptSources,
+			projectContext,
+			currentAgent,
+			sessionAgent,
+			hooks: { config: hookRunner.config, diagnostics: hookRunner.diagnostics },
+		};
+		const restoreBuiltins = snapshotBuiltins();
+		return () => {
+			({ projectTrusted, currentLsp, workspaceSettings, promptSources, projectContext, currentAgent, sessionAgent } =
+				saved);
+			hookRunner.configure(saved.hooks);
+			restoreBuiltins();
+			// The settings in force were applied before; only a shell removed meanwhile can fail.
+			try {
+				applyShellSettings();
+			} catch (error) {
+				console.error(dim(`settings: ${firstLine(error instanceof Error ? error.message : String(error))}`));
+			}
+		};
+	};
+	/**
+	 * P99 (/reload): the extensions, settings, trust decision and AGENTS.md / CLAUDE.md (as pi's
+	 * resource loader) loaded again beside the ones in use, which keep working until the caller
+	 * switches. Throws, with nothing changed, when a required extension or setting fails.
+	 */
+	const prepareReload = async (reloadUi: UiCapability | undefined): Promise<ReloadCandidate> => {
+		const restore = snapshotWorkspace();
+		let registry: ExtensionRegistry | undefined;
+		try {
+			const nextContext = await loadProjectContext();
+			const parts = assemble();
+			const next = await loadExtensionRegistry(
+				cwd,
+				spec.trustPrompt === false ? undefined : reloadUi,
+				hostExtensions,
+				(spec.mcp ?? true) && options.noMcp !== true,
+				auditExtension,
+				hookRunner,
+				workspaceHost === "tui",
+				spec.extraMcpServers ?? [],
+				parts.assembly,
+				hookVoter,
+			);
+			registry = next.registry;
+			const nextSettings = loadSettings({ home: userHome(), cwd, projectTrusted: next.projectTrusted });
+			const shellPath = nextSettings.shellPath;
+			if (shellPath !== undefined && !existsSync(shellPath))
+				throw new Error(`Custom shell path not found: ${shellPath}`);
+			const nextPromptSources = systemPromptSources(cwd, userHome(), next.projectTrusted, {
+				...(options.system !== undefined ? { system: options.system } : {}),
+				...(options.appendSystemPrompt ? { append: options.appendSystemPrompt } : {}),
+			});
+			requireLoaded(
+				(
+					await appendExtensions(next.registry, [
+						createPermissionsExtension(permissions),
+						createStatusLineExtension(userHome()),
+						...parts.assembly.last([sessionEventTap(next.registry)]),
+					])
+				).errors,
+				"The workspace's extensions",
+			);
+			uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
+			assembled.set(next.registry, parts);
+			const candidate = next.registry;
+			return {
+				registry: candidate,
+				commit: () => {
+					projectTrusted = next.projectTrusted;
+					currentLsp = next.lsp;
+					workspaceSettings = nextSettings;
+					promptSources = nextPromptSources;
+					projectContext = nextContext;
+					applyShellSettings();
+				},
+				discard: async () => {
+					restore();
+					await candidate.dispose();
+				},
+			};
+		} catch (error) {
+			restore();
+			await registry?.dispose().catch(() => undefined);
+			throw error;
+		}
 	};
 
 	const fs = new NodeFileSystem(cwd);
@@ -736,7 +841,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		shell,
 		sessionRepo,
 		buildAgent,
-		reloadExtensions,
+		prepareReload,
 		/** P46: whether a move asked for a reload since the last call (the TUI reloads after the turn). */
 		consumeReload: (): boolean => {
 			const pending = reloadPending;

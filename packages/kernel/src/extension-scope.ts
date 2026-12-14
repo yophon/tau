@@ -1,14 +1,21 @@
 /**
- * P93 (D93): what one extension setup owns. pi's loader shares one event bus between extensions and
- * leaves a failed factory's subscriptions in place; tau journals each setup's registrations (kernel,
- * host and bus) so a failed setup undoes exactly its own, never a neighbour's, and the api it handed
- * out — its bus and defined channels included — goes stale with it or with an invalidated registry.
+ * P95 (microkernel.md §4): what one extension owns, from its setup until it is unloaded. P93 (D93)
+ * journaled a setup's registrations to undo them on failure; P95 keeps a record per extension
+ * instead. pi's loader (1.4.0 loader.ts) keeps tools and handlers per extension and stages shared
+ * changes; Cordis 4.1.0 (registry.ts plugin, fiber.ts _unload) owns child instances by their parent
+ * and closes them first; OpenCode (core/plugin.ts activate) publishes a prepared batch at once.
+ * tau's choices: everything a setup registers stays private until the whole tree (the extension and
+ * its api.plugin children) finished, then one synchronous step publishes it; a failed setup is simply
+ * never published. Resources (api.onDispose) live until the extension is unloaded or the registry
+ * disposed, children first, latest first, each at most once; one that arrives after that is released
+ * at once (G2). An api handed out goes stale with its scope, its ancestors or the registry.
  */
 import { TauError, toError } from "./errors.ts";
 import type { EventBus, EventChannel, EventName } from "./extension-events.ts";
+import type { Tool } from "./tools.ts";
 
 const STALE_EXTENSION_MESSAGE =
-	"This extension api/ctx is stale: its registry was replaced (reload, resume, fork, new session) or its setup failed. Do not keep using a captured api or ctx after that.";
+	"This extension api/ctx is stale: its registry was replaced (reload, resume, fork, new session), the extension was unloaded or its setup failed. Do not keep using a captured api or ctx after that.";
 
 export function staleExtensionError(): TauError {
 	return new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
@@ -45,77 +52,340 @@ export function createEventBus(report: (channel: string, error: Error) => void):
 	};
 }
 
-/**
- * One extension setup. Live until the setup fails or the registry is invalidated; until it settles
- * it journals how to undo each registration, latest first on failure.
- */
-export class SetupScope {
-	private live = true;
-	private journal: (() => void)[] | undefined = [];
-	private readonly registryActive: () => boolean;
+/** One registration: `apply` makes it visible in the registry's (or host's) view, `revert` takes it out. */
+export interface Contribution {
+	apply(): void;
+	revert(): void;
+}
 
-	constructor(registryActive: () => boolean) {
-		this.registryActive = registryActive;
+interface Entry {
+	contribution: Contribution;
+	applied: boolean;
+	dropped: boolean;
+}
+
+interface Disposer {
+	cleanup: () => unknown;
+	label: string | undefined;
+}
+
+/**
+ * preparing: the setup runs (static registrations allowed). ready: the setup and its children
+ * finished, not yet published. published: visible. failed / closed: stale (closed = unloaded or
+ * disposed).
+ */
+export type ScopeState = "preparing" | "ready" | "published" | "failed" | "closed";
+
+export interface ScopeOptions {
+	name: string;
+	/** The setup function, to refuse a child that would recurse into an ancestor. */
+	factory: unknown;
+	parent?: ExtensionScope;
+	/** A child whose failure does not fail its parent (api.plugin's `optional`). */
+	optional?: boolean;
+	/** False once the registry is invalidated or disposed. */
+	registryActive: () => boolean;
+	/** A cleanup that failed: reported with the extension and resource label, never retried (G9). */
+	reportDispose: (error: Error) => void;
+	/** A warning of an extension that is already published (a dynamic registration's conflict). */
+	warnPublished: (message: string) => void;
+}
+
+/** One extension (or api.plugin child) and everything it registered and owns. */
+export class ExtensionScope {
+	readonly name: string;
+	readonly factory: unknown;
+	readonly parent: ExtensionScope | undefined;
+	readonly optional: boolean;
+	/** This extension's own tool catalog (P95: dynamic, latest registration of a name wins). */
+	readonly tools = new Map<string, Tool>();
+	/** How to withdraw each name's claim on the registry's tool view. */
+	readonly toolClaims = new Map<string, () => void>();
+	private state: ScopeState = "preparing";
+	private readonly options: ScopeOptions;
+	/** Registrations and children in call order: published in this order, reverted latest first. */
+	private readonly items: (Entry | ExtensionScope)[] = [];
+	private readonly children: ExtensionScope[] = [];
+	private readonly tasks: Promise<void>[] = [];
+	private readonly failures: { scope: ExtensionScope; error: Error }[] = [];
+	private readonly disposers: Disposer[] = [];
+	private readonly warnings: string[] = [];
+	/** Work held until the tree is published (bus emits made during setup), root only. */
+	private readonly deferred: (() => void)[] = [];
+	private disposal: Promise<void> | undefined;
+
+	constructor(options: ScopeOptions) {
+		this.options = options;
+		this.name = options.name;
+		this.factory = options.factory;
+		this.parent = options.parent;
+		this.optional = options.optional === true;
+	}
+
+	get preparing(): boolean {
+		return this.state === "preparing";
+	}
+
+	get published(): boolean {
+		return this.state === "published";
+	}
+
+	/** Children adopted so far (names anonymous ones). */
+	get childCount(): number {
+		return this.children.length;
+	}
+
+	/** Live: neither failed nor closed, nor any ancestor, nor the registry. */
+	alive(): boolean {
+		if (this.state === "failed" || this.state === "closed") return false;
+		return this.parent ? this.parent.alive() : this.options.registryActive();
 	}
 
 	assertLive(): void {
-		if (!this.live || !this.registryActive()) throw staleExtensionError();
+		if (!this.alive()) throw staleExtensionError();
 	}
 
-	/** How to undo one registration; dropped once the setup succeeded (later ones stay for good). */
-	record(undo: () => void): void {
-		this.journal?.push(undo);
+	/** Static registrations (event definitions, children) belong to the setup only (G2). */
+	assertPreparing(member: string): void {
+		this.assertLive();
+		if (this.state !== "preparing") {
+			throw new TauError(
+				"invalid_extension",
+				`api.${member}() of "${this.name}" only works while its setup runs; handlers, tools, bus subscriptions and resources may still change after it`,
+			);
+		}
 	}
 
-	/** The setup succeeded: its registrations stay for the registry's lifetime. */
-	commit(): void {
-		this.journal = undefined;
+	/** Host actions act on the agent: not before the extension is published (no half-loaded extension acts). */
+	assertPublished(member: string): void {
+		this.assertLive();
+		if (this.state !== "published") {
+			throw new TauError(
+				"invalid_extension",
+				`api.${member}() is not available while "${this.name}" is being set up; call it from a handler`,
+			);
+		}
 	}
 
-	/** The setup failed: go stale first (nothing registers during the undo), then undo, latest first. */
-	rollback(report: (error: Error) => void): void {
-		this.live = false;
-		const journal = this.journal ?? [];
-		this.journal = undefined;
-		for (const undo of journal.reverse()) {
+	private root(): ExtensionScope {
+		return this.parent ? this.parent.root() : this;
+	}
+
+	/**
+	 * Add a registration: staged until the tree is published, applied at once after that.
+	 * `applied`: the caller already made it visible (a host's legacy onRollback). The returned
+	 * function withdraws it (works on a stale scope too, like the unsubscribe functions).
+	 */
+	contribute(contribution: Contribution, applied = false): () => void {
+		const entry: Entry = { contribution, applied, dropped: false };
+		if (!applied && this.state === "published") {
+			contribution.apply();
+			entry.applied = true;
+		}
+		this.items.push(entry);
+		return () => {
+			if (entry.dropped) return;
+			entry.dropped = true;
+			const index = this.items.indexOf(entry);
+			if (index >= 0) this.items.splice(index, 1);
+			if (!entry.applied) return;
+			entry.applied = false;
+			contribution.revert();
+		};
+	}
+
+	/** Work that must wait until the whole tree is published (dropped with a failed setup). */
+	defer(run: () => void): void {
+		this.root().deferred.push(run);
+	}
+
+	warn(message: string): void {
+		if (this.state === "published") this.options.warnPublished(message);
+		else this.warnings.push(message);
+	}
+
+	/** A child created by api.plugin during this scope's setup; its setup task is awaited before publishing. */
+	adopt(child: ExtensionScope, task: Promise<void>): void {
+		this.children.push(child);
+		this.items.push(child);
+		this.tasks.push(task);
+	}
+
+	childFailed(child: ExtensionScope, error: Error): void {
+		this.failures.push({ scope: child, error });
+	}
+
+	/** Wait for every child task, including ones started while waiting (they never reject). */
+	async settle(): Promise<void> {
+		for (let index = 0; index < this.tasks.length; index++) await this.tasks[index];
+	}
+
+	/** G1: a required child that failed fails its parent, even when the parent caught the error. */
+	requiredFailure(): { scope: ExtensionScope; error: Error } | undefined {
+		return this.failures.find((failure) => !failure.scope.optional);
+	}
+
+	/** The setup (and its children) finished: no more static registrations. */
+	ready(): void {
+		if (this.state === "preparing") this.state = "ready";
+	}
+
+	/**
+	 * Apply every staged registration of this tree in call order; synchronous, runs no extension
+	 * code. A throwing apply (a host's bug) leaves the applied part for revertAll() to take back.
+	 */
+	publish(): void {
+		for (const item of [...this.items]) {
+			if (item instanceof ExtensionScope) {
+				if (item.state === "ready") item.publish();
+				continue;
+			}
+			if (item.applied || item.dropped) continue;
+			item.contribution.apply();
+			item.applied = true;
+		}
+		this.state = "published";
+	}
+
+	/** Optional children that failed anywhere in the published tree, for the load report. */
+	optionalFailures(): { extension: string; error: Error }[] {
+		const own = this.failures.filter((failure) => failure.scope.optional);
+		return [
+			...own.map((failure) => ({ extension: failure.scope.name, error: failure.error })),
+			...this.children.filter((child) => child.published).flatMap((child) => child.optionalFailures()),
+		];
+	}
+
+	/** Warnings of this tree's setup, once published (a failed setup's warnings are dropped). */
+	takeWarnings(): string[] {
+		const own = this.warnings.splice(0);
+		return [...own, ...this.children.filter((child) => child.published).flatMap((child) => child.takeWarnings())];
+	}
+
+	/** Run what waited for publication (bus emits made during setup); failures go to `report`. */
+	flush(report: (error: Error) => void): void {
+		for (const run of this.deferred.splice(0)) {
 			try {
-				undo();
+				run();
 			} catch (error) {
 				report(toError(error));
 			}
 		}
 	}
 
-	/** The extension's view of the registry's bus: stale with the scope; subscriptions roll back with the setup. */
+	/** The setup failed: stale at once, and nothing it staged is ever published. */
+	fail(): void {
+		if (this.state !== "closed") this.state = "failed";
+		this.deferred.length = 0;
+	}
+
+	/** Unload: stale at once (nothing registers while it is taken out). */
+	close(): void {
+		if (this.state !== "failed") this.state = "closed";
+	}
+
+	/** Take every applied registration of this tree out of the views, latest first. */
+	revertAll(report: (error: Error) => void): void {
+		for (const item of [...this.items].reverse()) {
+			if (item instanceof ExtensionScope) {
+				item.revertAll(report);
+				continue;
+			}
+			if (!item.applied) continue;
+			item.applied = false;
+			try {
+				item.contribution.revert();
+			} catch (error) {
+				report(toError(error));
+			}
+		}
+	}
+
+	/**
+	 * api.onDispose: a resource to release when the extension goes. On a scope that no longer takes
+	 * resources (failed, closed, invalidated) the cleanup runs at once and the call throws (G2).
+	 */
+	onDispose(cleanup: () => unknown, label?: string): () => void {
+		if (typeof cleanup !== "function") {
+			throw new TauError("invalid_extension", `api.onDispose() of "${this.name}" needs a function`);
+		}
+		const disposer: Disposer = { cleanup, label };
+		if (!this.alive() || this.disposal) {
+			void this.release(disposer);
+			throw staleExtensionError();
+		}
+		this.disposers.push(disposer);
+		return () => {
+			const index = this.disposers.indexOf(disposer);
+			if (index >= 0) this.disposers.splice(index, 1);
+		};
+	}
+
+	/** Release this tree's resources: children latest first, then its own latest first; once. */
+	dispose(): Promise<void> {
+		if (this.state !== "failed") this.state = "closed";
+		this.disposal ??= this.disposeNow();
+		return this.disposal;
+	}
+
+	private async disposeNow(): Promise<void> {
+		// A child still setting up is not awaited: it finds its parent stale and disposes itself.
+		for (const child of [...this.children].reverse()) await child.dispose();
+		for (const disposer of this.disposers.splice(0).reverse()) await this.release(disposer);
+	}
+
+	private async release(disposer: Disposer): Promise<void> {
+		try {
+			await disposer.cleanup();
+		} catch (cause) {
+			const error = toError(cause);
+			const what = disposer.label ? `"${disposer.label}"` : "a resource";
+			this.options.reportDispose(
+				new Error(`Extension "${this.name}" failed to release ${what}; it stays unreleased: ${error.message}`, {
+					cause: error,
+				}),
+			);
+		}
+	}
+
+	/** The extension's view of the registry's bus: subscriptions are its resources, emits wait for publication. */
 	bus(bus: EventBus): EventBus {
 		return {
 			registryKey: bus.registryKey,
 			emit: (channel, data) => {
 				this.assertLive();
-				bus.emit(channel, data);
+				if (this.state === "published") bus.emit(channel, data);
+				else this.defer(() => bus.emit(channel, data));
 			},
 			on: (channel, handler) => {
 				this.assertLive();
-				const off = bus.on(channel, handler);
-				this.record(off);
-				return off;
+				let off: (() => void) | undefined;
+				return this.contribute({
+					apply: () => {
+						off = bus.on(channel, handler);
+					},
+					revert: () => {
+						off?.();
+						off = undefined;
+					},
+				});
 			},
 		};
 	}
 
-	/** The channel an extension defined: stale with the scope (a rolled-back owner no longer dispatches). */
+	/** The channel an extension defined: usable once published, stale with the scope. */
 	channel<K extends EventName>(channel: EventChannel<K>): EventChannel<K> {
 		return {
 			handlers: () => {
-				this.assertLive();
+				this.assertPublished("defineEvent channel.handlers");
 				return channel.handlers();
 			},
 			guarded: async (run) => {
-				this.assertLive();
+				this.assertPublished("defineEvent channel.guarded");
 				return channel.guarded(run);
 			},
 			notify: async (event, ctx) => {
-				this.assertLive();
+				this.assertPublished("defineEvent channel.notify");
 				return channel.notify(event, ctx);
 			},
 		};

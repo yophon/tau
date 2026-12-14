@@ -11,6 +11,8 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
+		"./compose": "./src/compose.ts",
+		"./standard": "./src/standard.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [

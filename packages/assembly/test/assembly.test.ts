@@ -76,7 +76,61 @@ async function run(agent: Agent, text: string): Promise<void> {
 
 const replies = (agent: Agent): string[] =>
 	agent.messages.filter((m) => m.role === "assistant").map((m) => messageText(m as AssistantMessage));
-const lockOf = (agent: Agent): PreflightLock => (agent as unknown as { preflightLock: PreflightLock }).preflightLock;
+// Observe the locks actually entered by preflight, including a host-supplied one.
+it("P96: preflight shares the parent's lock with children and isolates other agents", async (t) => {
+	const seen: PreflightLock[] = [];
+	const enter = PreflightLock.prototype.run;
+	t.mock.method(PreflightLock.prototype, "run", function (this: PreflightLock, work: () => Promise<unknown>) {
+		seen.push(this);
+		return enter.call(this, work);
+	});
+	const assembly = createAssembly({ compaction: false, retry: false, providerEvents: false, navigation: false });
+	let issue = true;
+	const base = transport("tools", () => {
+		issue = !issue;
+		if (issue) return reply("done");
+		const message: AssistantMessage = {
+			role: "assistant",
+			content: [{ type: "toolCall", id: "t", name: "probe", arguments: {} }],
+			api: "fake",
+			provider: "fake",
+			model: "m",
+			usage: emptyUsage(),
+			stopReason: "toolUse",
+			timestamp: Date.now(),
+		};
+		return [{ type: "response_end", message }];
+	});
+	const build = (preflightLock?: PreflightLock) =>
+		assembly.createAgent({
+			model,
+			platform,
+			transport: base,
+			preflightLock,
+			tools: [
+				{
+					name: "probe",
+					description: "probe",
+					parameters: { type: "object", properties: {} },
+					execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
+				},
+			],
+		});
+	const a = build();
+	const supplied = new PreflightLock();
+	const b = build(supplied);
+	for (const parent of [a, b]) {
+		const child = await assembly.createChildAgent({}, parent.extensionContext());
+		await run(parent, "parent");
+		await run(child, "child");
+	}
+	assert.equal(seen.length, 4);
+	assert.ok(seen[0] instanceof PreflightLock);
+	assert.notEqual(seen[0], supplied);
+	assert.equal(seen[1], seen[0]);
+	assert.equal(seen[2], supplied);
+	assert.equal(seen[3], supplied);
+});
 
 describe("P80 createAssembly: stripped down", () => {
 	it("registers nothing, keeps the transport, gives each agent a lock its children share", async () => {
@@ -93,12 +147,10 @@ describe("P80 createAssembly: stripped down", () => {
 		assert.equal(agent.transport, base);
 		await run(agent, "hello");
 		assert.deepEqual(replies(agent), ["hi"]);
-		assert.ok(lockOf(agent) instanceof PreflightLock);
+
 		const child = await assembly.createChildAgent({}, agent.extensionContext());
-		assert.equal(lockOf(child), lockOf(agent), "parent and child never run preflight for two calls at once");
+
 		assert.equal(child.transport, base);
-		const lock = new PreflightLock();
-		assert.equal(lockOf(assembly.createAgent({ model, transport: base, platform, preflightLock: lock })), lock);
 	});
 
 	it("a child before any agent was built is refused", async () => {
@@ -245,4 +297,97 @@ describe("P80 createAssembly: full", () => {
 		assert.deepEqual(trees, [firstReply.id]);
 		assert.deepEqual(replies(agent), ["one"]);
 	});
+});
+it("P96: interleaved child creation uses the caller's transport and policy", async () => {
+	const seen: string[] = [];
+	const assembly = createAssembly({
+		compaction: false,
+		retry: false,
+		providerEvents: false,
+		navigation: false,
+		permissions: { policy: () => createDefaultPolicy({ mode: "supervised" }) },
+	});
+	const registry = await assembly.load([]);
+	const build = (id: string) => {
+		const policy = createDefaultPolicy({ mode: "supervised" });
+		const original = policy.forChild.bind(policy);
+		return assembly.createAgent({
+			model,
+			platform,
+			extensions: registry,
+			transport: transport(id, () => reply(id)),
+			policy: {
+				...policy,
+				forChild(mode) {
+					seen.push(id);
+					return original(mode);
+				},
+			},
+		});
+	};
+	const a = build("a");
+	const b = build("b");
+	for (const parent of [a, b, a]) {
+		const child = await assembly.createChildAgent({}, parent.extensionContext());
+		assert.equal(child.transport, parent.transport);
+	}
+	assert.deepEqual(seen, ["a", "b", "a"]);
+});
+
+it("P98: inherited preflight uses the spawning parent's policy and fails closed on child setup errors", async () => {
+	const assembly = createAssembly({
+		compaction: false,
+		retry: false,
+		navigation: false,
+		providerEvents: false,
+		permissions: { policy: () => createDefaultPolicy({ mode: "bypass" }) },
+	});
+	const registry = await assembly.load([]);
+	let count = 0;
+	const base = createDefaultPolicy({ mode: "supervised" });
+	const parent = assembly.createAgent({
+		platform,
+		model,
+		extensions: registry,
+		transport: transport("parent", () => reply("ok")),
+		policy: {
+			...base,
+			assess() {
+				count++;
+				return { action: "deny", risk: "high", reason: "parent policy" };
+			},
+		},
+	});
+	const other = assembly.createAgent({
+		platform,
+		model,
+		extensions: registry,
+		transport: parent.transport,
+		policy: createDefaultPolicy({ mode: "bypass" }),
+		childExtensions: () => [
+			() => {
+				throw Error("missing guard");
+			},
+		],
+	});
+	const child = await assembly.createChildAgent({}, parent.extensionContext());
+	const call = { type: "tool_call" as const, toolName: "probe", toolCallId: "id", input: {} };
+	const result = await registry.runBeforeToolExecution(
+		{
+			...call,
+			type: "before_tool_execution",
+			call,
+			inherited: true,
+			tool: {
+				name: "probe",
+				description: "probe",
+				parameters: { type: "object", properties: {} },
+				execute: async () => ({ content: [] }),
+			},
+		},
+		child.extensionContext(),
+	);
+	assert.match(result ?? "", /parent policy/);
+	assert.equal(count, 1);
+	await assert.rejects(async () => assembly.createChildAgent({}, other.extensionContext()), /missing guard/);
 });

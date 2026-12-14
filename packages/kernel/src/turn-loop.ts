@@ -4,7 +4,7 @@
 // boundaries, tool batches and their results. P94: a LoopDriver over the agent's ports
 // (loop-contract.ts) — the input state is loop-input.ts's, commits loop-commit.ts's, the run's
 // operation and settlement run-lifecycle.ts's, the log session-coordinator.ts's. Only the default
-// entry (agent.ts) imports this module.
+// entry (agent.ts) and the standard parts' entry (standard.ts, P100) import this module.
 import type { AgentEvent } from "./agent-core.ts";
 import { TauError } from "./errors.ts";
 import type { ActivityOutcome, BoundaryDraft, ExtensionContext } from "./extensions.ts";
@@ -30,14 +30,11 @@ import {
 	getCurrentSystemMessage,
 	getCurrentTools,
 	getToolStateChanges,
-	toToolDeclaration,
 } from "./projection.ts";
-import type { ToolBatch } from "./tool-batch.ts";
+import type { ToolBatch } from "./tool-outcome.ts";
 import { withoutHiddenDeclarations } from "./tool-state.ts";
-import { errorResult, hasToolSchema } from "./tools.ts";
+import { errorResult } from "./tools.ts";
 import { pullResponse } from "./turn-stream.ts";
-
-export type { TurnLoopSettings } from "./loop-contract.ts";
 
 /** Consecutive turns whose tool calls were cut off by the output cap before the run ends (tau guard). */
 const MAX_LENGTH_TRUNCATED_TURNS = 3;
@@ -150,12 +147,9 @@ export class TurnLoop implements LoopDriver {
 		const sections = diffSystemPromptSections(current?.sections ?? {}, promptText === "" ? {} : { prompt: promptText });
 		const loadout = this.ports.tools.computeLoadout();
 		this.ports.input.setHiddenDeclarations(loadout.hidden);
-		const tools = getToolStateChanges(
-			getCurrentTools(session.messages),
-			// A schemaless tool that slipped past registration cannot be declared; the
-			// preflight guard still answers a call to it with a paired error result (HF-8).
-			loadout.declared.filter(hasToolSchema).map(toToolDeclaration),
-		);
+		// The port declares only tools with a schema; the preflight guard answers a call to a
+		// schemaless one with a paired error result (HF-8).
+		const tools = getToolStateChanges(getCurrentTools(session.messages), loadout.declared);
 		if (!sections && tools.toolsAdded.length === 0 && tools.toolsRemoved.length === 0) return;
 		const update: SystemMessage = {
 			role: "system",
@@ -261,7 +255,7 @@ export class TurnLoop implements LoopDriver {
 	private async commitBoundaryDrafts(drafts: BoundaryDraft[], event: string, ctx: ExtensionContext): Promise<void> {
 		for (const draft of drafts) {
 			if (draft.type === "custom") {
-				await this.ports.session.appendEntry((session) => session.appendCustom(draft.customType, draft.data));
+				await this.ports.session.appendCustom(draft.customType, draft.data);
 			} else if (draft.type === "custom_message") {
 				const message: CustomMessage = {
 					role: "custom",
@@ -361,7 +355,7 @@ export class TurnLoop implements LoopDriver {
 				await this.declareLoadout(systemPrompt);
 				// The tools this request declares are the ones its calls may use: a tool that
 				// changes mid-batch (registered, deactivated) takes effect from the next request (pi).
-				const toolSnapshot = tools.activeTools();
+				const toolSnapshot = tools.requestTools();
 				await log.flushWrites();
 				if (this.settings.verifyTranscript) await log.assertTranscriptMatchesLog();
 				let request: AgentMessage[] = [...log.messages];
@@ -478,7 +472,7 @@ export class TurnLoop implements LoopDriver {
 					// sequential-marked tool in the batch downgrades the whole batch.
 					const forceSequential =
 						this.settings.toolExecution === "sequential" ||
-						toolCalls.some((tc) => toolSnapshot.get(tc.name)?.executionMode === "sequential");
+						toolCalls.some((tc) => toolSnapshot.executionMode(tc.name) === "sequential");
 					const execution =
 						forceSequential || toolCalls.length <= 1
 							? tools.runSequential(toolCalls, toolSnapshot, ctx, signal, batch)

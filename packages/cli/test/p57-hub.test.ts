@@ -116,15 +116,17 @@ function testHost(options: {
 				shell,
 				setPermissionMode: () => undefined,
 				buildAgent,
-				reloadExtensions: async () => {
+				// P99: a candidate the hub commits or discards.
+				prepareReload: async () => {
 					counts.reloads++;
 					if (options.reloadFails) throw new Error("bad extension");
-					return installPermissions(
+					const registry = await installPermissions(
 						await ExtensionRegistry.load([createTreeNavigation().extension, ...(options.extensions ?? [])], {
 							host: createUiHost().points,
 						}),
 						spec.onApproval,
 					);
+					return { registry, commit: () => undefined, discard: () => registry.dispose() };
 				},
 				consumeReload: () => false,
 			};

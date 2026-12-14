@@ -4,25 +4,30 @@
 import type { UiCapability } from "@yophon/tau-host-ext/ui";
 import { ExtensionRegistry } from "@yophon/tau-kernel";
 import type { CompatAgentOptions } from "../../kernel/test/compat.ts";
-import { createToolPermissions } from "../src/extension.ts";
+import { createToolPermissions, type PermissionVoter } from "../src/extension.ts";
 import { ALLOW_ALL_POLICY, type ApprovalRequest, type ToolPolicy } from "../src/types.ts";
 
 /** The old options: a policy and an approval handler beside the agent's own (P77b: and the old `ui`). */
 export type WithPolicy = CompatAgentOptions & {
 	policy?: ToolPolicy;
+	allowVotesFrom?: PermissionVoter;
 	onApproval?: (request: ApprovalRequest) => Promise<boolean>;
 	ui?: UiCapability;
 };
 
 /** `options` without policy/onApproval, their approval step registered as an extension instead. */
 export async function withPermissions(options: WithPolicy): Promise<CompatAgentOptions> {
-	const { policy, onApproval, ui, ...withoutUi } = options;
+	const { policy, onApproval, ui, allowVotesFrom, ...withoutUi } = options;
 	// P77b: ctx.ui is a host member (AgentOptions.hostContext), as the CLI gives it.
 	const rest: CompatAgentOptions = ui ? { ...withoutUi, hostContext: () => ({ ui }) } : withoutUi;
 	if (policy === undefined && onApproval === undefined) return rest;
 	const registry = rest.extensions ?? (await ExtensionRegistry.load([]));
 	await registry.add([
-		createToolPermissions({ policy: policy ?? ALLOW_ALL_POLICY, ...(onApproval ? { ask: onApproval } : {}) }),
+		createToolPermissions({
+			allowVotesFrom,
+			policy: policy ?? ALLOW_ALL_POLICY,
+			...(onApproval ? { ask: onApproval } : {}),
+		}),
 	]);
 	return { ...rest, extensions: registry };
 }

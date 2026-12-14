@@ -1,7 +1,8 @@
-// P93 (D93): extension registrations belong to the setup that made them. A failing setup undoes only
-// its own (kernel, host and api.events), concurrent add() calls load in call order, and an api handed
-// out by a failed setup or an invalidated registry — its event bus and defined channels included —
-// refuses further use. Unsubscribing keeps working.
+// P93 (D93), updated for P95: extension registrations belong to the extension that made them. A
+// failing setup is never published (kernel, host and api.events alike), a top-level add() while
+// another runs is refused as busy instead of queued, and an api handed out by a failed setup or an
+// invalidated registry — its event bus and defined channels included — refuses further use.
+// Unsubscribing keeps working.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TauError } from "../src/errors.ts";
@@ -21,6 +22,7 @@ declare module "../src/extension-events.ts" {
 
 const ctx = { messages: [] };
 const isStale = (error: unknown) => error instanceof TauError && error.code === "stale_extension";
+const isBusy = (error: unknown) => error instanceof TauError && error.code === "busy";
 
 function tool(name: string): Tool {
 	return {
@@ -43,14 +45,17 @@ interface ThingApi {
 	registerThing(name: string): void;
 }
 
+/** A host staging its registrations with the extension (P95 HostStaging.publish). */
 function thingHost(): HostExtensionPoints<ThingApi> & { things: string[] } {
 	const things: string[] = [];
 	return {
 		things,
 		api: (_extension, staging) => ({
 			registerThing: (name) => {
-				things.push(name);
-				staging.onRollback(() => things.splice(things.indexOf(name), 1));
+				staging.publish(() => {
+					things.push(name);
+					return () => things.splice(things.indexOf(name), 1);
+				});
 			},
 		}),
 	};
@@ -75,8 +80,8 @@ it("per-registry state uses a stable key across scoped buses", async () => {
 	assert.notEqual(keys[2], keys[0]);
 });
 
-describe("P93: a failing setup undoes only its own registrations", () => {
-	it("concurrent add() calls load in call order; a failure keeps the other call's registrations", async () => {
+describe("P93/P95: a failing setup is never published", () => {
+	it("an add() while another runs is refused as busy at once (P95, G5); the running one is unaffected", async () => {
 		const order: string[] = [];
 		const seen: string[] = [];
 		const slow = gate();
@@ -93,30 +98,47 @@ describe("P93: a failing setup undoes only its own registrations", () => {
 				},
 			},
 		]);
-		const second = registry.add([
-			{
-				name: "fast.ts",
-				factory: (api) => {
-					order.push("fast");
-					api.registerTool(tool("fast"));
-					api.on("tool_call", () => void seen.push("fast"));
-				},
-			},
-		]);
-		await Promise.resolve();
+		const second = await registry.add([{ name: "fast.ts", factory: () => void order.push("fast") }, () => undefined]);
+		assert.deepEqual(
+			second.errors.map((failure) => [failure.extension, isBusy(failure.error)]),
+			[
+				["fast.ts", true],
+				["extension", true],
+			],
+		);
 		slow.open();
-		const [a, b] = await Promise.all([first, second]);
-		assert.deepEqual(order, ["slow start", "slow end", "fast"]);
+		const a = await first;
+		assert.deepEqual(order, ["slow start", "slow end"]);
 		assert.deepEqual(
 			a.errors.map((failure) => failure.extension),
 			["slow.ts"],
 		);
-		assert.deepEqual(b.errors, []);
+		assert.deepEqual(
+			registry.loadErrors.map((failure) => failure.extension),
+			["slow.ts"],
+			"busy is not a load error",
+		);
+		assert.deepEqual(await toolCallSeen(registry, seen), []);
+		// The host retries after the write finished.
+		const retried = await registry.add([{ name: "fast.ts", factory: (api) => api.registerTool(tool("fast")) }]);
+		assert.deepEqual(retried.errors, []);
 		assert.deepEqual([...registry.tools.keys()], ["fast"]);
-		assert.deepEqual(await toolCallSeen(registry, seen), ["fast"]);
 	});
 
-	it("a loaded extension's registrations made during another's failing setup survive its rollback", async () => {
+	it("a setup awaiting add() on its own registry gets busy instead of waiting for itself", async () => {
+		let inner: Awaited<ReturnType<ExtensionRegistry["add"]>> | undefined;
+		const registry: ExtensionRegistry = await ExtensionRegistry.load([]);
+		const { errors } = await registry.add([
+			async () => {
+				inner = await registry.add([() => undefined]);
+			},
+		]);
+		assert.deepEqual(errors, []);
+		assert.equal(inner?.errors.length, 1);
+		assert.ok(isBusy(inner?.errors[0]?.error));
+	});
+
+	it("a loaded extension's registrations made during another's failing setup survive it", async () => {
 		const seen: string[] = [];
 		const host = thingHost();
 		let live!: ExtensionAPI<ThingApi>;
@@ -141,6 +163,9 @@ describe("P93: a failing setup undoes only its own registrations", () => {
 					api.registerTool(tool("kept"));
 					api.registerTool(tool("broken"));
 					api.registerThing("broken");
+					// Staged: nothing of it is visible while the setup runs.
+					assert.deepEqual([...registry.tools.keys()], ["kept"]);
+					assert.deepEqual(host.things, []);
 					await Promise.resolve();
 					live.registerTool(tool("late"));
 					live.registerThing("late");
@@ -162,8 +187,8 @@ describe("P93: a failing setup undoes only its own registrations", () => {
 	});
 });
 
-describe("P93: the event bus follows the extension's lifetime", () => {
-	it("a failed setup's api.events subscriptions are rolled back and its captured bus refuses use", async () => {
+describe("P93/P95: the event bus follows the extension's lifetime", () => {
+	it("a setup's api.events subscriptions and emits wait for publication; a failed one's never happen", async () => {
 		const seen: string[] = [];
 		let failedBus!: ExtensionAPI["events"];
 		let offFailed!: () => void;
@@ -171,6 +196,8 @@ describe("P93: the event bus follows the extension's lifetime", () => {
 		const registry = await ExtensionRegistry.load([
 			(api) => {
 				offKept = api.events.on("jobs", (data) => seen.push(`kept:${String(data)}`));
+				api.events.emit("jobs", 0);
+				assert.deepEqual(seen, [], "not sent while the setup runs");
 			},
 			{
 				name: "broken.ts",
@@ -183,13 +210,13 @@ describe("P93: the event bus follows the extension's lifetime", () => {
 			},
 		]);
 		registry.events.emit("jobs", 2);
-		assert.deepEqual(seen, ["kept:1", "broken:1", "kept:2"]);
+		assert.deepEqual(seen, ["kept:0", "kept:2"]);
 		assert.throws(() => failedBus.on("jobs", () => undefined), isStale);
 		assert.throws(() => failedBus.emit("jobs", 3), isStale);
 		offFailed();
 		offKept();
 		registry.events.emit("jobs", 4);
-		assert.deepEqual(seen, ["kept:1", "broken:1", "kept:2"], "unsubscribing still works");
+		assert.deepEqual(seen, ["kept:0", "kept:2"], "unsubscribing still works");
 	});
 
 	it("an invalidated registry's bus and channels refuse its extensions; the host's view stays usable", async () => {
@@ -244,7 +271,7 @@ describe("P93: the event bus follows the extension's lifetime", () => {
 });
 
 describe("P93: invalidation during an async add", () => {
-	it("rolls back the setup in progress and skips every later one", async () => {
+	it("fails the setup in progress and skips every later one; nothing of them is published", async () => {
 		const host = thingHost();
 		const paused = gate();
 		const ran: string[] = [];
@@ -262,18 +289,18 @@ describe("P93: invalidation during an async add", () => {
 			},
 			{ name: "after.ts", factory: () => void ran.push("after") },
 		]);
-		const queued = registry.add([{ name: "queued.ts", factory: () => void ran.push("queued") }]);
 		await Promise.resolve();
 		registry.invalidate();
 		paused.open();
-		const [first, second] = await Promise.all([loading, queued]);
+		const first = await loading;
+		const later = await registry.add([{ name: "later.ts", factory: () => void ran.push("later") }]);
 		assert.deepEqual(ran, ["slow"]);
 		assert.deepEqual(
-			[...first.errors, ...second.errors].map((failure) => [failure.extension, isStale(failure.error)]),
+			[...first.errors, ...later.errors].map((failure) => [failure.extension, isStale(failure.error)]),
 			[
 				["slow.ts", true],
 				["after.ts", true],
-				["queued.ts", true],
+				["later.ts", true],
 			],
 		);
 		assert.deepEqual([...registry.tools.keys()], []);

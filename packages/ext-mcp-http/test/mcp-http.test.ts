@@ -540,3 +540,53 @@ test("/mcp lists servers with state and tool count; reconnect brings an offline 
 	assert.equal(String(await command.handler("reconnect nope", ctx)), 'No MCP server named "nope".');
 	assert.equal(String(await command.handler("restart", ctx)), "Usage: /mcp [reconnect <server>]");
 });
+
+test("P99: disposing the registry closes the connections; nothing reconnects, a late one is closed", async () => {
+	const requests: RecordedRequest[] = [];
+	const platform = fakePlatform(
+		scriptedHandler({
+			requests,
+			tools: [ECHO_TOOL],
+			onToolCall: (_request, id) => jsonResponse(callResult(id, "echoed")),
+		}),
+	);
+	const statuses: HttpMcpStatus[] = [];
+	const { handle, registry } = await loadExtension({
+		servers: [{ name: "srv", url: "http://mcp.test/mcp" }],
+		platform,
+		onStatus: (status) => statuses.push(status),
+	});
+	await handle.connect();
+	const tool = registry.tools.get("mcp__srv__echo");
+	assert.ok(tool);
+	await registry.dispose();
+	const sent = requests.length;
+	// The disposed extension neither reconnects nor calls the server.
+	await handle.connect();
+	assert.deepEqual([statuses.at(-1)?.state, statuses.at(-1)?.error], ["offline", "extension disposed"]);
+	const result = await tool.execute({ text: "hi" }, undefined, undefined, ctx);
+	assert.equal(result.isError, true);
+	assert.equal(requests.length, sent, "no request after the disposal");
+
+	// G2: a connection still opening when the registry goes is closed when it arrives, never registered.
+	let open = (): void => undefined;
+	const gate = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	const slow = scriptedHandler({ requests: [], tools: [ECHO_TOOL] });
+	const lateStatuses: HttpMcpStatus[] = [];
+	const late = await loadExtension({
+		servers: [{ name: "late", url: "http://mcp.test/late" }],
+		onStatus: (status) => lateStatuses.push(status),
+		platform: fakePlatform(async (url, init) => {
+			await gate;
+			return slow(url, init);
+		}),
+	});
+	const connecting = late.handle.connect();
+	await late.registry.dispose();
+	open();
+	await connecting;
+	assert.notEqual(lateStatuses.at(-1)?.state, "connected");
+	assert.equal(late.registry.tools.has("mcp__late__echo"), false);
+});

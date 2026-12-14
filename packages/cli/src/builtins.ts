@@ -86,6 +86,17 @@ const state: {
 	checkpoints: true,
 };
 
+/**
+ * P99: what configureBuiltins and attachPromptAgent set, to put back when a /reload candidate is
+ * discarded (its load configured them for itself). Every field is replaced, never changed in place.
+ */
+export function snapshotBuiltins(): () => void {
+	const saved = { ...state };
+	return () => {
+		Object.assign(state, saved);
+	};
+}
+
 /** P41b: pi's --skill, --prompt-template, -ns and -np (paths already resolved against the cwd). */
 export function setResourceFlags(flags: {
 	skillPaths?: string[];

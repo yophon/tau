@@ -1,0 +1,23 @@
+// The standard tool execution (P97): tool-batch.ts's preflight, scheduling and source-order commits
+// behind the ToolExecutionFactory contract (agent-parts.ts). The default Agent uses it; a composition
+// names it through @yophon/tau-kernel/standard.
+import type { ToolExecutionFactory } from "./agent-parts.ts";
+import { PreflightLock, ToolBatchRunner } from "./tool-batch.ts";
+
+export const batchToolExecution: ToolExecutionFactory = (host) => {
+	const runner = new ToolBatchRunner({
+		platform: host.platform,
+		scheduling: host.scheduling,
+		extensions: host.extensions,
+		preflightLock: host.preflightLock ?? new PreflightLock(),
+		toolContext: (ctx, toolCallId, signal) => host.toolContext(ctx, toolCallId, signal),
+		commit: (toolCall, outcome, ctx, batch) => host.commit(toolCall, outcome, ctx, batch),
+	});
+	return {
+		runsTools: true,
+		runSequential: (calls, tools, ctx, signal, batch) => runner.runSequential(calls, tools, ctx, signal, batch),
+		runParallel: (calls, tools, ctx, signal, batch) => runner.runParallel(calls, tools, ctx, signal, batch),
+		runNested: (call, tools, ctx, parentToolCallId, signal, onUpdate) =>
+			runner.runNested(call, tools, ctx, parentToolCallId, signal, onUpdate),
+	};
+};

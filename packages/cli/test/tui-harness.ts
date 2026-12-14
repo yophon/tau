@@ -252,14 +252,17 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				background,
 				setPermissionMode: () => undefined,
 				buildAgent,
-				reloadExtensions: async () =>
-					installPermissions(
+				// P99: a candidate the hub commits or discards.
+				prepareReload: async () => {
+					const registry = await installPermissions(
 						await ExtensionRegistry.load(
 							[createTreeNavigation().extension, ...(options.reloadExtensions ?? options.extensions ?? [])],
 							{ host: createUiHost().points },
 						),
 						ask,
-					),
+					);
+					return { registry, commit: () => undefined, discard: () => registry.dispose() };
+				},
 				consumeReload: () => consumeReload?.() ?? false,
 			};
 			return workspace as unknown as Workspace;

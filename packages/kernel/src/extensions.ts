@@ -27,14 +27,16 @@ import type {
 	TurnEndEvent,
 	TurnStartEvent,
 } from "./extension-events.ts";
-import { createEventBus, SetupScope, staleExtensionError } from "./extension-scope.ts";
+import { createEventBus, ExtensionScope, staleExtensionError } from "./extension-scope.ts";
 import type {
 	Extension,
 	ExtensionAPI,
 	ExtensionContext,
 	ExtensionHostActions,
 	ExtensionLoadError,
+	ExtensionPluginOptions,
 	HostExtensionPoints,
+	HostStaging,
 	InlineExtension,
 	KernelExtensionAPI,
 	NoHostApi,
@@ -62,6 +64,14 @@ export type { ToolInfo };
 /** Same list, element by element (pi sameMessages): detects in-place edits of a context list. */
 function sameMessages(left: readonly AgentMessage[], right: readonly AgentMessage[]): boolean {
 	return left.length === right.length && left.every((message, index) => message === right[index]);
+}
+
+/** P95 (G5): a top-level write while another runs is refused, not queued. */
+function busyError(write: "add" | "unload"): TauError {
+	return new TauError(
+		"busy",
+		`ExtensionRegistry.${write}() was called while another add() or unload() runs; the host submits one write at a time (a setup must not call add() on its own registry — use api.plugin)`,
+	);
 }
 
 /** The kernel's own events (P71): the registry dispatches these; any other name is a host's or a package's. */
@@ -106,14 +116,22 @@ type HandlerLists = { [K in KernelEventName]: ExtensionHandler<EventOf<K>, Resul
 >;
 
 export class ExtensionRegistry<H extends object = NoHostApi> {
+	/** The published tools (P95: rebuilt from the live extensions' catalogs; the first claim of a name wins). */
 	readonly tools = new Map<string, Tool>();
-	/** Every extension that failed to load so far (rolled back; see add()). */
+	/** Every extension that failed to load so far (never published; see add()). */
 	readonly loadErrors: ExtensionLoadError[] = [];
 	/** Registration conflicts so far (first registration kept). */
 	readonly warnings: string[] = [];
-	private readonly toolOwners = new Map<string, string>();
+	/** P95: who claimed each tool name, in claim order; `tools` is rebuilt from it. */
+	private readonly toolClaims: { name: string; scope: ExtensionScope }[] = [];
 	/** P71: who owns each non-kernel event ("host", or the extension that defined it). */
 	private readonly eventOwners = new Map<string, string>();
+	/** P95: event names defined by an extension still setting up (taken, not yet visible). */
+	private readonly reservedEvents = new Map<string, ExtensionScope>();
+	/** P95: the published extensions, in load order. */
+	private readonly records: ExtensionScope[] = [];
+	/** P95: extensions whose setup is running; disposed with the registry. */
+	private readonly pending = new Set<ExtensionScope>();
 	/** P71: the host's extension points, when the host gave some to load(). */
 	private host: HostExtensionPoints<H> | undefined;
 	private extensionCount = 0;
@@ -122,11 +140,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	private errorSink: ExtensionErrorSink | undefined;
 	/** P86: the opt-in tracer; undefined (the default) traces nothing and wraps nothing. */
 	private tracer: RegistryTracer | undefined;
-	/** P93: add() calls load one after another, in call order. */
-	private loading: Promise<unknown> = Promise.resolve();
+	/** P95: the top-level write (add or unload) in progress; another one is refused as busy, not queued (G5). */
+	private writing = false;
+	/** P95: dispose() once. */
+	private disposal: Promise<void> | undefined;
 	/**
-	 * The host's view of the bus (pi EventBus). Extensions get a view scoped to their setup (P93):
-	 * it goes stale with a failed setup or an invalidated registry; this one does not.
+	 * The host's view of the bus (pi EventBus). Extensions get a view scoped to their record (P93,
+	 * P95): it goes stale with a failed setup, an unload or an invalidated registry; this one does not.
 	 */
 	readonly events: EventBus = createEventBus((channel, error) => this.reportError(`events:${channel}`, error));
 	private readonly handlers = Object.fromEntries(KERNEL_EVENTS.map((event) => [event, []])) as unknown as HandlerLists;
@@ -169,25 +189,43 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	/**
-	 * Run extensions' setup against this registry (e.g. project extensions after a
-	 * trust decision), one at a time; concurrent calls queue in call order (P93), so a
-	 * setup must not await another add() on its own registry. Each setup's registrations
-	 * are journaled: a setup that throws undoes exactly its own — no half-registered tool
-	 * without its guard, host registrations and api.events subscriptions included — and
-	 * is reported in `errors`; the others still load (pi). Invalidating the registry fails
-	 * the setup in progress and every later one. Same-name tools keep the first
-	 * registration and report a warning. Never throws; the results also accumulate in
-	 * `loadErrors` / `warnings`.
+	 * Run extensions' setup against this registry (e.g. project extensions after a trust
+	 * decision), one at a time. P95: each extension has its own record. What its setup registers
+	 * — tools, handlers, event definitions, api.events subscriptions, host registrations, children
+	 * from api.plugin — stays private until the setup and its children finished, then is published
+	 * in one synchronous step; a setup that throws is never published, releases what it acquired
+	 * (api.onDispose) and is reported in `errors`; the others still load (pi). Same-name tools keep
+	 * the first registration and report a warning. Invalidating the registry fails the setup in
+	 * progress and every later one.
+	 *
+	 * The host submits one write at a time (G5): while an add() or unload() runs, another one is
+	 * not queued but answered at once with a `busy` error for each entry (a setup that awaited an
+	 * add() on its own registry would wait for itself). Never throws; the results (busy ones
+	 * aside) also accumulate in `loadErrors` / `warnings`.
 	 */
 	add(
 		extensions: (Extension<H> | InlineExtension<H>)[],
 	): Promise<{ errors: ExtensionLoadError[]; warnings: string[] }> {
-		const run = this.loading.then(() => this.addNow(extensions));
-		this.loading = run.then(
-			() => undefined,
-			() => undefined,
-		);
-		return run;
+		if (this.writing) {
+			return Promise.resolve({
+				errors: extensions.map((entry) => ({
+					extension: typeof entry === "function" ? "extension" : entry.name,
+					error: busyError("add"),
+				})),
+				warnings: [],
+			});
+		}
+		return this.write(() => this.addNow(extensions));
+	}
+
+	/** One top-level write; the flag is set before `run` starts, so a setup calling add() sees it. */
+	private async write<T>(run: () => Promise<T>): Promise<T> {
+		this.writing = true;
+		try {
+			return await run();
+		} finally {
+			this.writing = false;
+		}
 	}
 
 	private async addNow(
@@ -199,18 +237,21 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			this.extensionCount++;
 			const name = typeof entry === "function" ? `extension #${this.extensionCount}` : entry.name;
 			const factory = typeof entry === "function" ? entry : entry.factory;
-			const staged: string[] = [];
-			const scope = new SetupScope(() => !this.invalidated);
+			const scope = this.createScope(name, factory);
+			this.pending.add(scope);
 			try {
 				scope.assertLive();
-				await factory(this.createApi(name, staged, scope));
-				// Invalidated while the setup ran: nothing it registered may stay.
-				scope.assertLive();
-				scope.commit();
-				warnings.push(...staged);
+				await this.setUp(scope, factory);
+				this.publish(scope);
+				this.records.push(scope);
+				warnings.push(...scope.takeWarnings());
+				errors.push(...scope.optionalFailures());
+				scope.flush((error) => this.reportError("events", error));
 			} catch (cause) {
-				scope.rollback((error) => this.reportError("extension_rollback", error));
+				await this.discard(scope);
 				errors.push({ extension: name, error: toError(cause) });
+			} finally {
+				this.pending.delete(scope);
 			}
 		}
 		this.loadErrors.push(...errors);
@@ -218,17 +259,202 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return { errors, warnings };
 	}
 
+	private createScope(name: string, factory: unknown, parent?: ExtensionScope, optional?: boolean): ExtensionScope {
+		return new ExtensionScope({
+			name,
+			factory,
+			...(parent ? { parent } : {}),
+			optional: optional === true,
+			registryActive: () => !this.invalidated,
+			reportDispose: (error) => this.reportError("extension_dispose", error),
+			warnPublished: (message) => this.warnings.push(message),
+		});
+	}
+
 	/**
-	 * Mark this registry stale (pi runtime invalidate): every api and ctx it handed
-	 * out throws from now on. Hosts call it after a replacement registry took over.
+	 * Run one setup and wait for the children it started, awaited or not. A required child's
+	 * failure fails it even if the setup caught that failure (G1).
+	 */
+	private async setUp(scope: ExtensionScope, factory: Extension<H>): Promise<void> {
+		let failure: { cause: unknown } | undefined;
+		try {
+			await factory(this.createApi(scope));
+		} catch (cause) {
+			failure = { cause };
+			// Stale before waiting: children still setting up find their parent gone.
+			scope.fail();
+		}
+		await scope.settle();
+		if (failure) throw failure.cause;
+		const required = scope.requiredFailure();
+		if (required) {
+			throw new TauError(
+				"invalid_extension",
+				`Required child extension "${required.scope.name}" failed: ${required.error.message}`,
+				required.error,
+			);
+		}
+		// Invalidated, or an ancestor failed, while it ran: nothing it registered may be published.
+		scope.assertLive();
+		scope.ready();
+	}
+
+	/** Publish a prepared tree in one synchronous step; a host apply that throws takes it all back. */
+	private publish(scope: ExtensionScope): void {
+		scope.assertLive();
+		try {
+			scope.publish();
+		} catch (error) {
+			scope.fail();
+			scope.revertAll((failure) => this.reportError("extension_rollback", failure));
+			throw error;
+		}
+	}
+
+	/** A setup failed: stale, its children settled, anything applied taken back, its resources released. */
+	private async discard(scope: ExtensionScope): Promise<void> {
+		scope.fail();
+		await scope.settle();
+		scope.revertAll((error) => this.reportError("extension_rollback", error));
+		await scope.dispose();
+	}
+
+	/**
+	 * Unload one extension (P95): every published extension named `name` (the latest first) goes
+	 * stale, its registrations leave the views at once — tools, handlers, events it defined, bus
+	 * subscriptions, host registrations, its children's too — and its resources are released,
+	 * children first. The others are left as if it had never loaded; one limitation: an event it
+	 * defined is undefined afterwards, even if a later extension had tried to define it too.
+	 * A top-level write like add(): rejects `busy` while another runs, and rejects for an unknown
+	 * name or an invalidated registry. Cleanup failures are reported (extension_dispose), not thrown.
+	 */
+	unload(name: string): Promise<void> {
+		if (this.invalidated) return Promise.reject(staleExtensionError());
+		if (this.writing) return Promise.reject(busyError("unload"));
+		const targets = this.records.filter((scope) => scope.name === name).reverse();
+		if (targets.length === 0) {
+			return Promise.reject(new TauError("invalid_options", `No loaded extension named "${name}"`));
+		}
+		return this.write(async () => {
+			for (const scope of targets) {
+				this.records.splice(this.records.indexOf(scope), 1);
+				scope.close();
+				scope.revertAll((error) => this.reportError("extension_rollback", error));
+			}
+			for (const scope of targets) await scope.dispose();
+		});
+	}
+
+	/**
+	 * Mark this registry stale (pi runtime invalidate): every api and ctx it handed out throws
+	 * from now on. Hosts call it after a replacement registry took over. P95: also starts releasing
+	 * every extension's resources, as dispose() does; await dispose() to know when that finished.
 	 */
 	invalidate(): void {
+		void this.dispose();
+	}
+
+	/**
+	 * Invalidate and release every extension's resources (P95): the setups still running, then the
+	 * loaded extensions latest first, each extension's children before its own, latest first, each
+	 * at most once. Failures are reported (extension_dispose), never thrown. Idempotent. The views
+	 * (tools, handlers) are left as they were: the registry is stale.
+	 */
+	dispose(): Promise<void> {
 		this.invalidated = true;
+		this.disposal ??= this.disposeAll();
+		return this.disposal;
+	}
+
+	private async disposeAll(): Promise<void> {
+		// Never run extension code inside invalidate() itself.
+		await Promise.resolve();
+		for (const scope of [...this.pending]) await scope.dispose();
+		for (const scope of [...this.records].reverse()) await scope.dispose();
 	}
 
 	/** Throw when this registry was invalidated; the Agent checks it before acting on a ctx call. */
 	assertActive(): void {
 		if (this.invalidated) throw staleExtensionError();
+	}
+
+	/** Claim a tool name for `scope` (P95): published with it; a name another extension provides is a warning. */
+	private claimTool(scope: ExtensionScope, name: string): void {
+		if (scope.toolClaims.has(name)) return;
+		const claim = { name, scope };
+		const withdraw = scope.contribute({
+			apply: () => {
+				const owner = this.toolClaims.find((other) => other.name === name && other.scope.tools.has(name))?.scope;
+				if (owner && owner !== scope) scope.warn(`Tool "${name}" conflicts with ${owner.name}`);
+				this.toolClaims.push(claim);
+				this.rebuildTools();
+			},
+			revert: () => {
+				const index = this.toolClaims.indexOf(claim);
+				if (index >= 0) this.toolClaims.splice(index, 1);
+				this.rebuildTools();
+			},
+		});
+		scope.toolClaims.set(name, withdraw);
+	}
+
+	/** Rebuild the published tools from the claims (in place: the Agent reads this map). */
+	private rebuildTools(): void {
+		const view = new Map<string, Tool>();
+		for (const { name, scope } of this.toolClaims) {
+			const tool = scope.tools.get(name);
+			if (tool && !view.has(name)) view.set(name, tool);
+		}
+		this.tools.clear();
+		for (const [name, tool] of view) this.tools.set(name, tool);
+	}
+
+	/** api.plugin (P95): a child scope set up inside `parent`'s setup, published and disposed with it. */
+	private plugin(
+		parent: ExtensionScope,
+		entry: ((api: never) => void | Promise<void>) | { name: string; factory: (api: never) => void | Promise<void> },
+		options: ExtensionPluginOptions | undefined,
+	): Promise<void> {
+		parent.assertPreparing("plugin");
+		const factory = (typeof entry === "function" ? entry : entry?.factory) as Extension<H> | undefined;
+		if (typeof factory !== "function") {
+			throw new TauError(
+				"invalid_extension",
+				`api.plugin() in "${parent.name}" needs an extension function or { name, factory }`,
+			);
+		}
+		const name = `${parent.name}/${typeof entry === "function" ? `#${parent.childCount + 1}` : entry.name}`;
+		for (let ancestor: ExtensionScope | undefined = parent; ancestor; ancestor = ancestor.parent) {
+			if (ancestor.factory === factory) {
+				throw new TauError(
+					"invalid_extension",
+					`api.plugin() in "${parent.name}" would run its ancestor "${ancestor.name}" again`,
+				);
+			}
+		}
+		const child = this.createScope(name, factory, parent, options?.optional === true);
+		let settled!: () => void;
+		parent.adopt(
+			child,
+			new Promise<void>((resolve) => {
+				settled = resolve;
+			}),
+		);
+		const task = (async () => {
+			try {
+				await this.setUp(child, factory);
+			} catch (cause) {
+				const error = toError(cause);
+				parent.childFailed(child, error);
+				await this.discard(child);
+				throw error;
+			} finally {
+				settled();
+			}
+		})();
+		// The parent's load sees the failure (G1); a parent that does not await it gets no unhandled rejection.
+		task.catch(() => undefined);
+		return task;
 	}
 
 	/** The handler list of an event, created on first use (non-kernel names). */
@@ -241,103 +467,149 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return list;
 	}
 
-	/** The api one extension's setup receives; it goes stale with a failed setup or an invalidated registry. */
-	private createApi(name: string, warnings: string[], scope: SetupScope): ExtensionAPI<H> {
+	/**
+	 * The api one extension's setup receives (P95: bound to its record). It goes stale with a failed
+	 * setup, an unload or an invalidated registry. Event definitions and children belong to the
+	 * setup; handlers, tools, bus subscriptions, host registrations and resources may come later
+	 * (staged until publication, then at once); host actions wait until the extension is published.
+	 */
+	private createApi(scope: ExtensionScope): ExtensionAPI<H> {
+		const name = scope.name;
+		const action = <K extends keyof ExtensionHostActions>(key: K): NonNullable<ExtensionHostActions[K]> => {
+			scope.assertPublished(key);
+			return this.requireHostActions(key);
+		};
 		const on = (event: string, handler: (...args: unknown[]) => unknown): (() => void) => {
+			// P95: staged during setup; after publication a subscription joins at once (the end of the
+			// list), owned by this extension and removed when it is unloaded.
+			scope.assertLive();
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
 			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
 			const registered = (...args: unknown[]) =>
 				this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);
-			this.list(event).push(registered);
-			const off = () => {
-				const list = this.handlers[event];
-				const index = list ? list.indexOf(registered) : -1;
-				if (list && index >= 0) list.splice(index, 1);
-			};
-			scope.record(off);
-			return off;
+			return scope.contribute({
+				apply: () => {
+					this.list(event).push(registered);
+				},
+				revert: () => {
+					const list = this.handlers[event];
+					const index = list ? list.indexOf(registered) : -1;
+					if (list && index >= 0) list.splice(index, 1);
+				},
+			});
 		};
 		const api: KernelExtensionAPI = {
 			on: on as KernelExtensionAPI["on"],
 			defineEvent: <K extends EventName>(event: K): EventChannel<K> | undefined => {
-				if (isKernelEvent(event) || this.eventOwners.has(event)) {
-					warnings.push(`Event "${event}" conflicts with ${this.eventOwners.get(event) ?? "the kernel"}`);
+				scope.assertPreparing("defineEvent");
+				const reserved = this.reservedEvents.get(event);
+				const owner = this.eventOwners.get(event) ?? (reserved?.alive() ? reserved.name : undefined);
+				if (isKernelEvent(event) || owner !== undefined) {
+					scope.warn(`Event "${event}" conflicts with ${owner ?? "the kernel"}`);
 					return undefined;
 				}
-				this.eventOwners.set(event, name);
-				this.list(event);
-				scope.record(() => this.eventOwners.delete(event));
-				const channel = this.channel(event);
-				return channel && scope.channel(channel);
+				// Taken now (a later definition conflicts), visible only once published.
+				this.reservedEvents.set(event, scope);
+				scope.contribute({
+					apply: () => {
+						if (this.reservedEvents.get(event) === scope) this.reservedEvents.delete(event);
+						this.eventOwners.set(event, name);
+						this.list(event);
+					},
+					revert: () => {
+						if (this.eventOwners.get(event) === name) this.eventOwners.delete(event);
+					},
+				});
+				return scope.channel(this.channelOf(event));
 			},
 			events: scope.bus(this.events),
 			registerTool: (tool) => {
+				scope.assertLive();
 				assertToolSchema(tool);
-				// First registration wins across extensions; a later one is reported, not applied
-				// (pi detectExtensionConflicts). The same extension registering the name again
-				// replaces its tool (pi keeps tools per extension), e.g. to withdraw it as hidden.
-				const owner = this.toolOwners.get(tool.name);
-				if (owner !== undefined && owner !== name) {
-					warnings.push(`Tool "${tool.name}" conflicts with ${owner}`);
+				// First claim of a name wins across extensions; a later one is reported, kept in reserve
+				// (pi detectExtensionConflicts). The same extension registering the name again replaces
+				// its tool (pi keeps tools per extension), e.g. to withdraw it as hidden.
+				scope.tools.set(tool.name, tool);
+				if (scope.toolClaims.has(tool.name)) {
+					if (scope.published) this.rebuildTools();
 					return;
 				}
-				const previous = this.tools.get(tool.name);
-				this.toolOwners.set(tool.name, name);
-				this.tools.set(tool.name, tool);
-				// Undo puts back this extension's earlier tool of that name, if any; a newer one stays.
-				scope.record(() => {
-					if (this.tools.get(tool.name) !== tool) return;
-					if (previous) {
-						this.tools.set(tool.name, previous);
-						return;
-					}
-					this.tools.delete(tool.name);
-					this.toolOwners.delete(tool.name);
-				});
+				this.claimTool(scope, tool.name);
 			},
-			sendMessage: (message, options) => this.requireHostActions("sendMessage")(message, options),
-			sendUserMessage: (content, options) => this.requireHostActions("sendUserMessage")(content, options),
-			appendEntry: (customType, data) => this.requireHostActions("appendEntry")(customType, data),
-			setSessionName: (name) => {
-				const written = this.requireHostActions("setSessionName")(name);
+			replaceTools: (tools) => {
+				scope.assertLive();
+				for (const tool of tools) assertToolSchema(tool);
+				const names = new Set(tools.map((tool) => tool.name));
+				for (const toolName of [...scope.tools.keys()]) {
+					if (names.has(toolName)) continue;
+					scope.tools.delete(toolName);
+					scope.toolClaims.get(toolName)?.();
+					scope.toolClaims.delete(toolName);
+				}
+				for (const tool of tools) {
+					scope.tools.set(tool.name, tool);
+					this.claimTool(scope, tool.name);
+				}
+				if (scope.published) this.rebuildTools();
+			},
+			plugin: (child, options) => this.plugin(scope, child, options),
+			onDispose: (cleanup, label) => scope.onDispose(cleanup, label),
+			sendMessage: (message, options) => action("sendMessage")(message, options),
+			sendUserMessage: (content, options) => action("sendUserMessage")(content, options),
+			appendEntry: (customType, data) => action("appendEntry")(customType, data),
+			setSessionName: (sessionName) => {
+				const written = action("setSessionName")(sessionName);
 				// Report even when the caller does not await. The original promise still rejects.
 				void written.catch((error) => this.reportError("setSessionName", error));
 				return written;
 			},
-			getSessionName: () => this.requireHostActions("getSessionName")(),
-			setLabel: (entryId, label) => this.requireHostActions("setLabel")(entryId, label),
-			setModel: (model) => this.requireHostActions("setModel")(model),
-			getThinkingLevel: () => this.requireHostActions("getThinkingLevel")(),
-			setThinkingLevel: (level) => this.requireHostActions("setThinkingLevel")(level),
-			getActiveTools: () => this.requireHostActions("getActiveTools")(),
-			getAllTools: () => this.requireHostActions("getAllTools")(),
-			setActiveTools: (toolNames) => this.requireHostActions("setActiveTools")(toolNames),
+			getSessionName: () => action("getSessionName")(),
+			setLabel: (entryId, label) => action("setLabel")(entryId, label),
+			setModel: (model) => action("setModel")(model),
+			getThinkingLevel: () => action("getThinkingLevel")(),
+			setThinkingLevel: (level) => action("setThinkingLevel")(level),
+			getActiveTools: () => action("getActiveTools")(),
+			getAllTools: () => action("getAllTools")(),
+			setActiveTools: (toolNames) => action("setActiveTools")(toolNames),
 		};
 		const members = api as unknown as Record<string, unknown>;
 		// P71: the host's members join this extension's api; a clash with a kernel member is the host's bug.
 		if (this.host) {
-			const hostMembers = this.host.api(name, {
-				onRollback: (undo) => scope.record(undo),
-				warn: (message) => warnings.push(message),
-			}) as Record<string, unknown>;
+			const staging: HostStaging = {
+				publish: (apply) => {
+					scope.assertLive();
+					let undo: (() => void) | undefined;
+					scope.contribute({
+						apply: () => {
+							undo = apply() ?? undefined;
+						},
+						revert: () => {
+							const taken = undo;
+							undo = undefined;
+							taken?.();
+						},
+					});
+				},
+				onRollback: (undo) => {
+					scope.contribute({ apply: () => undefined, revert: undo }, true);
+				},
+				warn: (message) => scope.warn(message),
+			};
+			const hostMembers = this.host.api(name, staging) as Record<string, unknown>;
 			for (const [key, value] of Object.entries(hostMembers)) {
 				if (key in members) {
 					throw new TauError("invalid_extension", `Host extension point "${key}" clashes with a kernel api member`);
 				}
-				members[key] = value;
+				members[key] =
+					typeof value === "function"
+						? (...args: unknown[]) => {
+								scope.assertLive();
+								return (value as (...a: unknown[]) => unknown)(...args);
+							}
+						: value;
 			}
 		}
-		const guarded = {} as Record<string, unknown>;
-		for (const [key, value] of Object.entries(members)) {
-			guarded[key] =
-				typeof value === "function"
-					? (...args: unknown[]) => {
-							scope.assertLive();
-							return (value as (...a: unknown[]) => unknown)(...args);
-						}
-					: value;
-		}
-		return guarded as unknown as ExtensionAPI<H>;
+		return members as unknown as ExtensionAPI<H>;
 	}
 
 	/**
@@ -346,6 +618,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 */
 	channel<K extends EventName>(event: K): EventChannel<K> | undefined {
 		if (isKernelEvent(event) || !this.eventOwners.has(event)) return undefined;
+		return this.channelOf(event);
+	}
+
+	/** A non-kernel event's channel, owned or not yet published (P95: a defining extension gets it during setup). */
+	private channelOf<K extends EventName>(event: K): EventChannel<K> {
 		type Handler = ExtensionHandler<EventOf<K>, ResultOf<K>>;
 		return {
 			handlers: () => [...(this.list(event) as Handler[])],
@@ -377,6 +654,35 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 */
 	attachHostActions(actions: ExtensionHostActions): void {
 		this.hostActions = { ...this.hostActions, ...actions };
+	}
+
+	/** P97: the agent bound last (bindAgent); every earlier binding is stale. */
+	private boundAgent: object | undefined;
+
+	/**
+	 * Bind an agent to this registry (P97, microkernel G12): attach its core actions, as
+	 * attachHostActions, and return its binding. Binding another agent (the CLI's fork, resume or new
+	 * session reusing the registry in turn) makes the earlier binding stale: the agent asks its binding
+	 * for the host's actions (submitPrompt, resumeTurn, abort, shutdown), and a stale one throws
+	 * TauError("stale_extension"), so an old agent's ctx never reaches the agent or host that replaced it.
+	 */
+	bindAgent(actions: ExtensionHostActions): {
+		readonly current: boolean;
+		hostAction<K extends keyof ExtensionHostActions>(name: K): ExtensionHostActions[K];
+	} {
+		const token = {};
+		this.boundAgent = token;
+		this.attachHostActions(actions);
+		const registry = this;
+		return {
+			get current() {
+				return registry.boundAgent === token;
+			},
+			hostAction(name) {
+				if (registry.boundAgent !== token) throw staleExtensionError();
+				return registry.hostActions?.[name];
+			},
+		};
 	}
 
 	/** Look up a host action if any host attached it (Agent-internal helper). */
@@ -515,7 +821,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		);
 		try {
 			for (const handler of [...this.handlers.tool_call]) {
-				const result = await handler(event, ctx);
+				const result = checkedVerdict("tool_call", await handler(event, ctx));
 				if (result?.block) {
 					this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { blocked: true }));
 					return { blocked: true, reason: result.reason, terminate: result.terminate === true };
@@ -528,14 +834,18 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return { blocked: false };
 	}
 
-	/** Run before_tool_execution handlers in order (P75); the first block's reason, or undefined when none blocks. */
+	/**
+	 * Run before_tool_execution handlers in order (P75); the first block's reason, or undefined when
+	 * none blocks. P98: a handler that throws, rejects or returns something other than nothing or a
+	 * block makes this throw (the tool batch denies the call); a block without a reason still blocks.
+	 */
 	async runBeforeToolExecution(event: BeforeToolExecutionEvent, ctx: ExtensionContext): Promise<string | undefined> {
 		try {
 			for (const handler of [...this.handlers.before_tool_execution]) {
-				const result = await handler(event, ctx);
+				const result = checkedVerdict("before_tool_execution", await handler(event, ctx));
 				if (result?.block) {
 					this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { blocked: true }));
-					return result.reason;
+					return result.reason ?? "Tool call blocked by extension";
 				}
 			}
 		} catch (error) {
@@ -872,4 +1182,25 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			return undefined;
 		}
 	}
+}
+
+/**
+ * P98: what a tool_call or before_tool_execution handler returned, checked: nothing, or an object
+ * whose `block` is a boolean, `reason` a string and `terminate` a boolean when present. Anything
+ * else throws, and the tool batch fails that call instead of running it on a verdict it cannot read.
+ */
+function checkedVerdict(
+	event: "tool_call" | "before_tool_execution",
+	result: unknown,
+): { block?: boolean; reason?: string; terminate?: boolean } | undefined {
+	if (result === undefined || result === null) return undefined;
+	const verdict = result as { block?: unknown; reason?: unknown; terminate?: unknown };
+	const valid =
+		typeof result === "object" &&
+		!Array.isArray(result) &&
+		(verdict.block === undefined || typeof verdict.block === "boolean") &&
+		(verdict.reason === undefined || typeof verdict.reason === "string") &&
+		(verdict.terminate === undefined || typeof verdict.terminate === "boolean");
+	if (!valid) throw new TauError("invalid_extension", `A ${event} handler returned an invalid result`);
+	return verdict as { block?: boolean; reason?: string; terminate?: boolean };
 }

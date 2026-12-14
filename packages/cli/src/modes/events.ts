@@ -147,7 +147,8 @@ export function sessionEventTap(registry: ExtensionRegistry): Extension {
 export async function subscribeSessionEvents(registry: ExtensionRegistry, emit: Emit): Promise<() => void> {
 	const tap = taps.get(registry);
 	if (tap) return tap(emit);
-	await registry.add([sessionEventStream(emit)]);
+	const report = await registry.add([sessionEventStream(emit)]);
+	if (report.errors.length) throw report.errors[0].error;
 	return () => undefined;
 }
 

@@ -12,7 +12,7 @@ import {
 	textTurn,
 	toolCallTurn,
 } from "../../kernel/test/helpers.ts";
-import { votePermission } from "../src/extension.ts";
+import { createPermissionVoter, votePermission } from "../src/extension.ts";
 import type { ApprovalRequest, RiskLevel } from "../src/index.ts";
 import { createDefaultPolicy, createToolPermissions } from "../src/index.ts";
 import { withPermissions } from "./with-permissions.ts";
@@ -381,17 +381,19 @@ test("accept-edits: an edit inside the working directory runs without approval; 
 });
 
 test("tool_call permission (P35): allow skips the approval, ask forces it, read-only still denies", async () => {
+	const voter = createPermissionVoter();
 	const run = async (mode: "supervised" | "bypass" | "read-only", permission: "allow" | "ask") => {
 		const { tool, executions } = probeTool("bash");
 		const requests: ApprovalRequest[] = [];
 		const registry = await ExtensionRegistry.load([
 			(api) => {
-				api.on("tool_call", (event) => votePermission(event, permission));
+				api.on("tool_call", (event) => voter.vote(event, permission));
 			},
 		]);
 		const agent = new Agent(
 			withCompat(
 				await withPermissions({
+					allowVotesFrom: voter,
 					config,
 					platform: scripted(toolCallTurn("bash", { command: "npm test" }), textTurn("done")),
 					tools: [tool],

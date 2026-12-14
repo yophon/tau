@@ -14,7 +14,10 @@ const INTERNAL = new Set([
 	"tool-batch.ts:ToolBatch",
 	"tool-batch.ts:ToolOutcome",
 	"tool-batch.ts:ToolBatchRunner",
-	"tool-batch.ts:normalizeToolOutcome",
+	// P97: what a tool call settles into and what a batch commits (the committer's, the batch's).
+	"tool-outcome.ts:ToolOutcome",
+	"tool-outcome.ts:ToolBatch",
+	"tool-outcome.ts:normalizeToolOutcome",
 	// Scheduling primitives of a batch (P88 split, P85a relay); hosts pass AgentOptions.toolScheduling.
 	"tool-scheduling.ts:validateScheduling",
 	"tool-scheduling.ts:pushBounded",
@@ -23,7 +26,11 @@ const INTERNAL = new Set([
 	"tool-scheduling.ts:ToolSlots",
 	"tool-scheduling.ts:CallTimeout",
 	// The agent's parts (P88 split); hosts use Agent and AgentRun.
-	"extension-scope.ts:SetupScope",
+	// P95: one extension's record (scope, staged contributions); hosts use the registry and api.
+	"extension-scope.ts:ExtensionScope",
+	"extension-scope.ts:Contribution",
+	"extension-scope.ts:ScopeState",
+	"extension-scope.ts:ScopeOptions",
 	"extension-scope.ts:createEventBus",
 	"extension-scope.ts:staleExtensionError",
 	"run-lifecycle.ts:startRun",
@@ -31,8 +38,23 @@ const INTERNAL = new Set([
 	"run-lifecycle.ts:RunLifecycle",
 	"session-coordinator.ts:SessionCoordinatorOptions",
 	"session-coordinator.ts:SessionCoordinator",
-	// P94 internal split. Only the standard Agent is a public constructor.
+	// P94 split; P100: the composition surface is public through @yophon/tau-kernel/compose and
+	// /standard (compose.ts, standard.ts; p100-kernel-surface.test.ts), not the root barrel.
 	"agent-core.ts:AgentCore",
+	"agent-parts.ts:AgentLog",
+	"agent-parts.ts:SessionFactory",
+	"agent-parts.ts:ToolExecutionHost",
+	"agent-parts.ts:ToolExecution",
+	"agent-parts.ts:ToolExecutionFactory",
+	"agent-parts.ts:AgentParts",
+	"batch-tools.ts:batchToolExecution",
+	"no-tools.ts:NO_TOOLS_TEXT",
+	"no-tools.ts:noToolExecution",
+	"session-coordinator.ts:createSessionLog",
+	"loop-contract.ts:RequestTools",
+	"loop-contract.ts:LoopHooks",
+	"loop-ports.ts:LoopPortParts",
+	"loop-ports.ts:buildLoopPorts",
 	"loop-commit.ts:LoopCommitHost",
 	"loop-commit.ts:LoopCommitter",
 	"loop-contract.ts:LoopDriver",
@@ -51,7 +73,6 @@ const INTERNAL = new Set([
 	"loop-input.ts:rewrittenInput",
 	"nested-calls.ts:NestedCallRecords",
 	"turn-loop.ts:createTurnLoop",
-	"turn-loop.ts:TurnLoopSettings",
 	"turn-loop.ts:TurnLoop",
 	// What the modules split out of agent.ts read from it (P51); not part of Agent's surface.
 	"agent-internals.ts:AgentInternals",
@@ -71,10 +92,7 @@ const INTERNAL = new Set([
 	"extension-events.ts:HandlerLists",
 	// The kernel's abort check (P62); hosts pass signals.
 	"abort.ts:throwIfAborted",
-	// Pieces of the agent loop (P62 split); hosts call agent.prompt.
-	"turn-recovery.ts:RecoveryState",
-	"turn-recovery.ts:RecoveryHost",
-	"turn-recovery.ts:recoverFromFailure",
+	// Pieces of the agent loop (P62 split); hosts call agent.prompt. P100: a driver's, through ./compose.
 	"turn-stream.ts:TurnStreamHost",
 	"turn-stream.ts:StreamedResponse",
 	"turn-stream.ts:pullResponse",
@@ -104,7 +122,8 @@ test("the kernel barrel re-exports every public module export", () => {
 	const barrelNames = new Set(exportedNames(barrel));
 	const missing: string[] = [];
 	for (const file of readdirSync(SRC)) {
-		if (!file.endsWith(".ts") || file === "index.ts") continue;
+		// P100: the package's entries re-export; compose.ts and standard.ts are checked by p100-kernel-surface.test.ts.
+		if (!file.endsWith(".ts") || file === "index.ts" || file === "compose.ts" || file === "standard.ts") continue;
 		for (const name of exportedNames(readFileSync(join(SRC, file), "utf8"))) {
 			if (!barrelNames.has(name) && !INTERNAL.has(`${file}:${name}`)) missing.push(`${file}:${name}`);
 		}

@@ -1,8 +1,9 @@
 // Pack smoke: prove the published artifact works for a real consumer. Packs
 // @yophon/tau-kernel and @yophon/tau-providers (P70: the OpenAI-compatible client
 // left the kernel), installs the tarballs into a bare temp project, then (1)
-// runs a two-turn scripted agent loop through the built JS and (2) typechecks a
-// consumer TS file against the shipped d.ts. (3) P24e: packs ext-tool-search and
+// runs a two-turn scripted agent loop through the built JS — P100: and replaces the loop and
+// the tool execution through ./compose and ./standard — and (2) typechecks a
+// consumer TS file against the shipped d.ts, the composition entries' included. (3) P24e: packs ext-tool-search and
 // ext-codemode too and runs a codemode script from the installed layout, so the
 // pi-codemode worker and wasm resolve as they will after `npm i` (needs the
 // registry for @earendil-works/pi-codemode).
@@ -98,6 +99,70 @@ if (text !== "回声：你好 ☀️" || echoed !== "你好") {
 console.log("pack smoke runtime ok");
 `;
 
+// P100: replace parts from the installed tarball — a host's own driver and the standard loop without tools
+// (./compose, ./standard) — and the standard parts reproduce the default Agent's tool run.
+const COMPOSE_MJS = `
+import { AgentCore, createSessionLog, NO_TOOLS_TEXT, noToolExecution, pullResponse } from "@yophon/tau-kernel/compose";
+import { batchToolExecution, createTurnLoop } from "@yophon/tau-kernel/standard";
+import { emptyUsage } from "@yophon/tau-kernel";
+
+const replies = (list) => {
+	const transport = async function* (request) {
+		const reply = list.shift();
+		yield { type: "text_delta", delta: reply.text };
+		for (const toolCall of reply.calls ?? []) yield { type: "tool_call", toolCall };
+		yield { type: "response_end", message: { role: "assistant", content: [{ type: "text", text: reply.text }, ...(reply.calls ?? [])],
+			api: "fake", provider: "fake", model: request.model, usage: emptyUsage(), stopReason: reply.calls ? "toolUse" : "stop", timestamp: Date.now() } };
+	};
+	transport.provider = "fake";
+	transport.api = "fake";
+	return transport;
+};
+const oneShot = (ports) => ({
+	async *prompt(input, signal) {
+		const ctx = ports.hooks.context();
+		await ports.commit.commitMessage({ role: "user", content: input, timestamp: Date.now() }, ctx);
+		ports.run.enterLoop();
+		try {
+			const partial = { role: "assistant", content: [], api: "fake", provider: "fake", model: ports.model.model, usage: emptyUsage(), stopReason: "pending", timestamp: Date.now() };
+			const stream = ports.model.transport({ messages: [...ports.session.messages], signal, model: ports.model.model });
+			const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+			const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
+			yield { type: "assistant_message", message };
+			yield { type: "agent_end", messages: ports.session.messages };
+			return "completed";
+		} finally {
+			ports.run.exitLoop();
+		}
+	},
+	resume: async function* () { throw new Error("one-shot"); },
+});
+const text = (agent) => agent.messages.at(-1).content.map((block) => block.text ?? "").join("");
+const drain = async (run) => { for await (const _event of run) {} };
+let ran = 0;
+const echo = { name: "echo", description: "echo", parameters: { type: "object", properties: {} }, execute: async () => { ran++; return { content: [{ type: "text", text: "ran" }] }; } };
+const call = { type: "toolCall", id: "c1", name: "echo", arguments: {} };
+
+const custom = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "own driver" }]) },
+	{ loop: oneShot, session: createSessionLog, tools: noToolExecution });
+await drain(custom.prompt("hi"));
+if (text(custom) !== "own driver") throw new Error(\`custom driver: \${text(custom)}\`);
+
+const toolless = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "calling", calls: [call] }, { text: "done" }]), tools: [echo] },
+	{ loop: createTurnLoop, session: createSessionLog, tools: noToolExecution });
+await drain(toolless.prompt("go"));
+const refused = toolless.messages.find((message) => message.role === "toolResult");
+if (ran !== 0 || !JSON.stringify(refused.content).includes(NO_TOOLS_TEXT) || toolless.getDeclaredTools().length !== 0) {
+	throw new Error("the composition without tools ran or declared a tool");
+}
+
+const standard = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "calling", calls: [call] }, { text: "done" }]), tools: [echo] },
+	{ loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution });
+await drain(standard.prompt("go"));
+if (ran !== 1 || text(standard) !== "done") throw new Error("the standard parts did not run the tool");
+console.log("pack smoke compose ok");
+`;
+
 const CODEMODE_MJS = `
 import { Agent, createIncrementalUtf8Decoder } from "@yophon/tau-kernel";
 import { createNodeCodemodeExtension } from "@yophon/tau-ext-codemode/node";
@@ -189,6 +254,15 @@ console.log("pack smoke tui ok");
 
 const CONSUMER_TS = `
 import { Agent, type AgentEvent, type Platform, type Tool } from "@yophon/tau-kernel";
+import {
+	AgentCore,
+	type AgentParts,
+	createSessionLog,
+	type LoopFactory,
+	noToolExecution,
+	type RequestTools,
+} from "@yophon/tau-kernel/compose";
+import { batchToolExecution, createTurnLoop } from "@yophon/tau-kernel/standard";
 import { createOpenAICompatTransport } from "@yophon/tau-providers";
 
 const platform: Platform = {
@@ -210,6 +284,23 @@ const agent = new Agent({
 });
 const _events: AsyncGenerator<AgentEvent> = agent.prompt("hi");
 void _events;
+
+// P100: the composition entries' declarations resolve from dist through the exports map.
+const loop: LoopFactory = (ports) => ({
+	async *prompt() {
+		const view: RequestTools = ports.tools.requestTools();
+		void view.has("t");
+		return "completed";
+	},
+	async *resume() {
+		return "completed";
+	},
+});
+const parts: AgentParts = { loop, session: createSessionLog, tools: noToolExecution };
+const composed: AgentCore = new AgentCore({ model: { id: "m" }, transport: agent.transport }, parts);
+const standardParts: AgentParts = { loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution };
+void composed;
+void standardParts;
 `;
 
 try {
@@ -239,6 +330,9 @@ try {
 	writeFileSync(join(consumerDir, "main.mjs"), CONSUMER_MJS);
 	const runtime = run("node", ["main.mjs"], { cwd: consumerDir });
 	if (!runtime.stdout.includes("pack smoke runtime ok")) throw new Error(`runtime smoke failed:\n${runtime.stdout}`);
+	writeFileSync(join(consumerDir, "compose.mjs"), COMPOSE_MJS);
+	const compose = run("node", ["compose.mjs"], { cwd: consumerDir });
+	if (!compose.stdout.includes("pack smoke compose ok")) throw new Error(`compose smoke failed:\n${compose.stdout}`);
 
 	writeFileSync(join(consumerDir, "consumer.ts"), CONSUMER_TS);
 	run("npx", [

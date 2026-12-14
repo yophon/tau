@@ -882,3 +882,44 @@ test("Windows: a server behind a .cmd shim in a path with spaces starts and stop
 	assert.equal(lsp.status()[0].state, "stopped");
 	await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
+
+test("P99: disposing the registry shuts the language servers down; no later use starts them again", async () => {
+	const cwd = await workspace();
+	const log = join(cwd, "server.log");
+	const fs = new NodeFileSystem(cwd);
+	const handle = createLspExtension({
+		servers: { fake: fakeConfig({ FAKE_LSP_LOG: log }) },
+		spawn: nodeLspSpawn(),
+		cwd,
+		diagnosticsTimeoutMs: 50,
+	});
+	const registry = await loadWithHost([handle.extension]);
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: {
+				...fakePlatform([
+					makeSseResponse(toolCallTurn("write", { path: "a.ts", content: "const a = 1;\n" })),
+					makeSseResponse(textTurn("done")),
+				]),
+				sleep: defaultPlatform().sleep,
+			},
+			extensions: registry,
+			tools: createCodingTools({ fs }),
+			capabilities: { fs },
+		}),
+	);
+	try {
+		await drain(agent.prompt("write it"));
+		await until(() => handle.status()[0]?.state === "running");
+		// No session_shutdown came (a discarded /reload candidate, a replaced registry): dispose releases them.
+		await registry.dispose();
+		assert.deepEqual(handle.status(), []);
+		const methods = (await messagesIn(log)).map((message) => message.method).filter(Boolean);
+		assert.deepEqual(methods.slice(-2), ["shutdown", "exit"]);
+		assert.equal(handle.handles(join(cwd, "a.ts")), false, "no manager comes back");
+	} finally {
+		await handle.shutdown();
+		await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+	}
+});

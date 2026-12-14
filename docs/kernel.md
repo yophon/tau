@@ -129,6 +129,23 @@ A 用户提问
 
 进程可能在工具改完文件后、结果写入前退出。重新打开会话只读取日志。下次提问或续跑前，内核检查当前分支最后一批工具调用，只给缺失的结果标记“执行状态未知”。恢复过程不会自动执行这些调用。需要重试时，先核对实际文件或外部服务的状态。
 
+## 装配与重载
+
+| 入口 | 适用场景 |
+| --- | --- |
+| `@yophon/tau-kernel` | 默认 Agent，包含标准循环、日志和工具执行 |
+| `@yophon/tau-kernel/compose` | 用 AgentCore 选择三个工厂。无工具场景可选 noToolExecution |
+| `@yophon/tau-kernel/standard` | 单独选用标准循环或批量工具执行器 |
+| `@yophon/tau-assembly` | 排列扩展依赖，接入权限、压缩、重试和子任务 |
+
+[装配计划](../packages/assembly/src/plan.ts) 先验证依赖和顺序，再建立候选注册表。扩展内部用 `api.plugin` 组织子项。注册表忙时立即返回错误，宿主串行追加。每组准备完成后发布，必需子项失败会撤销整组。资源清理交给 `api.onDispose`，宿主可等待 `unload(name)` 或 `dispose()`。
+
+同一注册表按顺序绑定 Agent，换绑会使之前的宿主动作失效。需要并行运行的独立会话各自装配注册表。子任务继承祖先守卫，最终参数在校验后固定。普通扩展可以要求询问，只有宿主指定的 `allowVotesFrom` 可以放宽风险询问，显式拒绝和强制询问依旧生效。
+
+CLI 仅在空闲时重载。准备失败保留旧注册表、工作区和补全。切换时先交接独占资源，成功后回收旧作用域。详见 [重载边界](specs/phase-99-idle-reload.md)。
+
+## 可选上下文扩展
+
 ### 让模型自己整理上下文
 
 [上下文工具](../packages/ext-compaction/src/context-tools.ts)是 `@yophon/tau-ext-compaction` 的可选扩展，默认不注册。宿主把 `createContextTools().extension` 加入注册表后，模型多出四个工具。`context_inspect` 列出当前分支最近的工具结果及其大小和状态，`context_prune` 把用完的结果换成占位文本，`context_compact` 用模型自己写的摘要替换一组结果，`context_recall` 按段取回原文。

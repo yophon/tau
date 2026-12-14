@@ -13,7 +13,7 @@ import type {
 	TextContent,
 	ToolResultMessage,
 } from "@yophon/tau-kernel";
-import { type ApprovalRequest, votePermission } from "@yophon/tau-permissions";
+import { type ApprovalRequest, type PermissionVoter, votePermission } from "@yophon/tau-permissions";
 import { noteApprovalSource } from "./audit.ts";
 import { approvalDecision, blockingReason, contextText, type HookRunner, permissionDecision } from "./hooks.ts";
 
@@ -107,7 +107,15 @@ function lastFailure(ctx: ExtensionContext): { error: string; error_details: str
 	return { error: "unknown", error_details: "", last_assistant_message: "" };
 }
 
-export function createHooksExtension(runner: HookRunner): (api: ExtensionAPI) => void {
+/**
+ * P98: `voter` is the host's trusted source of "allow" votes (createPermissionVoter, given to the
+ * approval step as allowVotesFrom); without it the hooks vote through the open votePermission.
+ */
+export function createHooksExtension(
+	runner: HookRunner,
+	options: { voter?: PermissionVoter } = {},
+): (api: ExtensionAPI) => void {
+	const vote = options.voter ? options.voter.vote : votePermission;
 	return (api) => {
 		// Context for the model waiting for the next prompt (UserPromptSubmit, SessionStart, …).
 		const pending: string[] = [];
@@ -135,7 +143,7 @@ export function createHooksExtension(runner: HookRunner): (api: ExtensionAPI) =>
 			const permission = permissionDecision(outcomes);
 			if (permission === "allow") runner.options.onHookApproval?.(event.toolCallId);
 			// P75: the vote rides on the event for @yophon/tau-permissions' approval step (was the kernel's `permission` result).
-			if (permission) votePermission(event, permission);
+			if (permission) vote(event, permission);
 			return undefined;
 		});
 
