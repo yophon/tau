@@ -147,6 +147,7 @@ gopan 继续暂停同步，动态服务自动重启和极端并发目标暂缓�
 | [P108](specs/phase-107-109-ownership.md) | 驱动能力与服务依赖校验 | 2026-12-14 | D108 |
 | [P109](specs/phase-107-109-ownership.md) | 请求副本与冻结历史 | 2026-12-14 | D109 |
 | [P110](specs/phase-110-embedding.md) | 精简无工具组合、简化宿主装配、对照 pi 体积 | 2026-12-14 | D110 |
+| [P111](specs/phase-111-loop-lab.md) | 低层循环的体积与宿主验证，保持实验状态 | 2026-12-14 | D111 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 

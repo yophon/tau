@@ -54,6 +54,11 @@ export const make = (o) => new AgentCore(o, { loop, session: createSessionLog, t
 	);
 }
 
+await measure("tau turn factory only", 'export { createTurnLoop } from "@yophon/tau-kernel/standard"');
+const standalone = 'export { runLoop } from "./test-fixtures/p111/loop.ts";';
+await measure("P111 loop", standalone);
+await measure("P111 with tools", `${standalone}export { fixedTools } from "./test-fixtures/p111/tools.ts"`);
+
 if (process.argv[2]) {
 	const consumer = resolve(process.argv[2]);
 	for (const entry of ["Agent", "agentLoop"]) {
