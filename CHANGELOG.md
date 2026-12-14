@@ -4,6 +4,9 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P89)
+- `@yophon/tau-ext-compaction` adds `createEditableContext()`, an opt-in extension that sends a working copy of the conversation in place of the session projection. The model drops, shortens or reorders it with the host's file tools, or the host rewrites it through an injected store. The session log, system prompt and tool declarations are unchanged. Edits are validated and tool pairs repaired. A request the provider refuses restores the last accepted copy once. Window fallback summarizes only the working copy. It is off by default and not used together with `createCompaction()` or `createContextTools()`.
+
 ### Added (P86–P87)
 - Opt-in in-process tracing. Attach `createTracer({ sink })` with `ExtensionRegistry.setTracer()` to receive one span per prompt, run, turn, model request, tool call and extension handler call. Spans carry IDs, timing, outcome and low-cardinality attributes, never prompts, arguments, results or error messages. Sink failures never affect the agent.
 - `@yophon/tau-ext-compaction` adds `createContextTools()`, an opt-in extension that lets the model inspect, prune, compact and recall tool outputs on the current branch through append-only context edits. It refuses targets edited by the host or other extensions and only recalls outputs it manages or tools listed in `recallableTools`.

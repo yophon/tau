@@ -131,7 +131,66 @@ A 用户提问
 
 [上下文工具](../packages/ext-compaction/src/context-tools.ts)是 `@yophon/tau-ext-compaction` 的可选扩展，默认不注册。宿主把 `createContextTools().extension` 加入注册表后，模型多出四个工具。`context_inspect` 列出当前分支最近的工具结果及其大小和状态，`context_prune` 把用完的结果换成占位文本，`context_compact` 用模型自己写的摘要替换一组结果，`context_recall` 按段取回原文。
 
-这些修改都写成 `context_edit` 条目，原始日志不变，重开会话后仍生效，只作用于当前分支。占位文本只给模型看，归属由替换内容里的结构化记录判断。宿主或其他扩展编辑过的结果不能再剪或取回，没经它处理过的结果默认也不能取回，宿主可用 `recallableTools` 放行可信的工具。`maxRecallChars`、`maxSummaryChars` 和 `maxTargets` 限制单次用量。注册它就意味着允许模型重读它见过的工具输出。
+这些修改都写成 `context_edit` 条目，原始日志不变，重开会话后仍生效，只作用于当前分支。占位文本只给模型看，归属由替换内容里的结构化记录判断。宿主或其他扩展编辑过的结果不能再剪或取回，没经它处理过的结果默认也不能取回，宿主可用 `recallableTools` 放行可信的工具。`maxRecallChars`、`maxSummaryChars` 和 `maxTargets` 限制单次用量。注册它就意味着允许模型重读它见过的工具输出。P89 之后它仍可单独使用，只管工具输出，适合只想剪掉旧结果的宿主。
+
+### 让模型改写整段工作历史
+
+[可编辑工作上下文](../packages/ext-compaction/src/editable-context.ts)（P89）同样默认关闭，装配包和 CLI 都不注册。`createEditableContext()` 返回 `extension` 和 `store`。注册后每次请求发送一份工作副本，代替日志投影。模型可以删除、缩写、重排这份副本，会话日志照常追加，系统提示词和工具声明仍由宿主决定。它独占上下文，不要和 `createCompaction()` 或上下文工具一起注册。每个 Agent 用一个实例，状态按会话 id 保存在实例里。
+
+文件宿主给出 `path`，系统提示词会附上文件位置和格式说明，模型用已有的文件工具改它。下面的例子跑在 Node 上，`path` 要是绝对路径，每个会话一个。
+
+```ts
+import { join } from "node:path";
+import { Agent, defaultPlatform, ExtensionRegistry } from "@yophon/tau-kernel";
+import { createEditableContext } from "@yophon/tau-ext-compaction";
+import { NodeFileSystem } from "@yophon/tau-host-node";
+import { createOpenAICompatTransport } from "@yophon/tau-providers";
+import { createEditTool, createReadTool, createWriteTool } from "@yophon/tau-tools";
+
+const platform = defaultPlatform();
+const fs = new NodeFileSystem(process.cwd());
+const editable = createEditableContext({ fs, path: join(process.cwd(), ".tau", "s1", "transcript.json") });
+const agent = new Agent({
+	model: { id: "my-model", contextWindow: 128_000 },
+	transport: createOpenAICompatTransport(
+		{ baseUrl: "https://api.example.com/v1", apiKey: process.env.API_KEY, model: "my-model" },
+		platform,
+	),
+	platform,
+	tools: [createReadTool(fs), createWriteTool(fs), createEditTool(fs)],
+	extensions: await ExtensionRegistry.load([editable.extension]),
+});
+for await (const event of agent.prompt("整理工作区")) if (event.type === "text_delta") process.stdout.write(event.delta);
+```
+
+不给 `path` 和 `store` 时副本留在内存里，模型拿不到编辑说明，只有宿主能改。宿主在两次运行之间读写 `editable.store`，下一次请求生效。
+
+```ts
+import { createEditableContext, serializeItems } from "@yophon/tau-ext-compaction";
+
+const editable = createEditableContext();
+// 用 editable.extension 构造 agent 后
+const id = agent.sessionManager().getSessionId();
+const { items } = JSON.parse((await editable.store.read(id)) ?? '{"items":[]}');
+await editable.store.write(id, serializeItems(items.slice(-20)));
+```
+
+数据库或浏览器存储可以实现 `EditableContextStore` 传入 `store`。文件存储在副本旁边写一份 `.checkpoint.json`，记录会话、锚点、上次可用的副本和待定编辑，宿主应限制模型的文件工具只能访问工作副本，不能访问检查点。示例里的文件工具没有做路径隔离，适用于可信环境。需要分开放置时，可用 `createFileStore(fs, path, checkpointPath)` 指定受保护的位置。
+
+| 时机 | 发生什么 |
+| --- | --- |
+| 每次请求前（`context`） | 追加日志里的新消息，采纳编辑并把编辑之后的新消息接在后面，修补工具配对，必要时按预算摘要，写回副本 |
+| 轮次结束（`turn_end`） | 采纳轮内的编辑。工具轮在副本里最后一个工具结果后加用量行 |
+| 收到正常回复 | 这次请求用到的编辑转为已接受 |
+| 服务拒绝待定编辑 | HTTP 400、413、422 且不是溢出时，恢复上次接受的副本，保留编辑之后的消息，省掉失败回复后重跑一次 |
+| 上下文溢出 | 对工作副本兜底摘要后重跑一次 |
+| 网络失败、可重试错误或中止 | 副本不变，交给重试扩展或宿主 |
+
+编辑无法解析时保留原副本、重写文件，并以 `[tau]` 开头的说明告诉模型原因。分支切换、日志压缩、宿主改了副本里已有的消息，或检查点记录的会话和锚点与当前分支对不上时，检查点作废，副本从当前分支重建，旧消息不会混进来，这时文件里尚未采纳的编辑也会被覆盖。系统消息和失败的回复不进副本。
+
+**限制与信任。** 只接受 user、assistant、toolResult、custom 四种角色，拒绝 system 角色和声明提示词或工具的字段，同一条回复里重复的工具调用 id 报错，跨轮可以复用。模型的编辑和日志进副本的消息都只按已知字段重建，工具结果的 `details`、`usage`、`nestedCalls` 和自定义消息的 `details` 只留在日志里，不会传给模型。模型仍然可以写出从未发生过的回复或工具结果，只在宿主愿意让模型改写对话时启用。副本可能含用户数据，路径要和其他会话、执行日志、宿主配置分开。
+
+**用量与预算。** `meter` 默认开启，用量行给出轮次、上下文估算、累计 token、费用和耗时。上下文估算按副本加当前系统消息计算，累计 token 和费用按会话分支计算，模型删掉的历史照样计入。`budget` 默认 `{}`，只在已知窗口快用完或服务报告溢出时摘要副本里较旧的部分。摘要只取工作副本，不读日志，模型删掉的内容不会回来。最新一条用户请求和它之后的工具循环总是原样保留，单是这一段就超出窗口时无从摘要，溢出照常交给宿主。`reserveTokens`、`keepRecentTokens` 沿用 pi 的默认值并按窗口缩小，`thresholdTokens` 打开常规滚动摘要，`summarize` 换成宿主的摘要函数，`false` 关闭兜底。默认摘要经 Agent 的通道发出，一次请求装不下较旧部分时按顺序分块，发出多次摘要请求，每次的用量都记为 `editable_summary`。单个条目一次请求也装不下时摘要失败，不会悄悄丢掉内容。
 
 ## 失败时谁决定重试
 

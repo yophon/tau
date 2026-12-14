@@ -4,8 +4,9 @@
 // the host calls compact() for /compact, usage() for how full the context is and summarizer() for
 // /tree's branch summaries (@yophon/tau-sessions' navigate). createCompactor() is the policy it uses by default: pi's
 // compaction and branch summarization. createContextTools() (P87) is a separate opt-in extension:
-// tools the model calls to inspect, prune, compact and recall its own tool outputs. Pure ES: runs
-// wherever the kernel runs.
+// tools the model calls to inspect, prune, compact and recall its own tool outputs.
+// createEditableContext() (P89) is another: the model edits the history its requests send as a
+// working copy (a file or the host's store), the log untouched. Pure ES: runs wherever the kernel runs.
 export {
 	BRANCH_SUMMARY_MAX_TOKENS,
 	BRANCH_SUMMARY_PREAMBLE,
@@ -48,6 +49,20 @@ export {
 	type CompactionOptions,
 	createCompaction,
 } from "./control.ts";
+export { EDITABLE_SUMMARY_TYPE, type EditableBudget } from "./editable-budget.ts";
+export {
+	createEditableContext,
+	type EditableContext,
+	type EditableContextOptions,
+} from "./editable-context.ts";
+export { type ContextItem, editableNotes, parseItems, repairPairs } from "./editable-items.ts";
+export {
+	checkpointPathFor,
+	createFileStore,
+	createMemoryStore,
+	type EditableContextStore,
+	serializeItems,
+} from "./editable-store.ts";
 export {
 	type CompactionChannels,
 	type CompactionReason,
