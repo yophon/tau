@@ -8,7 +8,7 @@ import { LoopCommitter } from "../../packages/kernel/src/loop-commit.ts";
 import type { LoopSessionPort, LoopToolPort } from "../../packages/kernel/src/loop-contract.ts";
 import { LoopInput } from "../../packages/kernel/src/loop-input.ts";
 import { copyJson, isDeepFrozen } from "../../packages/kernel/src/message-copy.ts";
-import type { AgentMessage, UserContent } from "../../packages/kernel/src/messages.ts";
+import type { AgentMessage, ToolCall, UserContent } from "../../packages/kernel/src/messages.ts";
 import { toolCallsOf } from "../../packages/kernel/src/messages.ts";
 import { NO_TOOLS_TEXT } from "../../packages/kernel/src/no-tools.ts";
 import type { TauAbortSignal } from "../../packages/kernel/src/platform.ts";
@@ -21,6 +21,8 @@ export interface LoopOptions {
 	transport: ChatTransport;
 	input?: UserContent;
 	history?: readonly AgentMessage[];
+	/** P112: a rejected write stops the loop before publication or tool dispatch. */
+	append?: (message: AgentMessage) => void | Promise<void>;
 	systemPrompt?: string;
 	signal?: TauAbortSignal;
 	maxTurns?: number;
@@ -35,27 +37,27 @@ function freeze<T>(value: T): T {
 	return value;
 }
 
-// There is no durable log to recover from. Never retry a possibly completed side effect.
-function checkHistory(history: readonly AgentMessage[], resume: boolean) {
-	const pending = new Set<string>();
+// The host may inspect an incomplete tail, but the driver only accepts paired history.
+export function inspectHistory(history: readonly AgentMessage[]) {
+	const pending = new Map<string, ToolCall>();
 	let last: AgentMessage | undefined;
 	for (const message of history) {
 		if (message.role === "system") continue;
 		if (message.role === "toolResult") {
-			if (!pending.delete(message.toolCallId)) throw new TauError("invalid_state", "Unpaired tool result");
+			if (pending.get(message.toolCallId)?.name !== message.toolName || !pending.delete(message.toolCallId))
+				throw new TauError("invalid_state", "Unpaired tool result");
 		} else {
 			if (pending.size) throw new TauError("invalid_state", "Missing tool result");
 			if (message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted") {
 				for (const call of toolCallsOf(message)) {
 					if (pending.has(call.id)) throw new TauError("invalid_state", "Duplicate tool call");
-					pending.add(call.id);
+					pending.set(call.id, call);
 				}
 			}
 		}
 		last = message;
 	}
-	if (pending.size) throw new TauError("invalid_state", "Missing tool result");
-	if (resume && (!last || last.role === "assistant")) throw new TauError("invalid_state", "Nothing to resume");
+	return { last, pending: [...pending.values()] };
 }
 
 function withoutTools(commit: LoopCommitter): LoopToolPort {
@@ -75,7 +77,7 @@ function withoutTools(commit: LoopCommitter): LoopToolPort {
 	};
 }
 
-/** Consume to agent_end for the snapshot. Abandoning the generator discards the private branch. */
+/** Consume to agent_end for the snapshot. An optional host sees each commit even on early exit. */
 export async function* runLoop(options: LoopOptions): AsyncGenerator<AgentEvent> {
 	const { model, transport, input, maxTurns = 16 } = options;
 	if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) throw new TauError("invalid_options", "Invalid turn limit");
@@ -83,7 +85,10 @@ export async function* runLoop(options: LoopOptions): AsyncGenerator<AgentEvent>
 		isDeepFrozen(message) ? message : freeze(copyJson(message)),
 	);
 	let snapshot: readonly AgentMessage[] | undefined;
-	checkHistory(messages, input === undefined);
+	const { last, pending } = inspectHistory(messages);
+	if (pending.length) throw new TauError("invalid_state", "Missing tool result");
+	if (input === undefined && (!last || last.role === "assistant"))
+		throw new TauError("invalid_state", "Nothing to resume");
 	const current = () => (snapshot ??= Object.freeze([...messages]));
 	const abort = new AbortHandle();
 	const ctx: ExtensionContext = {
@@ -101,7 +106,9 @@ export async function* runLoop(options: LoopOptions): AsyncGenerator<AgentEvent>
 			return current();
 		},
 		async record(message, onRecorded) {
-			messages.push(freeze(copyJson(message)));
+			const entry = freeze(copyJson(message));
+			if (options.append) await options.append(entry);
+			messages.push(entry);
 			snapshot = undefined;
 			onRecorded?.();
 			return String(messages.length);

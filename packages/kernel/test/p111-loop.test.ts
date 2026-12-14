@@ -249,6 +249,38 @@ test("P111: parallel results commit in request order, even when the second finis
 	);
 });
 
+test("P112: an async append failure prevents publication and dispatch even after streaming", async () => {
+	const committed: string[] = [];
+	const seen: string[] = [];
+	let executions = 0;
+	const run = runLoop({
+		model: "m",
+		input: "go",
+		transport: script([call]),
+		tools: fixedTools([
+			{
+				...echo,
+				execute: async () => {
+					executions++;
+					return textResult("oops");
+				},
+			},
+		]),
+		async append(message) {
+			await Promise.resolve();
+			assert.ok(Object.isFrozen(message));
+			if (message.role === "assistant") throw new Error("unavailable");
+			committed.push(message.role);
+		},
+	});
+	await assert.rejects(async () => {
+		for await (const event of run) seen.push(event.type);
+	}, /unavailable/);
+	assert.deepEqual(committed, ["system", "user"]);
+	assert.ok(!seen.includes("assistant_message"));
+	assert.equal(executions, 0);
+});
+
 test("P111: a runnable standalone loop drops AgentCore, session and registry", async () => {
 	for (const tools of [false, true]) {
 		const bundle = await build({

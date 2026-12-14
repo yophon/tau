@@ -148,6 +148,7 @@ gopan 继续暂停同步，动态服务自动重启和极端并发目标暂缓�
 | [P109](specs/phase-107-109-ownership.md) | 请求副本与冻结历史 | 2026-12-14 | D109 |
 | [P110](specs/phase-110-embedding.md) | 精简无工具组合、简化宿主装配、对照 pi 体积 | 2026-12-14 | D110 |
 | [P111](specs/phase-111-loop-lab.md) | 低层循环的体积与宿主验证，保持实验状态 | 2026-12-14 | D111 |
+| [P112](specs/phase-112-loop-recovery.md) | 轻量循环逐条落盘、跨进程续接与工具结果核对实验 | 2026-12-14 | D112 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
@@ -454,5 +455,6 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
 | 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/p99-reload.test.ts) |
 | 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
+| 51 | [轻量循环实验](specs/phase-112-loop-recovery.md) 的工具结果与结束标记分两次落盘 | 两次写入之间退出时可能丢失工具的终止意图 | 公开前验证终止信息随结果原子写入、跨轮次回执身份和宿主接管条件 |
 
 （P62 还清：#24（undici 升到 8.12.2，`npm audit` 清零；安全修复不等两周，用户定）、#18（pi 会话夹具用 pi 自己的实现核过，62f）、#25（Ink 8、React 19、string-width 8、wrap-ansi 10，62h）、#27（同包内的重复实现合并或改名，62e）、#31、#32（agent.ts、controller.ts 拆分，62d）。#19、#20 已于 P62 随网关归档销案。#26 已于 P53 还清：加了 `-r/--resume`，提示里说的变成真的。#22、#23 已于 P48 还清：smoke-tui 改在 WSL 自己的文件系统里跑，OAuth 补上 pi 1.2 的两处差距。#17 已于 P42 还清：写入在叶子后面追加时原地追加投影、路径与用量，每次请求的检查按对象身份比较、不再序列化日志。#21 已于 P38 还清：tau 自己拆分和解析按键（pi 的 StdinBuffer），一次读到的几个键都生效。#15 已于 P25 还清：新 TUI 在挂载后才发 session_start，启动期通知打印在 TUI 上方。#1–#4 已于 P2 还清：信任门、test/helpers.ts、test-fixtures/mock-openai.ts + 自动化 CLI e2e、SIGINT abort e2e。#7 已于 P10 还清：双向桥接落地于 host-weapp/host-rn，义务文档化进 development.md 硬规则 #8。#5/#6 已于 P12 还清：tau bin 发布物为 dist JS 天然无告警、scope 定名 @yophon/tau-*。）
