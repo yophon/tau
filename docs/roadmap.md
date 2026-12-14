@@ -17,6 +17,8 @@
 
 ## 内核改造调研
 
+[P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](kernel-review-p102.md) · [实验与基准](kernel-lab-p104.md) · [待评审设计](kernel-design-p106.md)。建议先隔离会话写入端，保持每个活跃 Agent 一份注册表。下表描述生产能力。
+
 [微内核设计](microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。[P100 宿主复审](kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
 
 | 候选方向 | 优先级 | 重新评估或验证的条件 |
@@ -140,6 +142,7 @@ gopan 继续暂停同步，动态服务自动重启和极端并发目标暂缓�
 | [P99](specs/phase-99-idle-reload.md) | 空闲重载 | 2026-12-14 | D99 |
 | [P100](specs/phase-100-kernel-surface.md) | 内核公开入口 | 2026-12-14 | D100 |
 | [P101](specs/phase-101-scoped-services.md) | 工作区隔离、调度交接与类型化服务 | 2026-12-14 | D101 |
+| [P102–P106](specs/phase-102-106-kernel-review.md) | 第二轮架构复审、候选原型与设计提案 | 2026-12-14 | 待评审 |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
