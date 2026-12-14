@@ -1,6 +1,6 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-14 的 P109。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-14 的 P110。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -59,7 +59,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `messages.ts` | 消息模型**照抄 pi（D13）**：内容块数组（Text/Thinking/ToolCall/Image，保留交错序；回放用的 `thinkingSignature`、`textSignature`、`ToolCall.thoughtSignature`）、Usage/StopReason、消息级 timestamp；联合为 system/user/assistant/toolResult/custom，加上投影出的 branchSummary/compactionSummary。`messageText`/`toolCallsOf`/`userContentText`。`usage.cost` 照写 transport 给的（P77a：计价在 providers 的 `withPricing`，tau 不带定价数据） |
 | `transport.ts` | **模型通道（D21、D70）**：`ChatTransport = (TransportRequest) => AsyncGenerator<ChatStreamEvent>`，事件为 `text_delta`/`reasoning_delta`/`tool_call_delta`/`tool_call`/`response_end`；`ChatTransport` 带 `provider`、`api` 两个标签（工厂填）。`TransportRequest` 带 messages（prompt 与工具声明是转录里的 system 消息，由各协议折成线格式）、signal、maxTokens、`cacheRetention`、模型与思考等级（P77a：请求头、provider 事件回调、能力标志是 providers 的 `ProviderRequest`/`ProviderTransport`）；失败一律规范成 TauError。`ModelInfo`（`AgentOptions.model`：id、可选的标签覆盖、`contextWindow`、`maxOutputTokens`）。内核不含任何协议的实现（P70），也不分类失败（P76：抛出的错误原样交给 `turn_end` 的 `failure`） |
 | **Agent** | |
-| `agent.ts` | 公开入口 `new Agent(options)`。选用标准驱动 `createTurnLoop`，从 `AgentCore` 继承运行、会话、工具集、导航及扩展上下文方法。驱动工厂是包内接口 |
+| `agent.ts` | 公开入口 `new Agent(options)`。选用标准驱动 `createTurnLoop`，从 `AgentCore` 继承运行、会话、工具集、导航及扩展上下文方法。宿主可从 compose 入口构造 `new AgentCore(options, { loop })`，默认装配会话日志和无工具执行器。标准工具执行器额外提供嵌套调用记录和调度 |
 | `agent-binding.ts` | 独占绑定与空闲交接，按绑定代次检查会话写入端 |
 | `extension-tasks.ts` | 一次性任务句柄、取消与排空，关闭期限由宿主传入 |
 | `message-copy.ts` | 请求与历史隔离。上下文处理器拿可写副本，无处理器时复用经过检查的冻结数据 |

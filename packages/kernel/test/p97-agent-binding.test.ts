@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { AgentCore, createSessionLog, NO_TOOLS_TEXT, noToolExecution } from "../src/compose.ts";
+import { AgentCore, createNestedCalls, createSessionLog, NO_TOOLS_TEXT, noToolExecution } from "../src/compose.ts";
 import {
 	Agent,
 	type AgentEvent,
@@ -229,6 +229,52 @@ test("P97: the same composition with batchToolExecution runs the tool", async ()
 		agent.getDeclaredTools().map((tool) => tool.name),
 		["echo"],
 	);
+});
+
+test("P110: a custom execution explicitly opts in to nested tools and records their results", async () => {
+	const options = {
+		model: { id: "m" },
+		transport: scripted([
+			{ text: "call", toolCalls: [{ type: "toolCall", id: "c", name: "outer", arguments: {} }] },
+			{ text: "done" },
+		]),
+	};
+	assert.throws(
+		() =>
+			new AgentCore(options, {
+				loop: createTurnLoop,
+				session: createSessionLog,
+				// @ts-expect-error A JS host can omit the nested call factory. Reject it at construction too.
+				tools: (host) => ({ ...noToolExecution(host), runsTools: true }),
+			}),
+		/createNestedCalls/,
+	);
+	const outer: Tool = {
+		name: "outer",
+		description: "outer",
+		parameters: { type: "object", properties: {} },
+		async execute(_args, _signal, _update, ctx) {
+			assert.ok(ctx?.executeTool);
+			const nested = await ctx.executeTool("inner", {});
+			return nested.result;
+		},
+	};
+	const agent = new AgentCore(
+		{ ...options, tools: [outer] },
+		{
+			loop: createTurnLoop,
+			session: createSessionLog,
+			tools: (host) => ({
+				...batchToolExecution(host),
+				createNestedCalls,
+				runNested: async (call) => textResult(call.name),
+			}),
+		},
+	);
+	await collect(agent.prompt("go"));
+	const result = agent.messages.find((message) => message.role === "toolResult");
+	assert.deepEqual(result?.content, [{ type: "text", text: "inner" }]);
+	assert.equal(result?.nestedCalls?.calls[0]?.name, "inner");
 });
 
 async function bundle(contents: string): Promise<Record<string, number>> {

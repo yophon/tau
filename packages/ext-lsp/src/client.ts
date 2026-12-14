@@ -113,11 +113,12 @@ export class LspClient {
 
 	/** Whether the server runs with an open connection (a crash or a shutdown ends both). */
 	get running(): boolean {
-		return this.state === "running" && this.connection !== undefined && !this.connection.isClosed;
+		return !this.stopping && this.state === "running" && this.connection !== undefined && !this.connection.isClosed;
 	}
 
 	/** Start the server unless it runs; throws with a user-facing reason when it cannot. */
 	async ensureStarted(): Promise<void> {
+		if (this.stopping && this.server) throw new Error(`LSP server ${this.name} is shutting down`);
 		if (this.running) return;
 		if (this.starting) return this.starting;
 		if (this.state === "failed") throw new Error(this.lastError ?? `LSP server '${this.name}' is stopped`);
@@ -141,7 +142,8 @@ export class LspClient {
 	 */
 	syncDocument(path: string, languageId: string, text: string, options: { save: boolean }): string {
 		const connection = this.connection;
-		if (!connection || connection.isClosed) throw new Error(`LSP server '${this.name}' is not running`);
+		if (this.stopping || !connection || connection.isClosed)
+			throw new Error(`LSP server '${this.name}' is not running`);
 		const key = pathKey(path);
 		const open = this.documents.get(key);
 		if (!open) {
@@ -173,7 +175,7 @@ export class LspClient {
 
 	request(method: string, params: unknown): Promise<unknown> {
 		const connection = this.connection;
-		if (!connection || connection.isClosed)
+		if (this.stopping || !connection || connection.isClosed)
 			return Promise.reject(new Error(`LSP server '${this.name}' is not running`));
 		return connection.request(method, params, {
 			timeoutMs: this.config.requestTimeout ?? DEFAULT_REQUEST_TIMEOUT_MS,

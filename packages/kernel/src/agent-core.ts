@@ -2,8 +2,7 @@
 // lifecycle, input state, commits, the tool set and nested calls, the extension context, the binding
 // to its registry and the public surface. P97: the loop driver, the session log and the tool
 // execution come from the factories the entry passes (agent-parts.ts): agent.ts, the default entry,
-// passes the standard ones (turn-loop.ts, session-coordinator.ts, batch-tools.ts); this module
-// imports none of them, so a composition bundles only the parts it names.
+// passes the standard ones. A custom loop defaults to a session log and no tool execution (P110).
 import type { AgentInternals } from "./agent-internals.ts";
 import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
 import { SessionError, TauError } from "./errors.ts";
@@ -34,7 +33,8 @@ import type {
 	UserMessage,
 } from "./messages.ts";
 import { type LeafMove, type LeafMoveResult, type LeafMoveState, runLeafMove } from "./navigation.ts";
-import { type ExecuteToolOptions, NestedCallRecords, NestedToolCallRunner } from "./nested-calls.ts";
+import type { ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
+import { noToolExecution } from "./no-tools.ts";
 import type { QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemPrompt, normalizeMessageContent } from "./projection.ts";
@@ -46,6 +46,7 @@ import type {
 	SessionRecorder,
 	UsageEntryInput,
 } from "./session.ts";
+import { createSessionLog } from "./session-coordinator.ts";
 import type { PreflightLock, ToolScheduling } from "./tool-batch.ts";
 import { ToolState, withoutHiddenDeclarations } from "./tool-state.ts";
 import {
@@ -239,7 +240,7 @@ export class AgentCore {
 	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
 	private readonly heldMessages: { message: CustomMessage; triggerTurn: boolean }[] = [];
 	/** Calls tools make through ctx.executeTool(), and their record per model-issued call. */
-	private readonly nestedCalls: NestedToolCallRunner;
+	private readonly nestedCalls?: NestedToolCallRunner;
 
 	/**
 	 * Build the agent from its parts (P94, P97), in order: the log and input state, the committer,
@@ -262,7 +263,7 @@ export class AgentCore {
 		this.extensions = options.extensions;
 		this.hostContext = options.hostContext;
 		this.capabilities = { ...options.capabilities, platform: this.platform };
-		this.log = parts.session({
+		this.log = (parts.session ?? createSessionLog)({
 			session: options.session,
 			seed: (options.initialMessages ?? []).map(normalizeMessageContent),
 			platform: this.platform,
@@ -282,10 +283,12 @@ export class AgentCore {
 			{ extensions: this.extensions, extensionContext: () => this.extensionContext() },
 			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
-		// The committer reads the nested-call records the runner writes: one store for both (P94).
-		const nestedRecords = new NestedCallRecords();
-		const committer = new LoopCommitter({ extensions: this.extensions, log: this.log, nested: nestedRecords });
-		const toolExecution = parts.tools({
+		const committer = new LoopCommitter({
+			extensions: this.extensions,
+			log: this.log,
+			nested: { take: (id) => this.nestedCalls?.takeRecord(id) },
+		});
+		const toolExecution = (parts.tools ?? noToolExecution)({
 			platform: this.platform,
 			extensions: this.extensions,
 			scheduling: options.toolScheduling,
@@ -294,17 +297,15 @@ export class AgentCore {
 			commit: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
 		});
 		this.runsTools = loopRunsTools(parts.loop, toolExecution, this.baseTools);
-		const nestedCalls = new NestedToolCallRunner(
-			{
-				getTools: () => this.toolState.callableTools(),
-				isSequential: () => this.executionMode === "sequential",
-				runToolCall: (toolCall, tools, parentToolCallId, signal, onUpdate) =>
-					toolExecution.runNested(toolCall, tools, this.extensionContext(), parentToolCallId, signal, onUpdate),
-			},
-			nestedRecords,
-		);
-		this.nestedCalls = nestedCalls;
-		this.loop = parts.loop(this.loopPorts(committer, toolExecution, nestedCalls), {
+		if (toolExecution.runsTools && !toolExecution.createNestedCalls)
+			throw new TauError("invalid_options", "Tool execution requires createNestedCalls");
+		this.nestedCalls = toolExecution.createNestedCalls?.({
+			getTools: () => this.toolState.callableTools(),
+			isSequential: () => this.executionMode === "sequential",
+			runToolCall: (call, tools, parentId, signal, onUpdate) =>
+				toolExecution.runNested(call, tools, this.extensionContext(), parentId, signal, onUpdate),
+		});
+		this.loop = parts.loop(this.loopPorts(committer, toolExecution), {
 			systemPrompt: options.systemPrompt,
 			maxTurnsPerPrompt: options.maxTurnsPerPrompt ?? DEFAULT_MAX_TURNS,
 			continueAfterLength: Math.max(0, options.continueAfterLength ?? 0),
@@ -467,7 +468,7 @@ export class AgentCore {
 		Object.defineProperty(toolCtx, "tools", { get: () => this.toolState.getCallableTools(), enumerable: true });
 		Object.defineProperty(toolCtx, "executeTool", {
 			value: (name: string, args: unknown, options: ExecuteToolOptions = {}) =>
-				this.nestedCalls.execute(toolCallId, name, args, {
+				this.nestedCalls!.execute(toolCallId, name, args, {
 					signal: options.signal ?? signal,
 					onUpdate: options.onUpdate,
 				}),
@@ -931,11 +932,7 @@ export class AgentCore {
 	 * The loop driver's ports (P94, loop-contract.ts): each one an object of its own with only the
 	 * operations listed there — never the agent, its log or its lifecycle themselves.
 	 */
-	private loopPorts(
-		committer: LoopCommitter,
-		toolExecution: ToolExecution,
-		nestedCalls: NestedToolCallRunner,
-	): LoopPorts {
+	private loopPorts(committer: LoopCommitter, toolExecution: ToolExecution): LoopPorts {
 		const agent = this;
 		return buildLoopPorts({
 			input: this.input,
@@ -945,7 +942,7 @@ export class AgentCore {
 			committer,
 			toolExecution,
 			runsTools: this.runsTools,
-			nestedCalls,
+			nestedCalls: this.nestedCalls,
 			model: {
 				get model() {
 					return agent.currentModel;

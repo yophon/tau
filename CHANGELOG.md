@@ -4,6 +4,9 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P110, breaking for custom tool executions)
+- `new AgentCore(options, { loop })` defaults to `createSessionLog` and `noToolExecution`. Tool-free compositions can drop the nested call runner. Custom executions with `runsTools: true` must return `createNestedCalls` from the compose entry. The standard batch execution supplies it automatically.
+
 ### Changed (P107–P109, breaking)
 - A registry accepts one Agent. Use `await registry.handover(build)` while idle for a synchronous replacement, or load separate registries for concurrent sessions. In event and tool handlers, use the invocation's `ctx.writer` for session actions. Factory actions and old writers expire on handover. Track cancellable work with `ctx.tasks.register` and inspect `registry.close()` for incomplete cleanup.
 - Drivers get a frozen hook object. Declare optional `LoopFactory.capabilities` and pass them to the assembly plan. Entries can specify `needs` and `driver`. Unsupported input and explicit tools on a tool-free Agent now fail early.

@@ -28,8 +28,8 @@ import { utf8ByteLength } from "./utf8.ts";
  */
 export const NESTED_CALL_LIMITS = {
 	maxCalls: 256,
-	maxArgumentBytesPerCall: 8 * 1024,
-	maxArgumentBytesTotal: 32 * 1024,
+	maxArgumentBytesPerCall: 8192,
+	maxArgumentBytesTotal: 32768,
 	maxErrorChars: 500,
 } as const;
 
@@ -171,6 +171,11 @@ export class NestedCallRecords {
 	clear(): void {
 		this.scopes.clear();
 	}
+}
+
+/** P110: only tool-capable executions bring the recorder and nested-call scheduler into the bundle. */
+export function createNestedCalls(host: NestedToolCallHost) {
+	return new NestedToolCallRunner(host);
 }
 
 /** Runs nested calls and keeps their record per model-issued call (pi NestedToolCallRunner). */

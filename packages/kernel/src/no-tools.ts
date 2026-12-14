@@ -3,7 +3,7 @@
 // valid and the loop decides what follows. Imports no scheduler: a composition with it bundles none
 // of tool-batch.ts or tool-scheduling.ts (p97-agent-binding.test.ts checks the metafile).
 import type { AgentEvent } from "./agent-core.ts";
-import type { ToolExecutionFactory } from "./agent-parts.ts";
+import type { ToolExecution, ToolExecutionHost } from "./agent-parts.ts";
 import type { ExtensionContext } from "./extensions.ts";
 import type { ToolCall } from "./messages.ts";
 import type { ToolBatch } from "./tool-outcome.ts";
@@ -12,7 +12,7 @@ import { errorResult } from "./tools.ts";
 /** The error text every call gets from an agent composed with noToolExecution. */
 export const NO_TOOLS_TEXT = "This agent runs no tools";
 
-export const noToolExecution: ToolExecutionFactory = (host) => {
+export const noToolExecution = (host: ToolExecutionHost): ToolExecution & { readonly runsTools: false } => {
 	async function* refuse(
 		toolCalls: ToolCall[],
 		_tools: unknown,

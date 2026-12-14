@@ -883,6 +883,40 @@ test("Windows: a server behind a .cmd shim in a path with spaces starts and stop
 	await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+test("P110: an edit finishing during shutdown does not send didOpen after shutdown", async () => {
+	const cwd = await workspace();
+	const log = join(cwd, "closing.log");
+	let release!: (text: string) => void;
+	const text = new Promise<string>((resolve) => {
+		release = resolve;
+	});
+	let reading = false;
+	const lsp = new LspManager({
+		platform: defaultPlatform(),
+		cwd,
+		spawn: nodeLspSpawn(),
+		readFile: () => {
+			reading = true;
+			return text;
+		},
+	});
+	lsp.addServers({ fake: fakeConfig({ FAKE_LSP_LOG: log }) });
+	const sync = lsp.syncAfterEdit(join(cwd, "a.ts"));
+	try {
+		await until(() => reading);
+		const closing = lsp.shutdown();
+		release("edited");
+		await Promise.all([sync, closing]);
+		const methods = (await messagesIn(log)).map((message) => message.method);
+		assert.deepEqual(methods.slice(-2), ["shutdown", "exit"]);
+		assert.ok(!methods.includes("textDocument/didOpen"));
+	} finally {
+		release("");
+		await lsp.shutdown();
+		await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+	}
+});
+
 test("P99: disposing the registry shuts the language servers down; no later use starts them again", async () => {
 	const cwd = await workspace();
 	const log = join(cwd, "server.log");

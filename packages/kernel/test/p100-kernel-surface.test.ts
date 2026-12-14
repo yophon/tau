@@ -98,6 +98,7 @@ test("P100: compose and standard export exactly the composition surface", () => 
 		"ToolOutcome",
 		"TurnLoopSettings",
 		"TurnStreamHost",
+		"createNestedCalls",
 		"createSessionLog",
 		"noToolExecution",
 		"pullResponse",
@@ -336,5 +337,9 @@ export const make = (o) => new AgentCore(o, { loop, session: createSessionLog, t
 	assert.ok(custom.size < loopOnly.size && loopOnly.size < standard.size);
 	assert.ok(!carried(registry.inputs, "turn-loop.ts") && !carried(registry.inputs, "tool-batch.ts"));
 	assert.ok(!carried(custom.inputs, "turn-loop.ts") && !carried(custom.inputs, "tool-batch.ts"));
+	for (const entry of [loopOnly, custom]) {
+		assert.ok(!carried(entry.inputs, "nested-calls.ts"), "a tool-free loop needs no nested call runner");
+	}
+	assert.ok(carried(standard.inputs, "nested-calls.ts"));
 	assert.ok(!carried(custom.inputs, "/agent.ts") && !carried(custom.inputs, "/index.ts"));
 });

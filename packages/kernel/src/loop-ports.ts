@@ -26,7 +26,7 @@ export interface LoopPortParts {
 	readonly toolExecution: ToolExecution;
 	/** Whether requests declare tools (loopRunsTools). */
 	readonly runsTools: boolean;
-	readonly nestedCalls: NestedToolCallRunner;
+	readonly nestedCalls: NestedToolCallRunner | undefined;
 	readonly model: LoopModelPort;
 	readonly extensions: ExtensionRegistry | undefined;
 	abort(): void;
@@ -142,7 +142,7 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 				toolExecution.runSequential(calls, toolsOf(tools), ctx, signal, batch),
 			runParallel: (calls, tools, ctx, signal, batch) =>
 				toolExecution.runParallel(calls, toolsOf(tools), ctx, signal, batch),
-			clearNested: () => nestedCalls.clear(),
+			clearNested: () => nestedCalls?.clear(),
 		},
 		hooks: {
 			extensions: parts.extensions ? loopHooks(parts.extensions) : undefined,

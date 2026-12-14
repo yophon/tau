@@ -8,6 +8,7 @@ import type { AgentEvent } from "./agent-core.ts";
 import type { ExtensionContext, ExtensionRegistry, ExtensionToolContext } from "./extensions.ts";
 import type { LoopFactory } from "./loop-contract.ts";
 import type { ToolCall } from "./messages.ts";
+import type { createNestedCalls } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { SessionCoordinator, SessionCoordinatorOptions } from "./session-coordinator.ts";
 import type { PreflightLock } from "./tool-batch.ts";
@@ -64,9 +65,10 @@ export interface ToolExecutionHost {
 }
 
 /** Preflight, scheduling and execution of model-issued and nested tool calls. */
-export interface ToolExecution {
-	/** False: the agent declares no tools to the model and answers every call with an error result. */
-	readonly runsTools: boolean;
+export type ToolExecution = (
+	| { readonly runsTools: true; readonly createNestedCalls: typeof createNestedCalls }
+	| { readonly runsTools: false; readonly createNestedCalls?: never }
+) & {
 	runSequential(
 		toolCalls: ToolCall[],
 		tools: ReadonlyMap<string, Tool>,
@@ -90,7 +92,7 @@ export interface ToolExecution {
 		signal: TauAbortSignal | undefined,
 		onUpdate: ((partialOutput: string, stream?: ToolUpdateStream) => void) | undefined,
 	): Promise<ToolOutcome>;
-}
+};
 
 /** Builds an agent's tool execution once, when the agent is constructed. */
 export type ToolExecutionFactory = (host: ToolExecutionHost) => ToolExecution;
@@ -98,6 +100,8 @@ export type ToolExecutionFactory = (host: ToolExecutionHost) => ToolExecution;
 /** The implementations one agent is built from; each factory runs once, in the agent's constructor. */
 export interface AgentParts {
 	readonly loop: LoopFactory;
-	readonly session: SessionFactory;
-	readonly tools: ToolExecutionFactory;
+	/** Defaults to createSessionLog. */
+	readonly session?: SessionFactory;
+	/** Defaults to noToolExecution. */
+	readonly tools?: ToolExecutionFactory;
 }

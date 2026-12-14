@@ -134,11 +134,13 @@ A 用户提问
 | 入口 | 适用场景 |
 | --- | --- |
 | `@yophon/tau-kernel` | 默认 Agent，包含标准循环、日志和工具执行 |
-| `@yophon/tau-kernel/compose` | 用 AgentCore 选择三个工厂。无工具场景可选 noToolExecution |
+| `@yophon/tau-kernel/compose` | `new AgentCore(options, { loop })` 默认用标准会话日志并禁用工具。`session`、`tools` 可分别指定 |
 | `@yophon/tau-kernel/standard` | 单独选用标准循环或批量工具执行器 |
 | `@yophon/tau-assembly` | 排列扩展依赖，接入权限、压缩、重试和子任务 |
 
 [装配计划](../packages/assembly/src/plan.ts) 先验证依赖和顺序，再建立候选注册表。扩展内部用 `api.plugin` 组织子项。注册表忙时立即返回错误，宿主串行追加。每组准备完成后发布，必需子项失败会撤销整组。资源清理交给 `api.onDispose`，宿主可等待 `unload(name)` 或 `dispose()`。
+
+自定义工具执行器返回 `runsTools: true` 时，需带上 compose 的 `createNestedCalls`。内置 `batchToolExecution` 已提供。无工具组合可裁掉嵌套调用、批次和调度器。参见 [P110 体积实测与 pi 对照](specs/phase-110-embedding.md)。
 
 **一个注册表同时服务一个 Agent。** 并行会话各自装配。顺序切换时，宿主调用 `registry.handover(build)`，暂停旧写入、等旧日志排空，再同步构造新 Agent。运行中或直接绑定第二个 Agent 会报 `busy`。构造失败恢复旧绑定。
 

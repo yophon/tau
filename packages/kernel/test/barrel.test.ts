@@ -83,6 +83,7 @@ const INTERNAL = new Set([
 	"loop-input.ts:LoopInput",
 	"loop-input.ts:rewrittenInput",
 	"nested-calls.ts:NestedCallRecords",
+	"nested-calls.ts:createNestedCalls",
 	"turn-loop.ts:createTurnLoop",
 	"turn-loop.ts:TurnLoop",
 	// What the modules split out of agent.ts read from it (P51); not part of Agent's surface.

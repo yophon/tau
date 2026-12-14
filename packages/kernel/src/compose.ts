@@ -1,6 +1,6 @@
 // @yophon/tau-kernel/compose (P100): static composition. A host builds an agent from the parts it names —
 // a loop driver, a session log and a tool execution — with `new AgentCore(options, parts)`; each
-// factory runs once, at construction (P97, agent-parts.ts). This entry has no value path to the
+// factory runs once, at construction (P97, agent-parts.ts). Only loop is required (P110). This entry has no value path to the
 // standard loop (turn-loop.ts), the tool batch scheduler (tool-batch.ts) or the default entry
 // (agent.ts): those come from @yophon/tau-kernel/standard when named, so a composition without them
 // bundles none of their bytes (p100-kernel-surface.test.ts checks the graph and the metafile).
@@ -40,6 +40,7 @@ export type {
 	RequestTools,
 	TurnLoopSettings,
 } from "./loop-contract.ts";
+export { createNestedCalls } from "./nested-calls.ts";
 export { NO_TOOLS_TEXT, noToolExecution } from "./no-tools.ts";
 export { createSessionLog, SessionCoordinator, type SessionCoordinatorOptions } from "./session-coordinator.ts";
 export type { ToolBatch, ToolOutcome } from "./tool-outcome.ts";

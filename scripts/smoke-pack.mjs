@@ -102,6 +102,7 @@ console.log("pack smoke runtime ok");
 // P100: replace parts from the installed tarball — a host's own driver and the standard loop without tools
 // (./compose, ./standard) — and the standard parts reproduce the default Agent's tool run.
 const COMPOSE_MJS = `
+import assert from "node:assert/strict";
 import { AgentCore, createSessionLog, NO_TOOLS_TEXT, noToolExecution, pullResponse } from "@yophon/tau-kernel/compose";
 import { batchToolExecution, createTurnLoop } from "@yophon/tau-kernel/standard";
 import { emptyUsage } from "@yophon/tau-kernel";
@@ -121,6 +122,12 @@ const replies = (list) => {
 const oneShot = (ports) => ({
 	async *prompt(input, signal) {
 		const ctx = ports.hooks.context();
+		if (input === "cancel") {
+			ports.run.enterLoop();
+			yield { type: "text_delta", delta: "" };
+			assert.equal(signal.aborted, true);
+			return "aborted";
+		}
 		await ports.commit.commitMessage({ role: "user", content: input, timestamp: Date.now() }, ctx);
 		ports.run.enterLoop();
 		try {
@@ -143,11 +150,22 @@ let ran = 0;
 const echo = { name: "echo", description: "echo", parameters: { type: "object", properties: {} }, execute: async () => { ran++; return { content: [{ type: "text", text: "ran" }] }; } };
 const call = { type: "toolCall", id: "c1", name: "echo", arguments: {} };
 
-const custom = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "own driver" }]) },
-	{ loop: oneShot, session: createSessionLog, tools: noToolExecution });
+const custom = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "own driver" }, { text: "again" }]) },
+	{ loop: oneShot });
 await drain(custom.prompt("hi"));
 if (text(custom) !== "own driver") throw new Error(\`custom driver: \${text(custom)}\`);
 
+const pending = custom.prompt("cancel");
+await pending.next();
+custom.abort();
+assert.deepEqual((await pending.next()).value, { type: "agent_settled", aborted: true });
+await drain(pending);
+await assert.rejects(drain(custom.resume()), /one-shot/);
+assert.equal(custom.isIdle, true);
+await drain(custom.prompt("second"));
+assert.equal(text(custom), "again");
+assert.deepEqual(custom.messages.map(m => m.role), ["user", "assistant", "user", "assistant"]);
+assert.deepEqual(custom.getDeclaredTools(), []);
 const parts = { loop: createTurnLoop, session: createSessionLog, tools: noToolExecution };
 try {
 	new AgentCore({ model: { id: "m" }, transport: replies([]), tools: [echo] }, parts);
@@ -303,6 +321,8 @@ const loop: LoopFactory = (ports) => ({
 	},
 });
 const parts: AgentParts = { loop, session: createSessionLog, tools: noToolExecution };
+const minimal: AgentCore = new AgentCore({ model: { id: "m" }, transport: agent.transport }, { loop });
+void minimal;
 const composed: AgentCore = new AgentCore({ model: { id: "m" }, transport: agent.transport }, parts);
 const standardParts: AgentParts = { loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution };
 const caps: import("@yophon/tau-kernel/compose").LoopCapabilities | undefined = createTurnLoop.capabilities;
