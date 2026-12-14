@@ -15,6 +15,7 @@ import type { AgentMessage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
 import type { SessionProjection } from "./projection.ts";
+import type { ServiceKey } from "./services.ts";
 import type { CompactionResult, ContextEditableContent, SessionEntry, UsageEntryInput } from "./session.ts";
 import type { Tool, ToolInfo } from "./tools.ts";
 import type { ModelInfo, NextRequest } from "./transport.ts";
@@ -249,6 +250,22 @@ export interface KernelExtensionAPI {
 	readonly events: EventBus;
 
 	/**
+	 * Provide a typed service to the extensions of this registry (P101). Only during this
+	 * extension's setup; the value is visible from the moment the extension is published until it is
+	 * unloaded or the registry disposed. A key another live extension provides (or that this one
+	 * already provided) is refused: this throws, and the extension fails to load even if its setup
+	 * catches the error (a required api.plugin child fails its parent with it).
+	 */
+	provide<T>(key: ServiceKey<T>, value: T): void;
+
+	/**
+	 * The service published for `key` in this registry (P101), or undefined: nobody provides it, its
+	 * provider is not published yet (still setting up) or was unloaded. Read it when needed rather
+	 * than keeping it; an api gone stale throws as its other members do.
+	 */
+	service<T>(key: ServiceKey<T>): T | undefined;
+
+	/**
 	 * Set up a child extension inside this one (P95, Cordis-style scope). Only during this
 	 * extension's setup; the child's registrations are published together with the parent's, in
 	 * call order, and it is disposed before the parent. A required child's failure fails the
@@ -303,6 +320,8 @@ export type Extension<H extends object = NoHostApi> = (api: ExtensionAPI<H>) => 
 export interface InlineExtension<H extends object = NoHostApi> {
 	name: string;
 	factory: Extension<H>;
+	/** Required top-level providers, already loaded before setup. Unload consumers first. */
+	requires?: readonly string[];
 }
 
 /** One extension that failed to load; its registrations were rolled back (pi LoadExtensionsResult.errors). */

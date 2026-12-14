@@ -44,6 +44,7 @@ import type {
 import type { AgentMessage, AssistantMessage, ImageContent } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemMessage } from "./projection.ts";
+import { type ServiceKey, ServiceTable } from "./services.ts";
 import { assertToolSchema, type Tool, type ToolInfo } from "./tools.ts";
 import type { RegistryTracer } from "./tracing.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
@@ -130,6 +131,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	private readonly reservedEvents = new Map<string, ExtensionScope>();
 	/** P95: the published extensions, in load order. */
 	private readonly records: ExtensionScope[] = [];
+	private readonly requirements = new WeakMap<ExtensionScope, readonly string[]>();
 	/** P95: extensions whose setup is running; disposed with the registry. */
 	private readonly pending = new Set<ExtensionScope>();
 	/** P71: the host's extension points, when the host gave some to load(). */
@@ -148,7 +150,12 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * The host's view of the bus (pi EventBus). Extensions get a view scoped to their record (P93,
 	 * P95): it goes stale with a failed setup, an unload or an invalidated registry; this one does not.
 	 */
-	readonly events: EventBus = createEventBus((channel, error) => this.reportError(`events:${channel}`, error));
+	readonly events: EventBus = createEventBus(
+		(channel, error) => this.reportError(`events:${channel}`, error),
+		(key) => this.service(key),
+	);
+	/** P101: the services the published extensions provide. */
+	private readonly services = new ServiceTable();
 	private readonly handlers = Object.fromEntries(KERNEL_EVENTS.map((event) => [event, []])) as unknown as HandlerLists;
 
 	/**
@@ -241,6 +248,14 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			this.pending.add(scope);
 			try {
 				scope.assertLive();
+				if (typeof entry !== "function" && entry.requires?.length) {
+					const dependencies = [...entry.requires];
+					for (const id of dependencies) {
+						if (id === name || !this.records.some((record) => record.name === id))
+							throw new TauError("invalid_extension", `Missing required extension: ${name} -> ${id}`);
+					}
+					this.requirements.set(scope, dependencies);
+				}
 				await this.setUp(scope, factory);
 				this.publish(scope);
 				this.records.push(scope);
@@ -286,6 +301,9 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		}
 		await scope.settle();
 		if (failure) throw failure.cause;
+		// P101: a refused duplicate service fails the setup even if it caught the error.
+		const refused = this.services.refusal(scope);
+		if (refused) throw refused;
 		const required = scope.requiredFailure();
 		if (required) {
 			throw new TauError(
@@ -331,6 +349,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	unload(name: string): Promise<void> {
 		if (this.invalidated) return Promise.reject(staleExtensionError());
 		if (this.writing) return Promise.reject(busyError("unload"));
+		const dependent = this.records.find((scope) => this.requirements.get(scope)?.includes(name));
+		if (dependent)
+			return Promise.reject(
+				new TauError("invalid_options", `Cannot unload required extension: ${dependent.name} -> ${name}`),
+			);
 		const targets = this.records.filter((scope) => scope.name === name).reverse();
 		if (targets.length === 0) {
 			return Promise.reject(new TauError("invalid_options", `No loaded extension named "${name}"`));
@@ -523,6 +546,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				return scope.channel(this.channelOf(event));
 			},
 			events: scope.bus(this.events),
+			provide: (key, value) => this.services.provide(scope, key, value),
+			service: (key) => {
+				scope.assertLive();
+				return this.services.get(key);
+			},
 			registerTool: (tool) => {
 				scope.assertLive();
 				assertToolSchema(tool);
@@ -629,6 +657,15 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			guarded: (run) => this.guarded(event, run),
 			notify: (payload, ctx) => this.dispatch(this.list(event) as ExtensionHandler<typeof payload>[], payload, ctx),
 		};
+	}
+
+	/**
+	 * The service a published extension of this registry provides for `key` (P101), or undefined:
+	 * nobody provides it, its provider is still setting up or was unloaded, or the registry was
+	 * disposed. Never another registry's.
+	 */
+	service<T>(key: ServiceKey<T>): T | undefined {
+		return this.services.get(key);
 	}
 
 	/** Who owns a non-kernel event: "host", or the extension that defined it (P71). */

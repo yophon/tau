@@ -341,7 +341,8 @@ test("P87: compaction's extension registers no context tools (opt-in only)", () 
 	const api = {
 		on: () => () => undefined,
 		defineEvent: () => undefined,
-		events: { registryKey: {} },
+		service: () => undefined,
+		provide: () => {},
 		registerTool: (tool: Tool) => {
 			names.push(tool.name);
 		},

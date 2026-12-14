@@ -44,6 +44,8 @@ export interface HeadlessWorkspace {
 	shell: Shell;
 	/** P36a: the workspace's background commands (RPC lists and stops them). */
 	background?: BackgroundShell;
+	/** P101: the session stopped for good: the workspace's timers stop (the scheduler's). */
+	close?(): void;
 	buildAgent(
 		messages: AgentMessage[] | undefined,
 		session: SessionRecorder | undefined,
@@ -188,7 +190,11 @@ export class HeadlessSession {
 			await this.extensions.notifySessionShutdown("quit", this.agent.extensionContext());
 		} finally {
 			// P99: what the extensions still hold (connections, language servers, timers) is released.
-			await this.extensions.dispose();
+			try {
+				await this.extensions.dispose();
+			} finally {
+				this.options.workspace.close?.();
+			}
 		}
 	}
 

@@ -182,6 +182,7 @@ export {
 	type ToolStateChanges,
 	toToolDeclaration,
 } from "./projection.ts";
+export { createServiceKey, type ServiceKey } from "./services.ts";
 export {
 	type CompactionResult,
 	type ContextEditableContent,

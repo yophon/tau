@@ -22,8 +22,7 @@ import {
 	createSubagentsExtension,
 	type IsolatedWorkspace,
 	parseAgentFile,
-	SUBAGENT_STOP_CHANNEL,
-	type SubagentStopRequest,
+	SUBAGENT_STOP,
 } from "../src/index.ts";
 
 interface WireRequest {
@@ -193,11 +192,8 @@ describe("P46a send_message", () => {
 			return textTurn("done");
 		});
 		await drain(agent, "go");
-		const stopRequest = (id: string, by: "model" | "user"): Promise<string> | undefined => {
-			const request: SubagentStopRequest = { id, by, reply: {} };
-			registry.events.emit(SUBAGENT_STOP_CHANNEL, request);
-			return request.reply.result;
-		};
+		const stopRequest = registry.service(SUBAGENT_STOP);
+		assert.ok(stopRequest);
 		assert.equal(await stopRequest("sub-1", "model"), "Stopped sub-1 (worker); send_message can resume it.");
 		assert.equal(await stopRequest("sub-2", "user"), "Stopped sub-2 (worker).");
 		assert.equal(stopRequest("b9", "model"), undefined, "not a subagent: left to the host");

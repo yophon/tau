@@ -251,6 +251,7 @@ export async function harness(options: HarnessOptions): Promise<Harness> {
 				shell,
 				background,
 				setPermissionMode: () => undefined,
+				settings: () => ({}),
 				buildAgent,
 				// P99: a candidate the hub commits or discards.
 				prepareReload: async () => {

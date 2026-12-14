@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createServiceKey, ExtensionRegistry } from "@yophon/tau-kernel";
 import { createAssembly, loadPlan, type PlanEntry, planExtensions } from "../src/index.ts";
 
 const entry = (id: string, depends: Partial<PlanEntry> = {}): PlanEntry => ({ id, extension: () => {}, ...depends });
@@ -137,5 +138,67 @@ test("P96: a failed optional child does not invalidate its published parent", as
 	]);
 	assert.equal(registry.loadErrors.length, 1);
 	assert.match(registry.loadErrors[0].error.message, /optional failure/);
+	await registry.dispose();
+});
+
+test("P101: providers stay installed until their consumers leave, including inline requirements", async () => {
+	const key = createServiceKey<() => number>("clock");
+	const log: string[] = [];
+	const plan: PlanEntry[] = [
+		{
+			id: "observer",
+			extension: {
+				name: "host",
+				requires: ["clock"],
+				factory: (api) => {
+					const now = api.service(key);
+					assert.equal(now?.(), 42);
+					api.onDispose(() => {
+						log.push("observer");
+					});
+				},
+			},
+		},
+		{
+			id: "clock",
+			extension: (api) => {
+				api.provide(key, () => 42);
+				api.onDispose(() => {
+					log.push("clock");
+				});
+			},
+		},
+	];
+	const registry = await loadPlan(plan);
+	await assert.rejects(registry.unload("clock"), /observer -> clock/);
+	assert.equal(registry.service(key)?.(), 42);
+	assert.deepEqual(log, []);
+	await registry.unload("observer");
+	await registry.unload("clock");
+	assert.deepEqual(log, ["observer", "clock"]);
+	assert.equal(registry.service(key), undefined);
+	log.length = 0;
+	await (await loadPlan(plan)).dispose();
+	assert.deepEqual(log, ["observer", "clock"]);
+});
+
+test("P101: direct adds check requirements before setup, rollback cannot pin a provider", async () => {
+	const registry = new ExtensionRegistry();
+	let count = 0;
+	const requires = ["a"];
+	const bad = {
+		name: "b",
+		requires,
+		factory: () => {
+			count++;
+			throw Error("failed setup");
+		},
+	};
+	assert.match((await registry.add([bad])).errors[0].error.message, /b -> a/);
+	assert.equal(count, 0);
+	await registry.add([{ name: "a", factory: () => {} }]);
+	assert.match((await registry.add([bad])).errors[0].error.message, /failed setup/);
+	assert.equal(count, 1);
+	await registry.unload("a");
 	await registry.dispose();
 });

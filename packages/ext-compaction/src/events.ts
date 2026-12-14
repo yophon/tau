@@ -12,6 +12,8 @@ import type {
 	TauAbortSignal,
 } from "@yophon/tau-kernel";
 
+import { createServiceKey } from "@yophon/tau-kernel";
+
 declare module "@yophon/tau-kernel" {
 	interface ExtensionEventMap {
 		session_before_compact: { event: SessionBeforeCompactEvent; result: SessionBeforeCompactResult };
@@ -76,11 +78,11 @@ export interface CompactionChannels {
 }
 
 /** The channels defined in each registry, by its event bus. */
-const definitions = new WeakMap<object, CompactionChannels>();
+const CHANNELS = createServiceKey<CompactionChannels>("compaction.channels");
 
 /** Define the three compaction events in this registry (createCompaction's extension does it itself). */
 export function defineCompactionEvents(api: ExtensionAPI): CompactionChannels {
-	const known = definitions.get(api.events.registryKey);
+	const known = api.service(CHANNELS);
 	if (known) return known;
 	const beforeCompact = api.defineEvent("session_before_compact");
 	const compact = api.defineEvent("session_compact");
@@ -90,7 +92,7 @@ export function defineCompactionEvents(api: ExtensionAPI): CompactionChannels {
 		...(compact ? { compact } : {}),
 		...(compactFailed ? { compactFailed } : {}),
 	};
-	definitions.set(api.events.registryKey, channels);
+	api.provide(CHANNELS, channels);
 	return channels;
 }
 
@@ -103,7 +105,7 @@ export function compactionEvents(): Extension {
 
 /** The compaction events the registry of this event bus defined, if any. */
 export function compactionChannels(events: EventBus): CompactionChannels | undefined {
-	return definitions.get(events.registryKey);
+	return events.service(CHANNELS);
 }
 
 /**

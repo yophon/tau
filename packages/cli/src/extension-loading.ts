@@ -9,7 +9,7 @@ import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from 
 import type { Extension, ExtensionRegistry, InlineExtension } from "@yophon/tau-kernel";
 import type { PermissionVoter } from "@yophon/tau-permissions";
 import type { McpServerSpec } from "@yophon/tau-protocol";
-import { builtinExtensions, configureBuiltins, toolLine } from "./builtins.ts";
+import { type BuiltinsOptions, type CliBuiltins, createBuiltins, toolLine } from "./builtins.ts";
 import { type HookRunner, loadHookConfig } from "./hooks.ts";
 import { createHooksExtension } from "./hooks-extension.ts";
 import type { LspHost } from "./lsp.ts";
@@ -63,6 +63,8 @@ export interface LoadedExtensions {
 	projectTrusted: boolean;
 	/** P46: the language servers of this load, which follow the session when it moves. */
 	lsp?: LspHost;
+	/** P101: this load's built-ins; the agents built on the registry attach to them. */
+	builtins: CliBuiltins;
 }
 
 /** P99: the host's appends per registry, one after another (the registry itself does not queue them, P95). */
@@ -176,9 +178,18 @@ export async function loadExtensionRegistry(
 	 */
 	assembly: Assembly = createAssembly(),
 	hookVoter?: PermissionVoter,
+	/** P46: how this workspace's isolated subagents get their worktrees. */
+	isolate?: BuiltinsOptions["isolate"],
 ): Promise<LoadedExtensions> {
 	// Built-ins first (tool prompt, tool_search, codemode, P24e), then the host's, then the user's extensions.
-	configureBuiltins({ cwd, projectTrusted: false, home: userHome() });
+	// P101: this load's own, read for the untrusted directory until the trust decision below.
+	const builtins = createBuiltins({
+		cwd,
+		projectTrusted: false,
+		home: userHome(),
+		createAgent: assembly.createChildAgent,
+		...(isolate ? { isolate } : {}),
+	});
 	// P41b (pi): -ne keeps out the discovered and configured extensions; -e paths load either way.
 	const discovered = !extensionFlags.none;
 	const userSettingsExtensions = discovered
@@ -196,7 +207,7 @@ export async function loadExtensionRegistry(
 		[
 			...(audit ? [{ id: "cli:audit", extension: audit }] : []),
 			...assembly.firstPlan(),
-			...builtinExtensions(assembly.createChildAgent).map((extension, i) => ({ id: `cli:builtin:${i}`, extension })),
+			...builtins.extensions.map((extension, i) => ({ id: `cli:builtin:${i}`, extension })),
 			...hostExtensions.map((extension, i) => ({ id: `cli:host:${i}`, extension })),
 		],
 		createUiHost().points,
@@ -209,7 +220,7 @@ export async function loadExtensionRegistry(
 	// P99: a load that fails part-way (a required extension, the trust question, the MCP config)
 	// releases what it loaded so far; the caller keeps the registry it had (a /reload's old one).
 	try {
-		return await loadRest(registry, userExtensions, cwd, ui, mcp, hooks, recommendLsp, extraMcp, hookVoter);
+		return await loadRest(registry, builtins, userExtensions, cwd, ui, mcp, hooks, recommendLsp, extraMcp, hookVoter);
 	} catch (error) {
 		await registry.dispose().catch(() => undefined);
 		throw error;
@@ -219,6 +230,7 @@ export async function loadExtensionRegistry(
 /** The rest of loadExtensionRegistry, after the required first batch: every append waits for the one before. */
 async function loadRest(
 	registry: ExtensionRegistry<UiHostApi>,
+	builtins: CliBuiltins,
 	userExtensions: InlineExtension[],
 	cwd: string,
 	ui: UiCapability | undefined,
@@ -258,7 +270,7 @@ async function loadRest(
 		}
 	}
 	// Project codemode settings count only for a trusted directory.
-	configureBuiltins({ cwd, projectTrusted, home: userHome() });
+	builtins.configure({ cwd, projectTrusted, home: userHome() });
 	// Connectors (P32b): MCP servers from ~/.tau/mcp.json and, when trusted, the project's.
 	if (mcp) {
 		const { loadMcpConfig, mcpProtocolNegotiation, withOAuth } = await import("./mcp-config.ts");
@@ -316,7 +328,7 @@ async function loadRest(
 		);
 	}
 	reportExtensionLoad(registry);
-	return { registry, projectTrusted, lsp };
+	return { registry, projectTrusted, lsp, builtins };
 }
 
 /**

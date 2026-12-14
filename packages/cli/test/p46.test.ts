@@ -16,7 +16,7 @@ import {
 	mockToolCallTurn,
 	startMockOpenAI,
 } from "../../../test-fixtures/mock-openai.ts";
-import { builtinExtensions, configureBuiltins } from "../src/builtins.ts";
+import { createBuiltins } from "../src/builtins.ts";
 import { createPushNotificationExtension, PRESENT_KEY_MS, presence } from "../src/push-notification.ts";
 import type { ToolBlock } from "../src/tui/model.ts";
 import { toolView } from "../src/tui/render/tool-views.ts";
@@ -101,8 +101,8 @@ test("task_stop stops a background subagent by its agent ID (Claude Code's TaskS
 });
 
 test("send_message is a built-in tool", async () => {
-	configureBuiltins({ cwd: tmpdir(), projectTrusted: false });
-	const registry = await ExtensionRegistry.load(builtinExtensions(), { host: createUiHost().points });
+	const { extensions } = createBuiltins({ cwd: tmpdir(), projectTrusted: false });
+	const registry = await ExtensionRegistry.load(extensions, { host: createUiHost().points });
 	const names = [...registry.tools.keys()];
 	assert.ok(names.includes("send_message"));
 	assert.ok(names.includes("subagent"));

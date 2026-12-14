@@ -10,7 +10,7 @@
  * P46 (Claude Code's SendMessage and TaskStop): every subagent gets an ID (and,
  * optionally, a name); `send_message` resumes a finished one in the background
  * with its whole history, or steers a running one; a background subagent can be
- * stopped by ID (the host's task_stop asks through SUBAGENT_STOP_CHANNEL). Each
+ * stopped by ID (the host's task_stop asks through SUBAGENT_STOP). Each
  * subagent's messages are saved next to the session (`<session>/subagents/`), so
  * a resumed session can still continue them.
  *
@@ -38,7 +38,7 @@ import type {
 	Tool,
 	Usage,
 } from "@yophon/tau-kernel";
-import { messageText } from "@yophon/tau-kernel";
+import { createServiceKey, messageText } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	AGENT_EFFORTS,
@@ -142,18 +142,9 @@ export interface IsolatedWorkspace {
 /** Event bus channel (api.events) carrying a {@link BackgroundTask} copy whenever one starts or ends (P36a). */
 export const SUBAGENT_TASK_CHANNEL = "subagents:task";
 
-/**
- * Event bus channel (P46): a host asks to stop a background subagent by ID or name. A
- * subagent this extension knows sets `reply.result`; "model" stops (task_stop) can be
- * resumed with send_message, "user" stops (/tasks) cannot (Claude Code).
- */
-export const SUBAGENT_STOP_CHANNEL = "subagents:stop";
-
-export interface SubagentStopRequest {
-	id: string;
-	by: "model" | "user";
-	reply: { result?: Promise<string> };
-}
+/** Only an unknown task returns undefined. A user stop is final, a model stop can be resumed. */
+export type StopSubagent = (id: string, by: "model" | "user") => Promise<string> | undefined;
+export const SUBAGENT_STOP = createServiceKey<StopSubagent>("subagents:stop");
 
 interface Step {
 	agent: string;
@@ -689,13 +680,14 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			return `Stopped ${record.id} (${record.agent})${by === "model" ? `; ${SEND_MESSAGE_TOOL} can resume it` : ""}.`;
 		};
 
-		api.events.on(SUBAGENT_STOP_CHANNEL, (data) => {
-			const request = data as SubagentStopRequest;
-			if (typeof request?.id !== "string") return;
-			const target = request.id.trim();
+		const stopSubagent: StopSubagent = (id, by) => {
+			// A cached handle cannot act on a replacement extension's tasks.
+			if (api.service(SUBAGENT_STOP) !== stopSubagent) throw new Error("Subagent service is no longer active");
+			const target = id.trim();
 			const record = records.get(target) ?? records.get(names.get(target)?.[0] ?? "");
-			if (record) request.reply.result = Promise.resolve(stop(record, request.by));
-		});
+			return record ? Promise.resolve(stop(record, by)) : undefined;
+		};
+		api.provide(SUBAGENT_STOP, stopSubagent);
 
 		const register = (agents: readonly AgentDefinition[]): void => {
 			api.registerTool({

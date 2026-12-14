@@ -321,6 +321,17 @@ test("resources_discover handlers merge paths in registration order", async () =
 	);
 });
 
+test("P101: unloading resources allows the next copy to register its commands", async () => {
+	const entry = { name: "resources", factory: createResourcesExtension({ includeDefaults: false }) };
+	const registry = await loadWithHost([entry]);
+	assert.ok(commandsOf(registry).has("skills"));
+	await registry.unload(entry.name);
+	assert.equal(commandsOf(registry).has("skills"), false);
+	assert.deepEqual((await registry.add([entry])).errors, []);
+	assert.ok(commandsOf(registry).has("skills"));
+	await registry.dispose();
+});
+
 test("resources_discover sees the session cwd of the context it runs in (was ctx.discoverResources)", async () => {
 	const extension: Extension = (api) => {
 		api.on("resources_discover", (event) => ({

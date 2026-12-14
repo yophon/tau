@@ -24,6 +24,7 @@ import { createSessionSearchExtension, type SessionRoot } from "./session-search
 import { loadSettings, readSettings } from "./settings.ts";
 import { todoExtension } from "./todo.ts";
 import type { CliExtension } from "./ui-host.ts";
+import { userHome } from "./util.ts";
 
 /** The `codemode` section of settings.json, with pi's key names. */
 interface CodemodeSettings {
@@ -31,24 +32,19 @@ interface CodemodeSettings {
 	inlineBudget?: number;
 }
 
-const state: {
+/** What one load's settings say (P101: each load its own, so workspaces and /reload candidates never share them). */
+interface BuiltinsSettings {
 	codemode: CodemodeSettings;
-	/** The agent whose declared tools the prompt names; undefined until built. */
-	agent: Agent | undefined;
-	/** Whether the system prompt is the CLI default (a custom -s prompt is left alone). */
-	defaultPrompt: boolean;
-	/** The project's memory scope (P26c, P32a); undefined until configured. */
-	memory: MemoryScope | undefined;
-	/** The session directories session_search reads (P32a, P40c sessionDir); undefined until configured. */
-	sessionRoots: SessionRoot[] | undefined;
+	/** The project's memory scope (P26c, P32a). */
+	memory: MemoryScope;
+	/** The session directories session_search reads (P32a, P40c sessionDir). */
+	sessionRoots: SessionRoot[];
 	/** The web_search provider (P28); undefined = web_search is not registered. */
 	webSearch: WebSearchConfig | undefined;
 	/** The user home (P32b: the secret guard protects ~/.tau credential files). */
 	home: string;
 	/** settings.json shell.envAllow (P32b). */
 	envAllow: string[];
-	/** P46: a worktree for an isolated subagent, set by the workspace. */
-	isolate: SubagentsOptions["isolate"];
 	/** P41a (pi): the conventional skill and prompt directories, in the order they are searched. */
 	defaultSkillPaths: string[];
 	defaultPromptPaths: string[];
@@ -57,45 +53,16 @@ const state: {
 	promptPaths: string[];
 	/** P41a (pi): settings.json enableSkillCommands. */
 	skillCommands: boolean;
-	/** P41b (pi): --skill, --prompt-template, -ns, -np, for the whole process. */
-	cli: { skillPaths: string[]; promptPaths: string[]; noSkills: boolean; noPrompts: boolean };
 	/** P40c (pi): images.blockImages, no image reaches the model. */
 	blockImages: boolean;
 	/** P55b: settings' loopDetection (the extension loads either way; /loop-detection on|off per session). */
 	loopDetection: boolean;
 	/** P55c: settings' checkpoints (default on). */
 	checkpoints: boolean;
-} = {
-	codemode: {},
-	agent: undefined,
-	defaultPrompt: true,
-	memory: undefined,
-	sessionRoots: undefined,
-	webSearch: undefined,
-	home: homedir(),
-	envAllow: [],
-	isolate: undefined,
-	defaultSkillPaths: [],
-	defaultPromptPaths: [],
-	skillPaths: [],
-	promptPaths: [],
-	skillCommands: true,
-	cli: { skillPaths: [], promptPaths: [], noSkills: false, noPrompts: false },
-	blockImages: false,
-	loopDetection: false,
-	checkpoints: true,
-};
-
-/**
- * P99: what configureBuiltins and attachPromptAgent set, to put back when a /reload candidate is
- * discarded (its load configured them for itself). Every field is replaced, never changed in place.
- */
-export function snapshotBuiltins(): () => void {
-	const saved = { ...state };
-	return () => {
-		Object.assign(state, saved);
-	};
 }
+
+/** P41b (pi): --skill, --prompt-template, -ns, -np, for the whole process (main sets them once). */
+let resourceFlags = { skillPaths: [] as string[], promptPaths: [] as string[], noSkills: false, noPrompts: false };
 
 /** P41b: pi's --skill, --prompt-template, -ns and -np (paths already resolved against the cwd). */
 export function setResourceFlags(flags: {
@@ -104,7 +71,7 @@ export function setResourceFlags(flags: {
 	noSkills?: boolean;
 	noPrompts?: boolean;
 }): void {
-	state.cli = {
+	resourceFlags = {
 		skillPaths: [...(flags.skillPaths ?? [])],
 		promptPaths: [...(flags.promptPaths ?? [])],
 		noSkills: flags.noSkills === true,
@@ -203,49 +170,55 @@ function defaultMemoryScope(home: string, cwd: string): MemoryScope {
 	};
 }
 
+/** Where one load's built-ins are (P101: the load's own directory and trust decision). */
+export interface BuiltinsPlace {
+	cwd: string;
+	projectTrusted: boolean;
+	home?: string;
+}
+
 /**
- * Read the codemode settings: ~/.tau/settings.json, then the project's
- * .tau/settings.json when the directory is trusted (P23c trust gate).
+ * The settings the built-ins read: ~/.tau/settings.json, then the project's .tau/settings.json
+ * when the directory is trusted (P23c trust gate); the search endpoint and key are the user's only.
  */
-export function configureBuiltins(options: { cwd: string; projectTrusted: boolean; home?: string }): void {
-	const home = options.home ?? process.env.HOME ?? process.env.USERPROFILE ?? homedir();
-	state.memory = defaultMemoryScope(home, options.cwd);
-	state.sessionRoots = [{ dir: join(home, ".tau", "sessions") }];
-	const layered = loadSettings({ home, cwd: options.cwd, projectTrusted: options.projectTrusted });
-	state.skillPaths = layered.skills ?? [];
-	state.promptPaths = layered.prompts ?? [];
-	state.skillCommands = layered.enableSkillCommands !== false;
-	// P41a (pi): the user's directories, then a trusted project's.
-	state.defaultSkillPaths = [
-		join(home, ".tau", "skills"),
-		join(home, ".agents", "skills"),
-		...(options.projectTrusted
-			? [
-					join(options.cwd, ".tau", "skills"),
-					join(options.cwd, ".pi", "skills"),
-					...projectAgentsSkillDirs(options.cwd, home),
-				]
-			: []),
-	];
-	state.defaultPromptPaths = [
-		join(home, ".tau", "prompts"),
-		...(options.projectTrusted ? [join(options.cwd, ".tau", "prompts"), join(options.cwd, ".pi", "prompts")] : []),
-	];
-	state.blockImages = layered.images?.blockImages === true;
-	state.loopDetection = layered.loopDetection === true;
-	state.checkpoints = layered.checkpoints !== false;
+function readBuiltinsSettings(place: BuiltinsPlace): BuiltinsSettings {
+	const { cwd, projectTrusted } = place;
+	const home = place.home ?? process.env.HOME ?? process.env.USERPROFILE ?? homedir();
+	const userSettings = join(home, ".tau", "settings.json");
+	const layered = loadSettings({ home, cwd, projectTrusted });
 	cleanupCheckpoints(home);
-	// P40c: sessions kept in settings' sessionDir are searched too.
-	if (layered.sessionDir !== undefined) {
-		state.sessionRoots = [...state.sessionRoots, { dir: resolve(options.cwd, layered.sessionDir) }];
-	}
-	state.home = home;
-	state.envAllow = readSettings(join(home, ".tau", "settings.json")).shellEnvAllow ?? [];
-	// User settings only: the search endpoint and key are never chosen by a repository.
-	state.webSearch = resolveWebSearch(join(home, ".tau", "settings.json"));
-	state.codemode = {
-		...readCodemodeSettings(join(home, ".tau", "settings.json")),
-		...(options.projectTrusted ? readCodemodeSettings(join(options.cwd, ".tau", "settings.json")) : {}),
+	return {
+		memory: defaultMemoryScope(home, cwd),
+		// P40c: sessions kept in settings' sessionDir are searched too.
+		sessionRoots: [
+			{ dir: join(home, ".tau", "sessions") },
+			...(layered.sessionDir !== undefined ? [{ dir: resolve(cwd, layered.sessionDir) }] : []),
+		],
+		skillPaths: layered.skills ?? [],
+		promptPaths: layered.prompts ?? [],
+		skillCommands: layered.enableSkillCommands !== false,
+		// P41a (pi): the user's directories, then a trusted project's.
+		defaultSkillPaths: [
+			join(home, ".tau", "skills"),
+			join(home, ".agents", "skills"),
+			...(projectTrusted
+				? [join(cwd, ".tau", "skills"), join(cwd, ".pi", "skills"), ...projectAgentsSkillDirs(cwd, home)]
+				: []),
+		],
+		defaultPromptPaths: [
+			join(home, ".tau", "prompts"),
+			...(projectTrusted ? [join(cwd, ".tau", "prompts"), join(cwd, ".pi", "prompts")] : []),
+		],
+		blockImages: layered.images?.blockImages === true,
+		loopDetection: layered.loopDetection === true,
+		checkpoints: layered.checkpoints !== false,
+		home,
+		envAllow: readSettings(userSettings).shellEnvAllow ?? [],
+		webSearch: resolveWebSearch(userSettings),
+		codemode: {
+			...readCodemodeSettings(userSettings),
+			...(projectTrusted ? readCodemodeSettings(join(cwd, ".tau", "settings.json")) : {}),
+		},
 	};
 }
 
@@ -253,10 +226,17 @@ export function configureBuiltins(options: { cwd: string; projectTrusted: boolea
 const CHECKPOINT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 let checkpointsCleaned = false;
 
-/** The checkpoints of a session (P55c): ~/.tau/checkpoints/<session id>; undefined when settings turn them off. */
-export function checkpointBackend(sessionId: string, workspace: FileSystem | undefined): CheckpointBackend | undefined {
-	if (!state.checkpoints || !workspace || sessionId === "") return undefined;
-	const dir = join(state.home, ".tau", "checkpoints", sessionId.replace(/[^A-Za-z0-9_-]/g, "_"));
+/**
+ * The checkpoints of a session (P55c): <home>/.tau/checkpoints/<session id>. Whether settings turn
+ * them off is the caller's to say (the workspace's settings, P101).
+ */
+export function checkpointBackend(
+	sessionId: string,
+	workspace: FileSystem | undefined,
+	home: string = userHome(),
+): CheckpointBackend | undefined {
+	if (!workspace || sessionId === "") return undefined;
+	const dir = join(home, ".tau", "checkpoints", sessionId.replace(/[^A-Za-z0-9_-]/g, "_"));
 	return createFileBackupBackend({ workspace, store: new NodeFileSystem(dir) });
 }
 
@@ -273,12 +253,6 @@ function cleanupCheckpoints(home: string): void {
 	} catch {
 		// No checkpoints yet.
 	}
-}
-
-/** Point the prompt's tool line at this agent; `defaultPrompt` false leaves a custom prompt alone. */
-export function attachPromptAgent(agent: Agent, defaultPrompt: boolean): void {
-	state.agent = agent;
-	state.defaultPrompt = defaultPrompt;
 }
 
 const TOOL_LINE_PREFIX = "Use the available tools";
@@ -300,24 +274,28 @@ function declaredToolsSection(declared: readonly ToolInfo[]): string {
 /**
  * Keep the default prompt's tool line equal to what the request declares: --tools,
  * tool_search loads and codemode's `only` mode change it while the CLI runs, and a
- * hidden declaration must not be named (pi 1.0.4).
+ * hidden declaration must not be named (pi 1.0.4). P101: the agent is the one built
+ * on this registry, never another workspace's.
  */
-const toolPrompt: Extension = (api) => {
-	api.on("before_agent_start", (event) => {
-		if (!state.defaultPrompt || !state.agent) return undefined;
-		const lines = event.systemPrompt.split("\n");
-		const index = lines.findIndex((line) => line.startsWith(TOOL_LINE_PREFIX));
-		if (index < 0) return undefined;
-		// A previous run's guidelines follow the tool line; replace both.
-		let end = index + 1;
-		if (lines[end] === "Guidelines:") {
-			end++;
-			while (end < lines.length && lines[end].startsWith("- ")) end++;
-		}
-		lines.splice(index, end - index, declaredToolsSection(state.agent.getDeclaredTools()));
-		return { systemPrompt: lines.join("\n") };
-	});
-};
+function createToolPrompt(prompt: () => { agent: Agent; defaultPrompt: boolean } | undefined): Extension {
+	return (api) => {
+		api.on("before_agent_start", (event) => {
+			const attached = prompt();
+			if (!attached?.defaultPrompt) return undefined;
+			const lines = event.systemPrompt.split("\n");
+			const index = lines.findIndex((line) => line.startsWith(TOOL_LINE_PREFIX));
+			if (index < 0) return undefined;
+			// A previous run's guidelines follow the tool line; replace both.
+			let end = index + 1;
+			if (lines[end] === "Guidelines:") {
+				end++;
+				while (end < lines.length && lines[end].startsWith("- ")) end++;
+			}
+			lines.splice(index, end - index, declaredToolsSection(attached.agent.getDeclaredTools()));
+			return { systemPrompt: lines.join("\n") };
+		});
+	};
+}
 
 /** pi's images.blockImages placeholder (sdk.ts convertToLlmWithBlockImages). */
 const IMAGES_DISABLED = "Image reading is disabled.";
@@ -339,59 +317,81 @@ function withoutImages(content: unknown): unknown {
 }
 
 /** images.blockImages (pi) keeps every image from the model (P40c). */
-const settingsResources: Extension = (api) => {
-	api.on("context", (event) => {
-		if (!state.blockImages) return undefined;
-		const messages = event.messages.map((message) => {
-			if (message.role !== "user" && message.role !== "toolResult") return message;
-			const content = withoutImages(message.content);
-			return content === message.content ? message : ({ ...message, content } as AgentMessage);
+function createSettingsResources(blockImages: () => boolean): Extension {
+	return (api) => {
+		api.on("context", (event) => {
+			if (!blockImages()) return undefined;
+			const messages = event.messages.map((message) => {
+				if (message.role !== "user" && message.role !== "toolResult") return message;
+				const content = withoutImages(message.content);
+				return content === message.content ? message : ({ ...message, content } as AgentMessage);
+			});
+			return { messages };
 		});
-		return { messages };
-	});
-};
+	};
+}
 
-/** P46: how an isolated subagent gets its worktree (the workspace sets it). */
-export function setSubagentIsolation(isolate: SubagentsOptions["isolate"]): void {
-	state.isolate = isolate;
+/** One load's built-ins (P101): its extensions, and what they read, which no other load sees. */
+export interface CliBuiltins {
+	readonly extensions: CliExtension[];
+	/** Read the settings again for the load's trust decision (the extensions built before keep their own). */
+	configure(place: BuiltinsPlace): void;
+	/** Point the prompt's tool line at this agent; `defaultPrompt` false leaves a custom prompt alone. */
+	attachPromptAgent(agent: Agent, defaultPrompt: boolean): void;
+}
+
+export interface BuiltinsOptions extends BuiltinsPlace {
+	/**
+	 * Builds a subagent's child agent (P73: the kernel no longer spawns; the workspace attaches the agent
+	 * it builds, extension-loading.ts); absent, the subagent tool says subagents are unavailable.
+	 */
+	createAgent?: CreateChildAgent;
+	/** P46: how an isolated subagent of this workspace gets its worktree; absent, such a subagent fails. */
+	isolate?: SubagentsOptions["isolate"];
 }
 
 /**
- * The built-ins for one workspace. `createAgent` builds a subagent's child agent (P73: the kernel no
- * longer spawns; the workspace attaches the agent it builds, extension-loading.ts); absent, the
- * subagent tool says subagents are unavailable.
+ * The built-ins for one load of one workspace (P24e): the settings they read and the agent the prompt
+ * names belong to it (P101: were module state, which a second workspace or a /reload candidate
+ * overwrote). Built for the directory untrusted; configure() applies the trust decision.
  */
-export function builtinExtensions(createAgent?: CreateChildAgent): CliExtension[] {
-	return [
+export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
+	let settings = readBuiltinsSettings(options);
+	let prompt: { agent: Agent; defaultPrompt: boolean } | undefined;
+	const { isolate } = options;
+	const extensions: CliExtension[] = [
 		// P32b: first, so a blocked read never reaches another extension and results are masked early.
-		createSecretGuard({ home: state.home, envAllow: state.envAllow }),
-		toolPrompt,
-		settingsResources,
+		createSecretGuard({ home: settings.home, envAllow: settings.envAllow }),
+		createToolPrompt(() => prompt),
+		createSettingsResources(() => settings.blockImages),
 		// P41a (pi): skills and prompt templates, built in; the directories and flags come from here.
 		createResourcesExtension({
-			defaultSkillPaths: () => state.defaultSkillPaths,
-			defaultPromptPaths: () => state.defaultPromptPaths,
-			configuredSkillPaths: () => state.skillPaths,
-			configuredPromptPaths: () => state.promptPaths,
-			skillPaths: () => state.cli.skillPaths,
-			promptPaths: () => state.cli.promptPaths,
-			noSkills: () => state.cli.noSkills,
-			noPrompts: () => state.cli.noPrompts,
-			skillCommands: () => state.skillCommands,
+			defaultSkillPaths: () => settings.defaultSkillPaths,
+			defaultPromptPaths: () => settings.defaultPromptPaths,
+			configuredSkillPaths: () => settings.skillPaths,
+			configuredPromptPaths: () => settings.promptPaths,
+			skillPaths: () => resourceFlags.skillPaths,
+			promptPaths: () => resourceFlags.promptPaths,
+			noSkills: () => resourceFlags.noSkills,
+			noPrompts: () => resourceFlags.noPrompts,
+			skillCommands: () => settings.skillCommands,
 		}),
 		createToolSearchExtension(),
 		// P55b: loop detection, off unless settings turn it on.
-		createLoopDetectionExtension({ disabled: !state.loopDetection }),
+		createLoopDetectionExtension({ disabled: !settings.loopDetection }),
 		// P55c: checkpoints for /rewind.
-		createCheckpointExtension({ backendFor: checkpointBackend }),
+		createCheckpointExtension({
+			backendFor: (sessionId, workspace) =>
+				settings.checkpoints ? checkpointBackend(sessionId, workspace, settings.home) : undefined,
+		}),
 		createNodeCodemodeExtension({
-			getMode: () => state.codemode.mode,
-			getInlineBudget: () => state.codemode.inlineBudget,
+			getMode: () => settings.codemode.mode,
+			getInlineBudget: () => settings.codemode.inlineBudget,
 		}),
 		// P26b: subagents (single, parallel, chain, background) over agent definitions; active by default.
 		// Its /tasks is replaced by the CLI's, which also lists background commands (P36a).
 		createSubagentsExtension({
-			...(createAgent ? { createAgent } : {}),
+			...(options.createAgent ? { createAgent: options.createAgent } : {}),
 			tasksCommand: false,
 			// P44: scheduled tasks and monitors belong to the session, not to a child that ends.
 			// P35 (Claude Code): a child does not ask the user; it puts its questions in its result.
@@ -407,24 +407,30 @@ export function builtinExtensions(createAgent?: CreateChildAgent): CliExtension[
 				"exit_worktree",
 			],
 			// P46 (Claude Code's SendMessage): continue or steer subagents (send_message), transcripts kept.
-			// P46 (Claude Code's isolation: worktree): read when a subagent starts, so the workspace can set it later.
-			isolate: (agentId, kept) =>
-				state.isolate
-					? state.isolate(agentId, kept)
-					: Promise.reject(new Error("This host cannot run a subagent in a worktree of its own.")),
+			// P46 (Claude Code's isolation: worktree): this workspace's worktrees.
+			...(isolate ? { isolate } : {}),
 		}),
 		// P26c: the todo list and long-term memory (P63: @yophon/tau-ext-memory over the home directory),
 		// then session_search right after it, so the tools keep their order.
 		todoExtension,
 		createMemoryExtension({
-			store: fileSystemMemoryStore(new NodeFileSystem(state.home)),
-			getScope: () => state.memory,
+			store: fileSystemMemoryStore(new NodeFileSystem(settings.home)),
+			getScope: () => settings.memory,
 		}),
-		createSessionSearchExtension(() => state.sessionRoots),
+		createSessionSearchExtension(() => settings.sessionRoots),
 		// P28: web_fetch always, web_search when a provider is configured.
 		createWebExtension({
-			...(state.webSearch ? { search: state.webSearch } : {}),
+			...(settings.webSearch ? { search: settings.webSearch } : {}),
 			userAgent: "tau (+https://github.com/yophon/tau)",
 		}),
 	];
+	return {
+		extensions,
+		configure: (place) => {
+			settings = readBuiltinsSettings(place);
+		},
+		attachPromptAgent: (agent, defaultPrompt) => {
+			prompt = { agent, defaultPrompt };
+		},
+	};
 }

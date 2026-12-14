@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { type Assembly, createAssembly } from "@yophon/tau-assembly";
 import type { CompactionEvent, CompactionOptions, SummaryModel } from "@yophon/tau-ext-compaction";
 import type { FallbackRoute, RetryEvent, RetryOptions } from "@yophon/tau-ext-retry";
-import { SUBAGENT_STOP_CHANNEL, type SubagentStopRequest } from "@yophon/tau-ext-subagents";
+import { SUBAGENT_STOP } from "@yophon/tau-ext-subagents";
 import { hostUiContext, type UiCapability, uiHostOf } from "@yophon/tau-host-ext";
 import {
 	findPowerShell,
@@ -49,7 +49,7 @@ import {
 	createAuditExtension,
 } from "./audit.ts";
 import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
-import { attachPromptAgent, setSubagentIsolation, snapshotBuiltins } from "./builtins.ts";
+import type { CliBuiltins } from "./builtins.ts";
 import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
@@ -140,10 +140,10 @@ export type WorkspaceSpec = {
 /**
  * P99: a /reload's extensions, loaded beside the ones in use. Until commit() the workspace is as it
  * was: its trust decision, settings, system prompt sources, project context, shell settings and
- * language servers. The hook configuration and the built-ins' settings are process objects the load
- * sets for itself; discard() puts them back with everything commit() and agents built since changed,
- * then disposes the candidate's registry. The caller switches only to a complete candidate
- * (server/control.ts reload).
+ * language servers. The hook configuration is shared with the load, which sets it for itself (the
+ * built-ins' settings are the candidate's own, P101); discard() puts it back with everything commit()
+ * and agents built since changed, then disposes the candidate's registry. The caller switches only
+ * to a complete candidate (server/control.ts reload).
  */
 export interface ReloadCandidate {
 	readonly registry: ExtensionRegistry;
@@ -354,10 +354,13 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		spec.extraMcpServers ?? [],
 		first.assembly,
 		hookVoter,
+		isolateSubagent,
 	);
 	const extensions = loaded.registry;
 	/** P80: each load's assembly (a reload brings a new registry). */
 	const assembled = new WeakMap<ExtensionRegistry, Assembled>([[loaded.registry, first]]);
+	/** P101: each load's built-ins; an agent's prompt follows its own registry's. */
+	const builtinsOf = new WeakMap<ExtensionRegistry, CliBuiltins>([[loaded.registry, loaded.builtins]]);
 	/** P46: the language servers in use (a reload brings new ones). */
 	let currentLsp = loaded.lsp;
 	// The trust decision for project resources (ctx.isProjectTrusted, project paths); /reload re-decides.
@@ -459,8 +462,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	uiOf(extensions).setFlagValues(resolveExtensionFlags(extensions, options.extras).values);
 	/**
 	 * P99: what a /reload candidate may change in the workspace and the process (the hook
-	 * configuration, the built-ins' settings, the agent the prompt and TAU_SESSION_* follow),
-	 * and a function that puts it all back.
+	 * configuration, the agent TAU_SESSION_* follows), and a function that puts it all back.
 	 */
 	const snapshotWorkspace = (): (() => void) => {
 		const saved = {
@@ -473,12 +475,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			sessionAgent,
 			hooks: { config: hookRunner.config, diagnostics: hookRunner.diagnostics },
 		};
-		const restoreBuiltins = snapshotBuiltins();
 		return () => {
 			({ projectTrusted, currentLsp, workspaceSettings, promptSources, projectContext, currentAgent, sessionAgent } =
 				saved);
 			hookRunner.configure(saved.hooks);
-			restoreBuiltins();
 			// The settings in force were applied before; only a shell removed meanwhile can fail.
 			try {
 				applyShellSettings();
@@ -509,6 +509,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				spec.extraMcpServers ?? [],
 				parts.assembly,
 				hookVoter,
+				isolateSubagent,
 			);
 			registry = next.registry;
 			const nextSettings = loadSettings({ home: userHome(), cwd, projectTrusted: next.projectTrusted });
@@ -531,6 +532,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			);
 			uiOf(next.registry).setFlagValues(resolveExtensionFlags(next.registry, options.extras).values);
 			assembled.set(next.registry, parts);
+			builtinsOf.set(next.registry, next.builtins);
 			const candidate = next.registry;
 			return {
 				registry: candidate,
@@ -567,8 +569,9 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	const powershellBackground = powershellShell ? background.forPowerShell() : undefined;
 	// P46 (Claude Code's isolation: worktree): a subagent's own worktree, with file, bash and PowerShell
 	// tools bound there (no background commands, so no monitor); removed when it changed nothing. A
-	// resumed subagent reopens the worktree its last run kept.
-	setSubagentIsolation(async (agentId, kept) => {
+	// resumed subagent reopens the worktree its last run kept. P101: this workspace's loads get it (it
+	// runs only once a subagent starts), never another workspace's.
+	async function isolateSubagent(agentId: string, kept?: string) {
 		const settings = userSettings.worktree ?? {};
 		// Ids restart in every session, so an earlier session's kept agent-sub-1 is never reopened by a new sub-1.
 		const session =
@@ -609,7 +612,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				return { kept: true, path: session.path, branch: session.branch };
 			},
 		};
-	});
+	}
 	/** P46: a move asked for a reload (settings, AGENTS.md, extensions), which the TUI does when the turn ends. */
 	let reloadPending = false;
 	/**
@@ -727,9 +730,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			const stopCommand = taskStop.execute.bind(taskStop);
 			taskStop.description = `${taskStop.description} Also stops a background subagent by its agent ID (sub-N) or name; send_message can resume it later.`;
 			taskStop.execute = async (args, signal, onUpdate, ctx) => {
-				const request: SubagentStopRequest = { id: String(args.task_id ?? ""), by: "model", reply: {} };
-				agentExtensions.events.emit(SUBAGENT_STOP_CHANNEL, request);
-				if (request.reply.result) return textResult(await request.reply.result);
+				const result = agentExtensions.service(SUBAGENT_STOP)?.(String(args.task_id ?? ""), "model");
+				if (result !== undefined) return textResult(await result);
 				return stopCommand(args, signal, onUpdate, ctx);
 			};
 		}
@@ -828,7 +830,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			(options.tools ?? []).some((entry) => !entry.startsWith("+") && !entry.startsWith("-"));
 		if (active && explicitTools) built.setActiveTools(active);
 		else if (active) built.setDefaultTools(active, options.tools ?? []);
-		attachPromptAgent(built, promptSources.system === undefined);
+		builtinsOf.get(agentExtensions)?.attachPromptAgent(built, promptSources.system === undefined);
 		attachPermissionPolicy(built, policy);
 		currentAgent = built;
 		sessionAgent = built;
@@ -850,6 +852,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		},
 		/** P36a: this workspace's background commands. */
 		background,
+		/** P101: the workspace is done (its last session stopped): the scheduler's timer stops; safe to repeat. */
+		close: (): void => scheduling?.dispose(),
 		/** P40c: the settings in force (the user's, then a trusted project's), read again on /reload. */
 		settings: (): TauSettings => workspaceSettings,
 		/** P36d: images for `@file` arguments, as read converts them. */

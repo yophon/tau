@@ -33,6 +33,8 @@ const INTERNAL = new Set([
 	"extension-scope.ts:ScopeOptions",
 	"extension-scope.ts:createEventBus",
 	"extension-scope.ts:staleExtensionError",
+	// P101: one registry's service table; extensions use api.provide / api.service.
+	"services.ts:ServiceTable",
 	"run-lifecycle.ts:startRun",
 	"run-lifecycle.ts:RunLifecycleHost",
 	"run-lifecycle.ts:RunLifecycle",

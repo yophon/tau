@@ -13,6 +13,7 @@
 // TreeNavigation runs them, with the rules they had. Names and shapes unchanged.
 import {
 	type Agent,
+	createServiceKey,
 	type EventBus,
 	type EventName,
 	type ExtensionAPI,
@@ -240,16 +241,11 @@ function define<E, R>(api: ExtensionAPI, event: string): Channel<E, R> | undefin
 	return api.defineEvent(event as EventName) as unknown as Channel<E, R> | undefined;
 }
 
-/** The navigation each registry loaded first, by the registry's event bus (P79). */
-const loaded = new WeakMap<object, TreeNavigation>();
+const NAVIGATION = createServiceKey<TreeNavigation>("sessions.navigation");
 
-/**
- * The TreeNavigation whose extension a registry loaded (P79; keyed by the registry's event bus, as
- * @yophon/tau-ext-compaction's compactionChannels): a host that holds only the registry asks
- * session_before_fork / session_before_switch through it. Undefined when none was loaded.
- */
+/** The currently published navigation, if any. */
 export function treeNavigationOf(registry: { readonly events: EventBus }): TreeNavigation | undefined {
-	return loaded.get(registry.events.registryKey);
+	return registry.events.service(NAVIGATION);
 }
 
 /**
@@ -289,7 +285,7 @@ export function createTreeNavigation(): TreeNavigation {
 				beforeFork = define(api, "session_before_fork");
 				beforeSwitch = define(api, "session_before_switch");
 				// The first navigation a registry loads owns its events (P71: the first definer wins).
-				if (!loaded.has(api.events.registryKey)) loaded.set(api.events.registryKey, navigation);
+				if (!api.service(NAVIGATION)) api.provide(NAVIGATION, navigation);
 			},
 		},
 		async runSessionBeforeFork(event, ctx) {

@@ -161,6 +161,28 @@ export class Scheduler {
 		return due;
 	}
 
+	/**
+	 * P101: a task takeDue() returned that could not be sent goes back as it was, due again; one
+	 * takeDue() deleted is added (and reported) again under its id.
+	 */
+	putBack(due: CronJob): void {
+		const job = this.jobs.get(due.id);
+		if (job) {
+			job.nextRun = due.nextRun;
+			return;
+		}
+		if (this.jobs.size >= MAX_JOBS) return;
+		let spec: CronSpec | undefined;
+		if (due.kind === "cron") {
+			try {
+				spec = parseCron(due.cron);
+			} catch {
+				return;
+			}
+		}
+		this.add({ ...due }, spec);
+	}
+
 	private add(job: CronJob, spec?: CronSpec): CronJob {
 		if (this.jobs.size >= MAX_JOBS)
 			throw new Error(`A session holds at most ${MAX_JOBS} scheduled tasks; delete one first.`);

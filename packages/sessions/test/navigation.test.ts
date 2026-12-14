@@ -662,3 +662,42 @@ describe("P79: the questions before a fork or a switch", () => {
 		assert.deepEqual(await unloaded.runSessionBeforeSwitch({ reason: "resume" }, ctx), { cancelled: false });
 	});
 });
+
+describe("P101 navigation lifetime", () => {
+	it("unload withdraws the published owner, and reinstallation finds the live channels", async () => {
+		const first = createTreeNavigation();
+		const registry = await ExtensionRegistry.load([
+			first.extension,
+			(api) => {
+				api.on("session_before_switch", () => ({ cancel: true }));
+			},
+		]);
+		assert.equal(treeNavigationOf(registry), first);
+		await registry.unload(first.extension.name);
+		assert.equal(treeNavigationOf(registry), undefined);
+		const next = createTreeNavigation();
+		assert.deepEqual((await registry.add([next.extension])).errors, []);
+		assert.equal(treeNavigationOf(registry), next);
+		assert.deepEqual(await treeNavigationOf(registry)?.runSessionBeforeSwitch({ reason: "new" }, { messages: [] }), {
+			cancelled: true,
+		});
+		await registry.dispose();
+	});
+	it("a failed setup never publishes its navigation", async () => {
+		const registry = await ExtensionRegistry.load([]);
+		const first = createTreeNavigation();
+		const report = await registry.add([
+			async (api) => {
+				await first.extension.factory(api);
+				assert.equal(treeNavigationOf(registry), undefined);
+				throw Error("failed after defining navigation");
+			},
+		]);
+		assert.match(report.errors[0].error.message, /failed after defining navigation/);
+		assert.equal(treeNavigationOf(registry), undefined);
+		const next = createTreeNavigation();
+		await registry.add([next.extension]);
+		assert.equal(treeNavigationOf(registry), next);
+		await registry.dispose();
+	});
+});

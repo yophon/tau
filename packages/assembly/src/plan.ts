@@ -32,7 +32,11 @@ export function planExtensions<H extends object = NoHostApi>(input: readonly Pla
 	for (const entry of input) {
 		if (!entry.id.trim()) throw new Error("Empty extension id");
 		if (nodes.has(entry.id)) throw new Error(`Duplicate extension id: ${entry.id}`);
-		nodes.set(entry.id, entry);
+		const inline = typeof entry.extension === "function" ? undefined : entry.extension.requires;
+		nodes.set(
+			entry.id,
+			inline?.length ? { ...entry, requires: [...new Set([...inline, ...(entry.requires ?? [])])] } : entry,
+		);
 	}
 	const edges = new Map<string, Set<string>>();
 	for (const id of nodes.keys()) edges.set(id, new Set());
@@ -126,7 +130,9 @@ async function installPlan<H extends object>(
 				continue;
 			}
 			const factory = typeof entry.extension === "function" ? entry.extension : entry.extension.factory;
-			const report = await registry.add([{ name: entry.id, factory }]);
+			const report = await registry.add([
+				{ name: entry.id, factory, ...(entry.requires ? { requires: entry.requires } : {}) },
+			]);
 			const failure = report.errors.find((item) => item.extension === entry.id);
 			if (!failure) continue;
 			if (!entry.optional)

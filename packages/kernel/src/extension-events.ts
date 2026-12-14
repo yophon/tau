@@ -13,6 +13,7 @@ import type {
 	Usage,
 } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
+import type { ServiceKey } from "./services.ts";
 import type { Tool, ToolResult } from "./tools.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
@@ -264,6 +265,11 @@ export interface EventBus {
 	readonly registryKey: object;
 	emit(channel: string, data: unknown): void;
 	on(channel: string, handler: (data: unknown) => void): () => void;
+	/**
+	 * P101: the service published for `key` in this bus's registry (registry.service), for code that
+	 * holds only the bus. An extension's view throws stale_extension once that extension went.
+	 */
+	service<T>(key: ServiceKey<T>): T | undefined;
 }
 
 /** Fired for user input before it enters the conversation. */

@@ -368,7 +368,8 @@ export interface ReplContext {
 	agent: Agent;
 	buildAgent(messages: AgentMessage[] | undefined, session: SessionRecorder | undefined): Agent;
 	extensions: ExtensionRegistry;
-	workspace: { settings(): TauSettings; background: { stopAll(): void } };
+	/** P101: close() stops the workspace's timers (the scheduler's) once the REPL ends. */
+	workspace: { settings(): TauSettings; background: { stopAll(): void }; close?(): void };
 	ui: UiCapability | undefined;
 	sessionRepo: SessionRepo;
 	store: SessionStore | undefined;
@@ -649,7 +650,11 @@ export async function runRepl(context: ReplContext): Promise<void> {
 	try {
 		await extensions.notifySessionShutdown("quit", agent.extensionContext());
 	} finally {
-		await extensions.dispose();
+		try {
+			await extensions.dispose();
+		} finally {
+			workspace.close?.();
+		}
 	}
 	replStatus?.set("clear");
 	readline.close();

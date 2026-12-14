@@ -21,11 +21,18 @@ export function staleExtensionError(): TauError {
 	return new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
 }
 
-/** pi EventBus over a plain map (the kernel has no Node event emitter); handler failures go to `report`. */
-export function createEventBus(report: (channel: string, error: Error) => void): EventBus {
+/**
+ * pi EventBus over a plain map (the kernel has no Node event emitter); handler failures go to `report`.
+ * `service` (P101) is the registry's lookup of its published services.
+ */
+export function createEventBus(
+	report: (channel: string, error: Error) => void,
+	service: EventBus["service"],
+): EventBus {
 	const channels = new Map<string, Array<(data: unknown) => void>>();
 	return {
 		registryKey: Object.freeze({}),
+		service,
 		emit: (channel, data) => {
 			for (const handler of [...(channels.get(channel) ?? [])]) {
 				try {
@@ -352,6 +359,10 @@ export class ExtensionScope {
 	bus(bus: EventBus): EventBus {
 		return {
 			registryKey: bus.registryKey,
+			service: (key) => {
+				this.assertLive();
+				return bus.service(key);
+			},
 			emit: (channel, data) => {
 				this.assertLive();
 				if (this.state === "published") bus.emit(channel, data);

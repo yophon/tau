@@ -6,7 +6,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandHostApi } from "@yophon/tau-host-ext";
-import type { Extension, ExtensionAPI, ExtensionContext, SessionEntry, Tool } from "@yophon/tau-kernel";
+import {
+	type Extension,
+	type ExtensionAPI,
+	type ExtensionContext,
+	type SessionEntry,
+	TauError,
+	type Tool,
+} from "@yophon/tau-kernel";
 import { formatRunTime } from "./run-time.ts";
 import { type CronJob, intervalCron, MAX_JOBS, parseLoopArgs, Scheduler } from "./scheduler.ts";
 
@@ -72,7 +79,7 @@ export interface SchedulerHandle {
 	extension: Extension;
 	/** The workspace's tasks (/tasks lists them too); kept across /reload. */
 	scheduler: Scheduler;
-	/** Stop looking for due tasks (the workspace closed). */
+	/** Stop looking for due tasks (the workspace closed); a load or session_start after it binds nothing. */
 	dispose(): void;
 }
 
@@ -86,13 +93,29 @@ function jobLine(job: CronJob, now: number): string {
 }
 
 /**
+ * P101: one load of the extension (startup, or a /reload candidate) and the session it serves
+ * once session_start reached it. `gone` once its registry released it.
+ */
+interface SchedulerBinding {
+	readonly api: ExtensionAPI;
+	ctx?: ExtensionContext;
+	gone: boolean;
+}
+
+const isStale = (error: unknown): boolean => error instanceof TauError && error.code === "stale_extension";
+
+/**
  * One per workspace: the scheduler, its timer and the self-paced loop live here, so they
- * outlive /reload, which runs the extension again with a new api.
+ * outlive /reload, which runs the extension again with a new api. P101: each load gets its own
+ * binding; a candidate's load changes nothing until its session_start hands the tasks over, and
+ * one discarded or disposed is dropped, so due tasks go out through the binding in use only.
  */
 export function createSchedulerExtension(options: SchedulerExtensionOptions): SchedulerHandle {
 	const now = () => options.now?.() ?? Date.now();
-	let api: ExtensionAPI | undefined;
-	let ctx: ExtensionContext | undefined;
+	/** Whose api and session the tasks use: the first load until a session starts, then the last one started. */
+	let bound: SchedulerBinding | undefined;
+	let started = false;
+	let closed = false;
 	let restoring = false;
 	const scheduler = new Scheduler({
 		now,
@@ -101,7 +124,7 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			// Wakeups belong to a running loop only (not restored), so they are not logged.
 			if (change.type === "create" && change.job.kind === "wakeup") return;
 			try {
-				api?.appendEntry(CRON_ENTRY, change);
+				bound?.api.appendEntry(CRON_ENTRY, change);
 			} catch {
 				// No session to log to (a host without one): the task still runs here.
 			}
@@ -113,6 +136,7 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 	let lastSessionId: string | undefined;
 
 	const setWakeupTool = (on: boolean) => {
+		const api = bound?.api;
 		try {
 			const active = api?.getActiveTools() ?? [];
 			if (on && !active.includes("schedule_wakeup")) api?.setActiveTools([...active, "schedule_wakeup"]);
@@ -128,44 +152,89 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 		const pending = scheduler.pendingWakeup();
 		if (pending) scheduler.delete(pending.id);
 		setWakeupTool(false);
-		if (note) ctx?.ui?.notify(note, "info");
+		if (note) bound?.ctx?.ui?.notify(note, "info");
 	};
 
-	/** A due task: tell the user, then send its prompt as if typed (extension commands run, Claude Code). */
-	const fire = (job: CronJob) => {
-		if (job.kind === "wakeup") {
-			if (!loop) return;
-			loop.running = true;
-			loop.rescheduled = false;
+	/**
+	 * A due task: send its prompt as if typed (extension commands run, Claude Code), then tell the
+	 * user. Throws, with the loop as it was, when the binding could not send it.
+	 */
+	const fire = (job: CronJob, binding: SchedulerBinding) => {
+		const iteration = job.kind === "wakeup" ? loop : undefined;
+		if (job.kind === "wakeup" && !iteration) return;
+		const before = iteration ? { running: iteration.running, rescheduled: iteration.rescheduled } : undefined;
+		if (iteration) {
+			iteration.running = true;
+			iteration.rescheduled = false;
 		}
-		ctx?.ui?.notify(
-			job.kind === "wakeup"
-				? `Loop: next iteration (${job.reason ?? "scheduled"})`
-				: `Scheduled task ${job.id} (${job.cron}) fired`,
-			"info",
-		);
-		// MCP prompt commands reach the model as text in a scheduled fire (Claude Code).
-		// P78: a command runs through host-ext's runCommandText (was sendUserMessage's expandPromptTemplates).
-		const expand = !job.prompt.startsWith("/mcp__");
-		if (!(expand && api && commandsOf(api).runCommandText?.(job.prompt))) api?.sendUserMessage(job.prompt);
+		try {
+			// MCP prompt commands reach the model as text in a scheduled fire (Claude Code).
+			// P78: a command runs through host-ext's runCommandText (was sendUserMessage's expandPromptTemplates).
+			const expand = !job.prompt.startsWith("/mcp__");
+			if (!(expand && commandsOf(binding.api).runCommandText?.(job.prompt))) binding.api.sendUserMessage(job.prompt);
+		} catch (error) {
+			if (iteration && before) Object.assign(iteration, before);
+			throw error;
+		}
+		try {
+			binding.ctx?.ui?.notify(
+				job.kind === "wakeup"
+					? `Loop: next iteration (${job.reason ?? "scheduled"})`
+					: `Scheduled task ${job.id} (${job.cron}) fired`,
+				"info",
+			);
+		} catch {
+			// Delivery already succeeded. A stale UI must not put the task back.
+		}
 	};
 
 	const tick = () => {
-		const current = ctx;
-		if (!current || !api) return;
-		if (current.isIdle && !current.isIdle()) return;
-		if (current.hasPendingMessages?.()) return;
-		const job = scheduler.takeDue();
-		if (job) fire(job);
+		const binding = bound;
+		const current = binding?.ctx;
+		if (closed || !binding || binding.gone || !current) return;
+		let job: CronJob | undefined;
+		try {
+			if (current.isIdle && !current.isIdle()) return;
+			if (current.hasPendingMessages?.()) return;
+			job = scheduler.takeDue();
+			if (job) fire(job, binding);
+		} catch (error) {
+			// Nothing taken yet: the session went away while looking; the next tick looks again.
+			if (!job) return;
+			// P101: the binding went stale meanwhile: the task waits for the one that takes over.
+			if (binding.gone || binding !== bound || isStale(error)) {
+				scheduler.putBack(job);
+				return;
+			}
+			try {
+				current.ui?.notify(
+					`Scheduled task ${job.id} could not be sent: ${error instanceof Error ? error.message : String(error)}`,
+					"error",
+				);
+			} catch {
+				// The session cannot be told either.
+			}
+		}
 	};
 	const timer = setInterval(tick, options.tickMs ?? 1000);
 	timer.unref();
 
 	const extension: Extension = (extensionApi: ExtensionAPI) => {
-		api = extensionApi;
+		const binding: SchedulerBinding = { api: extensionApi, gone: false };
+		// Before any session started (the first load): its api logs and switches tools already.
+		if (!started && !closed) bound ??= binding;
+		// P101: a discarded candidate, or the old registry once the new one took over, is dropped.
+		extensionApi.onDispose(() => {
+			binding.gone = true;
+			binding.ctx = undefined;
+			if (bound === binding) bound = undefined;
+		}, "scheduler binding");
 
 		extensionApi.on("session_start", (event, startCtx) => {
-			ctx = startCtx;
+			if (closed) return;
+			started = true;
+			binding.ctx = startCtx;
+			bound = binding;
 			// Tasks belong to a session: switching to another (/new, /resume) leaves this one's behind.
 			const sessionId = startCtx.sessionManager?.getSessionId?.();
 			if (lastSessionId !== undefined && sessionId !== lastSessionId) {
@@ -179,6 +248,8 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 				}
 			}
 			lastSessionId = sessionId;
+			// A /reload during a self-paced loop: the new tools offer schedule_wakeup again.
+			if (loop) setWakeupTool(true);
 			if (event.reason === "startup") return;
 			// --resume, --continue, /reload: the tasks this session still has (Claude Code).
 			const live = new Map<string, CronJob>();
@@ -196,8 +267,9 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 				restoring = false;
 			}
 		});
+		// Nothing fires until a session starts again (this binding, or a /reload's that takes over).
 		extensionApi.on("session_shutdown", () => {
-			ctx = undefined;
+			binding.ctx = undefined;
 		});
 
 		// The end of a self-paced iteration: it rescheduled, stopped, or gets one fallback wakeup.
@@ -398,5 +470,13 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			},
 		});
 	};
-	return { extension, scheduler, dispose: () => clearInterval(timer) };
+	return {
+		extension,
+		scheduler,
+		dispose: () => {
+			closed = true;
+			bound = undefined;
+			clearInterval(timer);
+		},
+	};
 }

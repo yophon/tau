@@ -360,7 +360,9 @@ export function handoff(thread: HubThread, goal: string): Promise<Result<"thread
 	});
 }
 
+/** P101: the session's own workspace settings say whether it has checkpoints, not the last workspace opened. */
 function checkpointBackend(thread: HubThread) {
+	if (thread.workspace.settings().checkpoints === false) return undefined;
 	return thread.host.checkpoints?.(thread.id, thread.session.agent.extensionContext().capabilities?.fs);
 }
 

@@ -3,14 +3,9 @@
 // commands next to background subagents, and a line above the input box counts
 // the running ones.
 import { closeSync, openSync, readSync, statSync } from "node:fs";
-import {
-	type BackgroundTask,
-	SUBAGENT_STOP_CHANNEL,
-	SUBAGENT_TASK_CHANNEL,
-	type SubagentStopRequest,
-} from "@yophon/tau-ext-subagents";
+import { type BackgroundTask, SUBAGENT_STOP, SUBAGENT_TASK_CHANNEL } from "@yophon/tau-ext-subagents";
 import type { NodeBackgroundShell } from "@yophon/tau-host-node";
-import type { BackgroundTaskInfo, ExtensionContext } from "@yophon/tau-kernel";
+import { type BackgroundTaskInfo, type ExtensionContext, TauError } from "@yophon/tau-kernel";
 import { formatRunTime } from "./run-time.ts";
 import type { Scheduler } from "./scheduler.ts";
 import type { CliExtension, CliExtensionAPI } from "./ui-host.ts";
@@ -98,23 +93,51 @@ interface MonitorState {
 
 const minutes = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
 
+/** P101: notices kept while no session is there to tell; the oldest go first beyond this. */
+const MAX_PENDING_NOTICES = 50;
+
+/** P101: one load of the extension and whether its session is running (between session_start and session_shutdown). */
+interface BackgroundBinding {
+	readonly api: CliExtensionAPI;
+	live: boolean;
+	gone: boolean;
+}
+
+const isStale = (error: unknown): boolean => error instanceof TauError && error.code === "stale_extension";
+
 export function createBackgroundExtension(
 	shell: NodeBackgroundShell,
 	options: BackgroundExtensionOptions = {},
 ): CliExtension {
-	// One subscription per workspace; /reload hands it the new api.
-	let current: CliExtensionAPI | undefined;
+	// One subscription per workspace. P101: each load (startup, a /reload candidate) gets its own
+	// binding; the one whose session started last sends, so a candidate's load changes nothing
+	// until it takes over, and a discarded or replaced one is dropped.
+	let bound: BackgroundBinding | undefined;
+	let started = false;
+	/** What ended while no session was there to tell (a /reload in between): told when one starts. */
+	const pending: Array<{ customType: string; content: string; details: Record<string, unknown> }> = [];
 	const monitors = new Map<string, MonitorState>();
 
+	/** Send through the binding in use; keep it for the next session when there is none or it went stale. */
 	const notifyModel = (customType: string, content: string, details: Record<string, unknown>): void => {
-		try {
-			current?.sendMessage(
-				{ customType, content, display: true, details },
-				{ deliverAs: "followUp", triggerTurn: true },
-			);
-		} catch {
-			// A stale api (the workspace closed meanwhile).
+		const binding = bound;
+		if (binding && !binding.gone && (binding.live || !started)) {
+			try {
+				binding.api.sendMessage(
+					{ customType, content, display: true, details },
+					{ deliverAs: "followUp", triggerTurn: true },
+				);
+				return;
+			} catch (error) {
+				if (!isStale(error) && bound === binding && !binding.gone) return;
+			}
 		}
+		if (pending.length >= MAX_PENDING_NOTICES) pending.shift();
+		pending.push({ customType, content, details });
+	};
+
+	const flushPending = (): void => {
+		for (const notice of pending.splice(0)) notifyModel(notice.customType, notice.content, notice.details);
 	};
 
 	/** Send the lines gathered so far as one notification; too many in a minute stop the monitor. */
@@ -169,24 +192,34 @@ export function createBackgroundExtension(
 			return;
 		}
 		// Stopped with task_stop, /tasks or on exit: nobody needs to be told.
-		if (task.status === "killed" || !current) return;
-		try {
-			current.sendMessage(
-				{
-					customType: "background_task",
-					content: taskEndMessage(task, readTail(task.outputPath, NOTICE_LINES)),
-					display: true,
-					details: { id: task.id, status: task.status, exitCode: task.exitCode, outputPath: task.outputPath },
-				},
-				{ deliverAs: "followUp", triggerTurn: true },
-			);
-		} catch {
-			// A stale api (the workspace closed meanwhile): the task simply ended.
-		}
+		if (task.status === "killed") return;
+		notifyModel("background_task", taskEndMessage(task, readTail(task.outputPath, NOTICE_LINES)), {
+			id: task.id,
+			status: task.status,
+			exitCode: task.exitCode,
+			outputPath: task.outputPath,
+		});
 	});
 
 	return (api) => {
-		current = api;
+		const binding: BackgroundBinding = { api, live: false, gone: false };
+		// Before any session started (the first load): it sends already, as before P101.
+		if (!started) bound ??= binding;
+		api.onDispose(() => {
+			binding.gone = true;
+			binding.live = false;
+			if (bound === binding) bound = undefined;
+		}, "background binding");
+		api.on("session_start", () => {
+			started = true;
+			binding.live = true;
+			bound = binding;
+			flushPending();
+		});
+		// Until a session starts again (this binding's, or a /reload's that takes over), notices wait.
+		api.on("session_shutdown", () => {
+			binding.live = false;
+		});
 		const subagents = new Map<string, BackgroundTask>();
 		api.events.on(SUBAGENT_TASK_CHANNEL, (data) => {
 			const task = data as BackgroundTask;
@@ -195,11 +228,7 @@ export function createBackgroundExtension(
 
 		const stop = (id: string): Promise<string> => stopTask(shell, id);
 		/** P46: you stopping a background subagent (it cannot be resumed afterwards, Claude Code). */
-		const stopSubagent = (id: string): Promise<string> | undefined => {
-			const request: SubagentStopRequest = { id, by: "user", reply: {} };
-			api.events.emit(SUBAGENT_STOP_CHANNEL, request);
-			return request.reply.result;
-		};
+		const stopSubagent = (id: string): Promise<string> | undefined => api.service(SUBAGENT_STOP)?.(id, "user");
 
 		/** /tasks: list, then look at or stop one (with a UI), or by arguments (`<id>`, `stop <id>`). */
 		const showTasks = async (args: string, ctx: ExtensionContext): Promise<string | undefined> => {
