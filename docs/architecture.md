@@ -1,6 +1,6 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-14 的 P93。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-14 的 P94。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 ## 一句话
@@ -59,7 +59,11 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `messages.ts` | 消息模型**照抄 pi（D13）**：内容块数组（Text/Thinking/ToolCall/Image，保留交错序；回放用的 `thinkingSignature`、`textSignature`、`ToolCall.thoughtSignature`）、Usage/StopReason、消息级 timestamp；联合为 system/user/assistant/toolResult/custom，加上投影出的 branchSummary/compactionSummary。`messageText`/`toolCallsOf`/`userContentText`。`usage.cost` 照写 transport 给的（P77a：计价在 providers 的 `withPricing`，tau 不带定价数据） |
 | `transport.ts` | **模型通道（D21、D70）**：`ChatTransport = (TransportRequest) => AsyncGenerator<ChatStreamEvent>`，事件为 `text_delta`/`reasoning_delta`/`tool_call_delta`/`tool_call`/`response_end`；`ChatTransport` 带 `provider`、`api` 两个标签（工厂填）。`TransportRequest` 带 messages（prompt 与工具声明是转录里的 system 消息，由各协议折成线格式）、signal、maxTokens、`cacheRetention`、模型与思考等级（P77a：请求头、provider 事件回调、能力标志是 providers 的 `ProviderRequest`/`ProviderTransport`）；失败一律规范成 TauError。`ModelInfo`（`AgentOptions.model`：id、可选的标签覆盖、`contextWindow`、`maxOutputTokens`）。内核不含任何协议的实现（P70），也不分类失败（P76：抛出的错误原样交给 `turn_end` 的 `failure`） |
 | **Agent** | |
-| `agent.ts` | `Agent` 类与它的公开面：`prompt`/`resume`（返回 AsyncGenerator<AgentEvent>）、`steer`/`followUp`、`moveLeaf`（P78，原 `navigateTo`）、`abort`、`setModel`/`setThinkingLevel`、工具集方法、`nextRequest`/`appendUsage`/`modelInfo`/`transport`（P73）、`appendCompaction`/`appendContextEdit`（P74）、`setLabel`、`appendMessage`。P88 起它只留装配、宿主动作、公开方法与扩展上下文，运行槽、主循环和会话日志分给下面三个内部模块，它们经各自的宿主接口或构造参数拿依赖，不读 `Agent` 的私有成员。tool-state、navigation 是从它拆出的独立块（P50），经 `agent-internals.ts` 读它的私有状态（P73 起只剩这些模块用到的成员）；pending-queue 是 P53 拆出的队列，`Agent` 的公开方法不变。P62 又拆出 `turn-stream.ts`（拉一次模型回复的流，pi 的 `streamAssistantResponse`；P78a：`response_end` 的消息即最终结果，拿到就 `return()` 关流、不再多取，宿主提前停止、处理器抛错时也关，清理时的报错不覆盖结果，流没有最终消息算失败）；同时拆出的 `turn-recovery.ts`（失败后的重试、换模型）在 P76 随重试搬出内核删掉 |
+| `agent.ts` | 公开入口 `new Agent(options)`。选用标准驱动 `createTurnLoop`，从 `AgentCore` 继承运行、会话、工具集、导航及扩展上下文方法。驱动工厂是包内接口 |
+| `agent-core.ts` | 每个 Agent 各自装配会话、运行槽、输入、消息提交、工具执行和驱动，最后绑定扩展宿主动作。模型和传输通道由宿主注入。只依赖驱动契约，精简入口不需要导入默认实现 |
+| `loop-contract.ts` | 仅类型。驱动实现 `prompt` 和 `resume`，经 `LoopPorts` 使用输入、运行边界、会话、提交、模型、工具和扩展钩子 |
+| `loop-input.ts` | `LoopInput` 管插话、跟进、延后消息、异步扩展输入及隐藏工具声明。由驱动决定消费时机 |
+| `loop-commit.ts` | `LoopCommitter` 供驱动和工具批次执行器共用，统一消息钩子与落盘，合并嵌套调用及用量，按实际写入的结果生成工具事件 |
 | `run-lifecycle.ts` | P88 从 agent.ts 拆出。`startRun` 造 `AgentRun` 句柄（P83，P85a 的订阅规则见下节「运行与订阅」）。`RunLifecycle` 管操作占用与释放、当前中止句柄、运行收尾和 `agent_settled`，结算期间处理器发起的运行推迟到结算之后 |
 | `turn-loop.ts` | P88 从 agent.ts 拆出（pi `agent-loop.ts` 的 runLoop）。`TurnLoop` 管输入钩子、`before_agent_start`、声明 prompt 与工具、一次提问内的多个运行（`runLoop`）和每轮步骤（`runTurns`）、`turn_end` 与 `agent_before_settle` 边界、工具批次的发布与结果提交 |
 | `session-coordinator.ts` | P88 从 agent.ts 拆出。`SessionCoordinator` 是唯一写入者队列（`enqueueWrite`、后台写、`flush`），管投影刷新与原地追加、条目索引、会话用量、只读 `sessionManager`、`verifyTranscript`、中断批次恢复，以及 usage、compaction、context_edit、label、name 的写入 |

@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { getQuickJS } from "quickjs-emscripten-legacy";
+import { checkMiniAgent } from "./quickjs-mini.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -156,8 +157,12 @@ if (typeof compaction.raw !== "string" || compaction.raw.startsWith("ERROR") || 
 const compactionFailures = checkCompaction(JSON.parse(compaction.raw));
 if (compactionFailures.length > 0) fail(compactionFailures.join("; "));
 
+// ---- 6) P94：独立打包的 MiniAgent（第二个 loop driver，不含标准循环）在老引擎上答一问，带 polyfills ----
+const miniFailures = await checkMiniAgent(QuickJS, root, "test-fixtures/p94/vm-entry-mini-legacy.ts", "es2020");
+if (miniFailures.length > 0) fail(miniFailures.join("; "));
+
 console.log(
-	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills, the compactor compacts and summarizes a branch.",
+	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills, the compactor compacts and summarizes a branch, a separately bundled MiniAgent streams, persists and settles without the standard loop.",
 );
 
 /** P67: the same expectations as smoke-quickjs.mjs's checkCompaction. */

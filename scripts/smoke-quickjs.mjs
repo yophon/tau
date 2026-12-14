@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { getQuickJS } from "quickjs-emscripten";
+import { checkMiniAgent } from "./quickjs-mini.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -176,8 +177,11 @@ if (typeof retryRaw !== "string" || retryRaw.startsWith("ERROR") || retryRaw ===
 }
 for (const message of checkRetry(JSON.parse(retryRaw))) fail(message);
 
+// P94: MiniAgent (the second loop driver), bundled on its own without the standard loop, answers once.
+for (const message of await checkMiniAgent(QuickJS, root, "test-fixtures/p94/vm-entry-mini.ts")) fail(message);
+
 console.log(
-	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage; the compactor compacts and summarizes a branch; a stream broken mid-reply is retried.",
+	"QuickJS smoke passed: two-turn agent loop on a bare engine (no WinterTC globals); tool_search ranks Chinese queries, names and coverage; the compactor compacts and summarizes a branch; a stream broken mid-reply is retried; a separately bundled MiniAgent streams, persists and settles without the standard loop.",
 );
 
 /** P76: the expectations for vm-entry-retry. */

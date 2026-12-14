@@ -3,7 +3,7 @@
 // agent_settled once the agent is idle, with runs its handlers start held until they returned
 // (pi 0.87.1 AgentSession settle; pi agent.ts subscribe for the handle's listener rules).
 import { AbortHandle } from "./abort.ts";
-import type { AgentEvent, AgentOperation, AgentRun } from "./agent.ts";
+import type { AgentEvent, AgentOperation, AgentRun } from "./agent-core.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ActivityOutcome, ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import type { TauAbortSignal } from "./platform.ts";

@@ -1,4 +1,4 @@
-import type { AgentEvent } from "./agent.ts";
+import type { AgentEvent } from "./agent-core.ts";
 import { toError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, ExtensionToolContext, ToolCallEvent } from "./extensions.ts";
 import type { ToolCall, ToolResultMessage } from "./messages.ts";

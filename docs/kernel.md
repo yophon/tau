@@ -29,7 +29,7 @@ flowchart TD
 
 ## 一次提问经过哪些步骤
 
-[agent.ts](../packages/kernel/src/agent.ts) 的 `prompt()` 交给 [turn-loop.ts](../packages/kernel/src/turn-loop.ts) 的 `prompt()`，往下看 `runLoop()` 和 `runTurns()`。这三个层次决定了扩展在哪个时机运行。
+[agent.ts](../packages/kernel/src/agent.ts) 构造时选择标准循环。[AgentCore](../packages/kernel/src/agent-core.ts) 的 `prompt()` 在运行槽内调用驱动的 `prompt()`。标准驱动见 [turn-loop.ts](../packages/kernel/src/turn-loop.ts) 的 `prompt()`、`runLoop()` 和 `runTurns()`。更换驱动不会改变运行槽、取消和结算的归属。
 
 | 概念 | 边界 | 在这个例子中 |
 | --- | --- | --- |
@@ -249,7 +249,7 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 | 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
 | 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
 
-表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。
+表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。 P94 将 Agent 主体、输入与提交分别移入 [agent-core.ts](../packages/kernel/src/agent-core.ts)、[loop-input.ts](../packages/kernel/src/loop-input.ts) 和 [loop-commit.ts](../packages/kernel/src/loop-commit.ts)。[单次问答夹具](../test-fixtures/p94/mini.ts) 用于验证驱动可以静态替换。
 
 平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
 

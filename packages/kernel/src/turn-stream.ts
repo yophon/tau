@@ -1,7 +1,7 @@
 // Pulling one response off the transport (P62: split out of agent.ts; pi agent-loop.ts
 // streamAssistantResponse): deltas go into the partial message and out as events, response_end
 // brings the final message, and a stream failure comes back as a value, not a throw.
-import type { AgentEvent } from "./agent.ts";
+import type { AgentEvent } from "./agent-core.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ExtensionContext } from "./extensions.ts";

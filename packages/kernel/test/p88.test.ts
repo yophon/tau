@@ -54,17 +54,18 @@ const PUBLIC_MEMBERS = [
 ];
 
 test("P88: Agent keeps every public member", () => {
-	const own = new Set(Object.getOwnPropertyNames(Agent.prototype));
+	// P94: the default Agent inherits the shared API from its driver-independent core.
 	assert.deepEqual(
-		PUBLIC_MEMBERS.filter((name) => !own.has(name)),
+		PUBLIC_MEMBERS.filter((name) => !(name in Agent.prototype)),
 		[],
 	);
 });
 
 test("P88: each concern lives in its own module and agent.ts only assembles them", () => {
-	const agent = read("agent.ts");
+	const agent = read("agent-core.ts");
+	assert.ok(read("agent.ts").split("\n").length < 1000);
 	// Back under the structure gate's default limit (it was 2053 lines with a 2450 ceiling).
-	assert.ok(agent.split("\n").length < 1000, "agent.ts stays an assembly, not a loop");
+	assert.ok(agent.split("\n").length < 1000, "agent-core.ts stays an assembly, not a loop");
 	for (const [file, marker] of [
 		["run-lifecycle.ts", "export class RunLifecycle"],
 		["turn-loop.ts", "export class TurnLoop"],
@@ -81,7 +82,17 @@ test("P88: each concern lives in its own module and agent.ts only assembles them
 });
 
 test("P88: the split modules reach no Agent internals through casts", () => {
-	for (const file of ["run-lifecycle.ts", "turn-loop.ts", "session-coordinator.ts", "tool-scheduling.ts", "agent.ts"]) {
+	for (const file of [
+		"run-lifecycle.ts",
+		"turn-loop.ts",
+		"session-coordinator.ts",
+		"tool-scheduling.ts",
+		"agent.ts",
+		"agent-core.ts",
+		"loop-input.ts",
+		"loop-contract.ts",
+		"loop-commit.ts",
+	]) {
 		const source = read(file);
 		assert.doesNotMatch(source, /as any\b|as unknown as/, file);
 	}

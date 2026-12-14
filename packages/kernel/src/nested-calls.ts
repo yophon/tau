@@ -151,16 +151,38 @@ interface CallScope {
 	holdsQueue: boolean;
 }
 
+/**
+ * The nested-call records of one agent, by the id of the calling tool call (P94). The runner writes
+ * them, the commit of a model-issued call's result takes them: both get this store when the agent is
+ * built, so neither needs the other.
+ */
+export class NestedCallRecords {
+	/** Scopes by the id of the calling tool call. */
+	readonly scopes = new Map<string, CallScope>();
+
+	/** Remove and return the record of the nested calls a model-issued call made. */
+	take(toolCallId: string): NestedCallSummary | undefined {
+		const scope = this.scopes.get(toolCallId);
+		this.scopes.delete(toolCallId);
+		if (!scope) return undefined;
+		return { calls: scope.recorder.snapshot(), usage: scope.recorder.totalUsage };
+	}
+
+	clear(): void {
+		this.scopes.clear();
+	}
+}
+
 /** Runs nested calls and keeps their record per model-issued call (pi NestedToolCallRunner). */
 export class NestedToolCallRunner {
 	private readonly host: NestedToolCallHost;
-	/** Scopes by the id of the calling tool call. */
-	private readonly scopes = new Map<string, CallScope>();
+	private readonly records: NestedCallRecords;
 	/** Serializes nested calls that must not run concurrently. */
 	private queueTail: Promise<void> = Promise.resolve();
 
-	constructor(host: NestedToolCallHost) {
+	constructor(host: NestedToolCallHost, records: NestedCallRecords = new NestedCallRecords()) {
 		this.host = host;
+		this.records = records;
 	}
 
 	/**
@@ -173,10 +195,10 @@ export class NestedToolCallRunner {
 		args: unknown,
 		options: ExecuteToolOptions & { signal?: TauAbortSignal } = {},
 	): Promise<ToolCallOutcome> {
-		let scope = this.scopes.get(callerId);
+		let scope = this.records.scopes.get(callerId);
 		if (!scope) {
 			scope = { recorder: new NestedCallRecorder(), nextId: 1, holdsQueue: false };
-			this.scopes.set(callerId, scope);
+			this.records.scopes.set(callerId, scope);
 		}
 		const toolCall: ToolCall = {
 			type: "toolCall",
@@ -196,7 +218,11 @@ export class NestedToolCallRunner {
 			});
 			await previous;
 		}
-		this.scopes.set(toolCall.id, { recorder: scope.recorder, nextId: 1, holdsQueue: scope.holdsQueue || exclusive });
+		this.records.scopes.set(toolCall.id, {
+			recorder: scope.recorder,
+			nextId: 1,
+			holdsQueue: scope.holdsQueue || exclusive,
+		});
 		let outcome: ToolResult & { durationMs?: number };
 		try {
 			outcome = await this.host.runToolCall(toolCall, tools, callerId, options.signal, options.onUpdate);
@@ -206,7 +232,7 @@ export class NestedToolCallRunner {
 				isError: true,
 			};
 		} finally {
-			this.scopes.delete(toolCall.id);
+			this.records.scopes.delete(toolCall.id);
 			release?.();
 		}
 		const { durationMs, ...result } = outcome;
@@ -219,13 +245,10 @@ export class NestedToolCallRunner {
 
 	/** Remove and return the record of the nested calls a model-issued call made. */
 	takeRecord(toolCallId: string): NestedCallSummary | undefined {
-		const scope = this.scopes.get(toolCallId);
-		this.scopes.delete(toolCallId);
-		if (!scope) return undefined;
-		return { calls: scope.recorder.snapshot(), usage: scope.recorder.totalUsage };
+		return this.records.take(toolCallId);
 	}
 
 	clear(): void {
-		this.scopes.clear();
+		this.records.clear();
 	}
 }
