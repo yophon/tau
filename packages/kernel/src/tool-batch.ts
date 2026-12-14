@@ -463,7 +463,12 @@ export class ToolBatchRunner {
 			// The tool exited; a timed-out call reports the timeout, whatever it returned afterwards.
 			if (timeout?.finish()) result = errorResult(timeoutMessage);
 		}
-		await progress.close();
+		try {
+			await progress.close();
+		} catch (error) {
+			// P92: a failing progress consumer (a nested caller's onUpdate) is reported; the result stands.
+			extensions?.reportError("tool_execution_update", error);
+		}
 		await extensions?.notifyToolExecutionEnd(
 			{
 				toolCallId: toolCall.id,
@@ -477,33 +482,58 @@ export class ToolBatchRunner {
 
 		if (extensions) {
 			result = normalizeToolOutcome(toolCall.name, result);
-			const finalResult = await extensions.runToolResult(
-				{
-					type: "tool_result",
-					toolCallId: toolCall.id,
-					toolName: toolCall.name,
-					...parent,
-					input: args,
-					content: result.content,
-					...(result.details !== undefined ? { details: result.details } : {}),
-					isError: result.isError === true,
-					...(result.usage ? { usage: result.usage } : {}),
-					...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
-				},
-				ctx,
-			);
-			// terminate rides through the tool_result chain untouched (pi AfterToolCallResult keeps it).
-			result = {
-				content: finalResult.content,
-				...(finalResult.details !== undefined ? { details: finalResult.details } : {}),
-				isError: finalResult.isError,
-				...(finalResult.usage ? { usage: finalResult.usage } : {}),
-				...(finalResult.structuredContent !== undefined ? { structuredContent: finalResult.structuredContent } : {}),
-				...(result.terminate ? { terminate: true } : {}),
-			};
+			try {
+				const finalResult = await extensions.runToolResult(
+					{
+						type: "tool_result",
+						toolCallId: toolCall.id,
+						toolName: toolCall.name,
+						...parent,
+						input: args,
+						content: result.content,
+						...(result.details !== undefined ? { details: result.details } : {}),
+						isError: result.isError === true,
+						...(result.usage ? { usage: result.usage } : {}),
+						...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}),
+					},
+					ctx,
+				);
+				// terminate rides through the tool_result chain untouched (pi AfterToolCallResult keeps it).
+				result = {
+					content: finalResult.content,
+					...(finalResult.details !== undefined ? { details: finalResult.details } : {}),
+					isError: finalResult.isError,
+					...(finalResult.usage ? { usage: finalResult.usage } : {}),
+					...(finalResult.structuredContent !== undefined ? { structuredContent: finalResult.structuredContent } : {}),
+					...(result.terminate ? { terminate: true } : {}),
+				};
+			} catch (error) {
+				// P92: same in every mode and with or without an error sink — report, never retry, and
+				// never show the model the unprocessed output or the thrown text. A call that never ran
+				// keeps the kernel's own (aborted) result.
+				extensions.reportError("tool_result", error);
+				if (durationMs !== undefined) result = outputProcessingFailed(toolCall.name, result);
+			}
 		}
 		return durationMs !== undefined ? { ...result, durationMs } : result;
 	}
+}
+
+/**
+ * P92: what the model sees when a tool_result transformer threw after the tool ran. Only the
+ * outcome kind, usage and terminate survive; content, details and structured content are
+ * withheld (they may be what the transformer was meant to redact).
+ */
+function outputProcessingFailed(toolName: string, executed: ToolResult): ToolResult {
+	const ran = executed.isError === true ? "ran and reported an error" : "ran and completed";
+	return {
+		...errorResult(
+			`Tool ${toolName} already ${ran}, but processing its output failed, so the output is withheld. ` +
+				"Do not call it again just to see the output: its effects, if any, already happened.",
+		),
+		...(executed.usage ? { usage: executed.usage } : {}),
+		...(executed.terminate ? { terminate: true } : {}),
+	};
 }
 
 /** Result for a tool call that was never started because its run was aborted. */

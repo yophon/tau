@@ -300,11 +300,12 @@ for (const scheduling of [undefined, { maxPendingUpdates: 1 }] as const) {
 			events = await runner([slow, quick], scheduling, extensions).parallel([call("1", "slow"), call("2", "quick")]);
 		});
 		assert.deepEqual(unhandled, []);
-		assert.deepEqual(
-			resultTexts(events),
-			["update hook failed", "ok"],
-			"the failure is the call's result, in source order",
-		);
+		// P92: a notification failure is reported and leaves the call's result alone.
+		assert.deepEqual(resultTexts(events), ["late", "ok"]);
+		assert.ok(extensions.unhandledErrors.length > 0);
+		for (const failure of extensions.unhandledErrors) {
+			assert.deepEqual([failure.event, failure.error.message], ["tool_execution_update", "update hook failed"]);
+		}
 	});
 }
 

@@ -758,8 +758,8 @@ export class HubThread {
 			(message) => console.log(message),
 			this.stopping.signal,
 		).catch(() => undefined);
+		// session_info_changed already ran inside agent.setSessionName (P92).
 		if (!title || recorder !== this.session.recorder || this.stopped) return;
-		await this.session.extensions.notifySessionInfoChanged(title, this.session.agent.extensionContext());
 		this.renamed(title);
 	}
 

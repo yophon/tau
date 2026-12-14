@@ -98,16 +98,16 @@ export interface AgentSpawnOptions extends Omit<ChildAgentRequest, "systemPrompt
 }
 
 /** The lifecycle defined in each registry, by its event bus (P72). */
-const lifecycles = new WeakMap<EventBus, SubagentLifecycle>();
+const lifecycles = new WeakMap<object, SubagentLifecycle>();
 
 /** Define subagent_start and subagent_stop in this registry; the first definer owns them (P71). */
 export function defineSubagentEvents(api: ExtensionAPI): SubagentLifecycle {
-	const known = lifecycles.get(api.events);
+	const known = lifecycles.get(api.events.registryKey);
 	if (known) return known;
 	const start = api.defineEvent("subagent_start");
 	const stop = api.defineEvent("subagent_stop");
 	const lifecycle: SubagentLifecycle = { ...(start ? { start } : {}), ...(stop ? { stop } : {}) };
-	lifecycles.set(api.events, lifecycle);
+	lifecycles.set(api.events.registryKey, lifecycle);
 	return lifecycle;
 }
 
@@ -120,7 +120,7 @@ export function subagentEvents(): Extension {
 
 /** The lifecycle the registry of this event bus defined (subagentEvents, createSubagentsExtension), if any. */
 export function subagentLifecycle(events: EventBus): SubagentLifecycle | undefined {
-	return lifecycles.get(events);
+	return lifecycles.get(events.registryKey);
 }
 
 /** subagent_start (P44; was the kernel registry's runSubagentStart): every handler's context, in order. */

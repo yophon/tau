@@ -250,7 +250,7 @@ export interface SessionInfoChangedEvent {
 /**
  * Receives errors thrown by notification-style handlers (agent_start, turn_end,
  * session_start, …) once a host installs it; the remaining handlers still run.
- * Without a sink the error propagates, as before.
+ * Tool execution and committed rename notifications stay isolated even without a sink.
  */
 export type ExtensionErrorSink = (failure: { event: string; error: Error }) => void;
 
@@ -260,6 +260,8 @@ export type ExtensionErrorSink = (failure: { event: string; error: Error }) => v
  * or rejecting handler is reported to the error sink as `events:<channel>`.
  */
 export interface EventBus {
+	/** Stable identity shared by all views of one registry, for per-registry WeakMap keys. */
+	readonly registryKey: object;
 	emit(channel: string, data: unknown): void;
 	on(channel: string, handler: (data: unknown) => void): () => void;
 }

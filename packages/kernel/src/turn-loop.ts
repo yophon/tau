@@ -4,7 +4,7 @@
 // boundaries, tool batches and their results. The agent holds the state the loop reads; the run's
 // operation and settlement are run-lifecycle.ts's, the log is session-coordinator.ts's.
 import type { AgentEvent, AgentOptions } from "./agent.ts";
-import { TauError } from "./errors.ts";
+import { TauError, toError } from "./errors.ts";
 import type {
 	ActivityOutcome,
 	BoundaryDraft,
@@ -98,6 +98,8 @@ export class TurnLoop {
 	private readonly afterTurn: CustomMessage[] = [];
 	/** Custom messages boundary handlers appended, for the run loop to announce as user_message events. */
 	private readonly boundaryMessages: CustomMessage[] = [];
+	private extensionInputs: Promise<void> | undefined;
+	private inputFailure: Error | undefined;
 	/** Declared tools that prepareLoadout hooks leave out of requests (pi _hiddenDeclarations). */
 	private hidden: ReadonlySet<string> = new Set();
 
@@ -125,6 +127,31 @@ export class TurnLoop {
 
 	hasQueuedMessages(): boolean {
 		return this.steering.hasItems() || this.followUp.hasItems();
+	}
+
+	/** Input handlers can await session writes, so they must never hold the log writer. */
+	enqueueExtensionInput(content: UserContent, behavior: "steer" | "followUp"): void {
+		const previous = this.extensionInputs ?? Promise.resolve();
+		this.extensionInputs = previous.then(async () => {
+			try {
+				await this.queueInput(content, behavior, "extension");
+			} catch (error) {
+				this.inputFailure ??= toError(error);
+			}
+		});
+	}
+
+	private async finishInputs(): Promise<void> {
+		while (this.extensionInputs) {
+			const pending = this.extensionInputs;
+			await pending;
+			if (pending === this.extensionInputs) this.extensionInputs = undefined;
+		}
+		if (this.inputFailure) {
+			const error = this.inputFailure;
+			this.inputFailure = undefined;
+			throw error;
+		}
 	}
 
 	/** Run input handlers on queued input, then enqueue what survives (pi _queueUserInput). */
@@ -312,6 +339,7 @@ export class TurnLoop {
 				} else {
 					outcome = yield* this.runTurns(ctx, systemPrompt, signal, state, queuedRun);
 				}
+				if (this.extensionInputs) await this.finishInputs();
 				if (signal.aborted || outcome === "aborted") break;
 				queuedRun = this.hasQueuedMessages();
 				if (queuedRun) continue;
@@ -321,6 +349,7 @@ export class TurnLoop {
 				await this.commitBoundaryDrafts(settle.entries, "agent_before_settle", ctx);
 				for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 				if (signal.aborted) break;
+				if (this.extensionInputs) await this.finishInputs();
 				if (!settle.continue && !this.hasQueuedMessages()) break;
 				// An explicit continuation with its own context can answer that first.
 				queuedRun = !settle.continue || !this.hasRunnableContext();
@@ -620,6 +649,7 @@ export class TurnLoop {
 					return "completed";
 				}
 				explicitContinue = boundaryContinue;
+				if (this.extensionInputs) await this.finishInputs();
 				pending = this.steering.drain();
 				pendingQueue = this.steering;
 				// P53c (yo-agent): a reply the output cap cut off goes on with one more request, not an error.
@@ -698,6 +728,7 @@ export class TurnLoop {
 
 	/** agent_end after every queued write landed. */
 	private async *announceEnd(ctx: ExtensionContext): AsyncGenerator<AgentEvent> {
+		if (this.extensionInputs) await this.finishInputs();
 		await this.host.log.flushWrites();
 		await this.host.extensions?.notifyAgentEnd(this.host.log.messages, ctx);
 		yield { type: "agent_end", messages: this.host.log.messages };

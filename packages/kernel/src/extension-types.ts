@@ -191,8 +191,12 @@ export interface KernelExtensionAPI {
 	/** Persist extension state as a session entry that never enters LLM context. */
 	appendEntry(customType: string, data: unknown): void;
 
-	/** Set the session's display name. */
-	setSessionName(name: string): void;
+	/**
+	 * Set the session's display name (P92: Agent.setSessionName). Resolves once the name is written
+	 * and session_info_changed handled. Write failures reject the promise and are reported
+	 * to the registry as setSessionName diagnostics.
+	 */
+	setSessionName(name: string): Promise<void>;
 
 	/** Set or clear (undefined) a label on an entry: a bookmark that never enters context (pi). */
 	setLabel(entryId: string, label: string | undefined): void;
@@ -316,7 +320,7 @@ export interface ExtensionHostActions {
 	sendMessage?(message: CustomMessageInput, options?: SendMessageOptions): void;
 	sendUserMessage?(content: UserContent, options?: SendUserMessageOptions): void;
 	appendEntry?(customType: string, data: unknown): void;
-	setSessionName?(name: string): void;
+	setSessionName?(name: string): Promise<void>;
 	setLabel?(entryId: string, label: string | undefined): void;
 	/** Abort the current agent operation (ctx.abort backing). */
 	abort?(): void;

@@ -601,11 +601,12 @@ test("steer() and followUp() pass input handlers: handled is not queued, transfo
 	assert.deepEqual(seen, ["interactive:steer:/stop", "interactive:followUp:shout"]);
 });
 
-test("sendUserMessage during a run reaches input handlers with source extension", async () => {
+test("queued extension input can await a session write without holding the writer", { timeout: 3000 }, async () => {
 	const seen: string[] = [];
 	let sent = false;
 	const { registry, api } = await load((extensionApi) => {
-		extensionApi.on("input", (event) => {
+		extensionApi.on("input", async (event) => {
+			if (event.source === "extension") await extensionApi.setSessionName("from input");
 			seen.push(`${event.source}:${event.streamingBehavior ?? "-"}:${event.text}`);
 		});
 	});
@@ -624,6 +625,7 @@ test("sendUserMessage during a run reaches input handlers with source extension"
 	);
 	await drain(agent.prompt("go"));
 	assert.deepEqual(seen, ["interactive:-:go", "extension:steer:from extension"]);
+	assert.equal(api.getSessionName(), "from input");
 	assert.equal(agent.messages.filter((message) => message.role === "assistant").length, 2);
 });
 

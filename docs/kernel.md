@@ -82,6 +82,8 @@ sequenceDiagram
 
 本轮使用请求发出前的工具快照。执行期间新注册的工具，从下一次请求开始生效。如果输出上限截断了带工具调用的回复，内核会为这些调用记录错误结果，避免执行可能不完整的参数。
 
+扩展的失败不改变工具做过的事（P92）。`tool_execution_*` 处理器和进度回调抛错只报告，调用结果照旧。`tool_result` 处理器抛错时，模型看到的是“工具已运行、输出处理失败已隐去、不必为看输出重复调用”的错误结果，不会看到未经处理的输出或异常文字，也不会重跑工具。没装 error sink 时，这些诊断记在 `registry.unhandledErrors`（最近 100 条）。
+
 宿主可以通过 `AgentOptions.toolScheduling` 设置限制。默认保持原有并行行为。
 
 | 选项 | 作用 |
@@ -247,7 +249,7 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 | 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
 | 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
 
-表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)。
+表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。
 
 平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
 

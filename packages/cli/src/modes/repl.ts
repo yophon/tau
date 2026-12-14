@@ -521,7 +521,6 @@ export async function runRepl(context: ReplContext): Promise<void> {
 				const name = input.slice("/name ".length).trim();
 				if (recorder && name !== "") {
 					await agent.setSessionName(name);
-					await extensions.notifySessionInfoChanged(name, agent.extensionContext());
 					console.log(dim(`Session named "${name}".`));
 				} else {
 					console.log(red(recorder ? "Usage: /name <name>" : "No active session (--no-session)."));

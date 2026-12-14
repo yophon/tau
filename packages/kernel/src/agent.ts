@@ -362,7 +362,7 @@ export class Agent {
 				if (this.lifecycle.looping) {
 					// Queued input from an extension passes the input handlers too (pi source "extension").
 					const behavior = sendOptions?.deliverAs === "followUp" ? "followUp" : "steer";
-					this.log.enqueueBackground(() => this.turns.queueInput(content, behavior, "extension"));
+					this.turns.enqueueExtensionInput(content, behavior);
 					return;
 				}
 				// Between prompt() starting and the loop running (input, before_agent_start)
@@ -384,10 +384,7 @@ export class Agent {
 			appendEntry: (customType, data) => {
 				this.log.appendInBackground((session) => session.appendCustom(customType, data));
 			},
-			setSessionName: (name) => {
-				this.log.appendInBackground((session) => session.setName(name));
-				void this.extensions?.notifySessionInfoChanged(name, this.extensionContext());
-			},
+			setSessionName: (name) => this.setSessionName(name),
 			setLabel: (entryId, label) => {
 				// pi throws for an unknown target; the check runs on the last refreshed log.
 				if (!this.log.hasEntry(entryId)) throw new SessionError("not_found", `Entry ${entryId} not found`);
@@ -705,9 +702,15 @@ export class Agent {
 		if (held.some((entry) => entry.triggerTurn)) this.extensions?.hostAction("resumeTurn")?.();
 	}
 
-	/** Name the session (pi setSessionName), in turn with the run's writes (P58: a host's recorder beside them forked the log). */
+	/**
+	 * Name the session (pi setSessionName), in turn with the run's writes (P58: a host's recorder
+	 * beside them forked the log). P92: hosts and extensions share it. Once the entry is written and
+	 * the projection refreshed, session_info_changed runs outside the writer, so a listener may await
+	 * a write (another rename included). Rejects when the write fails; a failing listener is reported.
+	 */
 	async setSessionName(name: string): Promise<void> {
 		await this.log.appendEntry((session) => session.setName(name));
+		await this.extensions?.notifySessionInfoChanged(name, this.extensionContext());
 	}
 
 	/**

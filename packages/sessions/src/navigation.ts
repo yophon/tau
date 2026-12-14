@@ -241,7 +241,7 @@ function define<E, R>(api: ExtensionAPI, event: string): Channel<E, R> | undefin
 }
 
 /** The navigation each registry loaded first, by the registry's event bus (P79). */
-const loaded = new WeakMap<EventBus, TreeNavigation>();
+const loaded = new WeakMap<object, TreeNavigation>();
 
 /**
  * The TreeNavigation whose extension a registry loaded (P79; keyed by the registry's event bus, as
@@ -249,7 +249,7 @@ const loaded = new WeakMap<EventBus, TreeNavigation>();
  * session_before_fork / session_before_switch through it. Undefined when none was loaded.
  */
 export function treeNavigationOf(registry: { readonly events: EventBus }): TreeNavigation | undefined {
-	return loaded.get(registry.events);
+	return loaded.get(registry.events.registryKey);
 }
 
 /**
@@ -289,7 +289,7 @@ export function createTreeNavigation(): TreeNavigation {
 				beforeFork = define(api, "session_before_fork");
 				beforeSwitch = define(api, "session_before_switch");
 				// The first navigation a registry loads owns its events (P71: the first definer wins).
-				if (!loaded.has(api.events)) loaded.set(api.events, navigation);
+				if (!loaded.has(api.events.registryKey)) loaded.set(api.events.registryKey, navigation);
 			},
 		},
 		async runSessionBeforeFork(event, ctx) {

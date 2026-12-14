@@ -27,6 +27,7 @@ import type {
 	TurnEndEvent,
 	TurnStartEvent,
 } from "./extension-events.ts";
+import { createEventBus, SetupScope, staleExtensionError } from "./extension-scope.ts";
 import type {
 	Extension,
 	ExtensionAPI,
@@ -62,9 +63,6 @@ export type { ToolInfo };
 function sameMessages(left: readonly AgentMessage[], right: readonly AgentMessage[]): boolean {
 	return left.length === right.length && left.every((message, index) => message === right[index]);
 }
-
-const STALE_EXTENSION_MESSAGE =
-	"This extension api/ctx is stale: its registry was replaced (reload, resume, fork, new session) or its setup failed. Do not keep using a captured api or ctx after that.";
 
 /** The kernel's own events (P71): the registry dispatches these; any other name is a host's or a package's. */
 const KERNEL_EVENTS = [
@@ -124,33 +122,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	private errorSink: ExtensionErrorSink | undefined;
 	/** P86: the opt-in tracer; undefined (the default) traces nothing and wraps nothing. */
 	private tracer: RegistryTracer | undefined;
-	private readonly channels = new Map<string, Array<(data: unknown) => void>>();
-	/** pi EventBus over a plain map (the kernel has no Node event emitter). */
-	readonly events: EventBus = {
-		emit: (channel, data) => {
-			for (const handler of [...(this.channels.get(channel) ?? [])]) {
-				const report = (error: unknown) => this.errorSink?.({ event: `events:${channel}`, error: toError(error) });
-				try {
-					const result = handler(data) as unknown;
-					if (result && typeof (result as Promise<unknown>).then === "function") {
-						(result as Promise<unknown>).then(undefined, report);
-					}
-				} catch (error) {
-					report(error);
-				}
-			}
-		},
-		on: (channel, handler) => {
-			const registered = (data: unknown) => handler(data);
-			const list = this.channels.get(channel) ?? [];
-			list.push(registered);
-			this.channels.set(channel, list);
-			return () => {
-				const index = list.indexOf(registered);
-				if (index >= 0) list.splice(index, 1);
-			};
-		},
-	};
+	/** P93: add() calls load one after another, in call order. */
+	private loading: Promise<unknown> = Promise.resolve();
+	/**
+	 * The host's view of the bus (pi EventBus). Extensions get a view scoped to their setup (P93):
+	 * it goes stale with a failed setup or an invalidated registry; this one does not.
+	 */
+	readonly events: EventBus = createEventBus((channel, error) => this.reportError(`events:${channel}`, error));
 	private readonly handlers = Object.fromEntries(KERNEL_EVENTS.map((event) => [event, []])) as unknown as HandlerLists;
 
 	/**
@@ -192,13 +170,27 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	/**
 	 * Run extensions' setup against this registry (e.g. project extensions after a
-	 * trust decision), one at a time. Each extension's registrations are staged: a
-	 * setup that throws is rolled back entirely — no half-registered tool without
-	 * its guard, host registrations included (P71) — and reported in `errors`; the
-	 * others still load (pi). Same-name tools keep the first registration and report
-	 * a warning. Never throws; the results also accumulate in `loadErrors` / `warnings`.
+	 * trust decision), one at a time; concurrent calls queue in call order (P93), so a
+	 * setup must not await another add() on its own registry. Each setup's registrations
+	 * are journaled: a setup that throws undoes exactly its own — no half-registered tool
+	 * without its guard, host registrations and api.events subscriptions included — and
+	 * is reported in `errors`; the others still load (pi). Invalidating the registry fails
+	 * the setup in progress and every later one. Same-name tools keep the first
+	 * registration and report a warning. Never throws; the results also accumulate in
+	 * `loadErrors` / `warnings`.
 	 */
-	async add(
+	add(
+		extensions: (Extension<H> | InlineExtension<H>)[],
+	): Promise<{ errors: ExtensionLoadError[]; warnings: string[] }> {
+		const run = this.loading.then(() => this.addNow(extensions));
+		this.loading = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+
+	private async addNow(
 		extensions: (Extension<H> | InlineExtension<H>)[],
 	): Promise<{ errors: ExtensionLoadError[]; warnings: string[] }> {
 		const errors: ExtensionLoadError[] = [];
@@ -207,24 +199,17 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			this.extensionCount++;
 			const name = typeof entry === "function" ? `extension #${this.extensionCount}` : entry.name;
 			const factory = typeof entry === "function" ? entry : entry.factory;
-			const snapshot = this.snapshot();
 			const staged: string[] = [];
-			const rollbacks: (() => void)[] = [];
-			const live = { active: true };
+			const scope = new SetupScope(() => !this.invalidated);
 			try {
-				await factory(this.createApi(name, staged, live, rollbacks));
+				scope.assertLive();
+				await factory(this.createApi(name, staged, scope));
+				// Invalidated while the setup ran: nothing it registered may stay.
+				scope.assertLive();
+				scope.commit();
 				warnings.push(...staged);
 			} catch (cause) {
-				this.restore(snapshot);
-				// The host's registrations after the kernel's, latest first (P71).
-				for (const undo of rollbacks.reverse()) {
-					try {
-						undo();
-					} catch (error) {
-						this.errorSink?.({ event: "extension_rollback", error: toError(error) });
-					}
-				}
-				live.active = false;
+				scope.rollback((error) => this.reportError("extension_rollback", error));
 				errors.push({ extension: name, error: toError(cause) });
 			}
 		}
@@ -243,7 +228,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	/** Throw when this registry was invalidated; the Agent checks it before acting on a ctx call. */
 	assertActive(): void {
-		if (this.invalidated) throw new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
+		if (this.invalidated) throw staleExtensionError();
 	}
 
 	/** The handler list of an event, created on first use (non-kernel names). */
@@ -256,49 +241,21 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return list;
 	}
 
-	/** Copy of everything an extension's setup can change, for rollback. */
-	private snapshot(): () => void {
-		const maps: Map<string, unknown>[] = [this.tools, this.toolOwners, this.eventOwners];
-		const mapCopies = maps.map((map) => new Map(map));
-		const handlerCopies = new Map(
-			Object.entries(this.handlers).map(([event, list]) => [event, [...((list ?? []) as unknown[])]] as const),
-		);
-		return () => {
-			maps.forEach((map, index) => {
-				map.clear();
-				for (const [key, value] of mapCopies[index]) map.set(key, value);
-			});
-			for (const event of Object.keys(this.handlers)) {
-				const copy = handlerCopies.get(event);
-				const target = this.handlers[event] as unknown[];
-				target.length = 0;
-				if (copy) target.push(...copy);
-			}
-		};
-	}
-
-	private restore(snapshot: () => void): void {
-		snapshot();
-	}
-
 	/** The api one extension's setup receives; it goes stale with a failed setup or an invalidated registry. */
-	private createApi(
-		name: string,
-		warnings: string[],
-		live: { active: boolean },
-		rollbacks: (() => void)[],
-	): ExtensionAPI<H> {
+	private createApi(name: string, warnings: string[], scope: SetupScope): ExtensionAPI<H> {
 		const on = (event: string, handler: (...args: unknown[]) => unknown): (() => void) => {
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
 			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
 			const registered = (...args: unknown[]) =>
 				this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);
 			this.list(event).push(registered);
-			return () => {
+			const off = () => {
 				const list = this.handlers[event];
 				const index = list ? list.indexOf(registered) : -1;
 				if (list && index >= 0) list.splice(index, 1);
 			};
+			scope.record(off);
+			return off;
 		};
 		const api: KernelExtensionAPI = {
 			on: on as KernelExtensionAPI["on"],
@@ -309,9 +266,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				}
 				this.eventOwners.set(event, name);
 				this.list(event);
-				return this.channel(event);
+				scope.record(() => this.eventOwners.delete(event));
+				const channel = this.channel(event);
+				return channel && scope.channel(channel);
 			},
-			events: this.events,
+			events: scope.bus(this.events),
 			registerTool: (tool) => {
 				assertToolSchema(tool);
 				// First registration wins across extensions; a later one is reported, not applied
@@ -322,13 +281,29 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 					warnings.push(`Tool "${tool.name}" conflicts with ${owner}`);
 					return;
 				}
+				const previous = this.tools.get(tool.name);
 				this.toolOwners.set(tool.name, name);
 				this.tools.set(tool.name, tool);
+				// Undo puts back this extension's earlier tool of that name, if any; a newer one stays.
+				scope.record(() => {
+					if (this.tools.get(tool.name) !== tool) return;
+					if (previous) {
+						this.tools.set(tool.name, previous);
+						return;
+					}
+					this.tools.delete(tool.name);
+					this.toolOwners.delete(tool.name);
+				});
 			},
 			sendMessage: (message, options) => this.requireHostActions("sendMessage")(message, options),
 			sendUserMessage: (content, options) => this.requireHostActions("sendUserMessage")(content, options),
 			appendEntry: (customType, data) => this.requireHostActions("appendEntry")(customType, data),
-			setSessionName: (sessionName) => this.requireHostActions("setSessionName")(sessionName),
+			setSessionName: (name) => {
+				const written = this.requireHostActions("setSessionName")(name);
+				// Report even when the caller does not await. The original promise still rejects.
+				void written.catch((error) => this.reportError("setSessionName", error));
+				return written;
+			},
 			getSessionName: () => this.requireHostActions("getSessionName")(),
 			setLabel: (entryId, label) => this.requireHostActions("setLabel")(entryId, label),
 			setModel: (model) => this.requireHostActions("setModel")(model),
@@ -342,7 +317,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		// P71: the host's members join this extension's api; a clash with a kernel member is the host's bug.
 		if (this.host) {
 			const hostMembers = this.host.api(name, {
-				onRollback: (undo) => rollbacks.push(undo),
+				onRollback: (undo) => scope.record(undo),
 				warn: (message) => warnings.push(message),
 			}) as Record<string, unknown>;
 			for (const [key, value] of Object.entries(hostMembers)) {
@@ -352,16 +327,12 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				members[key] = value;
 			}
 		}
-		const assertLive = (): void => {
-			if (!live.active) throw new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
-			this.assertActive();
-		};
 		const guarded = {} as Record<string, unknown>;
 		for (const [key, value] of Object.entries(members)) {
 			guarded[key] =
 				typeof value === "function"
 					? (...args: unknown[]) => {
-							assertLive();
+							scope.assertLive();
 							return (value as (...a: unknown[]) => unknown)(...args);
 						}
 					: value;
@@ -486,21 +457,22 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		this.errorSink = sink;
 	}
 
-	/** Run notification handlers in order; with an error sink, one failing handler does not stop the rest. */
+	/** Tool execution notifications are observational even without a host error sink. */
 	private async dispatch<E extends { type: string }>(
 		handlers: readonly ExtensionHandler<E>[],
 		event: E,
 		ctx: ExtensionContext,
+		isolate = false,
 	): Promise<void> {
 		for (const handler of [...handlers]) {
-			if (!this.errorSink) {
+			if (!isolate && !this.errorSink) {
 				await handler(event, ctx);
 				continue;
 			}
 			try {
 				await handler(event, ctx);
 			} catch (error) {
-				this.errorSink({ event: event.type, error: toError(error) });
+				this.reportError(event.type, error);
 			}
 		}
 	}
@@ -670,12 +642,10 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			current = result?.messages ?? current;
 			if (hadLeadingSystemMessage && current[0]?.role !== "system") {
 				// pi reports this but honors the handler's output.
-				this.errorSink?.({
-					event: "context_with_system",
-					error: new Error(
-						"Handler removed the leading system message; the request has no prompt or initial tool declarations",
-					),
-				});
+				this.reportError(
+					"context_with_system",
+					"Handler removed the leading system message; the request has no prompt or initial tool declarations",
+				);
 			}
 		}
 		return current;
@@ -749,16 +719,16 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifyToolExecutionStart(event: Omit<ToolExecutionStartEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.tool_execution_start, { type: "tool_execution_start", ...event }, ctx);
+		await this.dispatch(this.handlers.tool_execution_start, { type: "tool_execution_start", ...event }, ctx, true);
 	}
 
 	async notifyToolExecutionUpdate(event: Omit<ToolExecutionUpdateEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.tool_execution_update, { type: "tool_execution_update", ...event }, ctx);
+		await this.dispatch(this.handlers.tool_execution_update, { type: "tool_execution_update", ...event }, ctx, true);
 	}
 
 	async notifyToolExecutionEnd(event: Omit<ToolExecutionEndEvent, "type">, ctx: ExtensionContext): Promise<void> {
 		this.trace((tracer) => tracer.toolExecuted(event.toolCallId, event.durationMs));
-		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx);
+		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx, true);
 	}
 
 	async notifySessionStart(reason: SessionStartEvent["reason"], ctx: ExtensionContext): Promise<void> {
@@ -774,7 +744,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifySessionInfoChanged(name: string | undefined, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx);
+		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx, true);
 	}
 
 	async notifyAgentStart(ctx: ExtensionContext): Promise<void> {
@@ -803,9 +773,26 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		await this.dispatch(this.handlers.turn_start, event, ctx);
 	}
 
-	/** Report a diagnostic to the host's error sink (dropped without one). */
-	reportError(event: string, message: string): void {
-		this.errorSink?.({ event, error: new Error(message) });
+	/** Failures the host did not receive, oldest first. */
+	readonly unhandledErrors: { event: string; error: Error }[] = [];
+
+	/** Keep the last 100 undelivered diagnostics, even if the host's sink itself fails. */
+	reportError(event: string, cause: unknown): void {
+		const failure = { event, error: toError(cause) };
+		const remember = () => {
+			if (this.unhandledErrors.length >= 100) this.unhandledErrors.shift();
+			this.unhandledErrors.push(failure);
+		};
+		if (!this.errorSink) {
+			remember();
+			return;
+		}
+		try {
+			const pending: unknown = this.errorSink(failure);
+			if (pending) void Promise.resolve(pending).catch(remember);
+		} catch {
+			remember();
+		}
 	}
 
 	/**
@@ -827,7 +814,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				try {
 					result = (await handler(current, ctx)) ?? undefined;
 				} catch (error) {
-					this.errorSink({ event: event.type, error: toError(error) });
+					this.reportError(event.type, error);
 					continue;
 				}
 			} else {
@@ -881,7 +868,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		try {
 			return await run();
 		} catch (error) {
-			this.errorSink({ event, error: toError(error) });
+			this.reportError(event, error);
 			return undefined;
 		}
 	}

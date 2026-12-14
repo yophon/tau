@@ -590,8 +590,8 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 	return (api) => {
 		// A second copy in the same registry (the CLI's built-in plus a user's import file) does nothing.
 		const served = servedRegistries();
-		if (served.has(api.events)) return;
-		served.add(api.events);
+		if (served.has(api.events.registryKey)) return;
+		served.add(api.events.registryKey);
 		let loaded: Promise<LoadedResources> | undefined;
 		// P71: this package owns resources_discover (it was a kernel event).
 		const discover = api.defineEvent("resources_discover");

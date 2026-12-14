@@ -23,6 +23,9 @@ const INTERNAL = new Set([
 	"tool-scheduling.ts:ToolSlots",
 	"tool-scheduling.ts:CallTimeout",
 	// The agent's parts (P88 split); hosts use Agent and AgentRun.
+	"extension-scope.ts:SetupScope",
+	"extension-scope.ts:createEventBus",
+	"extension-scope.ts:staleExtensionError",
 	"run-lifecycle.ts:startRun",
 	"run-lifecycle.ts:RunLifecycleHost",
 	"run-lifecycle.ts:RunLifecycle",
