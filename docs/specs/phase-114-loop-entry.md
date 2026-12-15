@@ -85,7 +85,7 @@ export function fixedTools(
 - [x] 裸 QuickJS 用正式入口跑通一次工具调用加后续回答，没有平台占位函数。
 - [x] 打包断言和体积上限通过。
 - [x] 独立安装的消费者从 `@yophon/tau-kernel/loop` 导入并通过类型检查和运行。
-- [ ] DoD 通用项（见 development.md）。
+- [x] DoD 通用项（见 development.md）。
 
 ## 风险与开放问题
 
@@ -245,3 +245,4 @@ export function fixedTools(
 - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:browser`、`smoke:pack` 全部通过。TUI 两种模式没有在本机跑，由 CI 覆盖。
 - 最终体积（`node scripts/review/kernel-size.mjs`，字节 / gzip 9）：默认 Agent 74,387 / 22,942；扩展注册表 31,663 / 10,195；两者一起 101,894 / 30,841；MiniAgent 51,038 / 15,803；标准循环无工具 58,269 / 17,954；自定义循环无工具 46,706 / 14,511；轻量循环无工具 22,721 / 7,785；带固定工具 35,467 / 11,530。
 - 独立审查由 gpt-6.3-astra 做了三轮（只读）：第一轮 9 个问题，第二轮确认 9 个都已修好并另外复现 3 个边界问题，第三轮确认其中两个已修、第三个按裁定写进 `ChatTransport` 契约，结论是可以提交。审查另指出的两处没有在本轮处理，登记为技术债 #53、#54。
+- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `p90.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。

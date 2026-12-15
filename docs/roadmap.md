@@ -38,6 +38,8 @@ gopan 的同步排在 P116 之后（见下节），动态服务自动重启和�
 - ✅ [P115](specs/phase-115-host-matrix.md) 真实宿主贯通（见下表）。RN 和小程序只跑到适配器和打包产物，真机未验（技术债 #55）。
 - ✅ [P116](specs/phase-116-freeze.md) 冻结与交付：给下游的[迁移说明](migration.md)、发布物验证、候选提交（见下表）。
 
+**候选提交是 [`8356e1a`](https://github.com/yophon/tau/commit/8356e1a)**（P116），[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿（Windows Node 22、Ubuntu Node 22 和 24、smoke、dialects）。下游对着这个提交同步。
+
 P116 之后同步 gopan。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
 
 ## 已完成阶段

@@ -1,6 +1,6 @@
 # Phase 116：冻结与交付 规格书
 
-> 状态：已完成（2026-12-15），push 后的 CI 结果见文末
+> 状态：已完成（2026-12-15）
 > 对应 roadmap 阶段：Phase 116
 
 ## 目标
@@ -38,9 +38,9 @@
 
 - [x] `docs/migration.md` 写完，gopan 实际导入的每个符号都能在里面查到去向。
 - [x] 从 tarball 安装的消费者跑通三个入口和四种替换。
-- [ ] 全套门禁本地通过，CI 全绿。
+- [x] 全套门禁本地通过，CI 全绿。
 - [x] roadmap 写明候选提交号和本轮结束。
-- [ ] DoD 通用项（见 development.md）。
+- [x] DoD 通用项（见 development.md）。
 
 ## 风险与开放问题
 
@@ -65,4 +65,4 @@
 
 **本轮留下的已知限制**（技术债登记表）：#52 轻量循环体积贴着断言上限；#53 上游信号解绑抛错时不发 `agent_settled`；#54 取消监听器的异常没有上报出口；#55 RN 和小程序真机未验。多版本热切换、插件沙箱、服务自动重启、极端并发和 FreeHand 式上下文的后续仍是暂缓项。
 
-**候选提交。** 本阶段的提交就是给下游同步用的候选提交，提交号和 CI 结果在 push 之后补记到 [roadmap.md](../roadmap.md) 的「本轮收尾」。没有发 npm 版本，没有打 tag。
+**候选提交。** 本阶段的提交 `8356e1a` 就是给下游同步用的候选提交，[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿：Windows Node 22、Ubuntu Node 22、Ubuntu Node 24、smoke（含 `smoke:web` 和 TUI 两种模式）、dialects。已记到 [roadmap.md](../roadmap.md) 的「本轮收尾」。没有发 npm 版本，没有打 tag。

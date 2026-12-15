@@ -113,7 +113,7 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 - [x] 独立安装 tarball 的消费者用最小会话日志加自定义 Loop、模型通道、工具执行器跑通问答（`npm run smoke:pack`）。
 - [x] assembly 不再有自己的驱动能力类型定义。
 - [ ] 默认 Agent、无工具组合的压缩体积不高于 P112 基线（`node scripts/review/kernel-size.mjs`）。**未达到**：首次交付时默认 Agent 73,426 / 22,619 字节（压缩 ESM / gzip 9），比基线 72,809 / 22,342 多 617 字节，约 0.85%，其中本阶段约 +514、P114 约 +103。独立审查后的正确性修复（两个阶段合计）再加约 960 字节，最终默认 Agent 74,387 / 22,942（比基线 +1,578，约 2.2%），标准循环无工具 58,269 / 17,954（基线 56,694 / 17,366），自定义循环无工具 46,706 / 14,511（基线 45,249 / 13,960）。2026-12-15 主代理裁定接受这个增量，不为回到基线砍行为，理由见「归档与裁定」。
-- [ ] DoD 通用项（见 development.md）。
+- [x] DoD 通用项（见 development.md）。
 
 ## 风险与开放问题
 
@@ -200,3 +200,4 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:browser`、`smoke:pack` 全部通过。TUI 两种模式没有在本机跑，由 CI 覆盖。
 - 最终体积（`node scripts/review/kernel-size.mjs`，字节 / gzip 9）：默认 Agent 74,387 / 22,942；扩展注册表 31,663 / 10,195；两者一起 101,894 / 30,841；MiniAgent 51,038 / 15,803；标准循环无工具 58,269 / 17,954；自定义循环无工具 46,706 / 14,511；轻量循环无工具 22,721 / 7,785；带固定工具 35,467 / 11,530。
 - 独立审查由 gpt-6.3-astra 做了三轮（只读）：第一轮 9 个问题，第二轮确认 9 个都已修好并另外复现 3 个边界问题，第三轮确认其中两个已修、第三个按裁定写进 `ChatTransport` 契约，结论是可以提交。审查另指出的两处没有在本轮处理，登记为技术债 #53、#54。
+- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `p90.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。
