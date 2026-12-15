@@ -22,13 +22,13 @@ pi 的 `packages/coding-agent/src/core/session-manager.ts` 按条追加会话。
 
 **宿主可以逐条保存历史，在进程重启后续接。仅凭消息无法判断工具是否已产生外部效果。** 在得到可信的执行记录之前，实验宿主会同时阻止续接和新输入。
 
-[实验循环](../../test-fixtures/p111/loop.ts) 只增加一个可选的 `append(message)` 回调和供宿主读取未决调用的历史检查。每条消息先复制冻结，等待写入成功，再更新内存历史。流式片段可能已显示，完整的 `assistant_message` 和工具执行都在提交之后。逐条保存也覆盖了消费方提前退出、轮次耗尽等没有最终快照的情况。
+[实验循环](../../packages/kernel/src/loop.ts) 只增加一个可选的 `append(message)` 回调和供宿主读取未决调用的历史检查。每条消息先复制冻结，等待写入成功，再更新内存历史。流式片段可能已显示，完整的 `assistant_message` 和工具执行都在提交之后。逐条保存也覆盖了消费方提前退出、轮次耗尽等没有最终快照的情况。
 
-[Node 宿主](../../test-fixtures/p112/host.ts) 把每条消息写入 SQLite 的一行。单条 SQL 校验当前版本并追加，过期写入失败。历史按序号读取，版本包含额外的结束标记。工具要求结束时，宿主在收到 `agent_end` 后追加空标记，模型看不到它。下轮只有工具清单落盘时，上一轮的结束状态仍有效。
+[Node 宿主](../../test-fixtures/loop-host/host.ts) 把每条消息写入 SQLite 的一行。单条 SQL 校验当前版本并追加，过期写入失败。历史按序号读取，版本包含额外的结束标记。工具要求结束时，宿主在收到 `agent_end` 后追加空标记，模型看不到它。下轮只有工具清单落盘时，上一轮的结束状态仍有效。
 
 ### 重启实测
 
-[子进程](../../test-fixtures/p112/crash.ts) 在三个位置直接退出，不关闭生成器和数据库。[父进程](../../packages/host-node/test/p112-crash.test.ts) 重新打开文件，核对外部写入，补齐缺项并继续。使用模拟模型，工具的全部工作是向另一个文件追加一行。
+[子进程](../../test-fixtures/loop-host/crash.ts) 在三个位置直接退出，不关闭生成器和数据库。[父进程](../../packages/host-node/test/crash-reopen.test.ts) 重新打开文件，核对外部写入，补齐缺项并继续。使用模拟模型，工具的全部工作是向另一个文件追加一行。
 
 | 退出位置 | 重启时可见的最后一条消息 | 宿主处理 | 恢复后累计写入行数 |
 | --- | --- | --- | ---: |
@@ -38,7 +38,7 @@ pi 的 `packages/coding-agent/src/core/session-manager.ts` 按条追加会话。
 
 三次恢复均只请求模型一次。完成的回答拒绝再次续接。前两行的历史无法区分执行状态，远端服务缺少回执时更不能据此认定操作未发生。
 
-[故障测试](../../packages/host-node/test/p112-recovery.test.ts) 还让 SQLite 拒绝写入模型回复和并行批次的第二条结果。前者没有执行工具。后者三次操作都已发生，保留第一条结果，只补第二、三条。补录校验版本、调用 ID、工具名和顺序。另一连接已写入回答时，旧回复无法再提交或启动工具。
+[故障测试](../../packages/host-node/test/loop-recovery.test.ts) 还让 SQLite 拒绝写入模型回复和并行批次的第二条结果。前者没有执行工具。后者三次操作都已发生，保留第一条结果，只补第二、三条。补录校验版本、调用 ID、工具名和顺序。另一连接已写入回答时，旧回复无法再提交或启动工具。
 
 ### 适用条件
 
@@ -48,4 +48,4 @@ pi 的 `packages/coding-agent/src/core/session-manager.ts` 按条追加会话。
 
 ### 复测
 
-仓库根目录运行 `node --test packages/kernel/test/p111-loop.test.ts packages/host-node/test/p112*.test.ts`，再运行 `node scripts/review/loop-quickjs.mjs`。20 项定向测试以及裸 QuickJS 的工具和后续回答均通过。SQLite 只存在于宿主实验中。
+仓库根目录运行 `node --test packages/kernel/test/standalone-loop.test.ts packages/host-node/test/crash-reopen.test.ts packages/host-node/test/loop-recovery.test.ts`，再运行 `node scripts/review/loop-quickjs.mjs`。20 项定向测试以及裸 QuickJS 的工具和后续回答均通过。SQLite 只存在于宿主实验中。

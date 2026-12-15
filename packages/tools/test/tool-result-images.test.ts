@@ -1,5 +1,5 @@
 // P77a (D77a): tool result images shrunk by an extension, not the kernel. normalizeToolResultImages
-// and the agent case moved from packages/kernel/test/p43.test.ts (assertions unchanged; the agent
+// and the agent case moved from packages/kernel/test/base64-and-sse-fields.test.ts (assertions unchanged; the agent
 // gets createToolResultImages where it had imageProcessor); the rest is what moving it out changed:
 // load order, the tool_result event, nested calls, processing each image once.
 import assert from "node:assert/strict";

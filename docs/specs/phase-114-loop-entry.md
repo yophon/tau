@@ -67,7 +67,7 @@ export function fixedTools(
 ## 范围内
 
 - `packages/kernel/src/loop.ts`、`loop-tools.ts`（名称可调），`package.json` 的 `exports` 增加 `./loop`、`./loop/tools`，构建和发布清单同步。
-- P111、P112 的测试改为对着正式入口；`test-fixtures/p111` 删除，`test-fixtures/p112` 的 SQLite 宿主保留为测试夹具并改用 `info.final`（去掉另写空行标记的做法）。
+- P111、P112 的测试改为对着正式入口；`test-fixtures/p111` 删除，`test-fixtures/loop-host` 的 SQLite 宿主保留为测试夹具并改用 `info.final`（去掉另写空行标记的做法）。
 - 新增崩溃点：最后一条工具结果落盘后立即退出，重启后不得再请求模型；混合批次（部分结果要求结束）继续请求模型；补录的结果不算 `final`。
 - `scripts/review/kernel-size.mjs`、`loop-quickjs.mjs` 改测正式入口；`scripts/smoke-pack.mjs` 的独立消费者增加一段轻量循环问答和一次工具调用。
 - 打包断言：无工具产物不含 AgentCore、会话日志、注册表、工具批次；体积不高于 P111 的 22,501 字节（带固定工具 35,323 字节）。
@@ -105,12 +105,12 @@ export function fixedTools(
 - `maxTurns` 省略为不限，小于 1 或不是数字时在写入任何消息前抛 `invalid_options`。新增 `thinkingLevel`。
 - `ToolBatchHost.platform`、`validateScheduling`、`CallTimeout` 对平台的要求收窄为 `Pick<Platform, "sleep">`，夹具里三个抛错的占位函数没有了。
 - 无工具时的拒绝逻辑合并为 [no-tools.ts](../../packages/kernel/src/no-tools.ts) 的 `refuseToolCalls`，`noToolExecution` 和 `loop.ts` 都用它。
-- `test-fixtures/p111` 删除。`test-fixtures/p112` 的 SQLite 宿主把 final 存成消息行上的一列，和消息同一条 INSERT 写入，不再另写空行标记；补录的结果一律写成非 final。
+- `test-fixtures/p111` 删除。`test-fixtures/loop-host` 的 SQLite 宿主把 final 存成消息行上的一列，和消息同一条 INSERT 写入，不再另写空行标记；补录的结果一律写成非 final。
 - `scripts/review/kernel-size.mjs`、`loop-quickjs.mjs`、`loop-cost.mjs` 改测正式入口。`scripts/smoke-pack.mjs` 增加 `loop.mjs`（一次问答、一次工具调用加后续回答）和 `loop.ts`（类型检查，含「工具列表不能当 `LoopTools` 传」的反例）。
 
 ### 测试
 
-定向 35 项全部通过：`p111-loop.test.ts` 10 项（原九项对照加 P112 的写入失败一项，改对正式入口）、新增 `p114-loop-entry.test.ts` 11 项、`p112-crash.test.ts` 4 项、`p112-recovery.test.ts` 10 项（其中 3 项新增）。
+定向 35 项全部通过：`standalone-loop.test.ts` 10 项（原九项对照加 P112 的写入失败一项，改对正式入口）、新增 `loop-entry.test.ts` 11 项、`crash-reopen.test.ts` 4 项、`loop-recovery.test.ts` 10 项（其中 3 项新增）。
 
 - 跨进程崩溃四个退出点：调用落盘后、外部写入后、结果落盘后、要求结束的工具的结果落盘后。工具实际执行次数为 0、1、1、1。最后一个点重启后宿主读到已结束，续接被拒绝，模型请求数为 0，之后的新提问正常回答且不重放工具。
 - 整批要求结束时只有最后一条结果是 final；混合批次（任一条不要求结束）全部非 final，模型被再次请求；补录的结果非 final，续接时模型回答一次。
@@ -158,7 +158,7 @@ export function fixedTools(
   | 轻量循环带固定工具 | 35,218 | 11,465 |
 
   默认 Agent 比 P110 基线（72,809 / 22,342）多 617 字节，其中本阶段约 +103、P113 约 +514。这一项的裁定记在 [P113 规格书](phase-113-contract.md)。这张表是首次交付时的数字，审查修复后的最终值见文末「收尾验证」。
-- 既有测试里因本阶段改动的断言：`p100-kernel-surface.test.ts` 的 `exports` 清单加 `./loop`、`./loop/tools` 两项，`barrel.test.ts` 的内部导出清单加 `refuseToolCalls`、`LoopCommitLog`、`LoopToolSource`，并把 `loop.ts`、`loop-tools.ts` 列为独立入口。
+- 既有测试里因本阶段改动的断言：`kernel-surface.test.ts` 的 `exports` 清单加 `./loop`、`./loop/tools` 两项，`barrel.test.ts` 的内部导出清单加 `refuseToolCalls`、`LoopCommitLog`、`LoopToolSource`，并把 `loop.ts`、`loop-tools.ts` 列为独立入口。
 - `final` 的口径以 [loop.ts](../../packages/kernel/src/loop.ts) 的 `LoopOptions.append` 注释为准：它描述历史，不描述运行怎么结束。整批都要求结束的批次，即使期间被取消或消费方已离开，最后一条结果仍是 final；被取消或放弃的批次留下中止错误结果时不是 final。「接口草案」补充里「工具执行期间取消、消费方提前退出」两项按这个口径理解。
 - 技术债 #51（工具结果与结束标记分两次落盘）还清：`final` 随消息一次写入，第四个崩溃点覆盖。回执身份和幂等归宿主，见 D114。新登记 #52（无工具入口的体积断言只剩 30 字节余量）。
 - 文档已归档：[architecture.md](../architecture.md)、[kernel.md](../kernel.md)、[decisions.md](../decisions.md) 的 D114、[roadmap.md](../roadmap.md)、[CHANGELOG.md](../../CHANGELOG.md)、两份 README。
@@ -175,7 +175,7 @@ export function fixedTools(
 
 默认 `Agent` 有第二条和第四条的同类问题，临时脚本实测：消费方往 `assistant_message.content` 里加一个调用，工具多执行一次，日志里的回复仍只有一个调用，下一次请求带着两条工具结果；模型通道在 `finally` 里等取消信号时，消费者 `return()` 一直挂着（`RunLifecycle.run` 也是 `yield*`，且流式阶段退出不触发取消）。这次没有改默认 `Agent`。
 
-`p114-loop-entry.test.ts` 新增 6 项，共 17 项。定向测试 `p111`、`p114`、`p112` 共 41 项，40 项通过，失败的 1 项是体积断言。
+`loop-entry.test.ts` 新增 6 项，共 17 项。定向测试 `p111`、`p114`、`p112` 共 41 项，40 项通过，失败的 1 项是体积断言。
 
 | 入口 | 审查修复后 | 其中共享模块以外 | 上限 |
 | --- | ---: | ---: | ---: |
@@ -186,7 +186,7 @@ export function fixedTools(
 
 ### 审查修复第二轮（2026-12-15）
 
-上一节里留给默认 `Agent` 的两条和 `landAfterTurn` 一并修掉，每条先写修前失败的测试（[p114-agent-events.test.ts](../../packages/kernel/test/p114-agent-events.test.ts)，5 项）。
+上一节里留给默认 `Agent` 的两条和 `landAfterTurn` 一并修掉，每条先写修前失败的测试（[agent-events.test.ts](../../packages/kernel/test/agent-events.test.ts)，5 项）。
 
 - **回复事件不能被改成多执行工具**：[LoopCommitter.commitReply](../../packages/kernel/src/loop-commit.ts) 在 `message_end` 处理器跑完之后把回复原地冻结，再落盘和返回。日志存的副本、`assistant_message` 事件带的对象、循环取工具调用的对象内容一致，后两者是同一个冻结对象。处理器照旧可以就地改或整条替换。轻量循环走同一个提交器，`loop.ts` 自己的冻结函数换成 `message-copy.ts` 的 `deepFreeze`。
 - **丢弃生成器先取消再关闭**：P83 规格写的是「提前关闭时取消未开始的工具，等待已开始的调用收尾，阻止下一轮请求」，丢弃 `prompt()`、`resume()` 的生成器本来就是取消，只是此前只有在工具批次里退出才真的取消。[RunLifecycle.run](../../packages/kernel/src/run-lifecycle.ts) 改为手动迭代：消费者 `break`、`return()`、`throw()` 时先取消本次运行，再关闭驱动，批次里已开始的调用照旧收尾并落盘。运行自己抛错不算取消。`startPrompt()`、`startResume()` 的退订不经过这条路径，退订后运行照常跑完。
@@ -195,7 +195,7 @@ export function fixedTools(
 对外行为的变化：
 
 - `assistant_message` 事件里的消息、`tool_start` 里的 `toolCall` 是冻结对象，就地修改会抛 `TypeError`。模型通道交出的 `content` 随回复一起被冻结。
-- 消费者在运行结束前丢弃生成器，`agent_settled` 处理器收到的 `aborted` 为 true，运行的取消信号会触发。此前只有在工具批次中退出才是这样，流式阶段退出是 false。`p108-loop-capabilities.test.ts` 里对应的一条断言从 `[false]` 改为 `[true]`。
+- 消费者在运行结束前丢弃生成器，`agent_settled` 处理器收到的 `aborted` 为 true，运行的取消信号会触发。此前只有在工具批次中退出才是这样，流式阶段退出是 false。`loop-capabilities.test.ts` 里对应的一条断言从 `[false]` 改为 `[true]`。
 - `LoopInputPort` 多一个成员 `restoreAfterTurn`。
 
 没有处理的一处：`tool_result` 事件的 `result.content` 与提交器手里的结果消息共用数组，消费方改它会影响 `finishTurn` 和 `turn_end` 处理器看到的 `toolResults`，不影响日志和下一次请求。工具自己的返回对象没有冻结。
@@ -209,11 +209,11 @@ export function fixedTools(
 
 相对首次交付的 22,471 和 35,218，无工具入口多 230 字节、带工具入口多 229 字节，都来自正确性修复：P113 的 `nextTurn` 逐条提交和放回（约 157）、第一轮审查的五条（15 和 13）、本轮的回复冻结和 `afterTurn` 放回（约 58 和 61）。
 
-验证：kernel 测试目录 550 项全过（其中一次整目录运行里 `p86.test.ts` 的「a blocked tool call ends its span as a blocked error」失败，它断言 `durationMs` 恰为 0，单独跑六次和整目录重跑都通过，与本轮改动无关）；`p112` 14 项、`p57-hub` 12 项通过；三个 `tsc` 工程、裸 QuickJS、纯度和结构门禁通过。另外跑了 assembly、tools、sessions、permissions、providers 和各扩展包共 626 项，以及 CLI 里读 `agent_settled` 的九个测试文件共 76 项，全部通过。没有运行 `npm run check`、全量 `npm test` 和 `smoke:pack`。
+验证：kernel 测试目录 550 项全过（其中一次整目录运行里 `tracing.test.ts` 的「a blocked tool call ends its span as a blocked error」失败，它断言 `durationMs` 恰为 0，单独跑六次和整目录重跑都通过，与本轮改动无关）；`p112` 14 项、`p57-hub` 12 项通过；三个 `tsc` 工程、裸 QuickJS、纯度和结构门禁通过。另外跑了 assembly、tools、sessions、permissions、providers 和各扩展包共 626 项，以及 CLI 里读 `agent_settled` 的九个测试文件共 76 项，全部通过。没有运行 `npm run check`、全量 `npm test` 和 `smoke:pack`。
 
 ### 审查修复第三轮（2026-12-15）
 
-复审又复现出三个边界问题，两条修、一条只改注释。每条先写修前失败的测试：`p114-agent-events.test.ts` 新增 5 项，`p114-loop-entry.test.ts` 新增 2 项。
+复审又复现出三个边界问题，两条修、一条只改注释。每条先写修前失败的测试：`agent-events.test.ts` 新增 5 项，`loop-entry.test.ts` 新增 2 项。
 
 - **取消监听器抛错时漏记工具结果**：[AbortHandle.abort](../../packages/kernel/src/abort.ts) 逐个隔离监听器的异常，一个抛错不影响其余监听器，也不从 `abort()` 抛出。`AbortHandle` 没有错误出口，异常直接丢弃，注释里写明了。`RunLifecycle.run` 和 `runLoop` 的「先取消再关驱动」改成 `try/finally`：取消这一步即使抛了（例如宿主信号的 `removeEventListener` 抛错），驱动也一定被关闭，进行中的批次照常落盘。
 - **`tool_result` 事件与已提交的结果共用引用**：[LoopCommitter.commitToolResult](../../packages/kernel/src/loop-commit.ts) 在 `message_end` 处理器跑完之后，把结果消息做一次 JSON 形式的复制并冻结，再落盘。日志、`finishTurn`、`turn_end` 的 `toolResults` 和 `tool_result` 事件拿到的 `content`、`details` 都来自这份冻结副本；工具自己返回的对象不被冻结，事后改它不影响历史。复制放在处理器之后而不是之前：`@yophon/tau-tools` 的 `createToolResultImages` 靠对象身份记住 `tool_result` 钩子已经处理过的图片，先复制会让每张图被处理两次（`p77a.test.ts` 的断言会失败）。
@@ -241,8 +241,8 @@ export function fixedTools(
 2026-12-15，Windows 11，Node 24.18.1。P113、P114、P115 的改动合在一起验证，独立审查的三轮修复都已包含。
 
 - `npm run check` 通过。
-- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-p34-view.test.ts` 的双击选词，和 `p86.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
+- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-search-and-selection.test.ts` 的双击选词，和 `tracing.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
 - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:browser`、`smoke:pack` 全部通过。TUI 两种模式没有在本机跑，由 CI 覆盖。
 - 最终体积（`node scripts/review/kernel-size.mjs`，字节 / gzip 9）：默认 Agent 74,387 / 22,942；扩展注册表 31,663 / 10,195；两者一起 101,894 / 30,841；MiniAgent 51,038 / 15,803；标准循环无工具 58,269 / 17,954；自定义循环无工具 46,706 / 14,511；轻量循环无工具 22,721 / 7,785；带固定工具 35,467 / 11,530。
 - 独立审查由 gpt-6.3-astra 做了三轮（只读）：第一轮 9 个问题，第二轮确认 9 个都已修好并另外复现 3 个边界问题，第三轮确认其中两个已修、第三个按裁定写进 `ChatTransport` 契约，结论是可以提交。审查另指出的两处没有在本轮处理，登记为技术债 #53、#54。
-- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `p90.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。
+- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `editable-context-branches.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。

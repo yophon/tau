@@ -1,7 +1,7 @@
 // The tool execution of an agent that runs no tools (P97). Nothing is declared to the model; a call it
 // makes anyway gets a paired error result through the agent's committer, so the transcript stays
 // valid and the loop decides what follows. Imports no scheduler: a composition with it bundles none
-// of tool-batch.ts or tool-scheduling.ts (p97-agent-binding.test.ts checks the metafile).
+// of tool-batch.ts or tool-scheduling.ts (agent-binding.test.ts checks the metafile).
 // P114: the refusal itself is refuseToolCalls, shared with the lightweight loop (loop.ts).
 import type { AgentEvent } from "./agent-core.ts";
 import type { ToolExecution, ToolExecutionHost } from "./agent-parts.ts";

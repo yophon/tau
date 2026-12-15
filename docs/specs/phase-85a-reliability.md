@@ -39,4 +39,4 @@
 - 订阅者：`run-lifecycle.ts` 的 `startRun` 检测监听器返回的 thenable，拒绝时移除该监听器并记下第一个错误。`done` 在 `finally` 释放信号与订阅者后 `await Promise.all(pending)`，运行抛错时也等，再按「运行错误优先，其次观察者错误」决定结果。
 - 进度钩子：`tool-scheduling.ts` 的 `ProgressRelay` 取代 `executePreparedToolCall` 里无界的通知数组。无扩展时同步投递，无上界时逐条立即通知，有上界时一条在途、排队至多 `maxPendingUpdates` 条、丢最旧。`close()` 停止接收，等在途与排队的通知落定后重抛第一个失败，位置仍在 `tool_execution_end` 之前，所以失败语义不变（并行批次变成该调用的错误结果，串行批次抛出）。
 - 超时：实现未改，测试覆盖完全无视信号的工具同时受 `maxConcurrency` 与 `resourceKey` 约束的情形。
-- 聚焦测试：`node --test --test-concurrency=1 packages/kernel/test/p85a.test.ts` 7/7 通过。与 P86–P88 的聚焦文件合跑结果见 P88 实施记录。
+- 聚焦测试：`node --test --test-concurrency=1 packages/kernel/test/async-observers-and-timeouts.test.ts` 7/7 通过。与 P86–P88 的聚焦文件合跑结果见 P88 实施记录。

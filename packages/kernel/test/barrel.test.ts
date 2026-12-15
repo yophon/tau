@@ -49,7 +49,7 @@ const INTERNAL = new Set([
 	"session-coordinator.ts:SessionCoordinatorOptions",
 	"session-coordinator.ts:SessionCoordinator",
 	// P94 split; P100: the composition surface is public through @yophon/tau-kernel/compose and
-	// /standard (compose.ts, standard.ts; p100-kernel-surface.test.ts), not the root barrel.
+	// /standard (compose.ts, standard.ts; kernel-surface.test.ts), not the root barrel.
 	"agent-core.ts:AgentCore",
 	"agent-parts.ts:AgentLog",
 	"agent-parts.ts:SessionFactory",
@@ -146,8 +146,8 @@ test("the kernel barrel re-exports every public module export", () => {
 	const barrelNames = new Set(exportedNames(barrel));
 	const missing: string[] = [];
 	for (const file of readdirSync(SRC)) {
-		// P100: the package's entries re-export; compose.ts and standard.ts are checked by p100-kernel-surface.test.ts.
-		// P114: loop.ts and loop-tools.ts are entries of their own (p114-loop-entry.test.ts).
+		// P100: the package's entries re-export; compose.ts and standard.ts are checked by kernel-surface.test.ts.
+		// P114: loop.ts and loop-tools.ts are entries of their own (loop-entry.test.ts).
 		// P117: so is testing.ts (testing-transport.test.ts).
 		const entries = ["index.ts", "compose.ts", "standard.ts", "loop.ts", "loop-tools.ts", "testing.ts"];
 		if (!file.endsWith(".ts") || entries.includes(file)) continue;

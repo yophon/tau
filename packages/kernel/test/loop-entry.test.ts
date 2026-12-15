@@ -1,7 +1,7 @@
 // P114: the lightweight loop as public entries. "./loop" runs the standard turn loop over a host's own
 // messages with no value path to AgentCore, the session log, the extension registry or the tool batch;
 // "./loop/tools" adds a fixed tool set. `append` tells the host, with each message, whether the run
-// requests the model again after it (info.final). p111-loop.test.ts compares the loop with the Agent.
+// requests the model again after it (info.final). standalone-loop.test.ts compares the loop with the Agent.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -373,7 +373,7 @@ test("P114: the package exports ./loop and ./loop/tools, published from dist, wi
 	assert.deepEqual(exportedNames("loop-tools.ts"), ["fixedTools"]);
 });
 
-// Static imports only: `import type` / `export type` are erased (as p100-kernel-surface.test.ts reads them).
+// Static imports only: `import type` / `export type` are erased (as kernel-surface.test.ts reads them).
 const STATIC_IMPORT = /^(?:import|export)\s+(?!type\b)(?:[^"';]*?\sfrom\s+)?["'](\.[^"']+)["']/gm;
 
 function valueGraph(entry: string): Set<string> {

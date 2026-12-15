@@ -113,7 +113,7 @@ P38 完成后，这些都按 pi、Claude Code 或 Codex 的做法改好。
 
 提交：0b43105（38a 输入框与按键）、d64b6dc（38b 对话区）、a2ae312（Ink 移出 main.ts 的静态依赖）、82e4b1b（38c 会话与命令）、4412d71（38d 性能）、7dc77dc（审查修复）。
 
-全量 1054 个测试，1051 通过、3 跳过（Windows 上本来就跳过的三项），比 P37 多 71 个：`tui-p38.test.ts` 33 个、审查修复 `tui-p38-review.test.ts` 19 个、内核 `edit-diff.test.ts` 4 个，其余是按键解析、渲染、全屏与会话树的单元测试。check、pack smoke（highlight.js 进了发布包）通过；smoke-tui 新增 keys 场景，全部三十二个场景在全屏与 inline 下各跑一遍都通过。
+全量 1054 个测试，1051 通过、3 跳过（Windows 上本来就跳过的三项），比 P37 多 71 个：`tui-editing-and-transcript.test.ts` 33 个、审查修复 `tui-regressions.test.ts` 19 个、内核 `edit-diff.test.ts` 4 个，其余是按键解析、渲染、全屏与会话树的单元测试。check、pack smoke（highlight.js 进了发布包）通过；smoke-tui 新增 keys 场景，全部三十二个场景在全屏与 inline 下各跑一遍都通过。
 
 基准（前 → 后）：中文 7500 行里 Ctrl+F 2529 → 138 毫秒；2000 个汉字的输入框排版 5.6 → 0.4 毫秒；1000 行没闭合的代码块正在生成时每帧 107 → 7.3 毫秒；10 万行输出的运行中命令 8.1 → 2.1 毫秒；全屏转圈一次写 5168 → 67 字节。
 

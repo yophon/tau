@@ -1,6 +1,6 @@
 // P55a: apply_patch's permission and compaction seams (they test the permissions and compaction
 // packages with patch strings). Parsing, locating, applying and the tool moved with the tools (P68):
-// packages/tools/test/p55.test.ts.
+// packages/tools/test/apply-patch.test.ts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { computeFileLists, extractFileOpsFromMessage } from "../../ext-compaction/src/compaction.ts";

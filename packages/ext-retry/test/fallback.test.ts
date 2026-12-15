@@ -1,7 +1,7 @@
 // P54c (yo-agent's fallback chain, Claude Code's --fallback-model): model fallback. P70 made it a
 // per-run router the kernel asked (AgentOptions.fallback, the chain in @yophon/tau-providers); P76
 // (D76) moved the chain and the switching here: createRetry({ fallback }) routes each request through
-// prepare_request. The kernel's p54.test.ts and p70.test.ts router case and providers' chain cases
+// prepare_request. The kernel's providers.test.ts and p70.test.ts router case and providers' chain cases
 // moved here, assertions unchanged.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

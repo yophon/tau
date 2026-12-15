@@ -3,7 +3,7 @@
 // after_provider_response / provider_stream_event (the kernel's events until P76, names, fields and
 // dispatch unchanged); withPricing fills each reply's cost. The four protocols run against a real
 // HTTP server here, and what the server received is what is asserted. The P40d cases moved from
-// packages/kernel/test/p40.test.ts, the request-header case from packages/kernel/test/p73.test.ts.
+// packages/kernel/test/powershell-permission-rules.test.ts, the request-header case from packages/kernel/test/next-request-and-usage.test.ts.
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { after, describe, it } from "node:test";

@@ -360,7 +360,7 @@ interface HookOutput {
 
 ## 实施记录
 
-一个提交完成 35a–35d 与文档。全量测试与 check 全绿；smoke-tui 新增 `ask-user`、`hooks` 两个场景，全屏与 inline 下各跑一遍。新增测试：钩子 10（`hooks.test.ts`）、`ask_user` 7（`ask-user.test.ts`）、TUI 的多选列表、可点击 widget 与不等待的提问 4（`tui-p35.test.ts`）、网关的聊天提问 3、内核的 `permission` 2、NodeShell 引号 1。
+一个提交完成 35a–35d 与文档。全量测试与 check 全绿；smoke-tui 新增 `ask-user`、`hooks` 两个场景，全屏与 inline 下各跑一遍。新增测试：钩子 10（`hooks.test.ts`）、`ask_user` 7（`ask-user.test.ts`）、TUI 的多选列表、可点击 widget 与不等待的提问 4（`tui-ask-user.test.ts`）、网关的聊天提问 3、内核的 `permission` 2、NodeShell 引号 1。
 
 与规格的偏差：
 

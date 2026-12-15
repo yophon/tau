@@ -51,7 +51,7 @@ export class SessionCoordinator {
 	private readonly onBranchLoaded: (initial: boolean) => void;
 	/**
 	 * Projection of the session log (frozen; replaced after every write). Only this class
-	 * writes it; the kernel-bug drills in transcript.test.ts and p42.test.ts forge it (and
+	 * writes it; the kernel-bug drills in transcript.test.ts and incremental-projection.test.ts forge it (and
 	 * `activeProjection`) on the coordinator to prove verifyTranscript catches a divergence.
 	 */
 	private projection: readonly AgentMessage[];

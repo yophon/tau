@@ -18,7 +18,7 @@
 |---|---|
 | P50 内核的做法（`ToolStateHost` 等 host 接口） | TUI 的窄接口沿用同样的思路，但用 `Pick<TuiController, …>` 表达：控制器的成员本来就是公开的，不需要适配器 |
 | `scripts/check-kernel-purity.mjs` | 防回涨脚本的形式（独立脚本、进 `npm run check`、CI 跟着跑） |
-| `packages/cli/test/tui-p38.test.ts` 的「main.ts reaches no Ink」 | 静态引入检查的写法（沿 import 走） |
+| `packages/cli/test/tui-editing-and-transcript.test.ts` 的「main.ts reaches no Ink」 | 静态引入检查的写法（沿 import 走） |
 
 ## 范围内
 

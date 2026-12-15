@@ -4,6 +4,11 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P118: tidy, no behaviour change)
+- Test files are named after what they test (`tracing.test.ts`, `session-log.test.ts`), not after the phase that added them: 143 files and two fixture directories were renamed. `npm test` runs `packages/*/test/*.test.ts`.
+- `npm run check` also checks the relative links of every tracked Markdown file (`check:docs`), and finds the TypeScript projects by itself (`scripts/check-types.mjs`).
+- Design drafts and review notes of the kernel rework moved to `docs/archive/2026-12-15/`.
+
 ### Added (P117: what a usability test of the docs turned up)
 - `@yophon/tau-kernel/testing` exports `scriptedTransport(replies, { chunkSize? })` and `assistantMessage(reply)`: a `ChatTransport` that answers the n-th request with the n-th reply (a text, tool calls, `{ error }`, or a function of the request), for tests and examples that need no key. `requests` keeps what it was asked and `remaining` the replies not used. A request past the end of the script throws `TauError("invalid_state")` from the call itself. No other kernel entry imports it.
 - `ExtensionRegistry.load(extensions, { strict: true })`: when any extension fails to load, the ones that did are released and the call rejects with `TauError("invalid_extension")` naming every failure (`cause`: the first). An optional child (`api.plugin(child, { optional: true })`) that fails does not count. `Assembly.load(extensions, { strict: true })` makes plain extensions required. The default is unchanged: failures go to `loadErrors` and the rest load.

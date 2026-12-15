@@ -6,11 +6,11 @@
 
 | 优先级 | 证据 | 对宿主的影响 |
 | --- | --- | --- |
-| 高 | [绑定](../packages/kernel/src/extensions.ts#L692) 共用一份 hostActions。新绑定令旧 Agent 的部分控制操作失效，但工厂保存的 api.sendMessage 仍查当前动作。ownership C1、C4 实测 | 先建 A、B 再让 A 跑，A 的 turn_end 写到了从未运行的 B。A 留下的回调在重绑后也会写 B，dispose 后才报错。只证明公用同一表时成立，不能据此推断独立 CLI 工作区串写 |
-| 高 | [运行接口](../packages/kernel/src/loop-ports.ts#L100) 直接交出注册表，类型只选了 [12 个方法](../packages/kernel/src/loop-contract.ts#L124)。自定义两次推理的 Loop 只触发了监听列表里的 agent_settled，标准循环还有 input、turn_start | 类型收窄无法保证运行时的对象边界。驱动可替换也意味着插件有机会等不到它依赖的事件。宿主要在装配时检查驱动承诺 |
-| 中 | [装配](../packages/assembly/src/plan.ts) 只认扩展名，[服务](../packages/kernel/src/services.ts) 认对象键。services 2、4 实测了有名无服务、替换空档和恢复失败 | 只有声明 requires 才能阻止提供者卸载。闭包持有的旧服务值不会跟着替换，自动重启无法从按需查询推断 |
-| 中 | [请求预览](../packages/kernel/src/agent-core.ts#L749) 复制外层数组，有表时 [runContext](../packages/kernel/src/extensions.ts#L975) 再做 JSON 深拷贝。实测空表和无表的嵌套对象身份不同 | 优化前先确定只读语义和调用方依赖。预览也会运行 context 处理器，写入型副作用可能重复发生 |
-| 中 | [CLI 装配](../packages/cli/src/workspace.ts#L813) 把导航、提供商事件、重试、压缩和权限附加到 Agent，提示还要另绑当前 Agent | 前五项有明确的宿主所有者。提示需要实际声明给模型的工具，getAllTools 不能代替。noToolExecution 下可见工具目录但请求声明为空，compose 1 实测 |
+| 高 | [绑定](../../../packages/kernel/src/extensions.ts#L692) 共用一份 hostActions。新绑定令旧 Agent 的部分控制操作失效，但工厂保存的 api.sendMessage 仍查当前动作。ownership C1、C4 实测 | 先建 A、B 再让 A 跑，A 的 turn_end 写到了从未运行的 B。A 留下的回调在重绑后也会写 B，dispose 后才报错。只证明公用同一表时成立，不能据此推断独立 CLI 工作区串写 |
+| 高 | [运行接口](../../../packages/kernel/src/loop-ports.ts#L100) 直接交出注册表，类型只选了 [12 个方法](../../../packages/kernel/src/loop-contract.ts#L124)。自定义两次推理的 Loop 只触发了监听列表里的 agent_settled，标准循环还有 input、turn_start | 类型收窄无法保证运行时的对象边界。驱动可替换也意味着插件有机会等不到它依赖的事件。宿主要在装配时检查驱动承诺 |
+| 中 | [装配](../../../packages/assembly/src/plan.ts) 只认扩展名，[服务](../../../packages/kernel/src/services.ts) 认对象键。services 2、4 实测了有名无服务、替换空档和恢复失败 | 只有声明 requires 才能阻止提供者卸载。闭包持有的旧服务值不会跟着替换，自动重启无法从按需查询推断 |
+| 中 | [请求预览](../../../packages/kernel/src/agent-core.ts#L749) 复制外层数组，有表时 [runContext](../../../packages/kernel/src/extensions.ts#L975) 再做 JSON 深拷贝。实测空表和无表的嵌套对象身份不同 | 优化前先确定只读语义和调用方依赖。预览也会运行 context 处理器，写入型副作用可能重复发生 |
+| 中 | [CLI 装配](../../../packages/cli/src/workspace.ts#L813) 把导航、提供商事件、重试、压缩和权限附加到 Agent，提示还要另绑当前 Agent | 前五项有明确的宿主所有者。提示需要实际声明给模型的工具，getAllTools 不能代替。noToolExecution 下可见工具目录但请求声明为空，compose 1 实测 |
 
 ### 当前依赖关系
 
@@ -31,7 +31,7 @@ flowchart TB
     C --> M[注入的模型与传输]
 ```
 
-**最小化。** [默认入口](../packages/kernel/src/agent.ts#L14) 已把标准三件套集中装配，compose 不要求标准循环或批处理。保留运行互斥、日志提交和终态通知。下一步缩小实际传给驱动的对象，优先于拆包。预检和嵌套工具记账仍需共用，不交给多个可选插件争夺。
+**最小化。** [默认入口](../../../packages/kernel/src/agent.ts#L14) 已把标准三件套集中装配，compose 不要求标准循环或批处理。保留运行互斥、日志提交和终态通知。下一步缩小实际传给驱动的对象，优先于拆包。预检和嵌套工具记账仍需共用，不交给多个可选插件争夺。
 
 **扩展和组合。** 实测公开入口足以完成无工具问答、分两次请求的驱动和跨实例恢复会话。默认 Agent 仍只要求 model 和 transport。重型宿主可显式组装三个工厂。第三方目前要理解哪些事件由驱动派发、何时有宿主动作、哪些值能缓存，文档和装配诊断应直接回答这些问题。手写驱动与标准驱动不会自动有相同的行为。
 

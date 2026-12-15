@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { cpus } from "node:os";
 import { Agent, ExtensionRegistry, emptyUsage } from "@yophon/tau-kernel";
 
-assert.ok(global.gc, "Run with node --expose-gc scripts/review/baseline.mjs");
+assert.ok(global.gc, "Run with node --expose-gc scripts/review/kernel-baseline.mjs");
 const model = { id: "mock" };
 function make(chunks = 1, extensions) {
 	const transport = async function* () {

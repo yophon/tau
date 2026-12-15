@@ -52,7 +52,7 @@ test("P100: the package exports the default, compose and standard entries, publi
 		".": "./src/index.ts",
 		"./compose": "./src/compose.ts",
 		"./standard": "./src/standard.ts",
-		// P114: the lightweight loop and its fixed tools (p114-loop-entry.test.ts).
+		// P114: the lightweight loop and its fixed tools (loop-entry.test.ts).
 		"./loop": "./src/loop.ts",
 		"./loop/tools": "./src/loop-tools.ts",
 		// P117: the scripted model channel for tests (testing-transport.test.ts).

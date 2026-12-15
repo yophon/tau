@@ -1,6 +1,6 @@
 // /tree's navigation (P78, D78: moved from the kernel's Agent.navigateTo with its tests —
 // packages/kernel/test/branch.test.ts, P40d's tests from p40.test.ts and the summarizer's from
-// p74.test.ts; assertions unchanged): createTreeNavigation().navigate over Agent.moveLeaf, its
+// compaction-data-layer.test.ts; assertions unchanged): createTreeNavigation().navigate over Agent.moveLeaf, its
 // extension in the agent's registry for the tree events. P79 (D79): session_before_fork and
 // session_before_switch too (the switch case from packages/kernel/test/retry-and-actions.test.ts).
 import assert from "node:assert/strict";
@@ -340,7 +340,7 @@ test("navigateTo: guards — unknown entry (also without a host session), curren
 	await drain(events);
 });
 
-// --- P40d (moved from packages/kernel/test/p40.test.ts) ---
+// --- P40d (moved from packages/kernel/test/powershell-permission-rules.test.ts) ---
 
 async function drainPrompt(agent: Agent, input: string): Promise<AgentEvent[]> {
 	const events: AgentEvent[] = [];
@@ -433,7 +433,7 @@ describe("P40d: session_before_tree's summary choice and label (pi)", () => {
 	});
 });
 
-// --- P74 (moved from packages/kernel/test/p74.test.ts) ---
+// --- P74 (moved from packages/kernel/test/compaction-data-layer.test.ts) ---
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
 

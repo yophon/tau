@@ -417,7 +417,7 @@ export interface ToolPolicy {
 
 提交：c4c3c71、d9faaa4（37a 权限规则）、77982e3（37b `/handoff`、未提交改动提醒、连按 Esc）、065dcd9（37c 状态栏）、085f691（37d worktree）、51f49c9（审查修复与 smoke-tui 场景）、e58c041（pack smoke 布局）。
 
-全量 983 个测试，980 通过、3 跳过（Windows 上本来就跳过的三项）；check、pack smoke、smoke:browser、smoke:quickjs（含 legacy）通过；smoke-tui 新增 permissions、handoff、double-esc、statusline、worktree 五个场景，全部三十一个场景在全屏与 inline 下各跑一遍都通过。新增测试：内核规则 15（`permission-rules.test.ts`）、会话 `parentSession` 1；CLI 规则与命令 13（`p37.test.ts`）、e2e 6（规则与 `--allowed-tools`、`--disallowed-tools`、`--add-dir`、旧 permissions.json 迁移、`.tau/mcp.json` 信任门、`--worktree`）、TUI 9（`tui-p37.test.ts`）、状态栏 7、worktree 8（真实 git 仓库）。
+全量 983 个测试，980 通过、3 跳过（Windows 上本来就跳过的三项）；check、pack smoke、smoke:browser、smoke:quickjs（含 legacy）通过；smoke-tui 新增 permissions、handoff、double-esc、statusline、worktree 五个场景，全部三十一个场景在全屏与 inline 下各跑一遍都通过。新增测试：内核规则 15（`permission-rules.test.ts`）、会话 `parentSession` 1；CLI 规则与命令 13（`permission-settings.test.ts`）、e2e 6（规则与 `--allowed-tools`、`--disallowed-tools`、`--add-dir`、旧 permissions.json 迁移、`.tau/mcp.json` 信任门、`--worktree`）、TUI 9（`tui-handoff-and-escape.test.ts`）、状态栏 7、worktree 8（真实 git 仓库）。
 
 真 DeepSeek（官方 `deepseek-flash`，scratchpad `p37real.mjs`）：`-p` 下 deny `Edit(.env*)` 拦下写 `.env`，模型照实转述规则、没有绕道；allow 规则放行 `node` 与写 `notes.md`，没有规则的 `ls` 照常要审批；RPC 里对 `git status --short` 选「总是允许」，存下 `Bash(git status *)` 与 `info/exclude` 一行；`/handoff` 生成的提示有 Context、Files involved、Task，内容对得上前面的对话；`--worktree real -p` 下模型在 worktree 里建文件，分支是 `worktree-real`，主仓库没有这个文件。
 

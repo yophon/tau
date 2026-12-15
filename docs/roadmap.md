@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-15。P117 完成（易用性测试暴露的接口问题），当前工作是 P118（整理）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-15。P117、P118 完成（易用性测试暴露的接口问题；按主题整理测试和文档），当前工作是 P119（按读者重写文档，中英双语）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -17,9 +17,9 @@
 
 ## 内核改造调研
 
-[P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](kernel-review-p102.md) · [实验与基准](kernel-lab-p104.md) · [原设计](kernel-design-p106.md)。[P107–P109](specs/phase-107-109-ownership.md) 已落实会话交接、驱动与服务校验、消息隔离，保持每个活跃 Agent 一份注册表。下表描述生产能力。
+[P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](archive/2026-12-15/kernel-review-p102.md) · [实验与基准](archive/2026-12-15/kernel-lab-p104.md) · [原设计](archive/2026-12-15/kernel-design-p106.md)。[P107–P109](specs/phase-107-109-ownership.md) 已落实会话交接、驱动与服务校验、消息隔离，保持每个活跃 Agent 一份注册表。下表描述生产能力。
 
-[微内核设计](microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。[P100 宿主复审](kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
+[微内核设计](archive/2026-12-15/microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。[P100 宿主复审](archive/2026-12-15/kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
 
 | 候选方向 | 优先级 | 重新评估或验证的条件 |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 2026-12-15 用户：「我感觉我们的项目经历了这么多次迭代，现在确实有点太乱了；然后我们大概也很缺文档，可以彻底完善下各类文档，顺便出个网站，直接githubpage就行」「中英都要有」。起因是同一天做的易用性测试：两个不带项目上下文的子代理只凭 README 嵌入 tau、写扩展，各被迫读了 14 个和 10 个源码文件，并测出一批悄悄出错的地方。
 
 - ✅ [P117](specs/phase-117-usability-fixes.md) 修掉测试暴露的接口问题（见下表）。
-- ⬜ [P118](specs/phase-118-tidy.md) 按“它是什么”整理：过程稿归档、测试文件按主题命名、脚本从工作区发现包、文档链接检查进门禁。
+- ✅ [P118](specs/phase-118-tidy.md) 按“它是什么”整理（见下表）。
 - ⬜ [P119](specs/phase-119-docs.md) 按读者重写文档，中英双语；可运行的示例；各包 README。历史资料只留中文，API 参考只有英文（用户同意）。
 - ⬜ P120 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
 
@@ -144,7 +144,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 | [P77a](specs/phase-77-host-layer-out.md) | provider 事件桥、计价、图片处理搬出内核（精简内核第五轮第二步）：内核删掉四个 provider 事件与接线、`TransportRequest` 的 `headers`/`onPayload`/`onResponse`/`onStreamEvent`、`ChatTransport` 的两个 supports 标志、`AgentOptions.pricing`/`imageProcessor`、`ModelPricing`/`computeUsageCost`、`tool-result-images.ts`；usage 照写，`tool_result` 事件带写进会话的结果。providers 新增 `provider-events.ts`（`createProviderEvents` 的 `{ extension, wrap }`、`unwrapProviderEvents`、`ProviderRequest`/`ProviderTransport`）和 `pricing.ts`（`withPricing`），tau-tools 新增 `createToolResultImages`；ext-compaction、ext-retry 的选项函数带上读它的 Agent 的上下文；CLI 给每个 Agent 的通道（含 `/model` 换的、摘要模型和备用模型的）包上 provider 事件、通道带计价，子 Agent 拆掉事件层。数字见下表 | 2026-12-11 | D77a |
 | [P77b](specs/phase-77-host-layer-out.md) | 界面契约和项目信任搬出内核（精简内核第五轮第三步，方案 B）：内核删掉 `UiCapability`、`UiDialogOptions`、`ui-form.ts`（13 个导出）、`AgentOptions.ui`/`isProjectTrusted`、`Agent.setUi`、`ctx.ui`/`ctx.isProjectTrusted`、宿主插口的 `decorateUi`；新增中性的 `AgentOptions.hostContext`/`setHostContext()`（宿主给每个扩展上下文加成员，原样转交，重名报错）与过渡用的宿主动作 `commandOutput`（P78 拿掉）。`@yophon/tau-host-ext` 收下 `ui.ts`（契约与 `ctx.ui?`、`ctx.isProjectTrusted?` 的声明合并，另导出为 `@yophon/tau-host-ext/ui`）、`ui-form.ts` 和 `hostUiContext`（带 UiHost 时括上 `ui_prompt_*`）；ext-subagents 把父 Agent 的 `hostContext` 原样交给子 Agent；读 `ctx.ui` 的包只引 host-ext 的类型。CLI 在工作区建 Agent 时装上，用户看到的不变。数字见下表 | 2026-12-11 | D77b |
 | [P78](specs/phase-78-commands-navigation-out.md) | 斜杠命令和 `/tree` 导航策略搬出内核（精简内核第五轮第四步）：内核删掉命令表（`registerCommand`、`getCommands`、`ExtensionRegistry.commands`、重名后缀）、发消息时识别并执行 `/命令`（`commandOf`、`runSentCommand`、`expandPromptTemplates`）、`command_prompt`、`runCommandPrompt`、P77b 的 `commandOutput`，以及 `navigateTo`/`editorText`、导航策略、`collectEntriesForBranchSummary`、`BranchSummarizer`、两个树事件；新增 `Agent.moveLeaf`（操作锁里移动叶子，可带 `branch_summary` 和标签）、句柄的 `hostAction`/`reportError`、宿主动作 `extensionContext`。命令进 host-ext（`commands.ts`，另导出 `/commands`；四份分发合成 `UiHost.runCommand`，扩展发命令用 `runCommandText`，6 个纯 ES 扩展包改 `registerCommand?.(…)`），`/tree` 进 tau-sessions（`createTreeNavigation`，`target` 选项）。CLI 用户看到的不变。数字见下表 | 2026-12-11 | D78 |
-| [P78a](specs/phase-78a-turn-outcomes.md) | 一轮怎么结束（内核正确性）：transport 抛错、`response_end` 交回 error/aborted、流没有最终消息三种失败走同一条路——`turn_end`/`agent_before_settle` 的 outcome 一致（CLI 的 StopFailure 不再漏）、`finishTurn` 的 end 不改结局、重跑不计轮数；aborted 算取消且 `agent_settled.aborted` 为真（信号没触发也一样）；中止时已取出的 steering/follow-up 回到各自队列（`turn_start` 里中止不再写进会话、`max_turns` 不再丢、"请继续"不进用户队列）；`turn-stream.ts` 拿到 `response_end` 就 `return()` 关流、不再多取一项、清理报错不覆盖结果，宿主提前停止和处理器抛错时也关流。新增 `p78a.test.ts` 14 个 | 2026-12-12 | D78a |
+| [P78a](specs/phase-78a-turn-outcomes.md) | 一轮怎么结束（内核正确性）：transport 抛错、`response_end` 交回 error/aborted、流没有最终消息三种失败走同一条路——`turn_end`/`agent_before_settle` 的 outcome 一致（CLI 的 StopFailure 不再漏）、`finishTurn` 的 end 不改结局、重跑不计轮数；aborted 算取消且 `agent_settled.aborted` 为真（信号没触发也一样）；中止时已取出的 steering/follow-up 回到各自队列（`turn_start` 里中止不再写进会话、`max_turns` 不再丢、"请继续"不进用户队列）；`turn-stream.ts` 拿到 `response_end` 就 `return()` 关流、不再多取一项、清理报错不覆盖结果，宿主提前停止和处理器抛错时也关流。新增 `turn-outcomes.test.ts` 14 个 | 2026-12-12 | D78a |
 | [P78b](specs/phase-78b-debts.md) | 还技术债 #43、#41、#45、#40：host-ext 的 `bracketDialogs`（`ui.ts`）让有 `ui_prompt_*` 订阅时的 `ctx.ui` 保留宿主 ui 的全部成员（`form` 记作 input 并括上，`addAutocompleteProvider`、`expectSignIn` 等原样，以原 ui 为 `this`，缺的仍缺）；ext-lsp 的 `syncAfterEdit` 在读文件期间服务器退出时不再抛错（`LspClient.running`），崩溃照旧由退出事件记下；TUI 测试 harness 的等待统一取 `TUI_WAIT_MS`（30 秒，会话每发一个模型请求就重新计时，至多三倍），挂载等待超时即报错；`smoke:quickjs:mcp` 等 MCP 子进程、模型服务器和 esbuild 关完后自然退出，不再 `process.exit(0)`（Windows 上还没实跑确认） | 2026-12-12 | — |
 | [P79](specs/phase-79-kernel-reduction.md) | 会话切换前的两个事件、思考档位事件、MCP 输出截断搬出内核（精简内核第六轮）：`session_before_fork`/`session_before_switch` 归 tau-sessions 的导航（`TreeNavigation.runSessionBeforeFork`/`runSessionBeforeSwitch`、`treeNavigationOf(registry)`），`thinking_level_select` 归 host-ext 的 `UiHost`，`truncateMiddle`/`limitToolText` 归 ext-mcp-http。内核事件 27 → 24，公开导出 224 → 216；CLI 用户看到的不变 | 2026-12-12 | D79 |
 | [P80](specs/phase-80-assembly.md) | 装配包（roadmap 待办"装配包"）：新的纯 ES 包 `@yophon/tau-assembly`，`createAssembly()` 把一个注册表的标准组合和接线规则写在一处——`first()`（压缩、provider 事件、`/tree`）、`last(tail)`（审批步骤、图片、宿主的事件流、重试最后）、`transport()`（`wrap(withPricing(base))`，摘要和备用模型的通道包那个 Agent 的事件）、`createAgent()`（每个 Agent 一把预检锁、建好后接子代理：子 Agent 拆事件层留计价，各带压缩、按模式收窄的审批、图片、只重试的重试）、`codingTools()`（read 的余量）；每样都能关（精简用法）。CLI 的 `workspace.ts`、`extension-loading.ts` 改用它，选项和行为不变；锁文件、shrinkwrap、发布列表、纯度门禁加上新包 | 2026-12-12 | D80 |
@@ -180,6 +180,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 | [P113](specs/phase-113-contract.md) | 会话日志契约 `AgentLog` 收窄为 3 个必需成员加 11 个可选成员，可选成员缺席时明确报不支持；装配包改用内核的 `LoopCapabilities`。默认 Agent 体积比基线多 617 字节，已接受 | 2026-12-15 | D113 |
 | [P114](specs/phase-114-loop-entry.md) | 轻量循环转正为 `@yophon/tau-kernel/loop` 和 `/loop/tools`，`append` 带 `final`，结束状态随消息一次落盘 | 2026-12-15 | D114 |
 | [P115](specs/phase-115-host-matrix.md) | 四个场景（流式问答、工具调用、取消、续接）各用轻量循环和默认 Agent 跑，Node、两代 QuickJS、headless Chromium、小程序打包产物、RN 适配器的摘要逐项相等；Hub 补 `/fork` 后继续问答 | 2026-12-15 | — |
+| [P118](specs/phase-118-tidy.md) | 不改行为的整理：143 个按阶段号命名的测试文件和 2 个夹具目录改成按主题命名；6 份过程稿归档到 `docs/archive/2026-12-15/`；`npm test` 和 `check:types` 从工作区发现包；文档链接检查（`check:docs`）进门禁 | 2026-12-15 | — |
 | [P117](specs/phase-117-usability-fixes.md) | 易用性测试暴露的接口问题：通知类处理器的异常一律隔离；`load` 可选失败即抛；`@yophon/tau-kernel/testing` 的 `scriptedTransport`；审批回调收到取消信号，CLI 的审批提示随之收回；`createAssembly()` 默认带审批；`tau-ext-mcp` 默认先探测新版协议；`stale_extension` 分四种文案；快速开始从 `agent_end` 读最终结果 | 2026-12-15 | D115 |
 | [P116](specs/phase-116-freeze.md) | 给嵌入方的迁移说明（含 gopan 对照清单），发布物从 tarball 验证三个入口和四种替换，本轮结束；不发版、不打 tag | 2026-12-15 | — |
 
@@ -486,9 +487,9 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
 | 47 | transport 函数同步抛错（还没返回 AsyncGenerator 就抛）时 `prompt()` 照样抛出，不像流里的失败那样变成 error 回复（P78a 实施时查到） | 只有写错的 transport 会这样；别的包的测试夹具靠它抓意外的请求，所以 P78a 没动 | 改成同样走失败分支前，先把靠它的测试夹具改成显式断言 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
-| 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/p99-reload.test.ts) |
+| 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/idle-reload.test.ts) |
 | 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
-| 52 | `@yophon/tau-kernel/loop` 的产物贴着体积断言的上限：无工具 22,721 字节（上限 22,750，余量 29 字节），带固定工具 35,467 字节（上限 35,500，余量 33 字节）。上限在 P114 审查修复后按实测向上取整到 50 | 往 `turn-loop.ts`、`loop-commit.ts`、`loop-input.ts` 加东西会先让 `p114-loop-entry.test.ts` 的体积断言失败 | 撞线时先看增量该不该进轻量循环；确实要加，调高上限并在测试里写明原因 |
+| 52 | `@yophon/tau-kernel/loop` 的产物贴着体积断言的上限：无工具 22,721 字节（上限 22,750，余量 29 字节），带固定工具 35,467 字节（上限 35,500，余量 33 字节）。上限在 P114 审查修复后按实测向上取整到 50 | 往 `turn-loop.ts`、`loop-commit.ts`、`loop-input.ts` 加东西会先让 `loop-entry.test.ts` 的体积断言失败 | 撞线时先看增量该不该进轻量循环；确实要加，调高上限并在测试里写明原因 |
 | 53 | 运行收尾时，上游信号的解绑（`AbortHandle.unfollow`）如果抛错，`RunLifecycle.release()` 之后的结算被跳过，这次运行不发 `agent_settled`（P114 第三次复审实测；工具结果已记录，Agent 状态已复位）。原有释放路径就是这样，不是 P113、P114 引入的 | 只在宿主传入的上游信号对象 `removeEventListener` 抛错时出现；依赖 `agent_settled` 的扩展（压缩、调度）这一次不被通知 | 把解绑放进 `try`，结算放进 `finally`；先写复现测试 |
 | 54 | 取消监听器抛出的异常被 `AbortHandle.abort` 吞掉（P114：为保证其余监听器和收尾照常执行），没有上报出口 | 工具或扩展的 abort 监听器有 bug 时没有任何诊断信息 | 给 `AbortHandle` 接一个可选的错误出口（注册表的 error sink 或宿主回调）；内核没有全局日志，接法要按层定 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |

@@ -3,7 +3,7 @@
 // factory runs once, at construction (P97, agent-parts.ts). Only loop is required (P110). This entry has no value path to the
 // standard loop (turn-loop.ts), the tool batch scheduler (tool-batch.ts) or the default entry
 // (agent.ts): those come from @yophon/tau-kernel/standard when named, so a composition without them
-// bundles none of their bytes (p100-kernel-surface.test.ts checks the graph and the metafile).
+// bundles none of their bytes (kernel-surface.test.ts checks the graph and the metafile).
 //
 // A loop driver is trusted host code: the ports are narrow (tool declarations and an opaque request
 // view, the hook calls a loop makes, custom entries) but nothing here sandboxes it.

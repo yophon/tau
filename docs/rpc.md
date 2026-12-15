@@ -9,7 +9,7 @@ tau --mode json -p "Review this repository" | jq -c 'select(.type == "tool_execu
 echo "summarize README.md" | tau --mode json --no-session
 ```
 
-第一行是会话头（`--no-session` 时也有，id 为一次性的），之后是会话事件，形状照抄 pi 的 [json.md](../../pi/packages/coding-agent/docs/json.md)：`agent_start`、`turn_start`、`message_start/update/end`、`tool_execution_start/update/end`、`turn_end`、`agent_end`、`agent_settled`，以及 `compaction_end`、`auto_retry_start/end`、`session_info_changed`。退出码：0 完成，1 出错或回复被截断，130 被中止。没有人可问，需要审批的调用直接拒绝，模型在工具结果里看到原因。
+第一行是会话头（`--no-session` 时也有，id 为一次性的），之后是会话事件，形状照抄 pi 的 [json.md](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/json.md)：`agent_start`、`turn_start`、`message_start/update/end`、`tool_execution_start/update/end`、`turn_end`、`agent_end`、`agent_settled`，以及 `compaction_end`、`auto_retry_start/end`、`session_info_changed`。退出码：0 完成，1 出错或回复被截断，130 被中止。没有人可问，需要审批的调用直接拒绝，模型在工具结果里看到原因。
 
 与 pi 的差异：
 
@@ -23,7 +23,7 @@ echo "summarize README.md" | tau --mode json --no-session
 tau --mode rpc --no-session
 ```
 
-照抄 pi 的 [RPC 协议](../../pi/packages/coding-agent/docs/rpc.md)：命令带可选 `id`，唯一的 `response` 回带它（`success`、`data` 或 `error`）；事件与 JSON 模式相同（没有会话头）；关闭 stdin 即有序退出。
+照抄 pi 的 [RPC 协议](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md)：命令带可选 `id`，唯一的 `response` 回带它（`success`、`data` 或 `error`）；事件与 JSON 模式相同（没有会话头）；关闭 stdin 即有序退出。
 
 | 类别 | 命令 |
 |---|---|

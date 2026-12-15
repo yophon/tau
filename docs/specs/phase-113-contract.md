@@ -12,7 +12,7 @@
 | 来源 | 读后结论 |
 |---|---|
 | pi 1.4.0 `packages/agent/src/agent.ts`、`coding-agent/src/core/session-manager.ts` | pi 的 Agent 不认识会话文件，持久化由上层 `AgentSession` 逐条追加。借鉴：替换持久化的宿主只面对"追加一条、读回来"，不面对压缩和投影的内部步骤 |
-| DSH 0.2.2-rc.5 `dsh-agent` / `dsh-agent-loop`（P94 调研，见 [microkernel.md](../microkernel.md)） | 接口包只放契约，实现包注册工厂。借鉴：契约按职责分组，可选组缺席时对应功能明确报不支持 |
+| DSH 0.2.2-rc.5 `dsh-agent` / `dsh-agent-loop`（P94 调研，见 [microkernel.md](../archive/2026-12-15/microkernel.md)） | 接口包只放契约，实现包注册工厂。借鉴：契约按职责分组，可选组缺席时对应功能明确报不支持 |
 | tau `SessionRecorder`（[session.ts](../../packages/kernel/src/session.ts)） | 只想换存储的宿主应继续走 `AgentOptions.session`（一个包着自己 `SessionStore` 的 `SessionRecorder`），不需要实现 `AgentLog` |
 
 ## 接口草案
@@ -129,7 +129,7 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 - `agent-core.ts`：所有经日志的入口改走新契约；`ctx.appendUsage` / `appendCompaction` / `appendContextEdit` / `sessionManager` 在日志没有对应成员时为 `undefined`；`verifyTranscript` 缺省值跟随日志。
 - `loop-contract.ts`：`LoopSessionPort` 改成独立接口（成员不变）；`LoopCapabilities` 的注释写明「只有声明了的成员才算数，未声明即放行」，并说明它同时是扩展对 Loop 的需求类型。
 - `@yophon/tau-assembly`：删 `DriverCapabilities`，`PlanEntry.driver`、`planExtensions`、`loadPlan`、`createAssembly().load` 改用 `@yophon/tau-kernel/compose` 的 `LoopCapabilities`（type-only 导入）；包的入口不再导出 `DriverCapabilities`。
-- 测试：新增 `packages/kernel/test/p113-session-log.test.ts`（9 条）。`scripts/smoke-pack.mjs` 的 compose 消费者加了一段：三成员会话日志 + 自写 Loop + 脚本模型通道 + 自写工具执行器，跑一次带工具调用的问答；类型消费者加了 `AgentLog` / `SessionFactory` 的最小实现和 `Required<AgentLog>` 对 `createSessionLog` 的检查。
+- 测试：新增 `packages/kernel/test/session-log.test.ts`（9 条）。`scripts/smoke-pack.mjs` 的 compose 消费者加了一段：三成员会话日志 + 自写 Loop + 脚本模型通道 + 自写工具执行器，跑一次带工具调用的问答；类型消费者加了 `AgentLog` / `SessionFactory` 的最小实现和 `Required<AgentLog>` 对 `createSessionLog` 的检查。
 
 ### 测试
 
@@ -138,7 +138,7 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 | `node --test packages/kernel/test/*.test.ts` | 528 通过，0 失败（含 P113 新增 9 条和 P114 进行中的测试） |
 | `node --test packages/assembly/test/*.test.ts` | 22 通过 |
 | `node --test packages/{sessions,ext-compaction,ext-retry,ext-subagents,host-ext}/test/*.test.ts` | 55 / 117 / 21 / 42 / 32，全部通过 |
-| `node --test packages/host-node/test/p112-recovery.test.ts` | 10 通过 |
+| `node --test packages/host-node/test/loop-recovery.test.ts` | 10 通过 |
 | `tsc -p`：kernel（src、test）、assembly、cli、sessions、ext-compaction、ext-subagents、ext-retry、host-ext、examples | 无报错 |
 | `biome check`（只对本阶段改过的文件）、`check-structure.mjs`、`check-kernel-purity.mjs` | 通过；`agent-core.ts` 993 行 |
 | smoke 的 compose 消费者和类型消费者，对源码直接跑（从脚本里取出模板字符串） | 通过 |
@@ -180,7 +180,7 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 
 ### 审查修复（2026-12-15）
 
-每条先写了修之前失败的测试（都在 `p113-session-log.test.ts`，共新增 7 条）。
+每条先写了修之前失败的测试（都在 `session-log.test.ts`，共新增 7 条）。
 
 1. **不调 `onRecorded` 的日志会让同一条输入反复写入。** `agent-log.ts` 加 `recordConfirmed`：给了回调的写入，日志调过就算数，没调而 `record` 兑现时由内核补调，且只确认一次（日志多调也不会跳过下一条）。提交器用的日志和 Loop 会话端口的 `record` 都走它。smoke-pack 的两个最小日志示例都不调回调。
 2. **两条 `nextTurn` 消息，第一条写入失败时全丢。** `turn-loop.ts` 改成逐条提交、确认一条移出一条，失败时剩下的经新加的 `LoopInput.restoreNextTurn` 放回队首（`LoopInputPort` 多了这个成员）。
@@ -189,15 +189,15 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 
 修复后的体积（`kernel-size.mjs`）：默认 Agent 73890 / 22789，标准 Loop 无工具 57774 / 17804，自定义 Loop 无工具 46276 / 14384。
 
-遗留：第 2 条给轻量循环（P114）的包多了 102 字节（`turn-loop.ts` +55，`loop-input.ts` +47），`p114-loop-entry.test.ts` 的体积断言因此失败（22588 > 22501；带工具 35333 > 35323）。轻量循环没有 `nextTurn` 的来源，这段对它是死代码。两个办法请主代理定：放宽 P114 的上限，或把放回逻辑挪到 `loop-ports.ts`（只在 AgentCore 一侧，按消息身份拦截提交，轻量循环零增量但写法隐晦）。`landAfterTurn`（`triggerTurn: false` 的消息）有同样的「一起取出」写法，这次没动。
+遗留：第 2 条给轻量循环（P114）的包多了 102 字节（`turn-loop.ts` +55，`loop-input.ts` +47），`loop-entry.test.ts` 的体积断言因此失败（22588 > 22501；带工具 35333 > 35323）。轻量循环没有 `nextTurn` 的来源，这段对它是死代码。两个办法请主代理定：放宽 P114 的上限，或把放回逻辑挪到 `loop-ports.ts`（只在 AgentCore 一侧，按消息身份拦截提交，轻量循环零增量但写法隐晦）。`landAfterTurn`（`triggerTurn: false` 的消息）有同样的「一起取出」写法，这次没动。
 
 ## 收尾验证
 
 2026-12-15，Windows 11，Node 24.18.1。P113、P114、P115 的改动合在一起验证，独立审查的三轮修复都已包含。
 
 - `npm run check` 通过。
-- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-p34-view.test.ts` 的双击选词，和 `p86.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
+- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-search-and-selection.test.ts` 的双击选词，和 `tracing.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
 - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:browser`、`smoke:pack` 全部通过。TUI 两种模式没有在本机跑，由 CI 覆盖。
 - 最终体积（`node scripts/review/kernel-size.mjs`，字节 / gzip 9）：默认 Agent 74,387 / 22,942；扩展注册表 31,663 / 10,195；两者一起 101,894 / 30,841；MiniAgent 51,038 / 15,803；标准循环无工具 58,269 / 17,954；自定义循环无工具 46,706 / 14,511；轻量循环无工具 22,721 / 7,785；带固定工具 35,467 / 11,530。
 - 独立审查由 gpt-6.3-astra 做了三轮（只读）：第一轮 9 个问题，第二轮确认 9 个都已修好并另外复现 3 个边界问题，第三轮确认其中两个已修、第三个按裁定写进 `ChatTransport` 契约，结论是可以提交。审查另指出的两处没有在本轮处理，登记为技术债 #53、#54。
-- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `p90.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。
+- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `editable-context-branches.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。

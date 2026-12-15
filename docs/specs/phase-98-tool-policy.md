@@ -1,6 +1,6 @@
 # Phase 98 工具执行与错误语义
 
-> 2026-12-14，已授权连续实施。见 [微内核设计](../microkernel.md) 和 [路线图](../roadmap.md)。
+> 2026-12-14，已授权连续实施。见 [微内核设计](../archive/2026-12-15/microkernel.md) 和 [路线图](../roadmap.md)。
 
 ## 目标与接口
 
@@ -8,7 +8,7 @@
 
 ## 参照和范围
 
-参照 [设计对照](../microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
+参照 [设计对照](../archive/2026-12-15/microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
 
 ## 验收清单
 
@@ -61,12 +61,12 @@ CLI 为工作区创建一个 voter，交给 PreToolUse 和 assembly 的父子审
 
 ### 测试
 
-- `packages/kernel/test/p98-tool-policy.test.ts`（36 项）：七种失败方式 × 顺序/并行 × 有无 sink；不带 reason 的 block；参数固定与守卫改参；取消重查；嵌套调用守卫失败（有无 sink）；执行通知失败（有无 sink）。
-- `packages/permissions/test/p98.test.ts`（7 项）：可信 voter、其他 voter、默认拒绝放宽、permissionVote；继承拒绝、延后询问由后代接手且不能被 allow 跳过、门拒绝、ci 立即拒绝。
-- `packages/ext-subagents/test/p98.test.ts`（4 项）：父守卫基于最终参数拒绝子调用且子扩展不能放宽；子嵌套调用与孙 Agent；子无审批步骤时拒绝；父守卫抛错不影响子运行。
+- `packages/kernel/test/tool-preflight-failures.test.ts`（36 项）：七种失败方式 × 顺序/并行 × 有无 sink；不带 reason 的 block；参数固定与守卫改参；取消重查；嵌套调用守卫失败（有无 sink）；执行通知失败（有无 sink）。
+- `packages/permissions/test/votes-and-inherited-decisions.test.ts`（7 项）：可信 voter、其他 voter、默认拒绝放宽、permissionVote；继承拒绝、延后询问由后代接手且不能被 allow 跳过、门拒绝、ci 立即拒绝。
+- `packages/ext-subagents/test/ancestor-guards.test.ts`（4 项）：父守卫基于最终参数拒绝子调用且子扩展不能放宽；子嵌套调用与孙 Agent；子无审批步骤时拒绝；父守卫抛错不影响子运行。
 - 集成回归覆盖 CLI hooks、权限规则、父子策略和嵌套调用，结果汇总见 P100。
 
 ### 外部来源
 
 - pi `packages/agent/src/agent-loop.ts` 的 `prepareToolCall`：预检整体放在 try/catch 中，异常变为错误结果；`beforeToolCall` 之后重查 abort。tau 还增加了返回值校验和参数冻结。
-- DSH `dsh-tools/src/pipeline.ts`（见 docs/microkernel.md §2）：先过策略和审批，允许之后仍检查守卫，再复核。tau 的顺序是先守卫后审批，审批之后复核取消。
+- DSH `dsh-tools/src/pipeline.ts`（见 docs/archive/2026-12-15/microkernel.md §2）：先过策略和审批，允许之后仍检查守卫，再复核。tau 的顺序是先守卫后审批，审批之后复核取消。

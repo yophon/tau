@@ -1,5 +1,5 @@
 // P76: json.ts (pi v0.80.3 json-parse.ts) moved here from the kernel; its two cases moved with it from
-// packages/kernel/test/p48.test.ts, assertions unchanged.
+// packages/kernel/test/resumed-tools-and-output.test.ts, assertions unchanged.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseJsonWithRepair, parseToolCallArguments, repairJson } from "../src/shared/json.ts";

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
-import { LoopHost } from "../../../test-fixtures/p112/host.ts";
+import { LoopHost } from "../../../test-fixtures/loop-host/host.ts";
 import {
 	type AgentEvent,
 	type ChatTransport,

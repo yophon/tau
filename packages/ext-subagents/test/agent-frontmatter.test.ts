@@ -74,7 +74,7 @@ async function setup(answer: (request: WireRequest) => unknown[]) {
 		}),
 	]);
 	const options = withCompat({
-		config: { baseUrl: "https://fake.test/v1", model: "m" },
+		config: { baseUrl: "https://fake.test/v1", model: "m", stallTimeoutMs: 0 },
 		platform,
 		extensions: registry,
 		tools: [probe("read"), probe("write")],

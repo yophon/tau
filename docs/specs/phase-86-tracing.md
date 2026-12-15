@@ -99,4 +99,4 @@ setTracer(tracer: RegistryTracer | undefined): void;
 - `tracing.ts`：一个追踪器记当前 prompt / run / turn / 模型请求，按 toolCallId 记开着的工具 span；`end()` 只交一次，先收尾子孙。`errorCode()` 按白名单取值，整体包 try/catch。
 - `extensions.ts`：有追踪器时 `on()` 注册的处理器经 `invokeTraced` 调用，返回值、抛错与 Promise 结果原样透传；各分派点报告；`runPrepareRequest` 在所有处理器之后包住最终通道；`notifyAgentEnd` 只在挂了追踪器时读 `ctx.signal?.aborted`。
 - `index.ts` 按字母序导出 `createTracer` 与 8 个类型。
-- 聚焦测试：`node --test --test-concurrency=1 packages/kernel/test/p86.test.ts` 12/12 通过（真 Agent + 假通道）。与 P85a、P87、P88 合跑结果见 P88 实施记录。
+- 聚焦测试：`node --test --test-concurrency=1 packages/kernel/test/tracing.test.ts` 12/12 通过（真 Agent + 假通道）。与 P85a、P87、P88 合跑结果见 P88 实施记录。

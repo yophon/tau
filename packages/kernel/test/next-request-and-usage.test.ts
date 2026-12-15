@@ -3,7 +3,7 @@
 // with), appendUsage() (a `usage` entry, P77a: written as given, priced by the transport) and the
 // modelInfo / transport getters. /btw sends its request in packages/cli/src/aside.ts; children are
 // built by @yophon/tau-ext-subagents. The headers a request carries are the host's wrapped
-// transport's since P77a (packages/providers/test/p77a.test.ts).
+// transport's since P77a (packages/providers/test/provider-events.test.ts).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Agent } from "../src/agent.ts";

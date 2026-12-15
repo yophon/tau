@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { call, scenario } from "../../../test-fixtures/p112/crash.ts";
-import { LoopHost } from "../../../test-fixtures/p112/host.ts";
+import { call, scenario } from "../../../test-fixtures/loop-host/crash.ts";
+import { LoopHost } from "../../../test-fixtures/loop-host/host.ts";
 import { type AgentMessage, textResult } from "../../kernel/src/index.ts";
 
-const worker = fileURLToPath(new URL("../../../test-fixtures/p112/crash.ts", import.meta.url));
+const worker = fileURLToPath(new URL("../../../test-fixtures/loop-host/crash.ts", import.meta.url));
 // Where the child exits, and how often the tool ran by then. P114: the last point exits right after
 // the result of a tool that asked to end the run was stored.
 const points = [

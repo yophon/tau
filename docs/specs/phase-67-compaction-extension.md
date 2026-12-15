@@ -249,7 +249,7 @@ gopan 现在传了 `contextWindow`（`gopan/web/src/assistant/agent.ts:223`；�
 | `kernel/test/nested-calls.test.ts`、`p55.test.ts` | 用 `extractFileOpsFromMessage`、`computeFileLists`、`prepareBranchEntries` 的用例搬新包；嵌套记录留 `path` 的用例留内核并按第 6 节改（新增"非 read/write/edit 的工具也留 `path`"） |
 | `run-slot.test.ts`、`loop-steps.test.ts`、`p40.test.ts`、`hf-loop.test.ts`、`p42.test.ts`、`p53.test.ts`、`transcript.test.ts`、`wire-strict.test.ts`、`transport.test.ts`、`projection.test.ts`、`tool-surface.test.ts` | 留内核。凡传 `compaction: {…}`、`branchSummary`、`summaryModel` 的地方改成 `compactor: createCompactor({…})`，经相对路径 `../../ext-compaction/src/index.ts` 引（P68 规格书里内核测试引 tools 包的同一做法）；断言不动 |
 | `barrel.test.ts` | 更新出口与 INTERNAL 清单 |
-| CLI `test/p40.test.ts`、`p53.test.ts`、`p57-hub.test.ts`、`p60-acp.test.ts`、`p62.test.ts` | 经设置文件给压缩项的，走 workspace 自然装上；直接建 Agent 的改法同上 |
+| CLI `test/p40.test.ts`、`p53.test.ts`、`hub-native-clients.test.ts`、`acp.test.ts`、`subcommands-and-small-modules.test.ts` | 经设置文件给压缩项的，走 workspace 自然装上；直接建 Agent 的改法同上 |
 | `ext-subagents/test/p49.test.ts` | 改引用 |
 
 **新增（内核）**，用一个测试里的假压缩器和"不装"两种：

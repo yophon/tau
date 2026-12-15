@@ -59,7 +59,7 @@
 
 **门禁。** `npm run check` 通过。全量测试 2,138 项，2,134 通过，4 跳过，0 失败。本机通过的冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`、`smoke:browser`、`smoke:pack`。`smoke:web` 和 TUI 两种模式本机没有跑，CI 的 smoke 任务覆盖。
 
-**P113–P115 的提交（`f115755`）在 CI 上**：Ubuntu 的 Node 22、Node 24、smoke、dialects 通过，Windows 的 Node 22 有两项失败，都在 `packages/ext-compaction/test/p90.test.ts`，与这一轮的改动无关。那条测试断言请求里没有 `r3`，而系统提示词带着临时目录的路径，这次随机出的目录名是 `tau-p90-rr3z3P`；日志里正则的两处匹配都落在路径上。第二项是连带失败（两个用例共用模块级的脚本列表）。断言已改成匹配带引号的 `"three"`、`"r3"`，随本阶段提交。同一轮里还放宽了 `p86.test.ts` 一条断言耗时恰为 0 的写法（时钟跨毫秒时是 1）。
+**P113–P115 的提交（`f115755`）在 CI 上**：Ubuntu 的 Node 22、Node 24、smoke、dialects 通过，Windows 的 Node 22 有两项失败，都在 `packages/ext-compaction/test/editable-context-branches.test.ts`，与这一轮的改动无关。那条测试断言请求里没有 `r3`，而系统提示词带着临时目录的路径，这次随机出的目录名是 `tau-p90-rr3z3P`；日志里正则的两处匹配都落在路径上。第二项是连带失败（两个用例共用模块级的脚本列表）。断言已改成匹配带引号的 `"three"`、`"r3"`，随本阶段提交。同一轮里还放宽了 `tracing.test.ts` 一条断言耗时恰为 0 的写法（时钟跨毫秒时是 1）。
 
 **文档对齐。** [architecture.md](../architecture.md) 的代码地图补了 `tool-outcome.ts`、`batch-tools.ts`、`loop-ports.ts`、`turn-stream.ts` 四行；[kernel.md](../kernel.md) 的源码地图补了 11 个此前没点到名的文件。现在 `packages/kernel/src` 的每个文件在两份文档里都能查到。
 

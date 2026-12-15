@@ -335,7 +335,7 @@
   - Ink 7 改的 Backspace 与 Escape：tau 自己解析按键；启动对话框（`startup.ts`）用 Ink 的按键，Backspace 与 Delete 本来就同样处理。
   - 测试：`tui-commands` 的 `/usage` 测试等的那句话第一张表里就有，Ink 8 的出帧时机把它暴露出来；改成等带这一轮的那张表。
 - **验证**：check、全量测试（1447 个）、WSL 里 smoke-tui 两种模式整套（各 41 个场景）、pack smoke、`smoke:web`、`build:web`、`smoke:weapp`、`smoke:quickjs`、`smoke:quickjs:mcp`、`smoke:browser`、`smoke:browser:runtime` 通过。WSL 里人工看缩放、滚动、选择复制还没做（要用户在真终端里看），列进真机验收。
-- **undici 与 `npm audit`**：`npm audit` 剩一个高危，undici 8.10.2 的三条 10 月公告，8.12.2 起修复；8.12.2 是 10-15 发的，不满两周。三条里两条中危碰不到 tau（undici 的 `EventSource`、`fetch` 的 `integrity`，tau 都不用）；高危那条（GHSA-xjj6-f33q-929c）碰得到：tau 用 `undici.install()` 把全局 `fetch` 换成 undici 的，`web_fetch` 抓任意网址也走它。先写复现（`p62.test.ts`「a response with too many content-encodings fails its request and nothing else」：本地服务回 6 个编码、发一点数据就断开），8.10.2 上 `fetch` 被拒之后响应体的流报错没人接，进程退出；用户定作安全例外（「升吧」），升到 8.12.2 后通过，`npm audit` 0 个。选版本的规则连同这条例外写进 development.md。
+- **undici 与 `npm audit`**：`npm audit` 剩一个高危，undici 8.10.2 的三条 10 月公告，8.12.2 起修复；8.12.2 是 10-15 发的，不满两周。三条里两条中危碰不到 tau（undici 的 `EventSource`、`fetch` 的 `integrity`，tau 都不用）；高危那条（GHSA-xjj6-f33q-929c）碰得到：tau 用 `undici.install()` 把全局 `fetch` 换成 undici 的，`web_fetch` 抓任意网址也走它。先写复现（`subcommands-and-small-modules.test.ts`「a response with too many content-encodings fails its request and nothing else」：本地服务回 6 个编码、发一点数据就断开），8.10.2 上 `fetch` 被拒之后响应体的流报错没人接，进程退出；用户定作安全例外（「升吧」），升到 8.12.2 后通过，`npm audit` 0 个。选版本的规则连同这条例外写进 development.md。
 
 ### 62i 文档
 

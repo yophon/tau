@@ -12,7 +12,7 @@
 | 来源 | 读后结论 |
 |---|---|
 | tau 现有 `scripts/smoke-*.mjs`、`test-fixtures/quickjs/`、`packages/host-rn/test/rn-e2e.test.ts` | 已有各环境的载体和泵微任务的方法，缺的是共用场景 |
-| [kernel-review-p100.md](../kernel-review-p100.md)、[phase-100-kernel-surface.md](phase-100-kernel-surface.md) | 移动端只做过适配器测试和打包检查，真机未验 |
+| [kernel-review-p100.md](../archive/2026-12-15/kernel-review-p100.md)、[phase-100-kernel-surface.md](phase-100-kernel-surface.md) | 移动端只做过适配器测试和打包检查，真机未验 |
 
 ## 接口草案
 
@@ -31,7 +31,7 @@
 
 - 场景模块 `test-fixtures/scenarios/scenarios.ts` 只 import `@yophon/tau-kernel`、`@yophon/tau-kernel/loop`、`@yophon/tau-kernel/loop/tools`。调用方给它一个 `ScenarioHost`：`platform`（给默认 `Agent`）和 `open(replies)`。`open` 按脚本开一条模型通道，返回 `transport`、`requests()`（模型端收到的请求数）和 `onHold(listener)`（到达挂起点时调用）。
 - 摘要除了规格列的三项，还有：每次请求带的消息角色、流出的文本、最后一条回复的停止原因、`agent_settled.aborted`、工具收到的参数、工具结果文本、落盘内容（循环是 `append` 收到的角色和 `final` 标记，Agent 是会话条目）。不含时间戳和 id。
-- 基准不入库：冒烟脚本和 RN 测试每次先在 Node 上用内存通道跑一遍，再和本环境的摘要逐项比。摘要该是什么由内核测试 `p115-scenarios.test.ts` 写死。
+- 基准不入库：冒烟脚本和 RN 测试每次先在 Node 上用内存通道跑一遍，再和本环境的摘要逐项比。摘要该是什么由内核测试 `host-scenarios.test.ts` 写死。
 
 ## 范围内
 
@@ -80,7 +80,7 @@
 
 | 环境 | 命令 | 平台与通道 | 结果 |
 |---|---|---|---|
-| Node | `node --test packages/kernel/test/p115-scenarios.test.ts` | 内存通道，内核自带的纯 ES 解码器 | 4 条用例通过，摘要内容逐字段断言 |
+| Node | `node --test packages/kernel/test/host-scenarios.test.ts` | 内存通道，内核自带的纯 ES 解码器 | 4 条用例通过，摘要内容逐字段断言 |
 | QuickJS（quickjs-emscripten 0.32.0） | `npm run smoke:quickjs` | 同上；入口先确认 VM 里没有 fetch、定时器、AbortController、TextDecoder、crypto | 通过，摘要与 Node 相等 |
 | 旧 QuickJS（2021-03-27，0.23.0） | `npm run smoke:quickjs:legacy` | 同上，target es2020，带 polyfills | 通过，摘要与 Node 相等 |
 | headless Chromium（本机 Edge 159） | `BROWSER_BIN=… npm run smoke:browser:runtime` | `defaultPlatform()`：浏览器自己的 fetch、TextDecoder、AbortController，请求发到脚本起的本地 HTTP 服务 | 通过，摘要与 Node 相等 |
@@ -107,11 +107,11 @@
 
 既有覆盖（P113、P114 之后重跑通过）：
 
-- 会话交接：`packages/kernel/test/p107-handover.test.ts`、`packages/cli/test/p101-handover.test.ts`、`p99-reload.test.ts`，以及 `p57-hub.test.ts` 的「/new and /resume hand the extensions over…」。
-- 审批：`packages/cli/test/p56-hub.test.ts` 的「an approval goes to every client…」「an approval waits while nobody is connected…」，`packages/permissions/test/*`。
-- 后台任务：`packages/kernel/test/p107-tasks.test.ts`、`p101-handover.test.ts` 的「background notices across a /reload candidate」、`p57-hub.test.ts` 的「one job at a time…」。
+- 会话交接：`packages/kernel/test/registry-handover.test.ts`、`packages/cli/test/reload-handover.test.ts`、`idle-reload.test.ts`，以及 `hub-native-clients.test.ts` 的「/new and /resume hand the extensions over…」。
+- 审批：`packages/cli/test/hub-shared-session.test.ts` 的「an approval goes to every client…」「an approval waits while nobody is connected…」，`packages/permissions/test/*`。
+- 后台任务：`packages/kernel/test/extension-tasks.test.ts`、`reload-handover.test.ts` 的「background notices across a /reload candidate」、`hub-native-clients.test.ts` 的「one job at a time…」。
 
-Hub 在 `/fork` 之后继续问答原来没有用例：`p57-hub.test.ts` 的 `/fork` 用例只检查复制出来的消息，`e2e.test.ts` 的「/fork branches into a new file and the two branches evolve independently」走的是 REPL，不经过 Hub。补了一条：`p57-hub.test.ts`「a forked session answers the next question over the copied history; the source keeps its own」。
+Hub 在 `/fork` 之后继续问答原来没有用例：`hub-native-clients.test.ts` 的 `/fork` 用例只检查复制出来的消息，`e2e.test.ts` 的「/fork branches into a new file and the two branches evolve independently」走的是 REPL，不经过 Hub。补了一条：`hub-native-clients.test.ts`「a forked session answers the next question over the copied history; the source keeps its own」。
 
 ### CI
 
@@ -127,8 +127,8 @@ Hub 在 `/fork` 之后继续问答原来没有用例：`p57-hub.test.ts` 的 `/f
 2026-12-15，Windows 11，Node 24.18.1。P113、P114、P115 的改动合在一起验证，独立审查的三轮修复都已包含。
 
 - `npm run check` 通过。
-- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-p34-view.test.ts` 的双击选词，和 `p86.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
+- 全量测试 2,138 项：2,134 通过，4 跳过，0 失败（`node --test --test-concurrency=3`，约 7 分钟）。此前一遍在同样的代码上有两项失败，都是满负载下的时序偶发，单独重跑三次全过：`tui-search-and-selection.test.ts` 的双击选词，和 `tracing.test.ts` 里断言未知工具的 span 耗时恰为 0 的一条（时钟跨毫秒时是 1，断言已放宽为 0 或 1）。
 - 冒烟：`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:browser`、`smoke:pack` 全部通过。TUI 两种模式没有在本机跑，由 CI 覆盖。
 - 最终体积（`node scripts/review/kernel-size.mjs`，字节 / gzip 9）：默认 Agent 74,387 / 22,942；扩展注册表 31,663 / 10,195；两者一起 101,894 / 30,841；MiniAgent 51,038 / 15,803；标准循环无工具 58,269 / 17,954；自定义循环无工具 46,706 / 14,511；轻量循环无工具 22,721 / 7,785；带固定工具 35,467 / 11,530。
 - 独立审查由 gpt-6.3-astra 做了三轮（只读）：第一轮 9 个问题，第二轮确认 9 个都已修好并另外复现 3 个边界问题，第三轮确认其中两个已修、第三个按裁定写进 `ChatTransport` 契约，结论是可以提交。审查另指出的两处没有在本轮处理，登记为技术债 #53、#54。
-- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `p90.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。
+- push 后的 CI：`f115755`（P113–P115）在 Windows Node 22 上有两项失败，都是 `editable-context-branches.test.ts` 一条断言被随机临时目录名 `tau-p90-rr3z3P` 误伤，与本轮改动无关，Ubuntu 两个版本、smoke、dialects 通过。断言修正后的 `8356e1a`（P116）[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿。

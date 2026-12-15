@@ -6,8 +6,8 @@
 
 - Node ≥ 22.19（原生 type-stripping，**开发期**零构建直接跑源码。发布物是 dist JS——Node 拒绝 strip node_modules 里的 .ts，见 D17）
 - `npm install --ignore-scripts` — 安装依赖
-- `npm run check` — biome lint/format + 全包 tsc + **内核纯度门禁** + **结构门禁**（`check:structure`，见硬规则 11）+ 依赖钉死 + shrinkwrap 校验。改完代码必跑，全绿才算完
-- `npm test` — node:test 全套（内核假 Platform 测试 + host-node 真实 fs/shell 测试 + CLI e2e）
+- `npm run check` — biome lint/format + 全包 tsc + **内核纯度门禁** + **结构门禁**（`check:structure`，见硬规则 11）+ **文档链接检查**（`check:docs`：受版本管理的 Markdown 里每个相对链接指向的文件必须存在，带锚点的必须对得上目标文件的标题；`docs/archive/` 是挪出原位的快照，不检查）+ 依赖钉死 + shrinkwrap 校验。类型检查由 `scripts/check-types.mjs` 发现 `packages/*/tsconfig.json`、`tsconfig.test.json` 和 `examples/tsconfig.json` 逐个跑，新加的包不用登记。改完代码必跑，全绿才算完
+- `npm test` — node:test 全套，跑 `packages/*/test/*.test.ts`。测试文件按被测的行为或模块命名（`tracing.test.ts`、`session-log.test.ts`），不用阶段号；是哪个阶段加的写在文件头注释里。（内核假 Platform 测试 + host-node 真实 fs/shell 测试 + CLI e2e）
 - `npm run tau` — 跑 CLI（需 TAU_BASE_URL / TAU_API_KEY / TAU_MODEL 环境变量或对应 flag）
 - smoke 全家桶：`smoke:quickjs`（裸引擎门禁）· `smoke:quickjs:legacy`（flutter_js 同代老 QuickJS 门禁：载体真实性 + 无 polyfill 预期失败 + 有 polyfill 全绿，polyfill 单源 `test-fixtures/quickjs/polyfills.ts`；两者都另跑 tool_search 的中文检索与排序，P64、P65；以及压缩器的一次手动压缩与分支摘要，P67）· `smoke:quickjs:mcp`（裸引擎经桥接 fetch 调真实 MCP server）· `smoke:tui`（tmux 交互）· `smoke:web`（网页客户端在 headless Chromium 里配对、接上终端的会话、审批、服务重启后回来）· `smoke:browser`（bundle）· `smoke:browser:runtime`（headless Chromium，可用 `BROWSER_BIN` 指定）· `smoke:weapp`（内核加 host-weapp 打包，无 Node 泄漏）· `smoke:pack`（内核 tarball 在裸消费者项目安装/运行/类型检查，含 `./loop`、`./testing` 等子路径入口）· `demo:browser`（本地 demo 服务器 + CORS 转发 proxy）。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:browser:runtime`、`smoke:weapp` 另跑各宿主共用的场景（`test-fixtures/scenarios`，P115），摘要与 Node 逐项比；`smoke:weapp` 把打包产物放进裸 QuickJS 经假 `wx.request` 运行
 - `node scripts/bench-long-session.mjs [--sizes 2000,10000,30000]` — 长会话基准（P42，不进 CI，要几分钟）：每轮内核开销与一致性检查、冷加载、`/resume` 列表、全屏渲染与搜索、`/tree`。改了会话、投影、全屏渲染、搜索或会话树之后跑一次，与 P42 规格书「实施记录」里的数字比；机器忙时波动大，可疑的项把旧版文件放进同一进程交替对比

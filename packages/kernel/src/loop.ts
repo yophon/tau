@@ -1,6 +1,6 @@
 // @yophon/tau-kernel/loop (P114): the standard turn loop for a host that keeps its own messages. One
 // call answers an input or resumes an unanswered history, with no AgentCore, session log or extension
-// registry: this entry has no value path to them or to the tool batch (p114-loop-entry.test.ts checks
+// registry: this entry has no value path to them or to the tool batch (loop-entry.test.ts checks
 // the metafile). Tools come from @yophon/tau-kernel/loop/tools.
 // From pi 1.4.0 packages/agent/src/agent-loop.ts (agentLoop, agentLoopContinue): the caller passes the
 // history and the model stream on every call. tau deviates: one function (an omitted `input` resumes),
@@ -9,7 +9,7 @@
 // says whether the message ends the run, so a host stores both in one write.
 // Only assembly: turn control, stream reading, commits and input state are the standard TurnLoop
 // (what createTurnLoop builds; taken directly, since no agent reads the factory's capabilities),
-// LoopCommitter and LoopInput, as in the default Agent (p111-loop.test.ts compares the two).
+// LoopCommitter and LoopInput, as in the default Agent (standalone-loop.test.ts compares the two).
 import { AbortHandle } from "./abort.ts";
 import type { AgentEvent } from "./agent-core.ts";
 import { TauError } from "./errors.ts";

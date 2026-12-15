@@ -1,7 +1,7 @@
 // P43 (pi 1.2): base64 decoding, SSE ids and retry. (P78: sendUserMessage's expandPromptTemplates is
 // @yophon/tau-host-ext's runCommandText, tested in packages/host-ext/test/commands.test.ts.)
 // Tool result images (normalized before they are logged) are @yophon/tau-tools' since P77a
-// (packages/tools/test/p77a.test.ts).
+// (packages/tools/test/tool-result-images.test.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeBase64, encodeBase64 } from "../src/base64.ts";

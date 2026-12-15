@@ -1,5 +1,5 @@
 // P55a: apply_patch (Codex's format) — parsing, locating, applying, and the tool (P68: moved from the
-// kernel with the tools; the permission and compaction seams stay in packages/kernel/test/p55.test.ts).
+// kernel with the tools; the permission and compaction seams stay in packages/kernel/test/apply-patch-seams.test.ts).
 // Codex's own end-to-end scenarios run in host-node/test/p55.test.ts on a real directory.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -1,6 +1,6 @@
 # Phase 99 空闲重载与资源回收
 
-> 2026-12-14，已授权连续实施。见 [微内核设计](../microkernel.md) 和 [路线图](../roadmap.md)。
+> 2026-12-14，已授权连续实施。见 [微内核设计](../archive/2026-12-15/microkernel.md) 和 [路线图](../roadmap.md)。
 
 ## 目标与接口
 
@@ -8,7 +8,7 @@
 
 ## 参照和范围
 
-参照 [设计对照](../microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
+参照 [设计对照](../archive/2026-12-15/microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
 
 ## 验收清单
 
@@ -47,7 +47,7 @@
 
 ### 测试
 
-- `packages/cli/test/p99-reload.test.ts`：失败候选不触旧扩展且补全保留（债 49）；切换后旧扩展 shutdown→disposed、新扩展 reload、旧 api 失效、旧工具撤出、清理失败被报告；新扩展 session_start 抛错被报告且切换保留；切换中途失败恢复旧扩展与补全；运行中 reload 返回 busy、reload 期间扩展提交的 prompt 等到作业结束后在新 agent 上运行；必需扩展失败抛错并释放、用户扩展失败跳过；宿主追加串行。
+- `packages/cli/test/idle-reload.test.ts`：失败候选不触旧扩展且补全保留（债 49）；切换后旧扩展 shutdown→disposed、新扩展 reload、旧 api 失效、旧工具撤出、清理失败被报告；新扩展 session_start 抛错被报告且切换保留；切换中途失败恢复旧扩展与补全；运行中 reload 返回 busy、reload 期间扩展提交的 prompt 等到作业结束后在新 agent 上运行；必需扩展失败抛错并释放、用户扩展失败跳过；宿主追加串行。
 - `packages/ext-mcp-http/test/mcp-http.test.ts`：dispose 后不重连、工具调用不发请求，连接中被 dispose 的连接到达后关闭且不注册。
 - `packages/ext-lsp/test/lsp.test.ts`：dispose 关闭语言服务器（shutdown/exit），manager 不再恢复。
 - 已更新 `p57-hub`、`p58-hub`、`tui-harness` 的工作区桩为 `prepareReload`。初次并行测试的两项 TUI 计时失败在单独运行和整仓复跑时均通过。

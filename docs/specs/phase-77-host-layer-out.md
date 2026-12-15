@@ -357,7 +357,7 @@ export function hostUiContext(ui: UiCapability | undefined, host?: UiHost): Agen
 - 测试：
   - 内核涉及 UI 的 3 个测试文件，按归属搬走或改装配；
   - 项目信任：受信任与不受信任两种情况下，ext-resources 读项目资源、ext-subagents 读项目 agent 定义的行为照旧（现有断言不改）；没给 `hostContext` 时扩展看到的是"不信任"或"未提供"，和现在没给 `isProjectTrusted` 时一样；
-  - 内核新增 `p77b.test.ts`：`hostContext` 成员出现在事件处理器、命令、工具的上下文里，`setHostContext` 对下一个上下文生效，和内核成员重名报错；`commandOutput` 收到命令文字；
+  - 内核新增 `host-context.test.ts`：`hostContext` 成员出现在事件处理器、命令、工具的上下文里，`setHostContext` 对下一个上下文生效，和内核成员重名报错；`commandOutput` 收到命令文字；
   - CLI 24 个、host-ext 1 个、其他包各 1 个涉及 UI 的测试只改 import 和装配，断言不改。
 - 文档：architecture（扩展上下文一节、能力表）、decisions（D77b；D71 里"`UiCapability`、`ui-form` 留内核"的措辞跟着改）、roadmap、CHANGELOG、README（包表）。
 
@@ -417,8 +417,8 @@ export function hostUiContext(ui: UiCapability | undefined, host?: UiHost): Agen
   - ext-loop-detection、ext-memory、ext-resources、ext-subagents、tau-permissions、`examples/extensions/guard.ts`：加 `import type {} from "@yophon/tau-host-ext/ui"` 拿声明合并，五个包的 `package.json` 加 host-ext 依赖；逻辑不改。CLI 的 shrinkwrap 重新生成。
   - protocol、web：只有注释提到"内核的 UiForm"，改成 host-ext 的。
 - **测试**：
-  - 内核新增 `p77b.test.ts`（6 个）：宿主成员出现在事件处理器、命令、工具的上下文里，`ctx` 就是它并进去的那个上下文；`setHostContext` 对下一个上下文生效，不给时没有 `ui`、没有 `isProjectTrusted`；和内核成员重名报 `invalid_options`；getter 在扩展读时才取值；`commandOutput` 收到命令文字和命令名；不挂 `commandOutput` 时文字不去任何地方、不报错。
-  - 内核 `p44.test.ts` 的两个表单用例搬到 host-ext 新建的 `ui-form.test.ts`（断言不改）；`p71.test.ts` 的 decorateUi 用例改写成 host-ext 的 `hostUiContext` 用例；`registry.test.ts` 的项目信任用例去掉（内核没有这个概念了，"没给就不信任"由 `p77b.test.ts` 和 ext-resources/ext-subagents 的用例守着）；`p43.test.ts` 的命令输出改用 `commandOutput` 收（断言不改）。
+  - 内核新增 `host-context.test.ts`（6 个）：宿主成员出现在事件处理器、命令、工具的上下文里，`ctx` 就是它并进去的那个上下文；`setHostContext` 对下一个上下文生效，不给时没有 `ui`、没有 `isProjectTrusted`；和内核成员重名报 `invalid_options`；getter 在扩展读时才取值；`commandOutput` 收到命令文字和命令名；不挂 `commandOutput` 时文字不去任何地方、不报错。
+  - 内核 `p44.test.ts` 的两个表单用例搬到 host-ext 新建的 `ui-form.test.ts`（断言不改）；`host-extension-points.test.ts` 的 decorateUi 用例改写成 host-ext 的 `hostUiContext` 用例；`registry.test.ts` 的项目信任用例去掉（内核没有这个概念了，"没给就不信任"由 `host-context.test.ts` 和 ext-resources/ext-subagents 的用例守着）；`p43.test.ts` 的命令输出改用 `commandOutput` 收（断言不改）。
   - host-ext 新增 `hostUiContext` 两例（没有 UiHost、没人订阅、没有 ui 三种情况；括号事件拿到的是成员所在的那个上下文），`host-ext.test.ts` 的 P40d 用例改装配（`hostContext: hostUiContext(ui, registry.ui)`，断言不改）。
   - 其余只改 import 和装配、断言不改：ext-subagents `p73.test.ts`（`hostContext` 原样交给子 Agent，另断言子 Agent 的上下文里 `ui`、`isProjectTrusted` 就是父的）、ext-resources（信任两种情况）、ext-loop-detection、ext-mcp-http `p44`、tau-permissions（`with-permissions.ts` 把旧的 `ui` 选项转成 `hostContext`）、CLI `ask-user`、`p37`、`p44`、`p45-lsp`、`p46-worktree`；CLI 测试里自己建 Agent 的四处桩（`p56-hub`、`p57-hub`、`p58-hub`、`tui-harness.ts`）原来写的是 `...(spec.ui ? { ui: spec.ui } : {})`——展开的对象逃过了多余属性检查，类型检查不报，靠 `p44` 的输入补全用例跑出来（`ctx.ui` 没了），改成和工作区一样的 `hostContext: hostUiContext(spec.ui, uiHostOf(registry))`。
 - **数字**（同一个测量脚本在 `45db295` 上量出 8,052 / 27 / 249 / 54.1 KB，和 P77a 记录一致）：`packages/kernel/src` 8,052 → 7,763 行（27 → 26 个文件）；公开导出 249 → 234（−15，和估算一致）；只引入 `Agent` 54.1 → 54.3 KB（估算约 −0.2 KB：表单本来就不进这个打包，`decorateUi` 的调用只有一行，加回来的 `hostContext` 合并、重名检查和 `commandOutput` 调用多出几十字节）。

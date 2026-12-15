@@ -1,6 +1,6 @@
 # Phase 95 扩展作用域和发布隔离
 
-> 2026-12-14，已授权连续实施。见 [微内核设计](../microkernel.md) 和 [路线图](../roadmap.md)。
+> 2026-12-14，已授权连续实施。见 [微内核设计](../archive/2026-12-15/microkernel.md) 和 [路线图](../roadmap.md)。
 
 ## 目标与接口
 
@@ -8,7 +8,7 @@ ExtensionRegistry 按扩展持有资源。setup 期间的工具、钩子、事�
 
 ## 参照和范围
 
-参照 [设计对照](../microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
+参照 [设计对照](../archive/2026-12-15/microkernel.md) 中 DSH 的生命周期、pi 的独立记录和 OpenCode 的批量发布。保留纯 ECMAScript、零运行时依赖及宿主静态装配。会话持久化格式不变。暂不引入文件监听、动态服务自动重启或多版本热切换。
 
 ## 验收清单
 
@@ -52,9 +52,9 @@ A/B/C 卸载 B 不影响 A/C。异步半成品不可见，必需子失败无法�
 
 ### 测试
 
-- `packages/kernel/test/p95-extension-scopes.test.ts`（18 例）：卸载 B 与只装 A/C 等价（工具、处理器、总线、宿主登记、事件所有者），卸载冲突胜者后后备接管，卸载后 api 失效且退订仍可用，unload 忙/失效，异步半成品不可见，setup 期间宿主动作被拒，defineEvent/plugin 封闭，动态工具与 replaceTools，子项顺序与释放序，G1 父捕获仍失败，可选子失败，祖先递归，父失败带走子项，失败 setup 的资源回收与 label 报错，G2 迟到资源，dispose 幂等与 invalidate 不同步执行扩展代码，setup 中 dispose，旧 onRollback 宿主兼容。
-- `packages/kernel/test/p93-extension-lifetime.test.ts` 按新语义更新：并发 add 改为 busy；新增 setup 内自调 add 得到 busy；准备期不可见；总线 emit 延迟到发布后，失败时丢弃。
-- `packages/host-ext/test/p95-host-staging.test.ts`（3 例）：卸载后命令后缀、flag、widget、shortcut 与只装 A/C 一致；失败 setup 运行期间和结束后都不可见，冲突告警丢弃；发布后的登记随卸载移除。
+- `packages/kernel/test/extension-scopes.test.ts`（18 例）：卸载 B 与只装 A/C 等价（工具、处理器、总线、宿主登记、事件所有者），卸载冲突胜者后后备接管，卸载后 api 失效且退订仍可用，unload 忙/失效，异步半成品不可见，setup 期间宿主动作被拒，defineEvent/plugin 封闭，动态工具与 replaceTools，子项顺序与释放序，G1 父捕获仍失败，可选子失败，祖先递归，父失败带走子项，失败 setup 的资源回收与 label 报错，G2 迟到资源，dispose 幂等与 invalidate 不同步执行扩展代码，setup 中 dispose，旧 onRollback 宿主兼容。
+- `packages/kernel/test/extension-lifetime.test.ts` 按新语义更新：并发 add 改为 busy；新增 setup 内自调 add 得到 busy；准备期不可见；总线 emit 延迟到发布后，失败时丢弃。
+- `packages/host-ext/test/host-staging.test.ts`（3 例）：卸载后命令后缀、flag、widget、shortcut 与只装 A/C 一致；失败 setup 运行期间和结束后都不可见，冲突告警丢弃；发布后的登记随卸载移除。
 - 已跑：kernel 与 host-ext 全部测试 450/450，kernel/host-ext 类型检查，相关文件 biome，纯度脚本。
 
 ### 外部来源

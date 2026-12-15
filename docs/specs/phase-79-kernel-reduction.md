@@ -103,7 +103,7 @@ CLI 用户看到的不变。嵌入方和第三方扩展：
 - 上面的搬迁和删除、CLI 调用处、过时注释（内核 `errors.ts` 的 `cancelled`、`ExtensionEventMap` 的说明、CLI `ui-host.ts`、`navigation-host.ts`、sessions 和 host-ext 的文件头）。
 - 测试：
   - 内核 `extensions.test.ts` 的 thinking_level_select 一例搬进 host-ext（断言不改，只改装配）；`retry-and-actions.test.ts` 的 session_before_switch 一例搬进 tau-sessions（断言不改）；`tools.test.ts` 的 truncateMiddle 一例搬进 ext-mcp-http。
-  - 内核新增 `p79.test.ts`，验证事件所有权、截断函数导出和两种队列的独立清理。
+  - 内核新增 `kernel-exclusions.test.ts`，验证事件所有权、截断函数导出和两种队列的独立清理。
   - tau-sessions 新增：fork 的取消短路、不装扩展时放行、`treeNavigationOf`。host-ext 新增：宿主事件里有 `thinking_level_select`，没有插口的注册表不派发。
   - CLI：`p44-hooks` 的 SessionEnd 一例改经导航派发（断言不改）；`p57-hub` 和 TUI 测试的工作区装上导航扩展（和 CLI 的 `extension-loading.ts` 一样），断言不改。
 - 同步更新 roadmap、架构说明、决策记录和 CHANGELOG。
@@ -136,7 +136,7 @@ CLI 用户看到的不变。嵌入方和第三方扩展：
 - **host-ext**：`index.ts` 收下 `ThinkingLevelSelectEvent`、`ThinkingLevelSelectEventResult` 和声明合并，`UI_HOST_EVENTS` 加 `thinking_level_select`，`UiHost` 加 `runThinkingLevelSelectBefore`、`notifyThinkingLevelSelected`（规则一字不改：after 阶段逐个 await，不走错误汇）。
 - **ext-mcp-http**：`result.ts` 收下两个函数（原样），包的 index 导出。
 - **CLI**：`navigation-host.ts` 加 `beforeFork`、`beforeSwitch`（经 `treeNavigationOf` 找注册表的导航，找不到就没有处理器、放行）；`modes/headless.ts`、`modes/repl.ts`（两处）、`server/hub.ts`、`server/thread.ts` 改调它们；`server/control.ts` 改调 `uiOf(...).runThinkingLevelSelectBefore/notifyThinkingLevelSelected`；`ui-host.ts` 注释。`extension-loading.ts`、`workspace.ts` 没动：每个注册表本来就装 `createTreeNavigation().extension` 和 host-ext 插口。没有新的包依赖。
-- **测试**：内核三例搬走（`extensions.test.ts` → `host-ext/test/host-ext.test.ts`，`retry-and-actions.test.ts` → `sessions/test/navigation.test.ts`，`tools.test.ts` → 新文件 `ext-mcp-http/test/result.test.ts`），断言不改；内核新增 `p79.test.ts`（3 例：三个名字不是内核事件、没人定义时列进 `undefinedEvents`、包能 `defineEvent` 它们、注册表没有派发方法；内核出口没有两个截断函数；`Agent` 能单独清空每个队列，也能取回两队内容）；tau-sessions 新增 2 例（fork 的顺序、取消短路、处理器抛错；`treeNavigationOf`、两个导航时第一个拥有、没装扩展时放行）；host-ext 新增 1 例（有插口时归宿主、没插口时列进 `undefinedEvents`、没挂注册表的 UiHost 原样放行）。CLI：`p44-hooks` 的 SessionEnd 一例改经导航派发；`p57-hub` 和 `tui-harness.ts` 的测试工作区装上导航扩展（和 `extension-loading.ts` 一样），断言都不改。`barrel.test.ts` 顺手改掉一句 P78 留下的过时注释（`navigateTo` → `moveLeaf`）。
+- **测试**：内核三例搬走（`extensions.test.ts` → `host-ext/test/host-ext.test.ts`，`retry-and-actions.test.ts` → `sessions/test/navigation.test.ts`，`tools.test.ts` → 新文件 `ext-mcp-http/test/result.test.ts`），断言不改；内核新增 `kernel-exclusions.test.ts`（3 例：三个名字不是内核事件、没人定义时列进 `undefinedEvents`、包能 `defineEvent` 它们、注册表没有派发方法；内核出口没有两个截断函数；`Agent` 能单独清空每个队列，也能取回两队内容）；tau-sessions 新增 2 例（fork 的顺序、取消短路、处理器抛错；`treeNavigationOf`、两个导航时第一个拥有、没装扩展时放行）；host-ext 新增 1 例（有插口时归宿主、没插口时列进 `undefinedEvents`、没挂注册表的 UiHost 原样放行）。CLI：`p44-hooks` 的 SessionEnd 一例改经导航派发；`p57-hub` 和 `tui-harness.ts` 的测试工作区装上导航扩展（和 `extension-loading.ts` 一样），断言都不改。`barrel.test.ts` 顺手改掉一句 P78 留下的过时注释（`navigateTo` → `moveLeaf`）。
 - **跑过的命令和结果**（都是 `node --test --test-concurrency=1`）：
   - 内核 `extensions`、`tools`、`retry-and-actions`、`barrel`、`p78`、`p79`、`p71`、`p73`：39 个全过。
   - `sessions/test/*`、`host-ext/test/*`、`ext-mcp-http/test/*`：132 个全过。

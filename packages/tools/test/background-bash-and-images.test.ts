@@ -1,6 +1,6 @@
 // P36: bash run_in_background and task_stop over a BackgroundShell, read's image
 // processor and non-vision note, read path cleanup (P68: moved from the kernel with the tools;
-// the extension event bus stays in packages/kernel/test/p36.test.ts).
+// the extension event bus stays in packages/kernel/test/extension-event-bus.test.ts).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {

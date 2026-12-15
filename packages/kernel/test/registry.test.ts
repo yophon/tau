@@ -1,7 +1,7 @@
 // P23c: extension registration fails closed — staged per extension and rolled back on
 // failure, first registration wins, malformed registrations rejected at load, stale
 // api/ctx refused; on() unsubscribes; user_bash fails closed. (P77b: ctx.isProjectTrusted is a host
-// member now, packages/kernel/test/p77b.test.ts.)
+// member now, packages/kernel/test/host-context.test.ts.)
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

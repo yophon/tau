@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
 // P111's comparison of the lightweight loop with the default Agent, since P114 against the public
-// entries (@yophon/tau-kernel/loop and /loop/tools). p114-loop-entry.test.ts covers what P114 added.
+// entries (@yophon/tau-kernel/loop and /loop/tools). loop-entry.test.ts covers what P114 added.
 import {
 	Agent,
 	type AgentEvent,

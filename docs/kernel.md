@@ -190,7 +190,7 @@ CLI 仅在空闲时重载。准备失败保留旧注册表、工作区和补全�
 
 还有一处不报错。日志缺 `appendEntry` 或 `background` 时，`setModel` 和 `setThinkingLevel` 照常生效，只是不写 `model_change`、`thinking_level_change` 条目。这两条是日志给自己恢复用的记录，只存消息的宿主也要能切模型。
 
-标准日志 `createSessionLog` 实现全部成员，默认 `Agent` 的行为和事件顺序不变。[最小日志测试](../packages/kernel/test/p113-session-log.test.ts)用三个成员跑通带工具的问答、取消和中断后续接。
+标准日志 `createSessionLog` 实现全部成员，默认 `Agent` 的行为和事件顺序不变。[最小日志测试](../packages/kernel/test/session-log.test.ts)用三个成员跑通带工具的问答、取消和中断后续接。
 
 ### 插件间调用
 
@@ -282,10 +282,10 @@ await editable.store.write(id, serializeItems(items.slice(-20)));
 
 [重试扩展](../packages/ext-retry/src/control.ts) 根据通道抛出的错误判断是否退避、重试或切换备用模型。[压缩扩展](../packages/ext-compaction/src/) 可以处理上下文溢出。扩展要重新执行失败的一轮，需要先处理上下文中的失败回复，再通过 `turn_end` 请求继续。获准重跑的尝试不额外占用轮次预算。
 
-要验证这些边界，可以运行[失败与取消测试](../packages/kernel/test/p78a.test.ts)和[请求路由测试](../packages/kernel/test/p76.test.ts)。
+要验证这些边界，可以运行[失败与取消测试](../packages/kernel/test/turn-outcomes.test.ts)和[请求路由测试](../packages/kernel/test/retry-seams.test.ts)。
 
 ```bash
-node --test packages/kernel/test/p78a.test.ts packages/kernel/test/p76.test.ts
+node --test packages/kernel/test/turn-outcomes.test.ts packages/kernel/test/retry-seams.test.ts
 ```
 
 ## 追踪一次提问
@@ -294,7 +294,7 @@ node --test packages/kernel/test/p78a.test.ts packages/kernel/test/p76.test.ts
 
 span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`cancelled` 和 `incomplete`。属性只放模型名、工具名、轮次和用量这类低基数值，不含提示词、参数、结果、凭据或错误消息，错误只留 code 或名称。sink 抛错或返回被拒绝的 Promise 不影响 Agent。提前退出时，父 span 收尾仍开着的子 span，`tracer.close()` 收尾全部。
 
-一个追踪器只服务一个注册表和一个 Agent，子 Agent 不会链到父工具。压缩摘要和 `nextRequest()` 这类循环外的请求不自动追踪，宿主可以用 `tracer.request()` 包装通道。`input` 和 `before_agent_start` 处理器早于提问 span，会成为根 span。[追踪测试](../packages/kernel/test/p86.test.ts)展示了完整的层次。
+一个追踪器只服务一个注册表和一个 Agent，子 Agent 不会链到父工具。压缩摘要和 `nextRequest()` 这类循环外的请求不自动追踪，宿主可以用 `tracer.request()` 包装通道。`input` 和 `before_agent_start` 处理器早于提问 span，会成为根 span。[追踪测试](../packages/kernel/test/tracing.test.ts)展示了完整的层次。
 
 ## 如何选择接入方式
 
@@ -312,7 +312,7 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 
 每条消息在发布事件和启动工具之前交给 `append(message, { final })`，回调拒绝则运行在此停止。`final` 为真表示这条消息落盘后，本次运行不会再请求模型。宿主把它和消息写进同一事务，重启后读到 `final` 就知道这次运行已经结束。`final` 说的是这段历史，不是运行怎么结束的：整批工具都要求结束时，即使运行同时被取消，最后一条结果仍是 final。其余情况下最后一条消息不是 final，这段历史可以续接，例如撞到轮次上限、写入被拒，或批次被取消后留下的是中止错误结果。
 
-带工具时从 `@yophon/tau-kernel/loop/tools` 引入 `fixedTools()`，它接受一组固定的、直接暴露给模型的工具。不传工具时，模型发来的调用会得到配对的错误结果。外部副作用的幂等键和回执查询由宿主负责。内核只保证按顺序提交、检测未配对的调用、拒绝盲目续接。[入口测试](../packages/kernel/test/p114-loop-entry.test.ts)和 [SQLite 宿主夹具](../test-fixtures/p112/host.ts)展示了完整用法。
+带工具时从 `@yophon/tau-kernel/loop/tools` 引入 `fixedTools()`，它接受一组固定的、直接暴露给模型的工具。不传工具时，模型发来的调用会得到配对的错误结果。外部副作用的幂等键和回执查询由宿主负责。内核只保证按顺序提交、检测未配对的调用、拒绝盲目续接。[入口测试](../packages/kernel/test/loop-entry.test.ts)和 [SQLite 宿主夹具](../test-fixtures/loop-host/host.ts)展示了完整用法。
 
 选定默认 `Agent` 之后，再看从哪里起步。
 
@@ -329,20 +329,17 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 
 ## 源码地图
 
-以下按职责分组，每个文件只计一次。以 [`0f1878d`](https://github.com/yophon/tau/commit/0f1878d) 为准，`packages/kernel/src` 共 26 个 TypeScript 文件、7,266 行，包含注释和空行。公开入口导出 216 个名字（含类型），内核定义 24 个事件，运行时依赖数为零。
+`packages/kernel/src` 的文件按职责分成五组。下表列的是每组里先读哪几个；每个文件的职责和导出以[架构参考的代码地图](architecture.md#代码地图)为准，这里不重复，也不记行数。
 
-| 模块 | 行数 | 职责 | 文件 |
-| --- | ---: | --- | --- |
-| 执行与调度 | 2,106 | 运行循环、流式响应、排队与中止 | [`agent.ts`](../packages/kernel/src/agent.ts)、[`agent-internals.ts`](../packages/kernel/src/agent-internals.ts)、[`turn-stream.ts`](../packages/kernel/src/turn-stream.ts)、[`pending-queue.ts`](../packages/kernel/src/pending-queue.ts)、[`abort.ts`](../packages/kernel/src/abort.ts) |
-| 扩展系统 | 1,548 | 注册处理器、派发事件、合并处理结果 | [`extensions.ts`](../packages/kernel/src/extensions.ts)、[`extension-events.ts`](../packages/kernel/src/extension-events.ts)、[`extension-types.ts`](../packages/kernel/src/extension-types.ts) |
-| 工具执行 | 1,318 | 工具快照、串行预检、并发执行、嵌套调用 | [`tool-batch.ts`](../packages/kernel/src/tool-batch.ts)、[`tool-state.ts`](../packages/kernel/src/tool-state.ts)、[`nested-calls.ts`](../packages/kernel/src/nested-calls.ts)、[`tools.ts`](../packages/kernel/src/tools.ts) |
-| 会话与上下文 | 1,141 | 记录消息、重建分支、移动当前节点 | [`messages.ts`](../packages/kernel/src/messages.ts)、[`session.ts`](../packages/kernel/src/session.ts)、[`projection.ts`](../packages/kernel/src/projection.ts)、[`navigation.ts`](../packages/kernel/src/navigation.ts) |
-| 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
-| 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
+| 模块 | 职责 | 从这几个读起 |
+| --- | --- | --- |
+| 运行 | 一次提问的生命周期、轮次循环、读模型的流、插话与后续消息、取消与收尾 | [`agent-core.ts`](../packages/kernel/src/agent-core.ts)、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)、[`turn-stream.ts`](../packages/kernel/src/turn-stream.ts)、[`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)、[`loop-input.ts`](../packages/kernel/src/loop-input.ts)、[`loop-commit.ts`](../packages/kernel/src/loop-commit.ts) |
+| 会话 | 记录条目、分支、从日志重建模型看到的上下文、中断后的恢复 | [`session.ts`](../packages/kernel/src/session.ts)、[`projection.ts`](../packages/kernel/src/projection.ts)、[`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)、[`agent-log.ts`](../packages/kernel/src/agent-log.ts)、[`messages.ts`](../packages/kernel/src/messages.ts) |
+| 工具 | 工具快照、串行预检、并发执行、按序提交、名额与超时、嵌套调用 | [`tools.ts`](../packages/kernel/src/tools.ts)、[`tool-batch.ts`](../packages/kernel/src/tool-batch.ts)、[`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)、[`nested-calls.ts`](../packages/kernel/src/nested-calls.ts)、[`tool-state.ts`](../packages/kernel/src/tool-state.ts) |
+| 扩展 | 注册与派发、每个扩展的作用域、服务、后台任务、写入权交接、追踪 | [`extensions.ts`](../packages/kernel/src/extensions.ts)、[`extension-events.ts`](../packages/kernel/src/extension-events.ts)、[`extension-types.ts`](../packages/kernel/src/extension-types.ts)、[`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)、[`services.ts`](../packages/kernel/src/services.ts)、[`extension-tasks.ts`](../packages/kernel/src/extension-tasks.ts)、[`agent-binding.ts`](../packages/kernel/src/agent-binding.ts)、[`tracing.ts`](../packages/kernel/src/tracing.ts) |
+| 平台与基础 | 宿主接口、模型通道接口、能力接口、错误、编解码 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts)、[`errors.ts`](../packages/kernel/src/errors.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`abort.ts`](../packages/kernel/src/abort.ts) |
 
-表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。 P94 将 Agent 主体、输入与提交分别移入 [agent-core.ts](../packages/kernel/src/agent-core.ts)、[loop-input.ts](../packages/kernel/src/loop-input.ts) 和 [loop-commit.ts](../packages/kernel/src/loop-commit.ts)。[单次问答夹具](../test-fixtures/p94/mini.ts) 用于验证驱动可以静态替换。P113 新增 [agent-log.ts](../packages/kernel/src/agent-log.ts)，放内核面对不完整会话日志时的处理；会话日志的契约 `AgentLog` 在 [agent-parts.ts](../packages/kernel/src/agent-parts.ts)。[`navigation.ts`](../packages/kernel/src/navigation.ts) 只剩类型，移动叶子的实现在 `session-coordinator.ts`。P114 新增轻量循环的两个入口文件 [loop.ts](../packages/kernel/src/loop.ts) 和 [loop-tools.ts](../packages/kernel/src/loop-tools.ts)。2026-12-15 `packages/kernel/src` 共 50 个 TypeScript 文件。
-
-上表之后新增、正文其他位置没有点到名的文件：[`compose.ts`](../packages/kernel/src/compose.ts) 和 [`standard.ts`](../packages/kernel/src/standard.ts)（自选部件和标准部件两个子入口）、[`loop-contract.ts`](../packages/kernel/src/loop-contract.ts) 和 [`loop-ports.ts`](../packages/kernel/src/loop-ports.ts)（驱动的契约，以及把 Agent 的部件包成驱动端口）、[`batch-tools.ts`](../packages/kernel/src/batch-tools.ts)、[`no-tools.ts`](../packages/kernel/src/no-tools.ts) 和 [`tool-outcome.ts`](../packages/kernel/src/tool-outcome.ts)（标准工具执行器、无工具执行器、工具结果的形状）、[`agent-binding.ts`](../packages/kernel/src/agent-binding.ts) 和 [`extension-tasks.ts`](../packages/kernel/src/extension-tasks.ts)（注册表与 Agent 的绑定和交接、扩展登记的后台任务）、[`services.ts`](../packages/kernel/src/services.ts)（类型化服务键）、[`message-copy.ts`](../packages/kernel/src/message-copy.ts)（消息的复制与冻结）。各文件的职责见[架构参考](architecture.md)的代码地图。
+入口文件各对应一个包入口：[`index.ts`](../packages/kernel/src/index.ts)（默认 `Agent`）、[`loop.ts`](../packages/kernel/src/loop.ts) 和 [`loop-tools.ts`](../packages/kernel/src/loop-tools.ts)（轻量循环）、[`compose.ts`](../packages/kernel/src/compose.ts) 和 [`standard.ts`](../packages/kernel/src/standard.ts)（自选部件）、[`testing.ts`](../packages/kernel/src/testing.ts)（测试用的假模型）。
 
 平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
 

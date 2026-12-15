@@ -82,7 +82,7 @@ function replyOutcome(message: AssistantMessage, failure: TauError | undefined):
 
 - `turn-stream.ts`：上面的收尾规则。
 - `agent.ts`：失败分支合一、`replyOutcome`、`pendingQueue` 与放回规则、`runLoop` 的返回值、`prompt()`/`resume()` 的 `aborted`。
-- 新测试 `packages/kernel/test/p78a.test.ts`；断言因本阶段改动而变的现有用例只改那一条（预计没有）。
+- 新测试 `packages/kernel/test/turn-outcomes.test.ts`；断言因本阶段改动而变的现有用例只改那一条（预计没有）。
 
 ## 范围外（明确不做，防蔓延）
 
@@ -93,7 +93,7 @@ function replyOutcome(message: AssistantMessage, failure: TauError | undefined):
 
 ## 验收清单
 
-- [x] `p78a.test.ts`，每条先在改动前跑出失败（例外见实施记录）：
+- [x] `turn-outcomes.test.ts`，每条先在改动前跑出失败（例外见实施记录）：
   - 抛错和 `response_end` 交回 error 两种失败，扩展看到的事件序列（`agent_start`、`turn_start`、`turn_end` 的 outcome、`agent_end`、`agent_before_settle` 的 outcome、`agent_settled`）完全一样，`agent_before_settle` 是 `error`，`finishTurn` 的 `end` 不改变结局；`turn_end.failure` 一个是抛出的错误、一个没有；
   - 两种失败之后排队的 steering 都由续跑处理（中间有 `agent_end`、`agent_start`）；
   - 抛 `TauError("aborted")` 和交回 aborted 回复两种、信号都没触发：只发一次请求，`agent_settled.aborted`（AgentEvent 和扩展事件）为 `true`，不跑 `agent_before_settle`，steering 和 follow-up 原样留在各自队列；
@@ -120,7 +120,7 @@ function replyOutcome(message: AssistantMessage, failure: TauError | undefined):
   - `pendingQueue` 记录 `pending` 的来源，在四处取队列的地方赋值；`endRun(ctx, pending, queue)`、`max_turns` 抛出前都经 `restorePolled` 放回（滤掉 `continue_after_length`）。`turn_start` 之后的中止检查挪到写入 `pending` 之前，写入之后那次保留。运行"本该停下"时，已中止就不取 follow-up。
   - `runLoop` 返回最后一次运行的结局，`runPrompt` 把它传上来；`prompt()`/`resume()` 收尾用 `signal.aborted || outcome === "aborted"`。`runTurnEndBoundary` 的 `outcome` 改用 `replyOutcome`。
   - 新增模块函数 `replyOutcome`、`restorePolled`。改动都在运行/轮次/收尾逻辑里，没有动 P79 同时在删的方法；合入时 `agent.ts` 是 1,871 行（含 P79 的删减，上限 2,450）。
-- **测试**：新增 `packages/kernel/test/p78a.test.ts`，3 组 14 个。改动前跑了其中 13 个，**13 个全部失败**，失败原因逐条核对过就是要修的问题（`before_settle:completed`、少了中间的 `agent_end`/`agent_start`、`settled:false`、`max_turns`、`prompt()` 抛 `stream_error`、follow-up 进了 steering 队列、"请继续"消息进了队列、steering 被写进会话、`max_turns` 后队列为空、多取一次 `next()`、`yield` 之后的代码运行了、提前停止和处理器抛错时没有 `return()`）。第 14 个（follow-up 被取出后在 `turn_start` 里中止）是实现之后补的，覆盖 `pendingQueue`；它走的是改动前"先写入、再检查中止"那段代码，和改动前失败的 steering 那例同一条路径，没有单独跑出改动前的失败。改动后 14/14 通过。**现有测试的断言一条都没改。**
+- **测试**：新增 `packages/kernel/test/turn-outcomes.test.ts`，3 组 14 个。改动前跑了其中 13 个，**13 个全部失败**，失败原因逐条核对过就是要修的问题（`before_settle:completed`、少了中间的 `agent_end`/`agent_start`、`settled:false`、`max_turns`、`prompt()` 抛 `stream_error`、follow-up 进了 steering 队列、"请继续"消息进了队列、steering 被写进会话、`max_turns` 后队列为空、多取一次 `next()`、`yield` 之后的代码运行了、提前停止和处理器抛错时没有 `return()`）。第 14 个（follow-up 被取出后在 `turn_start` 里中止）是实现之后补的，覆盖 `pendingQueue`；它走的是改动前"先写入、再检查中止"那段代码，和改动前失败的 steering 那例同一条路径，没有单独跑出改动前的失败。改动后 14/14 通过。**现有测试的断言一条都没改。**
 - **跑过的命令与结果**（都是 `node --test`）：
   - 改动前基线，邻近 12 个内核测试文件（agent、agent-errors、p74、p76、p77a、hooks、run-slot、abort-preflight、parallel-tools、loop-steps、transport、retry-and-actions）：95/95 通过。
   - 改动后同一组：94/94 通过（少的 1 个是别的负责人同时改了 `retry-and-actions.test.ts`）。

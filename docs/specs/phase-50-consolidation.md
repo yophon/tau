@@ -76,8 +76,8 @@
 
 ### 50e 偶发失败的测试
 
-- `packages/cli/test/p41.test.ts` 的「`--skill and --prompt-template add paths`」：P48 全量运行时失败一次（系统提示读到空字符串），单独重跑通过。
-- `packages/cli/test/tui-p38.test.ts` 的「`/resume` renames with Ctrl+R」：P46 时满载下等 3 秒确认超时一次。
+- `packages/cli/test/builtin-resources-and-flags.test.ts` 的「`--skill and --prompt-template add paths`」：P48 全量运行时失败一次（系统提示读到空字符串），单独重跑通过。
+- `packages/cli/test/tui-editing-and-transcript.test.ts` 的「`/resume` renames with Ctrl+R」：P46 时满载下等 3 秒确认超时一次。
 - 先查原因（跑多遍、在满载下跑）；能找到原因的修原因，找不到的说明情况并加宽等待，记进规格书。
 
 ## 范围外（明确不做，防蔓延）

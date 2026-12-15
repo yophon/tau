@@ -295,7 +295,7 @@ menu: { selected: number; start: number; ... };
 
 ## 实施记录
 
-一个提交完成 34a–34g 与文档。全量 866 个测试，863 通过、3 跳过；check、纯度门禁、pinned-deps、shrinkwrap、pack smoke 通过；smoke-tui 二十三个场景（新增搜索、拖选复制、点开工具块、补全菜单点选、通知与标题、会话标题）在全屏和 inline 下各跑一遍都通过；TUI 测试在 WSL Linux 上也全部通过。新增测试：列表与补全 9、会话标题 6、状态规则 4（`tui-p34.test.ts`），搜索、行与块、选区、高亮 6 与全屏里的点击、拖选、搜索、按消息跳转 4（`tui-p34-view.test.ts`），标题、进度、通知 6（`tui-p34-status.test.ts`），终端报告解析 4，制表符 1。
+一个提交完成 34a–34g 与文档。全量 866 个测试，863 通过、3 跳过；check、纯度门禁、pinned-deps、shrinkwrap、pack smoke 通过；smoke-tui 二十三个场景（新增搜索、拖选复制、点开工具块、补全菜单点选、通知与标题、会话标题）在全屏和 inline 下各跑一遍都通过；TUI 测试在 WSL Linux 上也全部通过。新增测试：列表与补全 9、会话标题 6、状态规则 4（`tui-lists-and-titles.test.ts`），搜索、行与块、选区、高亮 6 与全屏里的点击、拖选、搜索、按消息跳转 4（`tui-search-and-selection.test.ts`），标题、进度、通知 6（`tui-terminal-notifications.test.ts`），终端报告解析 4，制表符 1。
 
 与规格书不同、或规格书没写到的地方：
 

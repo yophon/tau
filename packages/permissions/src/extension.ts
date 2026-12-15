@@ -12,7 +12,7 @@
  * answer; a call cancelled while it waits reads "approval cancelled", apart from the user's "no"
  * ("approval declined"). Where nobody can be asked the denial says what the host can change.
  *
- * P98 (docs/microkernel.md §5): guards only restrict and the host names the one source that may
+ * P98 (docs/archive/2026-12-15/microkernel.md §5): guards only restrict and the host names the one source that may
  * loosen (`allowVotesFrom`, createPermissionVoter). Run by an ancestor for a descendant's call
  * (`event.inherited`), the step denies what its policy denies and hands what it would ask to the
  * descendant's own step; inheritedApprovalGate denies it when the descendant has none.

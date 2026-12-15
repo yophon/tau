@@ -45,7 +45,9 @@ The kernel never retries a request, never compacts context and has no concept of
 
 ## Embedding the kernel
 
-There are three ways in. A host that already stores its own messages can call the [lightweight loop entry](docs/kernel.md#如何选择接入方式) for a single answer or a run of tool calls, without the session log or extensions. To let the kernel manage the session, [construct an agent directly](docs/quickstart.md#embedding-the-kernel) with a platform, a model and a transport, add only the tools and extensions you want, and consume its events as an async stream. Or use the [assembly package](packages/assembly/), which wires compaction and retries, plus any approvals and subagents you configure, in the order the terminal CLI uses. The kernel has no built-in approval policy. Set a [permission policy](docs/permissions.md) before exposing file writes or a shell.
+The kernel package has three entries. A host that already stores its own messages can call the [lightweight loop](docs/kernel.md#如何选择接入方式) for a single answer or a run of tool calls, without the session log or extensions. To let the kernel manage the session, [construct an agent directly](docs/quickstart.md#embedding-the-kernel) with a platform, a model and a transport, add only the tools and extensions you want, and consume its events as an async stream. To replace the loop, the session log or the tool executor, use the [compose entries](docs/kernel.md#如何选择接入方式).
+
+On top of the default agent, the [assembly package](packages/assembly/) is the standard combination: compaction, approvals and retries in the order the terminal CLI uses, plus the subagents you configure. It comes with an approval step and denies a call that needs confirmation when there is nobody to ask. An agent you construct directly has none, so install the [permissions extension](docs/permissions.md) yourself before exposing file writes or a shell.
 
 | Host | What it demonstrates |
 | --- | --- |

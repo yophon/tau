@@ -12,11 +12,11 @@
 
 ### 原型
 
-pi 的 agentLoop 和 agentLoopContinue 允许调用方传入消息与模型流函数。tau 的 [createTurnLoop](../../packages/kernel/src/turn-loop.ts) 已经独立于 AgentCore，但调用方需要提供输入、运行、会话、提交、模型、工具和钩子七组接口。[实验适配器](../../test-fixtures/p111/loop.ts) 在一次调用内装配这些接口，复用现有轮次控制、流读取、提交器和消息隔离。无新增运行时依赖。
+pi 的 agentLoop 和 agentLoopContinue 允许调用方传入消息与模型流函数。tau 的 [createTurnLoop](../../packages/kernel/src/turn-loop.ts) 已经独立于 AgentCore，但调用方需要提供输入、运行、会话、提交、模型、工具和钩子七组接口。[实验适配器](../../packages/kernel/src/loop.ts) 在一次调用内装配这些接口，复用现有轮次控制、流读取、提交器和消息隔离。无新增运行时依赖。
 
 - 调用者传 model、transport 和 input，后续可传 history。省略 input 时从未回答的消息继续。调用者持续提供系统提示和工具集，声明变化会写进本次历史。
 - 每次调用单独持有消息。可写输入先复制冻结，已验证深度冻结的消息允许复用。agent_end 携带包括旧历史在内的完整快照，宿主自行选择保存或丢弃。
-- [固定工具](../../test-fixtures/p111/tools.ts) 单独导入。只支持可信的直接工具。沿用参数校验、串并行执行和按原顺序提交。没有审批插件、动态工具集和跨调用共享锁。无工具时，模型误发的调用会得到配对错误。
+- [固定工具](../../packages/kernel/src/loop-tools.ts) 单独导入。只支持可信的直接工具。沿用参数校验、串并行执行和按原顺序提交。没有审批插件、动态工具集和跨调用共享锁。无工具时，模型误发的调用会得到配对错误。
 - 默认最多 16 轮，这是实验参数。缺失工具结果的历史在调用模型前被拒绝。不自动恢复中断批次。多个调用可以从同一快照分叉，宿主负责选择分支、串行提交及外部副作用对账。
 - 取消由调用方信号传播。若消费者中途退出、驱动抛错或超过轮次限制，可能没有 agent_end 快照。外部工具已经产生的效果不会自动撤销。这也是正式接口前需要验证的首要问题。
 
@@ -52,14 +52,14 @@ Windows、Node 24.18.1。每次从同一批短文本消息开始，模拟一次�
 
 Windows 全仓 2068 项通过，4 项跳过，零失败。npm run check、模拟模型配合真 CLI 的端到端测试与裸 QuickJS 工具调用通过。
 
-[九项测试](../../packages/kernel/test/p111-loop.test.ts) 对照了有无工具时的模型请求、历史和事件类型顺序。时间字段忽略。另测分叉、续接、流失败、取消、提前退出、无效工具、未配对历史、轮次上限和并行提交。打包断言检查 AgentCore、会话日志、注册表与嵌套执行器均未进入产物。
+[九项测试](../../packages/kernel/test/standalone-loop.test.ts) 对照了有无工具时的模型请求、历史和事件类型顺序。时间字段忽略。另测分叉、续接、流失败、取消、提前退出、无效工具、未配对历史、轮次上限和并行提交。打包断言检查 AgentCore、会话日志、注册表与嵌套执行器均未进入产物。
 
 裸 QuickJS 首次运行暴露了 defaultPlatform 对全局 fetch 的要求。实验中让传输与工具自己管理 I/O，调度器未使用的网络、解码和随机数操作明确报错。正式化时应按需注入计时能力，避免要求完整平台对象。后续先用有真实外部存储的宿主验证中断时的增量提交与重试，再决定公开入口。不要直接导出当前依赖内部类型的适配器。
 
 仓库根目录运行以下命令复测。
 
 ```sh
-node --test packages/kernel/test/p111-loop.test.ts
+node --test packages/kernel/test/standalone-loop.test.ts
 node scripts/review/kernel-size.mjs
 node scripts/review/loop-cost.mjs
 node scripts/review/loop-quickjs.mjs

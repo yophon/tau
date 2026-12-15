@@ -132,6 +132,7 @@ ask?: (request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>;
 | `npm run check` | 通过（类型 29 个工程、纯度、结构 332 个源文件、依赖、shrinkwrap） |
 | 全量测试（`node --test --test-concurrency=3`，Windows，Node 24.18.1） | 2,215 项，2,211 通过，4 跳过，0 失败。P116 结束时是 2,138 项，新增 77 项 |
 | 冒烟 | `smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:weapp`、`smoke:browser:runtime`（Edge）、`smoke:pack`（含从 tarball 导入 `./testing`）本机通过。`smoke:web`、TUI 两种模式由 CI 覆盖 |
+| CI | 提交 `9f5904d`，[运行 49498562515](https://github.com/yophon/tau/actions/runs/49498562515) 五项全绿（Windows Node 22、Ubuntu Node 22 和 24、smoke、dialects） |
 | e2e | 真实 `tau serve --listen stdio` 与 `tau --repl` 各一条：等审批的调用被取消后提示收回、迟到的“总是允许”不保存规则、REPL 下一行输入成为 steering |
 
 体积（esbuild 压缩 ESM，字节 / gzip 9），改前是 P116 的数字：

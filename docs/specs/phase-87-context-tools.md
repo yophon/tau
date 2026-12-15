@@ -81,4 +81,4 @@ export const CONTEXT_EDIT_MARKER: string; // "[tau:context "，只是给人和�
 - 每次调用从日志重新扫描当前分支，工厂里没有可变状态，同一实例给多个 Agent 用不会串。
 - 状态判定：`redacted` 优先于 `out_of_context`，再看本扩展最近一次编辑的种类，否则 `visible`。prune 跳过已是 `pruned` 的目标；compact 可覆盖 pruned 的目标。
 - 出处记录写在 `context_edit` 自身上而不是伴随的 custom 条目：同一条目原子落地，没有「编辑已写、伴随条目还在队列里」的窗口。`ownKind` 把读到的记录当不可信数据逐项判断。
-- 聚焦测试：`node --test --test-concurrency=1 packages/ext-compaction/test/p87.test.ts` 4/4 通过（真 `Agent` + `InMemorySessionStore` + 脚本化通道，每步检查模型实际收到的请求）。与 P85a、P86、P88 合跑结果见 P88 实施记录。
+- 聚焦测试：`node --test --test-concurrency=1 packages/ext-compaction/test/context-tools.test.ts` 4/4 通过（真 `Agent` + `InMemorySessionStore` + 脚本化通道，每步检查模型实际收到的请求）。与 P85a、P86、P88 合跑结果见 P88 实施记录。

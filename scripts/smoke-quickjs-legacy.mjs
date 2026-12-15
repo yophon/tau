@@ -159,7 +159,7 @@ const compactionFailures = checkCompaction(JSON.parse(compaction.raw));
 if (compactionFailures.length > 0) fail(compactionFailures.join("; "));
 
 // ---- 6) P94：独立打包的 MiniAgent（第二个 loop driver，不含标准循环）在老引擎上答一问，带 polyfills ----
-const miniFailures = await checkMiniAgent(QuickJS, root, "test-fixtures/p94/vm-entry-mini-legacy.ts", "es2020");
+const miniFailures = await checkMiniAgent(QuickJS, root, "test-fixtures/mini-agent/vm-entry-mini-legacy.ts", "es2020");
 if (miniFailures.length > 0) fail(miniFailures.join("; "));
 
 // ---- 7) P115：各宿主环境共用的场景（轻量循环与默认 Agent 各跑流式问答、工具调用、取消、续接），带 polyfills，摘要与 Node 逐项相等 ----

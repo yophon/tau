@@ -38,7 +38,7 @@ async function measure(name, contents, resolveDir = root, external = []) {
 await measure("tau Agent", 'export { Agent } from "@yophon/tau-kernel"');
 await measure("tau registry", 'export { ExtensionRegistry } from "@yophon/tau-kernel"');
 await measure("tau both", 'export { Agent, ExtensionRegistry } from "@yophon/tau-kernel"');
-await measure("tau MiniAgent", 'export { MiniAgent } from "./test-fixtures/p94/mini.ts"');
+await measure("tau MiniAgent", 'export { MiniAgent } from "./test-fixtures/mini-agent/mini.ts"');
 const parts = 'import { AgentCore, createSessionLog, noToolExecution } from "@yophon/tau-kernel/compose";';
 const custom =
 	'const loop = (ports) => ({ prompt: async function* () { ports.run.enterLoop(); ports.run.exitLoop(); return "completed"; }, resume: async function* () { return "completed"; } });';

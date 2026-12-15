@@ -1,4 +1,4 @@
-// Who owns a message (P109; docs/kernel-design-p106.md §2). The history is a read-only snapshot: the
+// Who owns a message (P109; docs/archive/2026-12-15/kernel-design-p106.md §2). The history is a read-only snapshot: the
 // in-memory store deep-freezes every logged entry (P22) and the projection freezes the messages it
 // makes (projection.ts), so `agent.messages`, `ctx.messages` and the projection's entries are handed
 // out as they are. A request belongs to whoever holds it: nothing a context handler, a transport or a

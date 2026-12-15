@@ -1,12 +1,12 @@
 // P94: one Agent body, two loop drivers. The standard Agent keeps its loop; MiniAgent
-// (test-fixtures/p94/mini.ts) runs a one-shot driver on the same run lifecycle, log, input state,
+// (test-fixtures/mini-agent/mini.ts) runs a one-shot driver on the same run lifecycle, log, input state,
 // commits and cancellation, refuses what it does not do, and bundles without the standard loop.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { MINI_TOOL_REFUSAL, MiniAgent } from "../../../test-fixtures/p94/mini.ts";
+import { MINI_TOOL_REFUSAL, MiniAgent } from "../../../test-fixtures/mini-agent/mini.ts";
 import { AgentCore } from "../src/agent-core.ts";
 import {
 	Agent,
@@ -26,7 +26,7 @@ import {
 
 const ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const SRC = join(ROOT, "packages", "kernel", "src");
-const MINI = join(ROOT, "test-fixtures", "p94", "mini.ts");
+const MINI = join(ROOT, "test-fixtures", "mini-agent", "mini.ts");
 
 interface Reply {
 	text: string;
@@ -433,7 +433,7 @@ const loopBytes = (inputs: Record<string, number>): number =>
 
 test("P94: a MiniAgent bundle carries no standard loop bytes, is smaller, and answers for real", async (t) => {
 	const standard = await bundle("export {Agent} from './packages/kernel/src/index.ts'");
-	const mini = await bundle("export {MiniAgent} from './test-fixtures/p94/mini.ts'");
+	const mini = await bundle("export {MiniAgent} from './test-fixtures/mini-agent/mini.ts'");
 	t.diagnostic(
 		`esbuild minified ESM: Agent ${standard.bytes.length} B (turn-loop ${loopBytes(standard.inputs)} B), MiniAgent ${mini.bytes.length} B (turn-loop ${loopBytes(mini.inputs)} B)`,
 	);

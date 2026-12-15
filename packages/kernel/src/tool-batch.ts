@@ -41,7 +41,7 @@ export type { ToolScheduling } from "./tool-scheduling.ts";
  * or aborted call keeps its slot and key until its execute settles. The primitives live
  * in tool-scheduling.ts (P88).
  *
- * P98 (docs/microkernel.md §5; DSH dsh-tools pipeline.ts runs policy, then guards, then re-checks):
+ * P98 (docs/archive/2026-12-15/microkernel.md §5; DSH dsh-tools pipeline.ts runs policy, then guards, then re-checks):
  * rewrite → validate and fix (a frozen JSON copy) → guards and the permission step → re-check
  * the abort → execute a copy → tool_result → commit in source order. A rewrite or guard that throws,
  * rejects or returns something invalid fails only its own call, as an error result it never ran

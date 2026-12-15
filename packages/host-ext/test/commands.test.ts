@@ -1,5 +1,5 @@
 // Slash commands (P78, D78): moved from the kernel with their tests — sendUserMessage's
-// expandPromptTemplates (packages/kernel/test/p43.test.ts) is runCommandText, the command table and
+// expandPromptTemplates (packages/kernel/test/base64-and-sse-fields.test.ts) is runCommandText, the command table and
 // commandPromptContent (p44.test.ts), getCommands (registry.test.ts). The assertions are as they
 // were; the registry is loaded with createUiHost().points, a command's text reaches ctx.ui.notify
 // (the kernel's commandOutput host action in P77b, ui.notify before). New: UiHost.runCommand, the one

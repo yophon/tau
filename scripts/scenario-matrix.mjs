@@ -1,6 +1,6 @@
 // P115: what the smoke scripts share to run the scenario set (test-fixtures/scenarios) in their
 // environment and compare its summary with Node's. Node's summary is produced here, on each run,
-// over the in-memory wire (packages/kernel/test/p115-scenarios.test.ts pins what it says).
+// over the in-memory wire (packages/kernel/test/host-scenarios.test.ts pins what it says).
 import { join } from "node:path";
 import { build } from "esbuild";
 import { runScenarios } from "../test-fixtures/scenarios/scenarios.ts";

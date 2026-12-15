@@ -293,7 +293,7 @@ const transport = router?.transport ?? this.transport;
 - [x] `@yophon/tau-providers` 纯 ES、过纯度门禁（`check:purity` 的包表里 `providers` 只外置 `@yophon/tau-kernel`）；index 导出见「形状」（工具箱与转换函数公开，按用户原则改过）。
 - [x] 打包实测：经 index 只引一种协议时，另三种不在 metafile 的输出里（四种各测一次，见实施记录）。
 - [x] 四种协议的线上请求体与现在逐字节相同：`openai-replay`、`wire-strict`、`anthropic`、`anthropic-p48`、`responses`、`google` 搬进 providers 后断言一字不改通过（三个请求体构造函数改名处只改了调用名）。
-- [x] 内核原有测试的断言一字不改通过（构造处经 `kernel/test/compat.ts` 的 `withCompat`）；改了断言的地方：无。只搬了位置的：`p54.test.ts` 的失败分类用例原样搬进 `providers/test/fallback.test.ts`。
+- [x] 内核原有测试的断言一字不改通过（构造处经 `kernel/test/compat.ts` 的 `withCompat`）；改了断言的地方：无。只搬了位置的：`providers.test.ts` 的失败分类用例原样搬进 `providers/test/fallback.test.ts`。
 - [x] `npm run check` 全绿；`npm test` 除本机负载下偶发超时的 TUI 用例外全绿（技术债 #41，P69 的提交上同样复现，见实施记录）。
 - [x] `smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`（这次退出码 0）、`smoke:web`、`smoke:browser`、`smoke:browser:runtime`（`BROWSER_BIN` 指向 Edge）通过；`smoke:weapp` 也跑了；`smoke:dialects` 本机没有凭据，四项全 SKIP（脚本按新接口改过、能跑到 SKIP）。
 - [x] 真 CLI e2e（mock 模型）：OpenAI 兼容、Anthropic、OpenAI Responses、Gemini 各跑一条请求（含一次 read 工具调用），会话文件里两条 assistant 消息的标签都是 `<provider>/<api>`；rpc 模式里 `/model` 从 OpenAI 兼容切到 Anthropic 后接着对话，消息标签与 `model_change` 条目对；`--fallback-model` 在主路线 503 时换到备用路线并打印 `Model fallback: down/busy → spare/s (overloaded)`；`toolCalling: "prompt"` 的模型走垫片（请求不带原生 tools，工具结果作为文字回去）。

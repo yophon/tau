@@ -1,4 +1,4 @@
-// P36: the extension event bus (the tool parts of P36 moved to packages/tools/test/p36.test.ts, P68).
+// P36: the extension event bus (the tool parts of P36 moved to packages/tools/test/background-bash-and-images.test.ts, P68).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ExtensionRegistry } from "../src/index.ts";

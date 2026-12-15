@@ -101,12 +101,12 @@ ext-lsp ──────────┘
 | `p36.test.ts` | P36a bash 后台与 task_stop、P36d read 的图片搬进 tools；扩展事件总线那组留 |
 | `p40.test.ts` | P40b「the powershell tool」的前两个用例搬进 tools；"risk is bash's" 用的是权限包，留；其余（PowerShell 拆命令、权限规则、P40d）留 |
 | `p49.test.ts` | read 的 `allow_large` 四个搬进 tools；"the agent's context estimate carries the compaction reserve" 留 |
-| `p54.test.ts` | prompt shim（P54d）搬进 `packages/cli/test/prompt-shim.test.ts`；模型降级留 |
+| `providers.test.ts` | prompt shim（P54d）搬进 `packages/cli/test/prompt-shim.test.ts`；模型降级留 |
 | `p55.test.ts` | 解析、定位与应用（含工具）搬进 tools；"permissions see every path"、"compaction counts patched files" 留（它们测的是权限包与压缩包，只用补丁字符串） |
 | `tools.test.ts` | edit 字面替换、`mutationQueueKey` 两个、bash 超时搬进 tools（`coding-tools.test.ts`）；`validateToolArgs`、`truncateMiddle` 留 |
 | `nested-calls.test.ts`、`parallel-tools.test.ts` | 留，`createCodingTools`、`limitOutputBytes` 改从 `../../tools/src/index.ts` 引 |
 
-内核外：`cli/test/p36.test.ts`、`p40.test.ts`、`tui-p55.test.ts`、`ext-checkpoint/test/checkpoint.test.ts`、`ext-lsp/test/lsp.test.ts`、`permissions/test/permissions.test.ts` 改从 `@yophon/tau-tools` 引；`host-node/test/host.test.ts`、`host-node/test/p55.test.ts`、`host-browser/test/browser.test.ts` 改用相对路径。新增 tools 包自己的测试：单个工厂与 `createCodingTools` 里同名工具一致、单个工厂建的 write 与 `createCodingTools` 建的 edit 对同一文件共用写入队列、跨包 `instanceof ShellError` 成立。测试总数 = 搬家前 + 新增，实施记录核对。
+内核外：`cli/test/p36.test.ts`、`p40.test.ts`、`tui-rewind.test.ts`、`ext-checkpoint/test/checkpoint.test.ts`、`ext-lsp/test/lsp.test.ts`、`permissions/test/permissions.test.ts` 改从 `@yophon/tau-tools` 引；`host-node/test/host.test.ts`、`host-node/test/p55.test.ts`、`host-browser/test/browser.test.ts` 改用相对路径。新增 tools 包自己的测试：单个工厂与 `createCodingTools` 里同名工具一致、单个工厂建的 write 与 `createCodingTools` 建的 edit 对同一文件共用写入队列、跨包 `instanceof ShellError` 成立。测试总数 = 搬家前 + 新增，实施记录核对。
 
 ## 使用方跟着改的清单（以 grep 为准）
 

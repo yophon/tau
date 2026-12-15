@@ -64,7 +64,7 @@ export const TUI_WAIT_MS = 30_000;
 
 - #43：`ui.ts` 加 `bracketDialogs` 和两个类型；`index.ts` 的 `decorateUi` 改用它（只动这一段、`./ui.ts` 的 import 一行、`UIPromptKind` 的注释一行）；新测试 `host-ext/test/p78b.test.ts`。
 - #45：`client.ts` 加 `running`（`ensureStarted` 的首个判断改用它）；`manager.ts` 的 `syncAfterEdit` 如上；`lsp.test.ts` 加回归测试，原崩溃用例的断言不动。
-- #41：harness 如上；`tui-p55.test.ts`、`todo-memory.test.ts` 若有不按条件的等待一并改（实施时核对）。
+- #41：harness 如上；`tui-rewind.test.ts`、`todo-memory.test.ts` 若有不按条件的等待一并改（实施时核对）。
 - #40：`smoke-quickjs-mcp.mjs` 成功路径：杀掉 MCP 服务器子进程并等它的 `close`，`llmServer.close()` 加 `closeAllConnections()` 并等回调，`esbuild.stop()`，然后不调 `process.exit`、让 Node 自然结束；挂一个 `unref` 的看门狗，10 秒内没结束就报错退出 1。失败路径（`fail`）不变。
 
 ## 范围外（明确不做，防蔓延）
@@ -76,7 +76,7 @@ export const TUI_WAIT_MS = 30_000;
 
 ## 验收清单
 
-- [x] host-ext `p78b.test.ts`：有 `ui_prompt_*` 订阅时，包装后的 ui
+- [x] host-ext `bracket-dialogs.test.ts`：有 `ui_prompt_*` 订阅时，包装后的 ui
   - `form` 括上（kind `input`、title 取 `form.title`），参数（表单、`signal`）原样传到、结果原样返回，表单抛错时 `ui_prompt_end` 照发；
   - confirm/input/select/editor/selectMany 照旧括上（select 的第三个参数原样传）；`notify`、`addAutocompleteProvider`、`expectSignIn` 不括、照样能调；
   - 类实例做 ui（方法在原型上、用私有字段）：每个成员都能调，`this` 是原 ui；
@@ -84,7 +84,7 @@ export const TUI_WAIT_MS = 30_000;
   - 经 `Agent` + `hostUiContext` 走一遍：扩展拿到的 `ctx.ui.form` 括上、`addAutocompleteProvider` 到达宿主。
 - [x] host-ext 原有测试（`host-ext.test.ts`、`commands.test.ts`、`ui-form.test.ts`）全过，断言不改。
 - [x] ext-lsp：新回归测试强制"重启后读文件期间服务器先退出"和"同步发出后才收到退出"两种顺序，`syncAfterEdit` 都正常返回，状态最后是 `failed`、`restarts` 为 1、错误是 `exited with code 3`，第三次使用报 `crashed`；原崩溃用例断言不动，连跑 5 遍通过；`lsp.test.ts` 全过。
-- [x] CLI：`tui-p55.test.ts`、`todo-memory.test.ts` 各跑两遍全过；用到 harness 的其他 TUI 测试文件跑一遍全过。
+- [x] CLI：`tui-rewind.test.ts`、`todo-memory.test.ts` 各跑两遍全过；用到 harness 的其他 TUI 测试文件跑一遍全过。
 - [x] Windows 上 QuickJS MCP 冒烟连续 5 次正常退出。
 - [x] 类型检查和 Biome 检查通过。
 - [x] 本地综合验证通过。`npm run check`、全套测试（1,661 通过、4 跳过、0 失败）、`npm run smoke:pack` 和 Windows QuickJS MCP 冒烟（连续 5 次）均通过。
@@ -107,7 +107,7 @@ export const TUI_WAIT_MS = 30_000;
   - 测试：`lsp.test.ts` 新增 1 个，两种顺序都强制：一是注入的 `readFile` 让第二次同步的读文件等到退出处理完才返回（CI 碰到的顺序）；二是包一层 `spawn`，把重启后那个进程的退出事件扣到第二次同步完成后才交给客户端。两种都断言同步正常返回、状态最后 `failed`、`restarts` 1、错误 `exited with code 3`、第三次使用报 `crashed`。去掉修复的那一行再跑，新用例以 `LSP server 'fake' is not running` 失败（与 CI 一致），恢复后通过。原崩溃用例一字不改。`lsp.test.ts` 16 个全过；两个崩溃用例连跑 5 遍全过。
 - **#41（CLI 测试）**：
   - 查到的依赖（临时探针测试，量完删掉，不入库；本机 Windows、没跑别的测试时）：`/rewind` 第一步里写工具本身只要 5–6 ms（`tool_call` 到 `tool_result`），从回车到界面出现回复约 360 ms，其中模型回了工具调用之后事件循环被同步工作堵住约 200 ms、回复出现前又约 150 ms；打字时每个字约 80–90 ms。让一个工具挂 3 秒、测试不去轮询界面：5 ms 的计时器 3 秒里只转了 59–76 次（每圈 39–51 ms），空闲的 TUI 转了 185 次（每圈约 16 ms，就是 Windows 计时器的粒度），即任务进行中事件循环约六到七成的时间在忙渲染。全量测试时几十个进程抢 CPU，写工具那几次异步 I/O 每次都排在渲染后面，几毫秒的工具就显示成"Running write… 10s"，原来每步 10 秒的时限先到。测试里没有逻辑上的竞态：按键直接进控制器（`filterInput`，同步改状态），`/rewind` 的提示和输入框内容在同一段同步代码里设置。
-  - 改法（`tui-harness.ts`，25 个 TUI 测试文件共用，只有 TUI 测试引用）：新导出 `TUI_WAIT_MS = 30_000`，harness 里的等待都从它来。`waitFor` 仍按条件轮询，时限从开始或从会话最近一次进展（`requests` 多一个模型请求）起算 `TUI_WAIT_MS`，总共不超过三倍；超时信息带上等了几秒。挂载后等 Ink 接上输入监听改成按墙钟等 `TUI_WAIT_MS`，到时先 `cleanup()` 再抛错（原来数满 3000 次 5 ms 就悄悄往下走）。P79 同时在改这个文件的注册表装配部分，不重叠。`tui-p55.test.ts`、`todo-memory.test.ts` 核过没有不按条件的等待，没有改动。
+  - 改法（`tui-harness.ts`，25 个 TUI 测试文件共用，只有 TUI 测试引用）：新导出 `TUI_WAIT_MS = 30_000`，harness 里的等待都从它来。`waitFor` 仍按条件轮询，时限从开始或从会话最近一次进展（`requests` 多一个模型请求）起算 `TUI_WAIT_MS`，总共不超过三倍；超时信息带上等了几秒。挂载后等 Ink 接上输入监听改成按墙钟等 `TUI_WAIT_MS`，到时先 `cleanup()` 再抛错（原来数满 3000 次 5 ms 就悄悄往下走）。P79 同时在改这个文件的注册表装配部分，不重叠。`tui-rewind.test.ts`、`todo-memory.test.ts` 核过没有不按条件的等待，没有改动。
   - 测试：`tui-p55` + `todo-memory` 15 个跑两遍全过；用 harness 的其余 23 个文件 272 个：271 过、1 跳过、0 失败；`p56-hub`、`p57-hub`、`p58-hub` 23 个全过。没在全量负载下复现原来的超时（同一台机器上另有三个会话在跑，没去压满它）。
 - **#40（冒烟脚本）**：
   - 改法：MCP 服务器子进程起来时就挂上 `close` 的 promise；成功路径上 `mcpServer.kill()`、`llmServer.close(回调)` 加 `closeAllConnections()`（fetch 的 keep-alive 连接不断，`close` 的回调不来）、`esbuild.stop()`，三者都等到，然后不调 `process.exit(0)`、让 Node 自然结束（另外两个 QuickJS 冒烟一直是自然结束，没出现过这个断言）。收尾前挂一个 `unref` 的 10 秒看门狗，关不掉或结束不了就报错退出 1。失败路径（`fail` 里的 `process.exit(1)`）不变。

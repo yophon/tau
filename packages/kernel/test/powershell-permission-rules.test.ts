@@ -1,8 +1,8 @@
 // P40 in the kernel: the PowerShell tool's risk and permission rules (40b; the tool itself moved to
-// packages/tools/test/p40.test.ts, P68); the rest of pi's
+// packages/tools/test/powershell-tool.test.ts, P68); the rest of pi's
 // extension surface (40d): UI prompt events, markdown transformers, and the tree preparation's
 // summary choice and label. Overflow recovery is ext-compaction's (P74: its tests); the provider
-// events are @yophon/tau-providers' (P77a: packages/providers/test/p77a.test.ts).
+// events are @yophon/tau-providers' (P77a: packages/providers/test/provider-events.test.ts).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

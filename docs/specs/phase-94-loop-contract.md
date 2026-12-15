@@ -1,6 +1,6 @@
 # Phase 94 可替换的 Agent Loop
 
-> 已完成（2026-12-14）。见 [路线图](../roadmap.md)、[设计](../microkernel.md) 和 [原型验证记录](../p94-validation.md)。
+> 已完成（2026-12-14）。见 [路线图](../roadmap.md)、[设计](../archive/2026-12-15/microkernel.md) 和 [原型验证记录](../archive/2026-12-15/p94-validation.md)。
 
 ## 目标
 

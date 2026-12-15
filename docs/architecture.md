@@ -3,7 +3,7 @@
 > 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-15 的 P114。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
-内核包有两种主要用法和一个高级入口。根入口 `@yophon/tau-kernel` 是默认 `Agent`，自带会话日志、扩展和工具执行。`@yophon/tau-kernel/loop`（加 `/loop/tools`）是轻量循环：宿主自己持有消息历史，产物里没有 AgentCore、会话日志和扩展注册表。`@yophon/tau-kernel/compose` 和 `/standard` 是高级入口，宿主自选循环驱动、会话日志和工具执行器。SQLite 宿主（`test-fixtures/p112`）只是 Node 测试夹具，内核不带任何存储依赖。
+内核包有两种主要用法和一个高级入口。根入口 `@yophon/tau-kernel` 是默认 `Agent`，自带会话日志、扩展和工具执行。`@yophon/tau-kernel/loop`（加 `/loop/tools`）是轻量循环：宿主自己持有消息历史，产物里没有 AgentCore、会话日志和扩展注册表。`@yophon/tau-kernel/compose` 和 `/standard` 是高级入口，宿主自选循环驱动、会话日志和工具执行器。SQLite 宿主（`test-fixtures/loop-host`）只是 Node 测试夹具，内核不带任何存储依赖。
 
 ## 一句话
 
@@ -100,7 +100,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `extension-scope.ts` | P93 的内部件（不进 barrel）。`SetupScope` 记下一个 setup 的每项注册怎么撤销，失败时倒序撤销，并给它的 api、总线视图和通道做存活检查；`createEventBus` 是普通 map 上的 pi EventBus；`staleExtensionError` |
 | `tracing.ts` | P86 的进程内追踪（span 形状参照 pi telemetry 的 StoredSpan）。`createTracer({ sink, now?, newId? })` 返回 `Tracer`，经 `ExtensionRegistry.setTracer` 挂上。注册表在各分派点报告、包住每次处理器调用，并在 `runPrepareRequest` 最后包住最终通道。没挂时处理器与通道原样调用 |
 | `testing.ts` | 入口 `@yophon/tau-kernel/testing`，内核其他入口不引用它。`scriptedTransport(replies, { chunkSize? })` 是按剧本回复的模型通道：第 n 次请求得到第 n 条回复，回复可以是一段文字、若干工具调用、`{ error }` 或根据请求现算的函数；`requests` 记下收到的请求，`remaining` 是没用掉的步数；剧本用完再被请求时调用本身抛 `invalid_state`。`assistantMessage(reply)` 补齐 `AssistantMessage` 的必填字段。宿主和扩展的测试、示例都用它，不需要密钥 |
-| `index.ts` | 根入口。`test/barrel.test.ts` 检查每个模块导出都经它再导出，内部件列在 INTERNAL。另外四个入口各自成文件：`compose.ts`、`standard.ts`（`p100-kernel-surface.test.ts` 检查）和 `loop.ts`、`loop-tools.ts`（`p114-loop-entry.test.ts` 检查） |
+| `index.ts` | 根入口。`test/barrel.test.ts` 检查每个模块导出都经它再导出，内部件列在 INTERNAL。另外四个入口各自成文件：`compose.ts`、`standard.ts`（`kernel-surface.test.ts` 检查）和 `loop.ts`、`loop-tools.ts`（`loop-entry.test.ts` 检查） |
 
 ### Agent 的运行
 
@@ -316,7 +316,7 @@ P57 起 TUI 是会话中枢的客户端（D59），P58 起中枢可以是常驻�
 - **其余**：`commands.ts`（内置命令表，扩展命令并入、内置优先；扩展命令在中枢运行）、`rewind.ts`（`/rewind`：选一条消息，按中枢的 checkpoint 恢复代码，或经 `runs.navigate` 回到那条消息之前，或两者）、`session-tree.ts`（pi tree-selector 的移植）、`startup.ts`（启动时的信任对话框）、`terminal-status.ts`（标题转圈、标签进度、OSC 7501、桌面通知）、`transcript.ts`（选区与取字）、`export-html.ts`、`clipboard.ts`/`clipboard-read.ts`、`console-capture.ts`（运行期间 console 与 stderr 写 `~/.tau/logs/tui-<日期>.log`）、`extensions.ts`（中枢送来的渲染结果与组件 → 终端行）、`format.ts`、`ink-env.ts`、`terminal.ts`（Ink 画在上面的终端的尺寸与颜色，P62）。
 - **交互面**：`›` 用户、markdown 回复、`● 工具(参数)` 加 `⎿` 结果（缺省折叠）、审批面板、活动行、状态栏、提示行；对话框占输入框的位置。命令表见 `/help`，键位见 `/hotkeys`。
 - **宿主契约**（在中枢一侧）：先挂宿主动作再发 `session_start`（启动与 `/reload`）；一次一件事，轮排在任务之后；run 结束时排队文本回填编辑器（`thread/clearQueue`）。
-- **测试**：`packages/cli/test/tui-*.test.ts` 用 ink-testing-library 驱动真实 Agent，TUI 经进程内中枢连上（`tui-harness.ts`；`join` 再接一个 TUI 到同一会话，`p57-tui-multi.test.ts`）；`npm run smoke:tui` 在 tmux 里跑全部场景，缺省全屏，`SMOKE_TUI_MODE=inline` 再跑一遍（CI 两遍都跑，本机在 WSL 里跑 `scripts/smoke-tui-wsl.sh`）。
+- **测试**：`packages/cli/test/tui-*.test.ts` 用 ink-testing-library 驱动真实 Agent，TUI 经进程内中枢连上（`tui-harness.ts`；`join` 再接一个 TUI 到同一会话，`tui-multi-client.test.ts`）；`npm run smoke:tui` 在 tmux 里跑全部场景，缺省全屏，`SMOKE_TUI_MODE=inline` 再跑一遍（CI 两遍都跑，本机在 WSL 里跑 `scripts/smoke-tui-wsl.sh`）。
 
 ## 网页客户端（packages/web/src/）
 

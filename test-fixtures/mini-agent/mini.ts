@@ -2,7 +2,7 @@
 // standard loop (packages/kernel/src/agent-core.ts). It only proves the LoopDriver contract — the run
 // slot, log, input queues, commits and cancellation are the agent's; this file writes none of them.
 // It never imports the standard loop (turn-loop.ts) or the default entry (agent.ts), so a bundle of
-// MiniAgent carries no standard loop bytes (packages/kernel/test/p94-loop-contract.test.ts checks it).
+// MiniAgent carries no standard loop bytes (packages/kernel/test/loop-contract.test.ts checks it).
 //
 // Refuses, with TauError("unsupported"), what only the standard loop does: tool calls (answered with
 // paired error results so the transcript stays valid, then the run fails), a second turn (input queued

@@ -1,4 +1,4 @@
-// P40b: the powershell tool (P68: moved from packages/kernel/test/p40.test.ts with the tools;
+// P40b: the powershell tool (P68: moved from packages/kernel/test/powershell-permission-rules.test.ts with the tools;
 // its risk under the default policy stays there).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";

@@ -1,6 +1,6 @@
 # P94 隔离原型验证记录
 
-2026-12-14，基线 `77dc710`。对应 [最终设计评审稿](microkernel.md) 与 [P94 规格](specs/phase-94-loop-contract.md)。实验工作树为主仓库同级的 `tau-p94-validation`，源码、夹具和基线录制均保留在本机。主线已包含内核改动、测试夹具和两代 QuickJS 验证，单独的差分、性能及生命周期实验脚本留在实验工作树。
+2026-12-14，基线 `77dc710`。对应 [最终设计评审稿](microkernel.md) 与 [P94 规格](../../specs/phase-94-loop-contract.md)。实验工作树为主仓库同级的 `tau-p94-validation`，源码、夹具和基线录制均保留在本机。主线已包含内核改动、测试夹具和两代 QuickJS 验证，单独的差分、性能及生命周期实验脚本留在实验工作树。
 
 ## 结论
 
@@ -63,7 +63,7 @@ P95–P99 的独立模型通过 16 组断言。部分断言特意复现有问题
 node scripts/p94-parity.mjs
 node scripts/p94-scope.mjs
 node scripts/p94-measure.mjs
-node --test packages/kernel/test/p94-loop-contract.test.ts
+node --test packages/kernel/test/loop-contract.test.ts
 npm run check
 npm test
 ```

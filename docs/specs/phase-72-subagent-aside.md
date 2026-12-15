@@ -149,7 +149,7 @@ export function askAside(
 - 内核：新文件 `side-request.ts`、`spawn-agent.ts`；删 `aside.ts`、`subagent-spawn.ts`；`agent.ts` 去掉 `askAside`、私有 `runSubagent`，加 `sideRequest`、`spawnAgent`，`extensionContext()` 去掉 `runSubagent`、加 `sideRequest`、`spawnAgent`；`extension-types.ts` 去掉子代理的选项与结果类型、加 `SpawnAgentOptions`；`extension-events.ts`/`extensions.ts` 去掉 `subagent_start`/`subagent_stop`（类型、事件表、`KERNEL_EVENTS`、`runSubagentStart/Stop`）；`index.ts`。
 - ext-subagents：新文件 `run.ts`；`index.ts` 的工具经 `runSubagent(ctx, …)` 跑子代理、检查 `ctx.spawnAgent`、在 setup 里定义两个事件。
 - CLI：新文件 `aside.ts`；`server/control.ts` 改调它。`hooks-extension.ts` 不改。
-- 测试：内核里用 `ctx.runSubagent` 的测试改成经 ext-subagents 的 `runSubagent`（相对路径），断言不改；内核 `p44.test.ts` 的子代理事件用例搬进 ext-subagents（断言不改）；CLI `p44-hooks.test.ts` 改用 ext-subagents 的派发函数（断言不改）；新增内核 `p72.test.ts`、ext-subagents `p72.test.ts`。
+- 测试：内核里用 `ctx.runSubagent` 的测试改成经 ext-subagents 的 `runSubagent`（相对路径），断言不改；内核 `p44.test.ts` 的子代理事件用例搬进 ext-subagents（断言不改）；CLI `hook-events.test.ts` 改用 ext-subagents 的派发函数（断言不改）；新增内核 `lifecycle-events.test.ts`、ext-subagents `lifecycle-events.test.ts`。
 - 文档：architecture、decisions（D72）、roadmap、CHANGELOG、README（如涉及）。
 
 ## 范围外（明确不做，防蔓延）
@@ -162,8 +162,8 @@ export function askAside(
 ## 验收清单
 
 - [x] 内核不再有 `aside.ts`、`subagent-spawn.ts`、`subagent_start`/`subagent_stop`、`askAside`、`runSubagent`（grep）；`Agent` 与 `ExtensionContext` 有 `sideRequest`、`spawnAgent`。
-- [x] 内核 `p72.test.ts`：`sideRequest` 的前缀等于下一次请求的消息（经 `context` 钩子、过滤隐藏声明）、`extend` 能追加、记一条 `usage`（缺省 `side_request`、可改 kind）、按计价补 cost、运行中可用；`spawnAgent` 缺省继承父系统提示、函数形式拿到父系统提示、`toolNames`/`toolOverrides`、窗口只收窄、审批带标记、策略缺省用 `forChild`；`subagent_*` 不再是内核事件。
-- [x] ext-subagents `p72.test.ts`：`subagentEvents()` 定义事件、`subagentLifecycle` 取回通道、不传 `lifecycle` 时不发事件；原内核 `p44` 的子代理事件用例在 ext-subagents 通过（断言不改）。
+- [x] 内核 `lifecycle-events.test.ts`：`sideRequest` 的前缀等于下一次请求的消息（经 `context` 钩子、过滤隐藏声明）、`extend` 能追加、记一条 `usage`（缺省 `side_request`、可改 kind）、按计价补 cost、运行中可用；`spawnAgent` 缺省继承父系统提示、函数形式拿到父系统提示、`toolNames`/`toolOverrides`、窗口只收窄、审批带标记、策略缺省用 `forChild`；`subagent_*` 不再是内核事件。
+- [x] ext-subagents `lifecycle-events.test.ts`：`subagentEvents()` 定义事件、`subagentLifecycle` 取回通道、不传 `lifecycle` 时不发事件；原内核 `p44` 的子代理事件用例在 ext-subagents 通过（断言不改）。
 - [x] 改了调用处的内核与权限测试（`agent`、`compaction-log`、`loop-steps`、`nested-calls`、`p66`、`p67`、permissions 的 `p66`、`permissions`）断言一字不改；CLI `p44-hooks`、`tui-p39`（`/btw`）通过。
 - [x] e2e（真 CLI，mock 模型）：`/btw` 走一次（rpc 或 headless 能到的入口）并在会话里记 `side_question` 用量；子代理工具前台跑一次并触发 SubagentStart/SubagentStop 用户钩子。
 - [x] 数字：内核行数、公开导出、"只引入 Agent"的打包记入实施记录。
@@ -184,12 +184,12 @@ export function askAside(
 - **ext-subagents**：新文件 `src/run.ts`（210 行）——事件类型与声明合并、`AgentSpawnOptions`（`SpawnAgentOptions` 去掉 `systemPrompt` 再加 `systemPrompt`/`appendSystemPrompt`/`onEvent`/`onSpawn`/`lifecycle`）、`SubagentHandle`、`AgentRunResult`、`defineSubagentEvents(api)`（按 `api.events` 记一份，同一注册表第二次定义直接复用、不出警告）、`subagentEvents()`、`subagentLifecycle(events)`、`runSubagentStart`/`runSubagentStop`（逐字照搬原注册表的语义，经 `EventChannel.guarded`）、`runSubagent(ctx, …)`（agentId、start 事件、经 `ctx.spawnAgent` 造子 Agent 时用函数形式拼系统提示——拼法和原来一字不差、`onSpawn`、停止钩子循环、结果）。`index.ts`：setup 里先 `defineSubagentEvents(api)`，`runRecord` 改调 `runSubagent(ctx, prompt, { lifecycle, … })`，两处可用性检查从 `ctx.runSubagent` 改成 `ctx.spawnAgent`，导出 run.ts 的全部公开名。
 - **CLI**：新文件 `src/aside.ts`（109 行，`askAside(agent, …)`：`/btw` 的规则原样搬来，经 `agent.sideRequest({ extend, usageKind: "side_question" })`；内核的 "side request got no reply" 换回原来的 "The side question got no reply"）；`server/control.ts` 改调它。`hooks-extension.ts` 一行没改：`subagent_start`/`subagent_stop` 的类型经 ext-subagents 的声明合并进来。
 - **测试**：
-  - 内核里用 `ctx.runSubagent` 的 6 个文件（`agent`、`compaction-log`、`loop-steps`、`nested-calls`、`p66`、`p67`）改成经新的测试辅助 `test/child.ts` 的 `runSubagent(ctx, …)`（`ctx.spawnAgent` + 一次 prompt + 收集结果，拼系统提示的方式和 ext-subagents 相同）。没直接引 ext-subagents：内核测试的程序以内核源码为根时，ext-subagents 对 `ExtensionEventMap` 的声明合并在类型检查里不生效（`EventName` 不认 `subagent_start`），所以内核测试只测派生机制、不经生命周期事件。断言一字未改，例外：`p66.test.ts` 的 `assert.ok(runSubagent)` 改成 `assert.ok(ctx.spawnAgent)`（原来断言的入口已不存在，改成断言新入口在）。
-  - permissions 的 `p66.test.ts`、`permissions.test.ts` 改调 ext-subagents 的 `runSubagent(ctx, …)`（相对路径），同样把 `assert.ok(runSubagent)` 改成 `assert.ok(ctx.spawnAgent)`，其余断言不变。
+  - 内核里用 `ctx.runSubagent` 的 6 个文件（`agent`、`compaction-log`、`loop-steps`、`nested-calls`、`p66`、`p67`）改成经新的测试辅助 `test/child.ts` 的 `runSubagent(ctx, …)`（`ctx.spawnAgent` + 一次 prompt + 收集结果，拼系统提示的方式和 ext-subagents 相同）。没直接引 ext-subagents：内核测试的程序以内核源码为根时，ext-subagents 对 `ExtensionEventMap` 的声明合并在类型检查里不生效（`EventName` 不认 `subagent_start`），所以内核测试只测派生机制、不经生命周期事件。断言一字未改，例外：`policy-mode.test.ts` 的 `assert.ok(runSubagent)` 改成 `assert.ok(ctx.spawnAgent)`（原来断言的入口已不存在，改成断言新入口在）。
+  - permissions 的 `policy-mode.test.ts`、`permissions.test.ts` 改调 ext-subagents 的 `runSubagent(ctx, …)`（相对路径），同样把 `assert.ok(runSubagent)` 改成 `assert.ok(ctx.spawnAgent)`，其余断言不变。
   - 内核 `p44.test.ts` 的子代理事件用例原样搬进 `ext-subagents/test/p72.test.ts`：断言不变，setup 多加 `subagentEvents()`，工具改调 `runSubagent(ctx, …, { lifecycle })`。
-  - CLI `p44-hooks.test.ts`：注册表多加 `subagentEvents()`；断言里的调用从 `h.registry.runSubagentStart(event, ctx)` 改成 `runSubagentStart(h.registry.channel("subagent_start"), event, ctx)`（stop 同理），期望值不变。
+  - CLI `hook-events.test.ts`：注册表多加 `subagentEvents()`；断言里的调用从 `h.registry.runSubagentStart(event, ctx)` 改成 `runSubagentStart(h.registry.channel("subagent_start"), event, ctx)`（stop 同理），期望值不变。
   - barrel 测试的内部名单：`aside.ts`、`subagent-spawn.ts` 两组换成 `side-request.ts`、`spawn-agent.ts`。
-  - 新增：内核 `p72.test.ts` 5 个（旁路请求的前缀等于下一次请求的前缀且经 `context` 钩子、`extend` 追加、用量条目 kind 与缺省、上下文上有；派生子 Agent 的系统提示缺省与函数形式、按名挑选与替换、审批经父并带标记；`subagent_*` 不再是内核事件、`askAside` 与 `ctx.runSubagent` 不在了）；ext-subagents `p72.test.ts` 3 个（含搬来的 1 个）。
+  - 新增：内核 `lifecycle-events.test.ts` 5 个（旁路请求的前缀等于下一次请求的前缀且经 `context` 钩子、`extend` 追加、用量条目 kind 与缺省、上下文上有；派生子 Agent 的系统提示缺省与函数形式、按名挑选与替换、审批经父并带标记；`subagent_*` 不再是内核事件、`askAside` 与 `ctx.runSubagent` 不在了）；ext-subagents `lifecycle-events.test.ts` 3 个（含搬来的 1 个）。
 - **数字**：`packages/kernel/src` 10,172 → 10,004 行；内核公开导出 292 → 288（搬走 `AgentSpawnOptions`、`AgentRunResult`、`SubagentHandle`、`SubagentStartEvent`、`SubagentStartEventResult`、`SubagentStopEvent`、`SubagentStopEventResult` 到 ext-subagents，新增 `SpawnAgentOptions`、`SideRequestOptions`、`SideRequestResult`）；只引入 `Agent` 的打包（esbuild `platform: "neutral"`、minify、`target: es2022`）91.0 → 88.7 KB，其中 `side-request` 0.9 KB、`spawn-agent` 1.6 KB。ext-subagents 的 `run.ts` 210 行，CLI 的 `aside.ts` 109 行。
 - **DoD**：`npm run check` 通过。`npm test` 1540 个，1535 通过、4 跳过、1 失败——失败的是 `tui-p55` 的 `/rewind`（技术债 #41，本机负载下等第一条回复超时），单独重跑这个文件两遍都是 5/5。`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web` 通过。
 - **e2e**（真 `tau serve --listen stdio`，mock 模型，临时 HOME，脚本不入库）：主 agent 调 `subagent` 工具（scout，前台）→ 用户钩子 SubagentStart 跑一次（agent_type scout），它给的 context 进了子 agent 的系统提示；SubagentStop 跑两次（第一次 exit 2 让子 agent 接着跑、第二次 `stop_hook_active: true`），子 agent 的第二次请求带着钩子的理由，工具结果是子 agent 的最后回答；随后 `thread/aside`（`/btw`）答出 mock 的回答，请求以 `<side-question>` 结尾，会话文件里记了 `side_question` 的用量条目，问题没进对话。9 项全部通过。

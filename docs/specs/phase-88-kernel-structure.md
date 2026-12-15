@@ -42,4 +42,4 @@
 - 队列与扣留消息（`steering`/`followUp`、`holdForNextTurn`、`holdAfterTurn`）归 `TurnLoop`，`looping` 与 `busy` 判定归 `RunLifecycle`；`prompt()`/`resume()` 仍是惰性生成器，首次 `next()` 才占用 agent。
 - 白盒演练：`transcript.test.ts` 与 `p42.test.ts` 模拟内核 bug 时，改为经 agent 的 `log` 直接伪造 `SessionCoordinator` 的私有 `projection`/`activeProjection`；`Agent` 不再保留转发访问器。
 - 边界草稿提交的自定义消息改用角色判别，去掉一处 `as CustomMessage`。
-- 聚焦测试：新增 `packages/kernel/test/p88.test.ts`（公开成员、模块归属、无 `as any`/`as unknown as`）3/3 通过。`node --test --test-concurrency=1 packages/kernel/test/p85a.test.ts packages/kernel/test/p86.test.ts packages/kernel/test/p88.test.ts packages/kernel/test/barrel.test.ts packages/ext-compaction/test/p87.test.ts`：27/27 通过（P85a 7、P86 12、P88 3、barrel 1、P87 4）。
+- 聚焦测试：新增 `packages/kernel/test/agent-module-structure.test.ts`（公开成员、模块归属、无 `as any`/`as unknown as`）3/3 通过。`node --test --test-concurrency=1 packages/kernel/test/async-observers-and-timeouts.test.ts packages/kernel/test/tracing.test.ts packages/kernel/test/agent-module-structure.test.ts packages/kernel/test/barrel.test.ts packages/ext-compaction/test/context-tools.test.ts`：27/27 通过（P85a 7、P86 12、P88 3、barrel 1、P87 4）。

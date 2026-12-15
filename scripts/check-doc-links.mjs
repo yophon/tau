@@ -1,0 +1,122 @@
+// Every relative link in a tracked Markdown file must point at a file that exists, and a link to a
+// heading must match a heading of the target file (GitHub's id rules). External links are not
+// fetched. Specs and the changelog are checked for files only: their anchors point into documents
+// that kept changing after they were written. Archives (docs/archive, archive) are snapshots moved
+// out of their original place and are not checked at all.
+//
+// Usage: node scripts/check-doc-links.mjs [--anchors-everywhere]
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, normalize, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const anchorsEverywhere = process.argv.includes("--anchors-everywhere");
+const HISTORY = [/^docs\/specs\//, /^CHANGELOG\.md$/];
+const SNAPSHOTS = [/^docs\/archive\//, /^archive\//];
+
+const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.md"], { cwd: root, encoding: "utf8" })
+	.split("\0")
+	.filter((file) => file !== "" && !SNAPSHOTS.some((pattern) => pattern.test(file)));
+
+/** Markdown without fenced code and inline code: links inside them are examples, not links. */
+function prose(text) {
+	const lines = text.split(/\r?\n/);
+	let fence;
+	return lines.map((line) => {
+		const open = /^\s*(```+|~~~+)/.exec(line);
+		if (fence) {
+			if (open && open[1][0] === fence[0] && open[1].length >= fence.length) fence = undefined;
+			return "";
+		}
+		if (open) {
+			fence = open[1];
+			return "";
+		}
+		return line.replace(/`[^`]*`/g, "");
+	});
+}
+
+/** GitHub's heading id: lower case, punctuation dropped, spaces to hyphens, repeats numbered. */
+function headingIds(text) {
+	const ids = new Set();
+	const seen = new Map();
+	for (const line of prose(text)) {
+		const match = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
+		if (!match) continue;
+		const title = match[1]
+			.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/<[^>]+>/g, "")
+			.replace(/[*_~]/g, (mark, at, all) => (mark === "_" && /\w/.test(all[at - 1] ?? "") ? "_" : ""));
+		const base = title
+			.toLowerCase()
+			.replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
+			.replace(/ /g, "-");
+		const count = seen.get(base) ?? 0;
+		seen.set(base, count + 1);
+		ids.add(count === 0 ? base : `${base}-${count}`);
+	}
+	return ids;
+}
+
+const idCache = new Map();
+function idsOf(file) {
+	let ids = idCache.get(file);
+	if (!ids) {
+		ids = headingIds(readFileSync(file, "utf8"));
+		// Explicit anchors count too.
+		for (const match of readFileSync(file, "utf8").matchAll(/<a\s+(?:name|id)="([^"]+)"/g)) ids.add(match[1]);
+		idCache.set(file, ids);
+	}
+	return ids;
+}
+
+const problems = [];
+let checked = 0;
+for (const file of tracked) {
+	const absolute = join(root, file);
+	if (!existsSync(absolute)) continue; // deleted in the work tree, not yet staged
+	const history = HISTORY.some((pattern) => pattern.test(file));
+	const lines = prose(readFileSync(absolute, "utf8"));
+	lines.forEach((line, index) => {
+		for (const match of line.matchAll(/!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
+			const target = match[1];
+			if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) continue;
+			checked++;
+			const [rawPath, rawAnchor] = target.split("#", 2);
+			let path;
+			let anchor;
+			try {
+				path = decodeURIComponent(rawPath);
+				anchor = rawAnchor === undefined ? undefined : decodeURIComponent(rawAnchor);
+			} catch {
+				problems.push(`${file}:${index + 1}: malformed link ${target}`);
+				continue;
+			}
+			const destination = path === "" ? absolute : normalize(join(dirname(absolute), path));
+			if (!existsSync(destination)) {
+				problems.push(`${file}:${index + 1}: ${target} -> no such file`);
+				continue;
+			}
+			if (relative(root, destination).split(sep)[0] === "..") {
+				problems.push(`${file}:${index + 1}: ${target} -> outside the repository`);
+				continue;
+			}
+			if (!anchor || (history && !anchorsEverywhere)) continue;
+			if (statSync(destination).isDirectory() || !destination.endsWith(".md")) continue; // #L12 on source files
+			if (!idsOf(destination).has(anchor.toLowerCase())) {
+				problems.push(`${file}:${index + 1}: ${target} -> no heading "#${anchor}" in the target`);
+			}
+		}
+	});
+}
+
+if (problems.length > 0) {
+	console.error(problems.join("\n"));
+	console.error(
+		`\n${problems.length} broken link(s) in ${tracked.length} Markdown files (${checked} relative links checked)`,
+	);
+	process.exit(1);
+}
+console.log(`doc links: ${checked} relative links in ${tracked.length} Markdown files, all resolve`);
