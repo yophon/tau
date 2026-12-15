@@ -1,0 +1,23 @@
+== Options the constructor refuses ==
+invalid_options: AgentOptions.transport is required: the kernel speaks no protocol itself (use a transport from @yophon/tau-providers or your own)
+invalid_tool: Tool "ping" must declare a JSON Schema object in `parameters`
+
+== A channel that throws when it is called ==
+Error: transport is not configured
+idle: true, conversation: user
+
+== A session store that fails to write ==
+Error: disk full
+idle: true, conversation: user
+
+== An extension handler whose answer the run needs ==
+Error: context builder failed
+idle: true, conversation: user
+
+== A finishTurn callback that throws ==
+Error: finishTurn failed
+idle: true, conversation: user, assistant
+
+== A hostContext member named like a kernel member ==
+invalid_options: hostContext member "messages" is named like a kernel member
+idle: true, conversation: (empty)

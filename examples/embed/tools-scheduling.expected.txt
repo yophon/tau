@@ -1,0 +1,48 @@
+parallel (default)
+  start a.txt (90 ms)
+  start b.txt (10 ms)
+  start a.txt (40 ms)
+  end   b.txt (10 ms)
+  end   a.txt (40 ms)
+  end   a.txt (90 ms)
+  results: saved a.txt | saved b.txt | saved a.txt
+maxConcurrency: 1
+  start a.txt (90 ms)
+  end   a.txt (90 ms)
+  start b.txt (10 ms)
+  end   b.txt (10 ms)
+  start a.txt (40 ms)
+  end   a.txt (40 ms)
+  results: saved a.txt | saved b.txt | saved a.txt
+resourceKey: one save per file
+  start a.txt (90 ms)
+  start b.txt (10 ms)
+  end   b.txt (10 ms)
+  end   a.txt (90 ms)
+  start a.txt (40 ms)
+  end   a.txt (40 ms)
+  results: saved a.txt | saved b.txt | saved a.txt
+timeoutMs: 60
+  start a.txt (90 ms)
+  start b.txt (10 ms)
+  start a.txt (40 ms)
+  end   b.txt (10 ms)
+  end   a.txt (40 ms)
+  end   a.txt (90 ms)
+  results: Tool save_file timed out after 60 ms | saved b.txt | saved a.txt
+toolExecution: "sequential"
+  start a.txt (90 ms)
+  end   a.txt (90 ms)
+  start b.txt (10 ms)
+  end   b.txt (10 ms)
+  start a.txt (40 ms)
+  end   a.txt (40 ms)
+  results: saved a.txt | saved b.txt | saved a.txt
+executionMode: "sequential" on the tool
+  start a.txt (90 ms)
+  end   a.txt (90 ms)
+  start b.txt (10 ms)
+  end   b.txt (10 ms)
+  start a.txt (40 ms)
+  end   a.txt (40 ms)
+  results: saved a.txt | saved b.txt | saved a.txt

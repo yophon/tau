@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-memory",
 	"version": "0.2.0",
-	"description": "Long-term memory for tau (memory_write / memory_edit / memory_read, /remember, /memory) over a host-provided async store, pure ES",
+	"description": "Long-term memory for tau: tools and commands that read and write notes in a store the host provides.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

@@ -24,7 +24,7 @@ export function normalizeToolOutcome(toolName: string, outcome: ToolOutcome): To
 	return {
 		...errorResult(
 			legacy
-				? `Tool ${toolName} returned { output } — tools return { content: [{ type: "text", text }] } since P23`
+				? `Tool ${toolName} returned { output }; a tool returns { content: [{ type: "text", text }] }`
 				: `Tool ${toolName} returned an invalid result (expected { content })`,
 		),
 		...(outcome?.durationMs !== undefined ? { durationMs: outcome.durationMs } : {}),

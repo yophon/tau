@@ -1,0 +1,4 @@
+model calls count_words({"text":"the quick brown fox"})
+tool result: 4 words
+model: That text has 4 words.
+the model was asked: "Count the words in this text: the quick brown fox"

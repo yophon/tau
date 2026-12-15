@@ -22,7 +22,7 @@
 - 列出 `AgentLog` 22 个成员各自的调用方（agent-core、turn-loop、loop-commit、loop-input、nested-calls、navigation、扩展上下文）。
 - 分成「必需」和若干「可选能力组」（候选：后台写入、压缩与上下文编辑、标签、用量、中断批次恢复）。可选组缺席时，依赖它的入口抛 `TauError("unsupported", …)` 或按现有降级路径走，不得静默丢写入。
 - `createSessionLog` 仍返回全部成员，默认 `Agent` 行为和事件顺序不变。
-- `packages/assembly/src/plan.ts` 的 `DriverCapabilities` 删除，改为引用内核的 `LoopCapabilities`（经 `@yophon/tau-kernel/compose` 导出）。未声明能力时的检查行为（现为放行）在类型注释和 [kernel.md](../kernel.md) 里写明。
+- `packages/assembly/src/plan.ts` 的 `DriverCapabilities` 删除，改为引用内核的 `LoopCapabilities`（经 `@yophon/tau-kernel/compose` 导出）。未声明能力时的检查行为（现为放行）在类型注释和 [kernel.md](../zh/internals/kernel.md) 里写明。
 
 ### 成员分析（P113 之前的 22 个）
 
@@ -162,11 +162,11 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 3. **读取类入口有两个返回 `undefined` 而不是报错**：`Agent.entryIdOf()`、`api.getSessionName()`。它们的返回类型原本就含 `undefined`。
 4. **中断批次恢复缺席时由内核代做**，不是报错也不是跳过：只存消息的日志在消费者中途停止后，下一次提问仍能得到配对完整的请求。
 5. `navigation.ts` 的 `runLeafMove` 并进了 `SessionCoordinator.moveLeaf`（能力没变，`Agent.moveLeaf` 行为不变），文件只剩 `LeafMove*` 类型。
-6. 规格里写的「在 kernel.md 写明未声明能力时放行」没做：本阶段约定 `docs/kernel.md` 由主代理统一更新。类型注释已写。
+6. 规格里写的「在 kernel.md 写明未声明能力时放行」没做：本阶段约定 `docs/zh/internals/kernel.md` 由主代理统一更新。类型注释已写。
 
 ### 留给主代理
 
-- 文档：`docs/kernel.md`（`AgentLog` 的必需与可选成员、`LoopCapabilities` 未声明即放行）、`docs/architecture.md`（代码地图加 `agent-log.ts`，`navigation.ts`、`session-coordinator.ts`、`agent-internals.ts` 的描述）、`CHANGELOG.md`、roadmap。
+- 文档：`docs/zh/internals/kernel.md`（`AgentLog` 的必需与可选成员、`LoopCapabilities` 未声明即放行）、`docs/zh/internals/architecture.md`（代码地图加 `agent-log.ts`，`navigation.ts`、`session-coordinator.ts`、`agent-internals.ts` 的描述）、`CHANGELOG.md`、roadmap。
 - 跑 `npm run check`、`npm test`、`npm run smoke:pack`。
 - 决定上面偏差 1、2 怎么处理。
 
@@ -174,9 +174,9 @@ loop-input.ts 和 nested-calls.ts 不碰会话日志（它们只读队列和工�
 
 - **偏差 1（体积）接受。** 多出来的字节是可选成员的缺席检查和按 `messages` 恢复中断批次的实现，属于本阶段要交付的行为。验收清单里这一项保持未勾选，如实记为未达到。两阶段落定后的实测见 [P114 规格书](phase-114-loop-entry.md)的「归档」。
 - **偏差 2（`setModel` / `setThinkingLevel`）按现状定稿。** 日志缺 `appendEntry` 或 `background` 时，切换照常生效，不写 `model_change` / `thinking_level_change`，也不报错。只存消息的宿主也要能切模型。
-- **偏差 6 已补。** [kernel.md](../kernel.md) 的「装配与重载」写明了必需成员、可选成员缺席时的行为，以及驱动未声明能力时计划层放行。
+- **偏差 6 已补。** [kernel.md](../zh/internals/kernel.md) 的「装配与重载」写明了必需成员、可选成员缺席时的行为，以及驱动未声明能力时计划层放行。
 - `npm run check` 通过。
-- 文档已归档：[architecture.md](../architecture.md)、[kernel.md](../kernel.md)、[decisions.md](../decisions.md) 的 D113、[roadmap.md](../roadmap.md)、[CHANGELOG.md](../../CHANGELOG.md)。
+- 文档已归档：[architecture.md](../zh/internals/architecture.md)、[kernel.md](../zh/internals/kernel.md)、[decisions.md](../decisions.md) 的 D113、[roadmap.md](../roadmap.md)、[CHANGELOG.md](../../CHANGELOG.md)。
 
 ### 审查修复（2026-12-15）
 

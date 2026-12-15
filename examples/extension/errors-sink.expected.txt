@@ -1,0 +1,30 @@
+== 1. Handlers that throw, with an error sink
+sink <- agent_start: metrics endpoint is down
+sink <- tool_call: policy file is unreadable
+sink <- tool_result: formatter crashed
+model reads <- Tool call blocked: a tool_call handler failed (policy file is unreadable)
+model reads <- Tool lookup already ran and completed, but processing its output failed, so the output is withheld. Do not call it again just to see the output: its effects, if any, already happened.
+run settled, aborted: false
+answer: All done.
+unhandledErrors: 0
+
+== 2. The same run without a sink
+unhandled: agent_start: metrics endpoint is down
+unhandled: tool_call: policy file is unreadable
+unhandled: tool_result: formatter crashed
+
+== 3. A handler the run needs an answer from
+prompt() rejected: context builder failed
+idle: true, conversation: system, user
+
+== 4. An extension that fails to load
+loadErrors: broken: missing API token
+strict load rejected: invalid_extension: 1 extension failed to load: broken: missing API token
+
+== 5. stale_extension: an api or ctx kept past its time
+before handover: ok
+(a) after handover: stale_extension: This extension api/ctx is stale: it is bound to an agent that is no longer the registry's current one (registry.handover: the host started, resumed or forked a session). The registry and its extensions are still loaded. In a handler, use the ctx it receives (ctx.writer acts on the current agent), not an api or ctx captured earlier.
+(a) the first agent's ctx: stale_extension: This extension api/ctx is stale: it is bound to an agent that is no longer the registry's current one (registry.handover: the host started, resumed or forked a session). The registry and its extensions are still loaded. In a handler, use the ctx it receives (ctx.writer acts on the current agent), not an api or ctx captured earlier.
+(b) after unload: stale_extension: This extension api/ctx is stale: the extension was unloaded (registry.unload); what it registered is gone. Stop the work that still holds this api or ctx.
+(c) after close: stale_extension: This extension api/ctx is stale: its registry was disposed (the host loaded a replacement, e.g. on reload, or shut down). A reloaded extension gets a new api from its setup; do not keep using one captured before.
+(d) after a failed setup: stale_extension: This extension api/ctx is stale: the extension's setup failed, so it was never loaded (registry.loadErrors has the reason) and nothing it registered took effect.

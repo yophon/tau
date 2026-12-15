@@ -17,7 +17,7 @@
 | `packages/coding-agent/src/core/resource-loader.ts` | pi 只有 AGENTS.md 一类的上下文文件（tau 的 `kernel/context-files.ts` 已照抄），没有模型可写的长期记忆。本阶段不涉及 pi 照抄面，记忆仍是 tau 原创面（D36，pi-parity「tau 原创面」）。 |
 | `packages/coding-agent/src/core/extensions/types.ts` | `before_agent_start` 的形状（返回 `{ systemPrompt }` 改写系统提示）与 `registerTool` / `registerCommand` 照旧；tau 的 `ExtensionRunner.runBeforeAgentStart` 逐个 `await` 处理器（`kernel/src/extensions.ts`），异步加载快照不需要新钩子。 |
 
-其余参照是 tau 自己：`packages/cli/src/memory.ts`、`packages/cli/src/session-search.ts`、`packages/cli/src/builtins.ts`（`defaultMemoryScope`、内置扩展顺序）、`packages/cli/src/tui/runs.ts`（`#fact` → `/remember`）、`packages/kernel/src/policy.ts`（`ACCEPT_EDITS_TOOLS` 含 `memory_write`）、`packages/kernel/src/utf8.ts`（`utf8ByteLength`）、`packages/host-node/src/fs.ts`（`writeTextFile` 自建上级目录、`ENOENT` → `not_found`）、`scripts/check-kernel-purity.mjs`（纯包清单与禁用全局）、`docs/memory.md`、decisions D32 / D36 / D42。
+其余参照是 tau 自己：`packages/cli/src/memory.ts`、`packages/cli/src/session-search.ts`、`packages/cli/src/builtins.ts`（`defaultMemoryScope`、内置扩展顺序）、`packages/cli/src/tui/runs.ts`（`#fact` → `/remember`）、`packages/kernel/src/policy.ts`（`ACCEPT_EDITS_TOOLS` 含 `memory_write`）、`packages/kernel/src/utf8.ts`（`utf8ByteLength`）、`packages/host-node/src/fs.ts`（`writeTextFile` 自建上级目录、`ENOENT` → `not_found`）、`scripts/check-kernel-purity.mjs`（纯包清单与禁用全局）、`docs/zh/cli/memory.md`、decisions D32 / D36 / D42。
 
 ## 接口草案
 
@@ -119,7 +119,7 @@ export function resolveMemoryFile(scope: MemoryScope, target: unknown, topic?: u
 - [x] `session-search.test.ts` 照旧通过；`tau audit --since` 用的 `parseSince` 不受影响
 - [x] `npm run smoke:quickjs` 新增的记忆段通过（裸 QuickJS 里跑 ext-memory）
 - [x] e2e：mock OpenAI 服务器 + 真 CLI，`tau -p "remember that I use tabs"` 一轮里模型调 `memory_write`，`~/.tau/memory/USER.md`（临时 HOME）里多一行；下一次 `tau -p` 的请求体系统提示里有这一行
-- [x] 文档：`docs/memory.md` 末尾加「在别的宿主里」一小节（包名、`MemoryStore` 三个方法、冻结与失败语义、`session_search` 只在终端）；`docs/architecture.md` 包列表加 `@yophon/tau-ext-memory`、纯度门禁那段的包清单加上它、cli 表里 `todo.ts · memory.ts · session-search.ts` 一行改成现状、顶部结构图的扩展行加上 ext-memory；`docs/pi-parity.md` 「长期记忆」一行改为「✅ P26c，P63 抽成 ext-memory」，「tau 原创面」一节里「都以 CLI 内置扩展或宿主代码实现」改成记忆在 ext-memory、其余照旧；`README.md` / `README.zh-CN.md` 的包表加一行（纯 Platform，**不可**单独发——与 ext-web 同列写法）；`decisions.md` 追加 D64
+- [x] 文档：`docs/zh/cli/memory.md` 末尾加「在别的宿主里」一小节（包名、`MemoryStore` 三个方法、冻结与失败语义、`session_search` 只在终端）；`docs/zh/internals/architecture.md` 包列表加 `@yophon/tau-ext-memory`、纯度门禁那段的包清单加上它、cli 表里 `todo.ts · memory.ts · session-search.ts` 一行改成现状、顶部结构图的扩展行加上 ext-memory；`docs/pi-parity.md` 「长期记忆」一行改为「✅ P26c，P63 抽成 ext-memory」，「tau 原创面」一节里「都以 CLI 内置扩展或宿主代码实现」改成记忆在 ext-memory、其余照旧；`README.md` / `README.zh-CN.md` 的包表加一行（纯 Platform，**不可**单独发——与 ext-web 同列写法）；`decisions.md` 追加 D64
 - [x] DoD 通用项（见 development.md）
 
 ## 决策（实现后记入 decisions.md 的 D64）

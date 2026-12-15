@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-host-node",
 	"version": "0.2.0",
-	"description": "Node.js capability providers for the tau kernel: filesystem and shell",
+	"description": "Node.js capabilities for tau: file system, shell, background processes, image processing and extension loading.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

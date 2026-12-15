@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-mcp-http",
 	"version": "0.2.0",
-	"description": "Pure-Platform Streamable HTTP MCP client extension for tau (zero dependencies beyond the kernel)",
+	"description": "MCP client core for tau in plain ECMAScript: Streamable HTTP over the host fetch, usable in browsers, React Native and mini-programs.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

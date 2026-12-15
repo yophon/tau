@@ -117,7 +117,7 @@ Tests: user wrote: 只跑 tui 相关的
 | 场合 | 提供吗 | 怎么问 |
 |---|---|---|
 | TUI（全屏、inline）、`--repl` | 是 | 选择器 / 可勾选列表 / 输入框 |
-| `--mode rpc` | 是 | `extension_ui_request` 的 `select`、`input`；多选是新增的 `multiselect`（`{ title, options }` → 回应 `{ values: string[] }`，pi 的 RPC 没有，写进 `docs/rpc.md`） |
+| `--mode rpc` | 是 | `extension_ui_request` 的 `select`、`input`；多选是新增的 `multiselect`（`{ title, options }` → 回应 `{ values: string[] }`，pi 的 RPC 没有，写进 `docs/zh/cli/automation.md`） |
 | `--mode acp` | 是 | `session/request_permission`（编辑器里是一组按钮）；ACP 没有自由输入，最后一项不出现；也没有多选，多选退回单选 |
 | 网关的聊天对话 | 是 | 聊天消息（35c） |
 | 网关的定时任务 | 否 | 没有人在等着回答 |
@@ -310,7 +310,7 @@ interface HookOutput {
 - 35c：网关的对话聊天界面（`select`、`selectMany`、`input`、`confirm`）、下一条消息即回答、等待上限与 `/stop`、定时任务不提供。
 - 35d：`settings.ts` 读 `hooks`（用户 + 受信任项目，去重）；内置扩展 `hooks` 把九个事件翻译到扩展事件与审批包装；内核 `ToolCallEventResult.permission`；shell 执行（stdin JSON、超时、并行、中止、后台）；matcher 规则；退出码与 JSON 输出子集（含批准、`updatedInput`）；Stop 的 `stop_hook_active`；审计；`/hooks`；`/reload` 重新读取。
 - 测试：单测覆盖参数校验、结果文字、不等待模式的送达（运行中、空闲）、各事件的退出码语义、matcher、超时、并行合并、批准合并（deny > ask > allow，静态拒绝规则优先）、`PermissionRequest`、`updatedInput`、后台钩子、项目钩子的信任门；TUI harness 覆盖 `ask_user` 的单选、多选、自写答案、Esc、挂起与 Ctrl+Q；网关测试覆盖聊天提问的编号回答、文字回答、等待上限、`/stop`、不等待模式；smoke-tui 加 `ask-user` 与 `hooks` 两个场景。
-- 文档：README（中英）、architecture、decisions（D38：钩子照抄 Claude Code 格式、做成内置扩展；不等待的提问）、CHANGELOG、`docs/hooks.md`（钩子说明与几个例子：改完跑 tsc、禁止强推、一轮结束格式化、发提示时附上 git 状态）、`docs/rpc.md`（`multiselect`）、pi-parity（`selectMany` 等无对应项注明）。
+- 文档：README（中英）、architecture、decisions（D38：钩子照抄 Claude Code 格式、做成内置扩展；不等待的提问）、CHANGELOG、`docs/zh/cli/hooks.md`（钩子说明与几个例子：改完跑 tsc、禁止强推、一轮结束格式化、发提示时附上 git 状态）、`docs/zh/cli/automation.md`（`multiselect`）、pi-parity（`selectMany` 等无对应项注明）。
 
 ## 范围外（明确不做，防蔓延）
 
@@ -326,7 +326,7 @@ interface HookOutput {
 ## 验收清单
 
 - [x] TUI 等待模式（`askUser.wait: true`）：让模型「问我用哪种方案再动手」，出现选择器；点选一项后模型按选择继续；选「Write my own answer…」写字也能被模型读到；多选问题用空格和鼠标各勾两项，模型拿到两项；Esc 后这一轮停下，输入框可用。（P62j：ask-user.test「asks in turn…」「waiting: the answer is the tool result…」，tui-p35「Space and clicks check items…」）
-- [ ] TUI：窗口不在前台时出现问题，收到桌面通知。（P62j：要真窗口与桌面通知，列进 docs/device-acceptance.md）
+- [ ] TUI：窗口不在前台时出现问题，收到桌面通知。（P62j：要真窗口与桌面通知，列进 docs/zh/internals/device-acceptance.md）
 - [x] TUI 不等待模式（缺省）：模型问完继续调用别的工具；Esc 放着后输入框上方有挂起行，Ctrl+Q 与单击都能重新打开；运行中回答，答案在下一轮出现；空闲时回答，自动开始新的一轮。（P62j：tui-p35「not waiting: the run goes on; Esc…, Ctrl+Q…」，ask-user.test「not waiting: Esc puts the question aside…」，smoke-tui 的 ask-user）
 - [x] `-p` 运行时模型的工具列表里没有 `ask_user`；子代理里也没有。（P62j：`-p`：P62j 用 mock 实测，声明的工具里没有 ask_user；子代理：P62j 查出原来子代理拿得到 ask_user（规格写的排除没做），已修，modes.test「a subagent does not get ask_user」）
 - [x] RPC：`ask_user` 发出 `extension_ui_request`（select、multiselect），回应后结果正确。ACP：脚本客户端收到 `session/request_permission`，选项为问题的选项。（P62j：RPC：P62j 用 mock 实测，单选、多选各发 `select`、`multiselect`；ACP：p60-acp「asks through elicitation forms when the editor takes them, else falls back」）
@@ -336,8 +336,8 @@ interface HookOutput {
 - [x] 钩子：直接拿一份 Claude Code 写法的配置（`"matcher": "Edit|Write"`）能生效。（P62j：hooks.test「matches tool names the way Claude Code does…」「parses Claude Code's shape…」）
 - [x] 钩子：`UserPromptSubmit` 的 stdout 被模型读到，原文不变；退出 2 时提示没有发出。（P62j：hooks.test「UserPromptSubmit: exit 2 drops the prompt…」）
 - [x] 钩子：`Stop` 退出 2 时模型接着做，脚本见到 `stop_hook_active` 后放行；未受信任项目的 `.tau/settings.json` 里的钩子不跑。（P62j：hooks.test「Stop: exit 2 keeps the run going…」「reads the user's file, the project's only when trusted…」）
-- [ ] 钩子：超时与退出 1 只显示警告；Esc 能终止正在跑的钩子；`async` 钩子不阻塞这一轮。（P62j：超时、退出 1、async 有测试（hooks.test「an async hook does not hold the run; a failing or slow hook only warns」）；Esc 终止正在跑的钩子没有测试，列进 docs/device-acceptance.md）
-- [ ] 真 DeepSeek 跑一遍上面的 TUI 与钩子场景。（P62j：实施记录里没有真 DeepSeek 的记录，列进 docs/device-acceptance.md（真模型一组））
+- [ ] 钩子：超时与退出 1 只显示警告；Esc 能终止正在跑的钩子；`async` 钩子不阻塞这一轮。（P62j：超时、退出 1、async 有测试（hooks.test「an async hook does not hold the run; a failing or slow hook only warns」）；Esc 终止正在跑的钩子没有测试，列进 docs/zh/internals/device-acceptance.md）
+- [ ] 真 DeepSeek 跑一遍上面的 TUI 与钩子场景。（P62j：实施记录里没有真 DeepSeek 的记录，列进 docs/zh/internals/device-acceptance.md（真模型一组））
 - [x] DoD 通用项（见 development.md）（P62j：实施记录：check、全量测试、smoke-tui 两种模式）
 
 ## 风险与开放问题
@@ -353,7 +353,7 @@ interface HookOutput {
 
 - ACP 没有自由输入：选项都不合适时只能取消，编辑器侧体验比 TUI 差。
 - 不等待模式下模型可能在没拿到答案时做了依赖答案的事；提示词里写明「只做不依赖答案的事」，但无法强制。答案到达后它可能需要返工。
-- `PostToolUse` 跑 `tsc` 这类慢命令会拖慢每次改文件；`docs/hooks.md` 里写明可以用 matcher 缩小范围，或改在 `Stop` 里跑一次。
+- `PostToolUse` 跑 `tsc` 这类慢命令会拖慢每次改文件；`docs/zh/cli/hooks.md` 里写明可以用 matcher 缩小范围，或改在 `Stop` 里跑一次。
 - 钩子用你的完整环境变量执行，项目钩子能读到你的密钥，还能批准调用；靠信任门把关（与项目扩展同等），文档里写明。
 - 限制放宽后的边界没有逐一测过（用户裁决）：Stop 钩子可能让模型一直不停（Esc 可停）、补充信息过长会占满上下文（之后由压缩处理）、后台钩子过多会占资源。出了问题再加限制。
 - `updatedInput` 改出的参数照常走审批与权限模式，但审批面板显示的是改后的参数；文档写明。

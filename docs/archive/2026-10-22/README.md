@@ -34,7 +34,7 @@ inject a small adapter instead of polyfilling globals.
   (`TAU_DISABLE_FILE_MENTIONS=1` passes `@file` arguments as paths only). The
   CLI adds `todo_write` (a checklist in the TUI), long-term
   memory about you and about the project (`memory_write`, `#fact` in the TUI;
-  see [docs/memory.md](docs/memory.md)), `session_search` over your earlier
+  see [docs/zh/cli/memory.md](docs/zh/cli/memory.md)), `session_search` over your earlier
   sessions, `web_fetch` /
   `web_search`, `ask_user` (questions with options; by default the model
   goes on working and your answer arrives when you give it), and five
@@ -63,18 +63,18 @@ inject a small adapter instead of polyfilling globals.
 - **Settings** — `~/.tau/settings.json`, and a trusted project's
   `.tau/settings.json` on top of it, with pi's key names (`defaultTools`,
   `retry`, `compaction`, `sessionDir`, `extensions`, …). Every key is in
-  [docs/settings.md](docs/settings.md).
+  [docs/zh/cli/settings.md](docs/zh/cli/settings.md).
 - **Permission rules** — Claude Code's `permissions.allow/ask/deny` in
   `settings.json` (`Bash(npm test *)`, `Edit(.env*)`,
   `WebFetch(domain:github.com)`, `mcp__github`): rules copied from Claude
   Code just work. "Always allow" saves a rule for the project; `/permissions`
   views and edits them, `--add-dir` / `/add-dir` add working directories.
-  See [docs/permissions.md](docs/permissions.md).
+  See [docs/zh/cli/permissions.md](docs/zh/cli/permissions.md).
 - **Hooks** — shell commands in `settings.json` at fixed points of a run
   (before and after tools, on approval, when you send a prompt, when a turn
   ends…), in Claude Code's format: block a call, approve it, rewrite its
   arguments, or hand the model a type checker's errors. See
-  [docs/hooks.md](docs/hooks.md).
+  [docs/zh/cli/hooks.md](docs/zh/cli/hooks.md).
 - **Models** — describe providers and models once in `~/.tau/models.json`
   (pi's format); `/model` switches between them mid-session, across
   protocols, with per-model context windows and prices.
@@ -84,7 +84,7 @@ inject a small adapter instead of polyfilling globals.
   format): scout, planner, reviewer and worker ship built in. As in Claude
   Code, `send_message` continues a finished subagent with its whole history
   (also after `--resume`) or steers a running one, and `isolation: "worktree"`
-  gives one a git worktree of its own (see [docs/subagents.md](docs/subagents.md)).
+  gives one a git worktree of its own (see [docs/zh/cli/subagents.md](docs/zh/cli/subagents.md)).
 - **Sessions** — pi v3 JSONL format on disk: resume (`--continue`), in-place
   tree navigation (`/tree`, or Esc twice), forking (`/fork`), automatic
   context compaction with pi's exact algorithm and prompts, and `/handoff
@@ -92,8 +92,8 @@ inject a small adapter instead of polyfilling globals.
   matters. `tau --worktree [name]` (Claude Code) runs the session in its own
   git worktree so several can work on one repository at once, and the model
   can enter and leave one mid-conversation (`enter_worktree` /
-  `exit_worktree`; see [docs/worktrees.md](docs/worktrees.md)); a custom status line (Claude Code's
-  `statusLine`, [docs/statusline.md](docs/statusline.md)) shows what you want
+  `exit_worktree`; see [docs/zh/cli/worktrees.md](docs/zh/cli/worktrees.md)); a custom status line (Claude Code's
+  `statusLine`, [docs/zh/cli/statusline.md](docs/zh/cli/statusline.md)) shows what you want
   under the input box.
 - **Extensions** — pi-mirrored API: 25+ lifecycle events, tools, slash
   commands, flags, renderers, widgets, shortcuts. Standard packs: subagents,
@@ -104,7 +104,7 @@ inject a small adapter instead of polyfilling globals.
   and `.agents/skills`). The CLI reads MCP servers from
   `~/.tau/mcp.json` (pi's format) with secrets kept in `tau credentials` and
   referenced as `${cred:name}`, out of the model's reach (see
-  [docs/connectors.md](docs/connectors.md)); as in Claude Code, servers are
+  [docs/zh/cli/connectors.md](docs/zh/cli/connectors.md)); as in Claude Code, servers are
   asked for MCP 2026-07-28 first and fall back to the 2025 handshake, and server prompts
   are `/mcp__server__prompt` commands, `@server:uri` attaches a resource,
   servers can ask you for input in a form or a browser link, and long calls
@@ -119,7 +119,7 @@ agent loop runs anywhere with a JS engine and an HTTP path to an
 OpenAI-compatible endpoint. Whether that loop is also a *useful* coding agent
 is a separate, capability question — no shell means no `bash` tool, unless a
 remote one is wired in over MCP (exactly the Flutter demo's story). See
-[docs/architecture.md](docs/architecture.md#可移植性广度前提与边界) for the honest
+[docs/zh/internals/architecture.md](docs/zh/internals/architecture.md#可移植性广度前提与边界) for the honest
 reach, prerequisites, and boundaries (network + BYOK, engine polyfills for
 older runtimes, paths that are code-present but not yet e2e-verified).
 
@@ -184,7 +184,7 @@ conversation and are serialized through per-chat FIFO queues.
 3. **The kernel defines structural types, not lib types.** `PlatformFetch`,
    `PlatformResponse`, `TauAbortSignal` are minimal structural subsets. Real
    `fetch`/`AbortSignal` satisfy them; a `wx.request` adapter does too.
-   Adapters must bridge signals both ways (see `docs/development.md`, hard
+   Adapters must bridge signals both ways (see `docs/zh/internals/development.md`, hard
    rule 8) — three reference implementations ship in-tree.
 4. **Zero build, zero kernel dependencies.** Everything runs from source on
    Node ≥ 22.19 (native type stripping). The kernel has no npm dependencies —
@@ -318,7 +318,7 @@ tau --mode acp                      # Agent Client Protocol: use tau inside an e
 In Zed: `{ "agent_servers": { "tau": { "command": "tau", "args": ["--mode", "acp"] } } }`.
 Approvals become the editor's permission prompts, reads and edits go through the
 editor's buffers, todo_write shows as the plan, and the permission modes are the
-session modes. See [docs/rpc.md](docs/rpc.md) for the protocols and where they
+session modes. See [docs/zh/cli/automation.md](docs/zh/cli/automation.md) for the protocols and where they
 differ from pi.
 
 ## Resident gateway
@@ -391,7 +391,7 @@ per-request context rewriting, message/tool streaming, tool blocking and
 result overrides, session events (compaction, fork, tree navigation, switch),
 model/thinking selection, project trust, resource discovery. The full list
 with event ordering guarantees lives in
-[docs/architecture.md](docs/architecture.md). UI interaction goes through the
+[docs/zh/internals/architecture.md](docs/zh/internals/architecture.md). UI interaction goes through the
 optional `UiCapability`; headless hosts omit it and extensions degrade instead
 of hanging.
 
@@ -405,22 +405,22 @@ first run in a directory asks for confirmation (remembered in
 
 Living docs under [docs/](docs/) — start here when picking up development:
 
-- [docs/development.md](docs/development.md) — process source of truth: commands, hard rules, spec-first phase workflow, Definition of Done
-- [docs/architecture.md](docs/architecture.md) — current architecture, kernel code map, glossary
+- [docs/zh/internals/development.md](docs/zh/internals/development.md) — process source of truth: commands, hard rules, spec-first phase workflow, Definition of Done
+- [docs/zh/internals/architecture.md](docs/zh/internals/architecture.md) — current architecture, kernel code map, glossary
 - [docs/roadmap.md](docs/roadmap.md) — phased plan with status, dependencies, and tech-debt register
 - [docs/specs/](docs/specs/) — per-phase specifications (written and confirmed before coding each phase)
 - [docs/decisions.md](docs/decisions.md) — design decision records (D1–D52)
-- [docs/settings.md](docs/settings.md) — every settings.json key, its default, and whether a project may set it
-- [docs/rpc.md](docs/rpc.md) — the JSON, RPC and ACP modes
+- [docs/zh/cli/settings.md](docs/zh/cli/settings.md) — every settings.json key, its default, and whether a project may set it
+- [docs/zh/cli/automation.md](docs/zh/cli/automation.md) — the JSON, RPC and ACP modes
 - [docs/gateway.md](docs/gateway.md) — the resident gateway and channel plugins
-- [docs/memory.md](docs/memory.md) — long-term memory and session search
-- [docs/connectors.md](docs/connectors.md) — MCP connectors, language servers, credentials, OAuth, keeping secrets from the model
-- [docs/audit.md](docs/audit.md) — the audit ledger: what tau did, who approved it, what it cost (`tau audit`)
-- [docs/hooks.md](docs/hooks.md) — user hooks: shell commands at fixed points of a run (Claude Code's format)
-- [docs/permissions.md](docs/permissions.md) — permission rules, "always allow", working directories (Claude Code's format)
-- [docs/statusline.md](docs/statusline.md) — a custom status line (Claude Code's `statusLine`)
-- [docs/worktrees.md](docs/worktrees.md) — `tau --worktree` and `enter_worktree` / `exit_worktree`: a session in its own git worktree
-- [docs/subagents.md](docs/subagents.md) — subagents: modes, agent definitions, `send_message`, worktree isolation
+- [docs/zh/cli/memory.md](docs/zh/cli/memory.md) — long-term memory and session search
+- [docs/zh/cli/connectors.md](docs/zh/cli/connectors.md) — MCP connectors, language servers, credentials, OAuth, keeping secrets from the model
+- [docs/zh/cli/audit.md](docs/zh/cli/audit.md) — the audit ledger: what tau did, who approved it, what it cost (`tau audit`)
+- [docs/zh/cli/hooks.md](docs/zh/cli/hooks.md) — user hooks: shell commands at fixed points of a run (Claude Code's format)
+- [docs/zh/cli/permissions.md](docs/zh/cli/permissions.md) — permission rules, "always allow", working directories (Claude Code's format)
+- [docs/zh/cli/statusline.md](docs/zh/cli/statusline.md) — a custom status line (Claude Code's `statusLine`)
+- [docs/zh/cli/worktrees.md](docs/zh/cli/worktrees.md) — `tau --worktree` and `enter_worktree` / `exit_worktree`: a session in its own git worktree
+- [docs/zh/cli/subagents.md](docs/zh/cli/subagents.md) — subagents: modes, agent definitions, `send_message`, worktree isolation
 - [docs/pi-parity.md](docs/pi-parity.md) — pi lifecycle/hook parity checklist
 
 ## License

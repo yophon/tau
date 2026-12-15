@@ -15,7 +15,7 @@
 | pi 文件 | 读后结论 |
 |---|---|
 | `coding-agent/docs/models.md`、`src/core/model-config.ts` | `models.json`：`providers.<名字>.{baseUrl, api, apiKey, headers, models[]}`，模型字段 `id, name, reasoning, contextWindow, maxTokens, cost{input,output,cacheRead,cacheWrite}`（美元/百万 token）。`apiKey` 和 header 值支持 `$NAME`、`${NAME}`、字面量、`!command`。照抄这个子集与字段名；`inputLimits`、`promptCache`、`samplingParams*`、`thinkingLevelMap`、`compat`、`modelOverrides`、`oauth` 不做 |
-| `coding-agent/docs/settings.md` | `defaultProvider`、`defaultModel`、`defaultThinkingLevel` 三个键照抄 |
+| `coding-agent/docs/zh/cli/settings.md` | `defaultProvider`、`defaultModel`、`defaultThinkingLevel` 三个键照抄 |
 | `coding-agent/docs/models.md`「Select a model」 | `/model` 只列密钥能解析的模型；选择器里 Ctrl+S 存为缺省；会话记录模型切换，恢复时还原。照抄 |
 | `ai/src/api/transform-messages.ts` | 跨模型回放：别家的 thinking 转成纯文本，redacted 丢弃，tool call id 规范化。tau 的两个 transport 已有同样逻辑（`ext-provider-anthropic` 的 `isSameModel` 分支、`openai.ts` 的 reasoning 字段处理），本阶段补测试确认，不另写 |
 | pi 没有内置联网工具 | `web_fetch`、`web_search` 属 tau 自有；形状参考 Claude Code 的 WebFetch/WebSearch 与 yo-agent 的工具描述写法 |

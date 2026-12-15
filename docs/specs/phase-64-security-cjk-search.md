@@ -40,7 +40,7 @@
 
 对 tau 的影响与处理：
 
-- **ext-mcp**：mcp.json 里把参数写进 `command` 的配置，原来在 Windows 上碰巧能用，现在和其他系统一样连不上（服务器 offline）。Windows 上显示的原因是「MCP connection closed」：cmd.exe 起来了、找不到程序就退出，cross-spawn 的 ENOENT 走传输层的错误事件，cmd.exe 的「不是内部或外部命令」进了服务器的 stderr；这和以前 Windows 上任何找不到的命令一样（见技术债 #39）。文档（`docs/connectors.md`）的示例本来就是 `command` + `args`；在那里补一句「`command` 只写程序，参数放 `args`」。不替用户拆 `command`（拆了就要猜引号，这正是这次的漏洞）。
+- **ext-mcp**：mcp.json 里把参数写进 `command` 的配置，原来在 Windows 上碰巧能用，现在和其他系统一样连不上（服务器 offline）。Windows 上显示的原因是「MCP connection closed」：cmd.exe 起来了、找不到程序就退出，cross-spawn 的 ENOENT 走传输层的错误事件，cmd.exe 的「不是内部或外部命令」进了服务器的 stderr；这和以前 Windows 上任何找不到的命令一样（见技术债 #39）。文档（`docs/zh/cli/connectors.md`）的示例本来就是 `command` + `args`；在那里补一句「`command` 只写程序，参数放 `args`」。不替用户拆 `command`（拆了就要猜引号，这正是这次的漏洞）。
 - 参数里带换行、要经 cmd.exe 启动（`.cmd`/`.bat` 或找不到的命令）时，`StdioTransport.start()` 因同步抛出的 `TypeError` 而失败，服务器 offline 并带上原因，不影响别的服务器。
 - **ext-lsp**：`findExecutable` 已经要求 `command` 是 PATH 里的一个文件，带参数的写法本来就报「Executable not found」，不受影响；换行参数同上，启动失败时走现有的报错路径。
 - 补测试（ext-mcp）：参数写进 `command` 的服务器 offline（所有平台）；Windows 上 `.cmd` 外壳收到的参数原样（含 `&`、`%PATH%`、`"`、`^`、空格）；Windows 上 `.cmd` 外壳的参数带换行时 offline、原因提到换行。
@@ -65,7 +65,7 @@
 ## 范围内
 
 - 上面三项及测试；`smoke:quickjs`、`smoke:quickjs:legacy` 加一段 tool-search 检查。新建独立的冒烟入口 `test-fixtures/quickjs/vm-entry-tool-search.ts`，不放进 `vm-entry.ts`：后者在 roadmap Backlog H 里被当作内核的最小入口量体积。
-- `docs/connectors.md` 补「参数放 `args`」一句；CHANGELOG `[Unreleased]`；roadmap、architecture 按 development.md 归档。
+- `docs/zh/cli/connectors.md` 补「参数放 `args`」一句；CHANGELOG `[Unreleased]`；roadmap、architecture 按 development.md 归档。
 
 ## 范围外
 
@@ -102,4 +102,4 @@ ode …`），测不出差别。
 - **测试**：全量 1466 个，1462 通过、4 跳过、0 失败（阶段开始前 1460 个、1456 通过）；新增 6 个：ext-tool-search 3 个（分词、中文与中英混合排序、`tool_search` 用中文查询激活 deferred 工具），ext-mcp 3 个（见上，其中两个只在 Windows 跑）。
 - **其余验证**：`npm run check` 通过（biome 格式化了 1 个文件）；`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:web`（网页客户端经常驻服务的 WebSocket 配对、接会话、审批、重启后回来）通过。e2e：真 CLI 在临时 HOME 下 `tau mcp list --check`，mcp.json 里一个放在带空格目录里的 `.cmd` 外壳（参数含 `&`、`%PATH%`、`^`）连上、报 7 个工具；参数写进 `command` 的那个失败，原因「MCP connection closed」。
 - **本地没跑的**：`smoke:pack`（技术债 #37，Windows 上跑不了；shrinkwrap 变了），由 push 后 CI 的 smoke 补上，已通过。
-- **文档**：`docs/connectors.md` 补「参数放 `args`」与 Windows 的说明；`architecture.md` 的 ext-tool-search 一条与裸 QuickJS 一段、`development.md` 的 smoke 说明；CHANGELOG `[Unreleased]`；roadmap 阶段行与技术债 #39。`pi-parity.md`、`decisions.md` 没动（用户决定不再跟 pi，相关文档另行处理）。
+- **文档**：`docs/zh/cli/connectors.md` 补「参数放 `args`」与 Windows 的说明；`architecture.md` 的 ext-tool-search 一条与裸 QuickJS 一段、`development.md` 的 smoke 说明；CHANGELOG `[Unreleased]`；roadmap 阶段行与技术债 #39。`pi-parity.md`、`decisions.md` 没动（用户决定不再跟 pi，相关文档另行处理）。

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-lsp",
 	"version": "0.2.0",
-	"description": "LSP code intelligence for tau: diagnostics after edits and an lsp navigation tool (Claude Code's .lsp.json servers)",
+	"description": "Language server support for tau: diagnostics after edits and a navigation tool (definitions, references, hover, call hierarchy).",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

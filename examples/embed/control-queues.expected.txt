@@ -1,0 +1,18 @@
+== 1. steer() and followUp(), both sent while the first tool is running ==
+[tool] reading package.json
+[delivered] Only look at Windows.
+[tool] reading README.md
+[model] Answer, after reading "(contents of README.md)".
+[delivered] Then check the test command too.
+[model] Second answer, after reading "Then check the test command too.".
+[agent_end]
+[agent_settled] aborted: false
+
+== 2. A cancelled run leaves both queues as they were ==
+[tool] reading package.json
+[agent_end]
+[agent_settled] aborted: true
+queued: true
+steering: Only look at Windows.
+followUp: Then check the test command too.
+queued: false

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-loop-detection",
 	"version": "0.2.0",
-	"description": "Loop detection for tau: stops a run that keeps repeating the same tool call (pure ES, after Gemini CLI and yo-agent)",
+	"description": "Loop detection for tau: stops a run that keeps repeating the same tool call.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

@@ -71,7 +71,7 @@ type LoopFactory = (ports: LoopPorts, settings: TurnLoopSettings) => LoopDriver
 - [x] 同一进程构造两种 Agent，交错提交输入并取消其中一个。两者队列、会话、模型和隐藏工具互不影响。
 - [x] 精简入口运行真实问答，打包分析确认标准循环无输出字节，结构检查阻止定制入口对标准 Loop 的值依赖。标准入口运行原 CLI 装配。
 - [x] 在本节基线的相同参数下复测。精简入口小于标准入口。标准入口的增长要逐项解释，列出移除模块和新增模块。若只能靠删行为或改混淆选项缩小，验证失败。
-- [x] 运行项目 [通用 DoD](../development.md)，覆盖 npm run check、npm test、新老 QuickJS、浏览器打包与实际运行、weapp、RN 适配器测试和 smoke:pack。新老 QuickJS 都加精简入口用例。适配器测试不能代替真机结果。
+- [x] 运行项目 [通用 DoD](../zh/internals/development.md)，覆盖 npm run check、npm test、新老 QuickJS、浏览器打包与实际运行、weapp、RN 适配器测试和 smoke:pack。新老 QuickJS 都加精简入口用例。适配器测试不能代替真机结果。
 
 ## 基线与复测方法
 

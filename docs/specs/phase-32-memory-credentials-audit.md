@@ -273,7 +273,7 @@ interface MessageRecord extends Base {
 | 32a 记忆 | 隐私修复（第一个提交）；三层记忆与上限；冻结快照；`memory_write`/`memory_edit`/`memory_read`；网关里其他人的记忆；`/memory`、`/remember`、`#!`；`session_search`、`session_read` |
 | 32b 凭据与连接器 | 凭据库与 `tau credentials`；`${cred:…}`；`mcp.json` 加载（全部模式，网关只给主人）、`toolRisk`、项目级配置的限制；子进程去密钥、受保护文件、输出打码；`tau mcp list/login/logout`；OAuth（最后做）；D24 改写 |
 | 32c 审计 | 账本与记录形状、审批来源、参数摘要与打码、费用；`tau audit`、`/runs`、status 和 `/schedules` 里的汇总；30 天清理 |
-| 文档 | `docs/memory.md`（新）、`docs/connectors.md`（新）、`docs/gateway.md`、README（中英）、D36、architecture、pi-parity、roadmap、CHANGELOG |
+| 文档 | `docs/zh/cli/memory.md`（新）、`docs/zh/cli/connectors.md`（新）、`docs/gateway.md`、README（中英）、D36、architecture、pi-parity、roadmap、CHANGELOG |
 
 ## 范围外（明确不做，防蔓延）
 

@@ -176,7 +176,7 @@ ask?: (request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>;
 - **第 4 条**：新增导出类型 `ApprovalHandler`。范围扩大到 CLI：等审批的调用被取消而整轮没中断时（`/tasks stop` 停掉后台子代理、codemode 脚本超时），常驻服务的审批请求一直挂着、迟到的“总是允许”仍保存规则，REPL 的提示吃掉下一行输入。两条都先复现再修；审计新增 `cancelled` 类别。
 - **第 5 条**：`AssemblyPermissions.policy` 改成可选；`permissions` 是函数且返回 `undefined` 时按默认处理（返回 `false` 才关闭），避免漏写返回值就悄悄变成不审批。“没有人可问”的提示句加在权限包，直接用 `createToolPermissions` 的宿主也能看到。
 - **第 6 条**：只改了 `createMcpExtension`。`McpClient`、`createMcpServers` 仍默认旧握手，留给上层决定；`createHttpMcpExtension` 没有这个选项（技术债 #56）。顺带修了一个改默认值后暴露的问题：探测期间关闭会话会把 stdio 服务器再起一遍。
-- **第 8 条**：没有给事件加“将被重试”的标记。实测 `agent_end` 的最后一条消息在四种情况下（重试后成功、重试用尽、没装重试时失败、工具调用后回答）都是最终回复，宿主只需要一种写法。
+- **第 8 条**：没有给事件加“将被重试”的标记。当时按实测的四种情况（重试后成功、重试用尽、没装重试时失败、工具调用后回答）定为“看 `agent_end` 的最后一条消息”。P119 的事实核查指出这不够：整批工具都要求结束时最后一条是工具结果，扩展可以追加自定义消息，一次提问也可能有多次 `agent_end`。已改成“记下最后一个 `assistant_message` 事件，事件流结束后看它的 `stopReason`”，回归测试补了工具要求结束的情况。
 
 ### 没做和新登记的
 

@@ -11,7 +11,7 @@ export const USAGE = `tau - minimal OpenAI-compatible coding agent
 Usage: tau [options] [@files...] [messages...]
        tau [options] -p "prompt" [@files...]
        tau serve [--listen stdio|unix://[PATH]] [options]   Serve sessions to clients over tau's
-                                         protocol (docs/protocol.md)
+                                         protocol (docs/zh/cli/daemon.md)
        tau serve start|stop|restart|status [options]   The resident server the TUI connects to
        tau serve remote on [--listen ws://HOST:PORT] | off   Phones and other devices (web client)
        tau serve pair [--name <name>] | devices | revoke <name>   Pair a device, list, forget
@@ -73,7 +73,7 @@ Options:
                          "Bash(npm test *),WebFetch(domain:github.com)"
       --disallowed-tools <rules>  Deny rules for this run; a bare name ("Bash")
                          takes the tool away. Saved rules: permissions in
-                         settings.json, /permissions (docs/permissions.md)
+                         settings.json, /permissions (docs/zh/cli/permissions.md)
       --add-dir <dir>    Another working directory for this run (repeatable):
                          accept-edits allows edits there too; see /add-dir
       --tool-execution <mode>  sequential | parallel
@@ -253,7 +253,7 @@ function parseServeArgs(argv: string[]): CliOptions {
 export function parseArgs(argv: string[]): CliOptions {
 	if (argv[0] === "gateway") {
 		// P62: the gateway and its chat channels were archived; say so instead of sending "gateway" as a prompt.
-		console.error("tau gateway was removed in P62: the gateway and its WeChat and Feishu channels are archived.");
+		console.error("tau gateway was removed: the gateway and its WeChat and Feishu channels are archived.");
 		process.exit(1);
 	}
 	if (argv[0] === "serve") return parseServeArgs(argv.slice(1));

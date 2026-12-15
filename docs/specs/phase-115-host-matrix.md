@@ -120,7 +120,7 @@ Hub 在 `/fork` 之后继续问答原来没有用例：`hub-native-clients.test.
 ### 未做
 
 - DoD 通用项（`npm run check`、全量 `npm test`、push 后的 CI）不在这次实施的范围内，由收尾时统一跑。
-- `docs/development.md` 的 smoke 说明、roadmap、architecture 等归档文档未改。
+- `docs/zh/internals/development.md` 的 smoke 说明、roadmap、architecture 等归档文档未改。
 
 ## 收尾验证
 

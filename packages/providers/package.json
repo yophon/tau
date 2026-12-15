@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-providers",
 	"version": "0.2.0",
-	"description": "tau's model protocols as ChatTransports — OpenAI-compatible Chat Completions, Anthropic Messages, OpenAI Responses, Gemini — with the shared wire toolkit and the fallback router, pure ES over the kernel's Platform",
+	"description": "Model protocols for tau: OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic Messages and Gemini, plus pricing and a fallback router.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

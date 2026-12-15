@@ -1,0 +1,84 @@
+== 1. "stop": the model finished its answer ==
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
+
+== 2. "length": the output limit cut the answer off ==
+  assistant_message stopReason: length
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"truncated","text":"The release brings faster"}
+
+== 3. "error": the model request failed ==
+  assistant_message stopReason: error
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"failed","error":"HTTP 400: unknown model"}
+recorded: stopReason "error", errorMessage "HTTP 400: unknown model"
+
+== 4. "aborted": cancelled while the model was answering ==
+  assistant_message stopReason: aborted
+  agent_end         last message: assistant
+  agent_settled     aborted: true
+outcome: {"status":"cancelled"}
+kept text: "Faster "
+
+== 5. Cancelled while a tool was running ==
+  assistant_message stopReason: toolUse
+  tool_result       error: Reading was cancelled.
+  agent_end         last message: toolResult
+  agent_settled     aborted: true
+outcome: {"status":"cancelled"}
+
+== 6. "toolUse" as the last reply: a tool ended the run ==
+  assistant_message stopReason: toolUse
+  tool_result       ok: Saved.
+  agent_end         last message: toolResult
+  agent_settled     aborted: false
+outcome: {"status":"ended_after_tools"}
+
+== 7. A failed attempt that a retry extension runs again ==
+  assistant_message stopReason: error
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
+
+== 8. A follow-up sent when the run ended: a second run in the same prompt ==
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  user_message      Any breaking changes?
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"No breaking changes."}
+
+== 9. An extension adds a message after the reply ==
+  assistant_message stopReason: stop
+  user_message      Checked against 2.0.
+  agent_end         last message: custom
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
+
+== 10. An extension takes the input: the model is never asked ==
+  agent_end         last message: none
+outcome: {"status":"no_reply"}
+
+== 11. "length" inside a tool call: the call is not run, the model is told and tries again ==
+  assistant_message stopReason: length
+  tool_result       error: Tool call "read_notes" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.
+  assistant_message stopReason: toolUse
+  tool_result       ok: Faster startup. Two bug fixes.
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
+
+== 12. A tool that throws: an error result, and the run goes on ==
+  assistant_message stopReason: toolUse
+  tool_result       error: no such version: 9.9
+  assistant_message stopReason: stop
+  agent_end         last message: assistant
+  agent_settled     aborted: false
+outcome: {"status":"answered","text":"There are no release notes for 9.9."}

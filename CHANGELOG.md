@@ -4,6 +4,17 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P119: documentation by reader, in English and Chinese)
+- `docs/en/` and `docs/zh/` hold the same 60 pages: guide, embedding, extensions, platforms, CLI, reference, internals. Every statement about the code went through a fact check against the source; the code in the pages is taken from runnable examples and checked by script.
+- `examples/embed/`, `examples/extension/` and `examples/loop/`: 25 runnable entries with expected output (`npm run smoke:examples`) and four test files (part of `npm test`). They use a scripted model; a real endpoint is only used with `--live`.
+- Every package has a `README.md` and a `README.zh-CN.md`, and a `description` written for someone who has not seen the repository.
+- `npm run check` also checks that marked code blocks in the docs match their source files, that reader-facing pages carry no internal phase numbers, and that the two language trees have the same pages with the same structure.
+
+### Changed (P119)
+- `createAssembly().createAgent()` uses the registry of the assembly's last `load()` when `extensions` is not given. With neither, and a standard extension enabled, it throws `TauError("invalid_options")`. Before, forgetting `extensions` gave an agent without approvals or retries, and no error.
+- A tool that returns `{ output }` gets an error result whose text no longer names an internal phase; the same for the `tau gateway` notice.
+- `docs/migration.md` moved to `docs/archive/2026-12-15/`.
+
 ### Changed (P118: tidy, no behaviour change)
 - Test files are named after what they test (`tracing.test.ts`, `session-log.test.ts`), not after the phase that added them: 143 files and two fixture directories were renamed. `npm test` runs `packages/*/test/*.test.ts`.
 - `npm run check` also checks the relative links of every tracked Markdown file (`check:docs`), and finds the TypeScript projects by itself (`scripts/check-types.mjs`).
@@ -21,7 +32,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 - A call whose approval was still pending when it was cancelled reads `Denied by policy: approval cancelled (…)`, not `approval declined`. When nobody can be asked the result now says what to do: `…, but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.`
 - `@yophon/tau-ext-mcp`: `createMcpExtension` probes for MCP 2026-07-28 first unless told otherwise (`protocolNegotiation` defaults to `"auto"`, as in the CLI; `"legacy"` only shakes hands). `McpClient` and `createMcpServers` in `@yophon/tau-ext-mcp-http` keep `"legacy"`.
 - `stale_extension` says which of four things happened: the registry was released, the extension's setup failed, it was unloaded, or the registry was handed over to another agent (that one points to `ctx.writer`). The code is unchanged.
-- The quickstart reads the outcome of a prompt from the last message of `agent_end`. Throwing on the first `assistant_message` with `stopReason: "error"` ended the run before the retry extension could send the request again.
+- The quickstart reads the outcome of a prompt after its event stream has ended, from the last `assistant_message` it emitted. Throwing on the first `assistant_message` with `stopReason: "error"` ended the run before the retry extension could send the request again.
 
 ### Fixed (P117)
 - CLI: an approval prompt whose tool call was cancelled without interrupting the turn (`/tasks stop` on a background subagent, a codemode script timing out) is taken back from every client, and a late "always allow" no longer saves a rule. In the REPL the prompt no longer swallows the next line typed; it prints `Approval withdrawn: the call was cancelled.` The audit ledger records such a call as `cancelled` (before: `policy_deny`), as it now does for approvals still open when a turn is interrupted.
@@ -505,7 +516,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ### Changed (P62)
 - `scripts/baseline.mjs` times startup, a `-p` turn, the resident server, long sessions and the test
-  suite (docs/baseline.md); `scripts/wsl-copy.sh` keeps the WSL copy smoke-tui runs in from importing
+  suite (docs/zh/internals/baseline.md); `scripts/wsl-copy.sh` keeps the WSL copy smoke-tui runs in from importing
   packages over `/mnt` (2.3 s → 0.3 s for `tau --version` there).
 - Dependencies, each the newest release at least two weeks old: Ink 8 with React 19, string-width 8
   and wrap-ansi 10 (the TUI's text wrapping follows wrap-ansi 10: long words break between grapheme
@@ -600,7 +611,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 - `tau/1`: `cwd` on `thread/start`, `thread/resume`, `thread/list` and the others (one server for
   every directory), `ephemeral` sessions, `model`/`permissionMode` when `thread/resume` opens a
   session, `thread/loaded/list` with `clients` and `waiting`, `server/shutdown`, `projectTrusted` and
-  `workingDirectories` in the session state. See docs/protocol.md.
+  `workingDirectories` in the session state. See docs/zh/cli/daemon.md.
 - Kernel: `Agent.setSessionName` (pi's `AgentSession.setSessionName`).
 
 ### Fixed (P58)
@@ -616,7 +627,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   it no longer holds the agent, the extensions or the session file, and everything it does goes
   through `tau/1`. Behavior is unchanged; two TUIs can now be on one session (P58 makes the hub
   resident).
-- `--mode rpc` is an adapter over the protocol; its commands and records are unchanged (docs/rpc.md).
+- `--mode rpc` is an adapter over the protocol; its commands and records are unchanged (docs/zh/cli/automation.md).
 - A reload the session does by itself after moving into or out of a worktree is reported in the TUI.
 
 ### Added (P57)
@@ -627,7 +638,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   `thread/task/started|ended`, the extensions' side of the screen as data (renderers, widgets, status
   items, diagnostics, commands, shortcuts, completion, markdown transformers), forms, timeouts and
   sign-in pages in dialogs, moving between sessions with the extensions handed over, `thread/closed`.
-  Light clients now get the prompt of a turn as a `userMessage` item. See docs/protocol.md.
+  Light clients now get the prompt of a turn as a `userMessage` item. See docs/zh/cli/daemon.md.
 
 ### Added (P56: one session, many clients — the first step)
 - `@yophon/tau-protocol`: tau's client protocol `tau/1` (after Codex's app-server protocol: threads,
@@ -635,7 +646,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   JSON-RPC 2.0 peer, an in-process transport pair, line framing, and a typed `TauClient`.
 - CLI: `tau serve [--listen stdio]` — the session hub: several clients on one session, replay after a
   `seq`, approvals to every client with the first answer counting (waiting while nobody is
-  connected), queued and steered turns, interrupt. See docs/protocol.md.
+  connected), queued and steered turns, interrupt. See docs/zh/cli/daemon.md.
 
 ### Added (P55: apply_patch, loop detection, checkpoints)
 - Kernel: `apply_patch`, Codex's patch format (ported from codex-rs/apply-patch, Apache-2.0; Codex's
@@ -1014,7 +1025,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   `retry.*`, `steeringMode`, `followUpMode`, `treeFilterMode`,
   `externalEditor`, `sessionDir` (and `--session-dir`), `extensions`,
   `skills`, `prompts`, `images.autoResize`, `images.blockImages`. Every key
-  is listed in docs/settings.md. kernel: `AgentOptions.branchSummary`;
+  is listed in docs/zh/cli/settings.md. kernel: `AgentOptions.branchSummary`;
   host-node: `NodeImageProcessor({ autoResize })`.
 - kernel: pi's `before_provider_request` (may replace the request body),
   `after_provider_response` and `provider_stream_event` on every provider call
@@ -1205,7 +1216,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   `--add-dir`, `/add-dir`, `/permissions`. "Always allow" saves a project
   rule (`Bash(npm test *)`, `WebFetch(domain:…)`, MCP names) or, for edits,
   switches the session to accept-edits. Audit sources `rule_allow`,
-  `rule_deny`. See docs/permissions.md.
+  `rule_deny`. See docs/zh/cli/permissions.md.
 - CLI: `/handoff <goal>` (pi): a prompt carrying what matters into a new
   session, left in the input box; `/session` shows the parent.
 - CLI TUI: Esc twice on an empty input opens `/tree`
@@ -1213,10 +1224,10 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   history; optional uncommitted-changes question before switching sessions
   (`session.dirtyRepoGuard`, pi's dirty-repo-guard).
 - CLI TUI: custom status line (Claude Code `statusLine`), `/statusline`.
-  See docs/statusline.md.
+  See docs/zh/cli/statusline.md.
 - CLI: `tau --worktree [name]` (Claude Code): worktree and branch under
   .tau/worktrees, `worktree.baseRef`, `.worktreeinclude`,
-  `worktree.symlinkDirectories`, cleanup on exit. See docs/worktrees.md.
+  `worktree.symlinkDirectories`, cleanup on exit. See docs/zh/cli/worktrees.md.
 
 ### Changed (P37)
 - CLI: `~/.tau/permissions.json` is migrated to permission rules on first
@@ -1297,7 +1308,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   Notification): event JSON on stdin, exit 2 blocks, stdout JSON can approve
   (`permissionDecision`), rewrite arguments (`updatedInput`) or add context;
   `async` hooks run in the background. The trusted project's
-  `.tau/settings.json` counts too. `/hooks` lists them. See docs/hooks.md.
+  `.tau/settings.json` counts too. `/hooks` lists them. See docs/zh/cli/hooks.md.
 - kernel: `ToolCallEventResult.permission` (`"allow"` skips the approval
   where the policy would ask, `"ask"` asks where it would allow; the
   policy's own denials stand); `UiCapability.selectMany`;
@@ -1719,7 +1730,7 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
   Protocol v1 for editors such as Zed: a workspace per session cwd, approvals
   via session/request_permission, reads and writes through the client's fs
   methods, todo_write as the plan, permission modes as session modes, the
-  client's MCP servers, session/load). See docs/rpc.md. The CLI now depends on
+  client's MCP servers, session/load). See docs/zh/cli/automation.md. The CLI now depends on
   `@yophon/tau-ext-mcp`.
 - CLI (P28): `~/.tau/models.json` (a subset of pi's format: providers with
   `baseUrl`, `api` — `openai-completions` or `anthropic-messages` — `apiKey`

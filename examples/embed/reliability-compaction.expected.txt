@@ -1,0 +1,14 @@
+Paris: details details details details d... (1211 characters)
+Lyon: details details details details de... (1210 characters)
+context: about 616 of 700 tokens (compacts above 525); messages: user, assistant, user, assistant
+[compaction: threshold] 620 tokens before
+Marseille is on the Mediterranean.
+context: about 344 of 700 tokens (compacts above 525); messages: compactionSummary, assistant, user, assistant
+summary starts: The user asked about French cities.
+entries in the session: 7
+Nice: details details details details de... (1210 characters)
+context: about 652 of 700 tokens (compacts above 525); messages: compactionSummary, assistant, user, assistant, user, assistant
+manual compaction: done, 652 tokens before
+context: about 331 of 700 tokens (compacts above 525); messages: compactionSummary, assistant
+Lille is in the north.
+requests: 5 to the model, 4 for summaries

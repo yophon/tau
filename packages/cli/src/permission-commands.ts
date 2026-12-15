@@ -167,7 +167,7 @@ export function permissionsText(permissions: WorkspacePermissions): string {
 	const problems = permissions.diagnostics();
 	if (problems.length > 0) lines.push("Not in force:", ...problems.map((problem) => `  ${problem}`));
 	lines.push(
-		"Rules live in ~/.tau/settings.json, .tau/settings.json and .tau/settings.local.json (see docs/permissions.md).",
+		"Rules live in ~/.tau/settings.json, .tau/settings.json and .tau/settings.local.json (see docs/zh/cli/permissions.md).",
 	);
 	return lines.join("\n");
 }

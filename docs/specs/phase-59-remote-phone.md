@@ -102,7 +102,7 @@
 - [x] 59a 端到端（mock 模型）：`tau serve remote on` 后用 Node 的 WebSocket 客户端配对、带令牌连上、跑一轮、在 WebSocket 上答审批、断开后 `afterSeq` 补齐；本机 socket 的客户端同时在场，两边看到同样的东西。
 - [x] TUI 断线续接：服务停了又起（测试里重启中枢），TUI 自动重连回到同一会话，不退出；超时才退出。
 - [x] 59b 网页客户端：headless Chrome 冒烟（CI 的 Linux 与本机）：配对、看到会话列表、接上 TUI 那边的会话、发话看到流式回复、答审批、断网（关掉连接）后自动重连补齐。手机尺寸（390×844）截图检查布局。
-- [ ] 真机：手机（用户）在同一局域网扫码配对、接上终端里的会话、答一次审批；经 Tailscale 的 HTTPS 地址打开一次（用户有 Tailscale 时）。（P62j：列进 docs/device-acceptance.md）
+- [ ] 真机：手机（用户）在同一局域网扫码配对、接上终端里的会话、答一次审批；经 Tailscale 的 HTTPS 地址打开一次（用户有 Tailscale 时）。（P62j：列进 docs/zh/internals/device-acceptance.md）
 - [x] 真 DeepSeek：网页客户端（headless Chrome）一轮，带一次审批。
 - [x] check、全量测试、pack smoke（新包进 pack smoke）、smoke-tui；push 后 CI 通过；D61；文档（protocol.md、README 的手机一节、远程与安全说明）。
 
@@ -129,7 +129,7 @@
 ## 实施记录（2026-10-24）
 
 - 提交：9efb7ed 规格、07cde37 59a（服务端、配对与设备、协议补充、TUI 断线重连）、9f1b8e1 59b（网页客户端与它的冒烟），加文档提交。
-- 照规格实现：`server/remote.ts`（同一端口的网页、`/readyz`、`POST /pair`、WebSocket `/rpc`）、`server/devices.ts`（配对码与设备存储）、`tau serve remote|pair|devices|revoke`（`daemon.ts`）、协议的 `initialize.auth`、`stateEvents`、`thread/list allDirectories`、`server/pair|devices|revoke`、`createWebSocketTransport`；新包 `@yophon/tau-web`（`packages/web`，`scripts/build-web.mjs`）。协议说明见 [protocol.md](../protocol.md)，理由见 D61。
+- 照规格实现：`server/remote.ts`（同一端口的网页、`/readyz`、`POST /pair`、WebSocket `/rpc`）、`server/devices.ts`（配对码与设备存储）、`tau serve remote|pair|devices|revoke`（`daemon.ts`）、协议的 `initialize.auth`、`stateEvents`、`thread/list allDirectories`、`server/pair|devices|revoke`、`createWebSocketTransport`；新包 `@yophon/tau-web`（`packages/web`，`scripts/build-web.mjs`）。协议说明见 [protocol.md](../zh/cli/daemon.md)，理由见 D61。
 - 和规格的出入与补充：
   - **配对网址的顺序**：一台电脑常有好几个地址（这次的机器有代理软件的 TUN 网卡 198.18.x、WSL 的虚拟网卡、真正的 Wi-Fi），二维码只放一个。按地址段与网卡名排：家里的网络（192.168、10）在前，Tailscale（100.64/10）其次，虚拟机、容器、代理的网卡在后；全部地址都列出来。
   - **TUI 断线续接的做法**：`TuiSession` 记下审批与对话框的处理器，重连后装到新连接上；重新加入会话时先排一条客户端自己的 `client/reconnected`，TUI 据此重画并结束没看到结尾的那一轮，再处理这一轮的推送。控制器只改两行（结构门禁的上限还差 5 行）。

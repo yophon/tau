@@ -1,0 +1,98 @@
+[session] new
+
+== 1. A custom tool ==
+> What is on my list?
+[tool] list_notes({})
+[tool result] n1: Buy milk and eggs
+n2: Dentist on Friday at 10:00
+n3: Renew the passport
+n4: Oat milk for the office
+You have four notes: groceries, the dentist, your passport, and oat milk for the office.
+
+== 2. A tool that reports progress ==
+> Which notes mention milk?
+Let me search.
+[tool] search_notes({"query":"milk"})
+[tool progress] searched 1 of 4 notes
+[tool progress] searched 2 of 4 notes
+[tool progress] searched 3 of 4 notes
+[tool progress] searched 4 of 4 notes
+[tool result] n1: Buy milk and eggs
+n4: Oat milk for the office
+Two notes mention milk: n1 (buy milk and eggs) and n4 (oat milk for the office).
+
+== 3. Approval: the user says no ==
+> Delete the dentist note.
+[tool] delete_note({"id":"n2"})
+[approval] Allow delete_note({"id":"n2"})? high risk (y/n) n
+[tool error] Denied by policy: approval declined (high-risk tool call in supervised mode)
+I left the note alone. The tool call came back with: "Denied by policy: approval declined (high-risk tool call in supervised mode)"
+
+== 4. Approval: the user says yes ==
+> On second thought, do delete it.
+[tool] delete_note({"id":"n2"})
+[approval] Allow delete_note({"id":"n2"})? high risk (y/n) y
+[tool result] Deleted n2.
+Done, the dentist note is gone.
+
+== 5. A request that fails twice, then succeeds ==
+> How many notes are left?
+[retry 1/3] HTTP 429: rate limit exceeded; trying again in 20 ms
+[retry 2/3] HTTP 429: rate limit exceeded; trying again in 40 ms
+Three notes are left.
+[retry] recovered after 2 retries
+
+== 6. A request that keeps failing ==
+> And which is the oldest?
+[retry 1/3] HTTP 503: service unavailable; trying again in 20 ms
+[retry 2/3] HTTP 503: service unavailable; trying again in 40 ms
+[retry 3/3] HTTP 503: service unavailable; trying again in 80 ms
+[retry] gave up: HTTP 503: service unavailable
+[failed] HTTP 503: service unavailable
+
+== 7. A failure that is not worth retrying ==
+> Which is the oldest note?
+[failed] HTTP 401: invalid API key
+
+== 8. The next question still works ==
+> Once more: which is the oldest note?
+n1, the grocery note.
+
+== 9. Ctrl+C while the model is answering ==
+> Read all my notes out loud, slowly.
+Here is every note in full. Note n1 says: buy milk and eggs. Note n3 say^C
+[cancelled]
+
+== 10. After a cancelled answer ==
+> Did you finish reading them?
+No. My last reply is on record as "aborted", after 72 characters.
+
+== 11. Ctrl+C while a tool is running ==
+> Search my notes for passport.
+[tool] search_notes({"query":"passport"})
+[tool progress] searched 1 of 3 notes
+[tool progress] searched 2 of 3 notes
+^C
+[tool error] Search cancelled after 2 of 3 notes.
+[cancelled]
+
+== 12. Ctrl+C while an approval question is open ==
+> Delete the passport note.
+[tool] delete_note({"id":"n3"})
+[approval] Allow delete_note({"id":"n3"})? high risk (y/n) ^C
+[approval] question withdrawn
+[tool error] Denied by policy: approval cancelled (high-risk tool call in supervised mode)
+[cancelled]
+
+notes on disk: n1, n3, n4
+model requests: 21
+
+(the process exits and starts again)
+[session] resumed: 12 earlier questions
+
+== 13. After a restart the model still sees the conversation ==
+> What was the first thing I asked you?
+Your first question was "What is on my list?", 12 questions ago.
+
+notes on disk: n1, n3, n4
+model requests: 1

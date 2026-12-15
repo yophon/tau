@@ -23,6 +23,7 @@ import {
 	type ImageProcessor,
 	type InlineExtension,
 	PreflightLock,
+	TauError,
 	type Tool,
 } from "@yophon/tau-kernel";
 import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
@@ -151,7 +152,8 @@ export interface Assembly {
 		options?: Parameters<typeof createCodingTools>[1],
 	): Tool[];
 	/**
-	 * An Agent over the registry this assembly was loaded into: `transport` wrapped as transport() does, a
+	 * An Agent over the registry this assembly was loaded into (`extensions`, or else the one load() returned
+	 * last; with neither, and any standard extension enabled, it throws): `transport` wrapped as transport() does, a
 	 * preflight lock of its own (unless given) that its children share, and this assembly's subagents
 	 * attached to it — a child's requests skip the provider events (its prices stay), and it runs its own
 	 * compaction (reporting nothing), approval step narrowed to its mode (unless `permissions` is false),
@@ -282,6 +284,8 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				...(readRetry ? [createRetry(retrySettings ? { retry: retrySettings } : {}).extension] : []),
 			];
 		};
+	/** The registry load() built last: createAgent()'s default. */
+	let loaded: ExtensionRegistry | undefined;
 	const transport = (base: ChatTransport, context: () => ExtensionContext, pricing?: AssemblyPricing) => {
 		const priced = pricing ? withPricing(base, pricing) : base;
 		return events ? events.wrap(priced, context) : priced;
@@ -307,7 +311,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 			});
 			const lastEntries = last(loadOptions.tail);
 			// Keep the host's front and back boundaries even when a user supplies order constraints.
-			return loadPlan(
+			loaded = await loadPlan(
 				[
 					...first,
 					...middle.map((entry) => ({
@@ -319,6 +323,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				undefined,
 				loadOptions.driver,
 			);
+			return loaded;
 		},
 		transport,
 		codingTools: (capabilities, toolOptions = {}) =>
@@ -328,8 +333,18 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 			),
 		createAgent(agentOptions) {
 			const { pricing, policy, childExtensions: extra, ...rest } = agentOptions;
+			// Without a registry the agent would run with none of the standard extensions: no approval step, no
+			// retries, and nothing to say so. Take the one load() built; refuse when there is none to take.
+			const extensions = rest.extensions ?? loaded;
+			if (!extensions && first.length + last().length > 0) {
+				throw new TauError(
+					"invalid_options",
+					"createAgent() needs the registry of this assembly: await assembly.load([...]) first, or pass { extensions } built from first() and last()",
+				);
+			}
 			const built: AgentOptions = {
 				...rest,
+				...(extensions ? { extensions } : {}),
 				transport: transport(rest.transport, () => agent.extensionContext(), pricing),
 				// Shared with this agent's children: they never run preflight (approvals) for two calls at once (D22-2).
 				preflightLock: rest.preflightLock ?? new PreflightLock(),

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-web",
 	"version": "0.2.0",
-	"description": "tau's web client: phones and other devices on a resident tau (built static files the CLI serves)",
+	"description": "Web client for tau: use a resident tau server from a phone or another device.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

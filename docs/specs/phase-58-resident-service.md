@@ -144,7 +144,7 @@
   - 现有 40 个场景照旧，在不起常驻服务时（即本进程中枢）全屏、inline 各跑一遍；
   - 新增两三个场景在常驻服务下跑：两个 tmux 窗格接同一会话，一边发话另一边看到；一轮还在跑时关掉一个窗格，另开一个窗格用 `/sessions` 接回，看到这一轮的结果。
 - [x] 长会话基准加一列：经 socket 接上 2000、10000、30000 条记录的会话。
-- [ ] 真机：（P62j：列进 docs/device-acceptance.md）
+- [ ] 真机：（P62j：列进 docs/zh/internals/device-acceptance.md）
   - Windows（PowerShell，命名管道）：`tau serve start` 后两个终端接同一会话；关掉起服务的那个终端，服务还在；`tau serve stop`；
   - WSL tmux：两个 TUI 接同一会话；
   - 真 DeepSeek 各一轮。
@@ -174,7 +174,7 @@
 ## 实施记录（2026-10-24）
 
 - 提交：fb04f87 规格、9006f03 58a（服务端）、3ac8369 58b（TUI 连上常驻服务）、6b20222（CI 查出的竞态：会话名经 agent 写），加文档提交。
-- 照规格实现：`tau serve --listen unix://`（`server/serve.ts`）、`tau serve start|stop|restart|status`（`daemon.ts`）、中枢服务多个目录（`server/hub.ts`）、TUI 的连接策略（`tui-link.ts`）、`tui-hub.ts` 只经协议（结构门禁第 4 条）。协议说明见 [protocol.md](../protocol.md)，理由见 D60。
+- 照规格实现：`tau serve --listen unix://`（`server/serve.ts`）、`tau serve start|stop|restart|status`（`daemon.ts`）、中枢服务多个目录（`server/hub.ts`）、TUI 的连接策略（`tui-link.ts`）、`tui-hub.ts` 只经协议（结构门禁第 4 条）。协议说明见 [protocol.md](../zh/cli/daemon.md)，理由见 D60。
 - 和规格的出入：
   - **`/sessions` 没有做成新命令**：`/sessions` 本来就是 `/resume` 的别名，新开一个只列运行中会话的命令会改掉它的意思。改成常驻服务时 `/resume`（及别名）也列出服务持有的各目录的会话，每行写运行中/空闲/等待回答、几个终端、不在本目录时的目录；选了就接上。
   - **多做的一处修正（规格没写）**：中枢里换模型原来会改进程的端点（P56/P57 的 `tau serve` 已如此），别的会话 `/reload` 或开新会话时就悄悄换到它。加了 `isolateModels`（`tau serve` 打开）：换模型只改这个会话，重建的 agent 由 `keepModel` 回到会话自己的模型与推理强度，开会话时 `chooseModel` 依次按客户端的 `-m`、会话自己的上一个模型、这个客户端换过的模型。规格第 3 节「按连接记」就落在这里。

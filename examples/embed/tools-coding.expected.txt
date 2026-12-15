@@ -1,0 +1,5 @@
+fs + shell: read, grep, find, ls, write, edit, apply_patch, bash
+read only:  read, grep, find, ls
+[tool] read({"path":"notes.txt"})
+[tool result] 1	Ship the release on Friday.
+The note says to ship the release on Friday.

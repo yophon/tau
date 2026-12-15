@@ -1,0 +1,14 @@
+1. createAgent() before load()
+  createAgent() needs the registry of this assembly: await assembly.load([...]) first, or pass { extensions } built from first() and last()
+2. The defaults, with two extensions of the host's own
+  not loaded: extension #2: could not read its config file
+  [audit] send_email({"to":"ada@example.com"})
+  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+3. Parts turned off
+  sent to ada@example.com
+4. Subagents
+  tools: send_email, subagent, send_message
+5. A second agent on the same registry
+  Registry already bound. Use handover() while idle or create an independent registry.
+  second agent: Second session.
+  first agent: This extension api/ctx is stale

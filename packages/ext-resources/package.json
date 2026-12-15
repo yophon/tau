@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-resources",
 	"version": "0.2.0",
-	"description": "Pi-compatible skills and prompt templates extension for tau",
+	"description": "Skills (SKILL.md) and prompt templates for tau: discovery, validation, on-demand loading and slash commands.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

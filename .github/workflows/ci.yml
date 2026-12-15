@@ -44,6 +44,8 @@ jobs:
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: npm ci --ignore-scripts
+      # P119: the runnable examples the docs quote, each against its recorded output (scripted model, no key)
+      - run: npm run smoke:examples
       - run: npm run smoke:browser
       - run: npm run smoke:weapp
       - run: npm run smoke:pack

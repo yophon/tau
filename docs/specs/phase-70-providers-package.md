@@ -237,7 +237,7 @@ const transport = router?.transport ?? this.transport;
 - `scripts/smoke-dialects.mjs:76–85`：方言开关（`maxTokensField`、`supportsFinishReason` 等）进 `createOpenAICompatTransport` 的配置。
 - `scripts/smoke-pack.mjs:78–79`、`:119–120`、`:198`，`smoke-browser-runtime.mjs:111–112`，`smoke-weapp.mjs:28–29`，`bench-long-session.mjs:119–120`、`:156–157`：同上。`smoke-pack` 的打包清单加 providers、去掉三个旧包。
 - 根 `package.json` 的 `check:types` 与 `test` 列表、`scripts/check-kernel-purity.mjs:20–22`（三个旧包 → `providers`）、`scripts/release-lib.mjs:28–30`（同上）、`package-lock.json`。
-- 文档：`CLAUDE.md:3`（"内核内置 OpenAI 兼容协议"）、`docs/architecture.md`（分层图、代码地图的 openai/transform/fallback 三行、扩展包一节）、`docs/decisions.md` 加 D70，D3、D21、D56 各补"被 D70 部分推翻"、README 两份的包表、`docs/connectors.md` 如有提到包名、roadmap、CHANGELOG。
+- 文档：`CLAUDE.md:3`（"内核内置 OpenAI 兼容协议"）、`docs/zh/internals/architecture.md`（分层图、代码地图的 openai/transform/fallback 三行、扩展包一节）、`docs/decisions.md` 加 D70，D3、D21、D56 各补"被 D70 部分推翻"、README 两份的包表、`docs/zh/cli/connectors.md` 如有提到包名、roadmap、CHANGELOG。
 
 ## 嵌入方要怎么改（只写说明，本阶段不改这两个仓库）
 

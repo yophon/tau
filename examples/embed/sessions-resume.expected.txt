@@ -1,0 +1,14 @@
+== first start ==
+files after create(): 0
+Paris.
+About two million.
+files after two questions: 1
+
+== second start ==
+latest session: "Geography", 5 messages, first question: "What is the capital of France?"
+restored: system, user, assistant, user, assistant
+You asked 3 questions; the first was "What is the capital of France?".
+
+== other operations ==
+sessions: Geography, Geography (copy)
+after delete: 1 session

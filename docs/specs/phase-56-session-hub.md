@@ -59,7 +59,7 @@ server → 客户端的请求：`item/tool/requestApproval { threadId, toolCallI
 
 - `@yophon/tau-protocol` 包（类型、`JsonRpcPeer`、进程内通道、`TauClient`），纯度门禁覆盖。
 - CLI `src/server/`：`SessionHub`、`HubThread`（事件转条目、日志、订阅、请求路由）、协议分发、`tau serve --listen stdio`。
-- 文档：`docs/protocol.md`（方法、推送、语义、例子）。
+- 文档：`docs/zh/cli/daemon.md`（方法、推送、语义、例子）。
 
 ## 范围外
 

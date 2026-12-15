@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-checkpoint",
 	"version": "0.2.0",
-	"description": "Checkpoints for tau: files kept before each prompt changes them, restored with /rewind (pure ES over FileSystem, after Claude Code)",
+	"description": "Checkpoints for tau: keeps each file as it was before a prompt changed it, so a host can restore the workspace to an earlier turn.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

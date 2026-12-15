@@ -38,7 +38,7 @@
 - **信任**：工作目录及上级目录里的 `.agents/skills`（`~/.agents/skills` 除外）和项目的 `.tau/SYSTEM.md`、`.tau/APPEND_SYSTEM.md` 一样算作要信任的项目资源（pi）。
 - **`enableSkillCommands: false`**（pi）：`/skill:名字` 不出现在斜杠菜单和 `/help` 里，手动输入照样可用。内核的 `RegisteredCommand` 加可选的 `hidden`，宿主的菜单与列表跳过它。
 - **已经手动导入过的用户**：同一个 registry 里第二份技能包什么也不做，技能列表不会在提示词里出现两次。CHANGELOG 写明导入文件可以删掉；自己调 `createResourcesExtension({…})` 传的路径改写进设置的 `skills`、`prompts`。
-- **Claude Code 的技能目录不读**；`docs/settings.md` 写一个例子：`"skills": ["~/.claude/skills"]`。
+- **Claude Code 的技能目录不读**；`docs/zh/cli/settings.md` 写一个例子：`"skills": ["~/.claude/skills"]`。
 
 ### 41b pi 的资源参数
 

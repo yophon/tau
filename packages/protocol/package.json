@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-protocol",
 	"version": "0.2.0",
-	"description": "tau client protocol: types, JSON-RPC peer, transports and a typed client (pure ES, zero dependencies)",
+	"description": "The tau client protocol (tau/1): types, a JSON-RPC peer, transports and a typed client.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

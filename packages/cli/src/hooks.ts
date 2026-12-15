@@ -705,7 +705,8 @@ export class HookRunner {
 				}
 			}
 		}
-		if (lines.length === 0) lines.push('No hooks. Add them under "hooks" in ~/.tau/settings.json (see docs/hooks.md).');
+		if (lines.length === 0)
+			lines.push('No hooks. Add them under "hooks" in ~/.tau/settings.json (see docs/zh/cli/hooks.md).');
 		for (const diagnostic of this.diagnostics) lines.push(`! ${diagnostic}`);
 		return lines.join("\n");
 	}

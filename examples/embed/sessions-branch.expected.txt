@@ -1,0 +1,10 @@
+Paris.
+About two million.
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant: About two million.
+back before: "How many people live there?"
+branch: user: What is the capital of France? / assistant: Paris.
+It lies on the Seine.
+branch: user: What is the capital of France? / assistant: Paris. / user: Which river is it on? / assistant: It lies on the Seine.
+entries in the session: 7
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant: About two million.
+Yes: two questions.

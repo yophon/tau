@@ -1,0 +1,13 @@
+== 1. A chat agent: the standard loop, no tool execution ==
+> What is the capital of France?
+Paris.
+unsupported: AgentOptions.tools (add): this agent runs no tools — its tool execution or loop declares none — so the model would never see them
+
+== 2. The standard loop and tools over a log of your own ==
+> What is 2 + 40?
+[tool result] 42
+2 + 40 = 42.
+stored: system, user, assistant, toolResult, assistant
+unsupported: This agent's session log has no sessionManager (AgentLog)
+unsupported: This agent's session log has no appendEntry (AgentLog)
+model: another-model

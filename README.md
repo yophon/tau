@@ -1,62 +1,94 @@
 # tau
 
-**English** · [简体中文](README.zh-CN.md)　|　[Quick start](docs/quickstart.md) · [Kernel guide (中文)](docs/kernel.md) · [Architecture (中文)](docs/architecture.md)
+**English** · [简体中文](README.zh-CN.md)　|　[Quickstart](docs/en/guide/quickstart.md) · [Documentation](docs/en/guide/index.md) · [Examples](examples/)
 
-**tau is a coding agent kernel built to be embedded.** It is pure ECMAScript with zero runtime dependencies, so the same agent loop runs in Node.js, a browser, a mobile app or a bare QuickJS engine.
+**tau is an agent kernel made to be embedded.** Plain ECMAScript with zero runtime dependencies: the same loop runs in Node.js, browsers, mobile apps and a QuickJS engine with no built-in APIs. The repository also holds a coding agent for the terminal that is built on it.
 
-The kernel manages the turn loop, tool scheduling, event dispatch and the session log. The host chooses a model and controls which resources the agent can access.
+The kernel runs the loop of one prompt, schedules tools, emits events and keeps the session log. Which model, which tools and what they may touch is up to the program that embeds it; approvals, compaction, retries and subagents are extensions outside the kernel, installed when you want them.
 
-![The tau kernel coordinates turns, events, tools and sessions. The host supplies the model, platform, tools and extensions.](docs/images/kernel.svg)
+![The tau kernel coordinates runs, events, tools and sessions; the host connects the model, platform, tools and extensions](docs/images/kernel.svg)
 
-## What the host passes in
+## A complete example
 
-Beyond the language's own built-ins, everything the kernel needs arrives through four interfaces.
+One custom tool, one agent, one prompt. The model is a scripted stand-in, so no key is needed.
 
-| Interface | What the kernel asks for | Ready-made |
-| --- | --- | --- |
-| [Platform](packages/kernel/src/platform.ts) | HTTP fetch, UTF-8 decoding, random bytes and an optional sleep | A default for runtimes with standard web globals, such as Node.js and browsers. Adapters for [WeChat mini-programs](packages/host-weapp/) and [React Native](packages/host-rn/) |
-| [Model transport](packages/kernel/src/transport.ts) | A function that turns a request into a stream of text, reasoning and tool-call events | [Providers](packages/providers/) for OpenAI-compatible Chat Completions, OpenAI Responses, Anthropic Messages and Gemini, used with your own API key |
-| [Capabilities](packages/kernel/src/capabilities.ts) | A file system, a shell and an image processor, each optional | Implementations for [Node.js](packages/host-node/) and [browser storage](packages/host-browser/), plus [coding tools](packages/tools/) that register only what the host can back |
-| [Session store](packages/kernel/src/session.ts) | Somewhere to append log entries, in memory by default | [JSONL files](packages/sessions/) with branching, fork and resume |
+<!-- snippet: examples/embed/bare-agent.ts#bare-agent -->
+```ts
+import { Agent, defaultPlatform, type Tool, textResult, toolResultText } from "@yophon/tau-kernel";
+import { scriptedTransport } from "@yophon/tau-kernel/testing";
 
-CI [checks the kernel](scripts/check-kernel-purity.mjs) for direct dependencies on host APIs. It also runs a two-turn conversation with a tool call [inside QuickJS](scripts/smoke-quickjs.mjs), without global fetch, timers or TextDecoder.
+const add: Tool = {
+	name: "add",
+	description: "Add two numbers.",
+	parameters: {
+		type: "object",
+		properties: { a: { type: "number" }, b: { type: "number" } },
+		required: ["a", "b"],
+	},
+	execute: async (args) => textResult(String(Number(args.a) + Number(args.b))),
+};
 
-## Order you can rely on
+// A scripted model: its first reply calls the tool, its second answers with the result in hand.
+const transport = scriptedTransport([{ toolCalls: [{ name: "add", arguments: { a: 2, b: 40 } }] }, "2 + 40 = 42."]);
+const agent = new Agent({ platform: defaultPlatform(), model: { id: "scripted" }, transport, tools: [add] });
 
-Suppose the model asks to read package.json and then README.md in one reply. The kernel checks the two calls one at a time, so approval prompts never race each other. The reads then run together. If README.md finishes first, its result waits its turn, and the next request shows the model both results in the order it asked for them.
+for await (const event of agent.prompt("What is 2 + 40?")) {
+	if (event.type === "tool_start")
+		console.log(`[tool] ${event.toolCall.name}(${JSON.stringify(event.toolCall.arguments)})`);
+	if (event.type === "tool_result") console.log(`[tool result] ${toolResultText(event.result)}`);
+	if (event.type === "text_delta") process.stdout.write(event.delta);
+}
+console.log();
+```
 
-![Sequential checks, parallel reads and ordered commits. The second read finishes first but is recorded second.](docs/images/tool-order.svg)
+```bash
+git clone https://github.com/yophon/tau.git
+cd tau
+npm ci --ignore-scripts
+node examples/embed/bare-agent.ts
+```
 
-The kernel rebuilds context from the active branch of the session log. Continue from an earlier point to create a branch without losing the original. Compaction adds a summary and keeps the original entries.
+```text
+[tool] add({"a":2,"b":40})
+[tool result] 42
+2 + 40 = 42.
+```
 
-If the response stream fails or is cancelled, the kernel records the outcome in an assistant message. The session retains a record of the failed attempt.
+To use your own model and add approvals and a saved session, see the [quickstart](docs/en/guide/quickstart.md).
 
-## Behaviour you opt into
+## Documentation
 
-The kernel never retries a request, never compacts context and has no concept of permissions. Each of these is an extension: a plain function that registers tools and subscribes to kernel events such as incoming input, the moment before a request is sent, the moment before a tool runs and the end of a turn. The kernel loads no code itself. Extensions are passed in as values, so they also work in hosts that forbid dynamic code, such as mini-programs.
-
-| Need | Extension |
+| I want to | Start here |
 | --- | --- |
-| Approvals | [Permissions](docs/permissions.md) with modes and rules. A call that needs approval is refused when there is nobody to ask |
-| Long sessions | [Compaction](packages/ext-compaction/) summarises older context and recovers when a request overflows the window |
-| Unreliable providers | [Retry](packages/ext-retry/) with backoff and fallback models |
-| Delegation | [Subagents](docs/subagents.md) in parallel or in the background, optionally in [isolated worktrees](docs/worktrees.md) |
-| Outside tools and recall | [MCP and language servers](docs/connectors.md), and [long-term memory](docs/memory.md) |
+| Understand what it is and whether it fits | [What tau is](docs/en/guide/what-is-tau.md), [choosing an entry point](docs/en/guide/entry-points.md) |
+| Embed an agent in my program | [Embedding](docs/en/embed/index.md): tools, approvals, sessions, retries, cancellation, testing |
+| Write an extension | [Extensions](docs/en/extensions/index.md): events, tools, background tasks, lifecycle |
+| Run it in a particular environment | [Platforms](docs/en/platforms/index.md): Node, browsers, React Native, mini-programs, QuickJS |
+| Use the ready-made coding agent | [CLI](docs/en/cli/index.md): install, settings, permissions, MCP, subagents |
+| Look up events, error codes, packages, protocol support | [Reference](docs/en/reference/index.md) |
+| Work on tau itself | [Internals](docs/en/internals/index.md): architecture, development process |
 
-## Embedding the kernel
+## Status
 
-The kernel package has three entries. A host that already stores its own messages can call the [lightweight loop](docs/kernel.md#如何选择接入方式) for a single answer or a run of tool calls, without the session log or extensions. To let the kernel manage the session, [construct an agent directly](docs/quickstart.md#embedding-the-kernel) with a platform, a model and a transport, add only the tools and extensions you want, and consume its events as an async stream. To replace the loop, the session log or the tool executor, use the [compose entries](docs/kernel.md#如何选择接入方式).
+- **This is a development version.** The documentation describes the code in this repository. The `@yophon/tau-*` packages on npm are an earlier release with different interfaces, and only some of the packages were published; for now, use tau from the repository as the [quickstart](docs/en/guide/quickstart.md) shows.
+- **Environments are verified to different depths.** Node 22 and 24 run the full test suite in CI; browsers and two generations of QuickJS run smoke scripts in CI; React Native and WeChat mini-programs are verified up to the adapter and the bundle, not on a device. See [platform support](docs/en/platforms/support.md).
+- **Which common protocols it implements** (MCP, editor integration, skills, instruction files and others), and how far, is listed in [protocol support](docs/en/reference/protocols.md).
 
-On top of the default agent, the [assembly package](packages/assembly/) is the standard combination: compaction, approvals and retries in the order the terminal CLI uses, plus the subagents you configure. It comes with an approval step and denies a call that needs confirmation when there is nobody to ask. An agent you construct directly has none, so install the [permissions extension](docs/permissions.md) yourself before exposing file writes or a shell.
+## A predictable order
 
-| Host | What it demonstrates |
+Suppose the model asks, in one reply, to read package.json and then README.md. The kernel checks the two calls one at a time, so approval prompts never appear together; the two reads then run in parallel; and even if README.md finishes first, the results are written to the session in the order the model gave.
+
+![Two reads are checked in order and run in parallel; the second finishes first, and the results are still written first, then second](docs/images/tool-order.svg)
+
+## What is in the repository
+
+| Directory | Contents |
 | --- | --- |
-| [Terminal CLI](packages/cli/) | A complete host on Node.js with a terminal UI, a [resident server](docs/protocol.md) and [editor integration](docs/rpc.md) |
-| [Browser demo](examples/browser/) | Reading and editing files in browser storage, with no shell |
-| [QuickJS](scripts/smoke-quickjs.mjs) | A full conversation in a bare engine, and an [MCP call](scripts/smoke-quickjs-mcp.mjs) through the host's network bridge |
+| [`packages/kernel`](packages/kernel/) | The kernel |
+| [`packages/`](docs/en/reference/packages.md) | 26 more packages: model protocols, tools, sessions, permissions, extensions, host adapters, the CLI |
+| [`examples/`](examples/) | Examples you can run; the code in the documentation is taken from them |
+| [`docs/`](docs/en/guide/index.md) | Documentation, English in `docs/en`, Chinese in `docs/zh` |
 
-The [quick start](docs/quickstart.md) runs the QuickJS conversation locally without an API key, then shows how to start each host. Guides beyond the quick start are currently written in Chinese.
+[Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) (Chinese) · [Design decisions](docs/decisions.md) (Chinese) · [MIT license](LICENSE)
 
-[Development](docs/development.md) · [Design decisions](docs/decisions.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
-
-The architecture and extension API draw on [pi](https://github.com/earendil-works/pi) (MIT).
+tau's architecture and extension interface draw on [pi](https://github.com/earendil-works/pi) (MIT).

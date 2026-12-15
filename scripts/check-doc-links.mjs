@@ -5,19 +5,16 @@
 // out of their original place and are not checked at all.
 //
 // Usage: node scripts/check-doc-links.mjs [--anchors-everywhere]
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, normalize, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join, normalize, relative, sep } from "node:path";
+import { repoFiles, root } from "./doc-files.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const anchorsEverywhere = process.argv.includes("--anchors-everywhere");
 const HISTORY = [/^docs\/specs\//, /^CHANGELOG\.md$/];
 const SNAPSHOTS = [/^docs\/archive\//, /^archive\//];
 
-const tracked = execFileSync("git", ["ls-files", "-z", "--", "*.md"], { cwd: root, encoding: "utf8" })
-	.split("\0")
-	.filter((file) => file !== "" && !SNAPSHOTS.some((pattern) => pattern.test(file)));
+// Untracked files count too, so a page is checked before it is first committed.
+const tracked = repoFiles("*.md").filter((file) => !SNAPSHOTS.some((pattern) => pattern.test(file)));
 
 /** Markdown without fenced code and inline code: links inside them are examples, not links. */
 function prose(text) {
@@ -41,14 +38,18 @@ function prose(text) {
 function headingIds(text) {
 	const ids = new Set();
 	const seen = new Map();
-	for (const line of prose(text)) {
-		const match = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-		if (!match) continue;
+	// prose() blanks fenced blocks; a heading keeps the text of its inline code, as on GitHub.
+	const kept = prose(text);
+	text.split(/\r?\n/).forEach((raw, index) => {
+		if (kept[index] === "" && raw.trim() !== "") return; // inside a fenced block
+		const match = /^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$/.exec(raw);
+		if (!match) return;
 		const title = match[1]
 			.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
 			.replace(/<[^>]+>/g, "")
-			.replace(/[*_~]/g, (mark, at, all) => (mark === "_" && /\w/.test(all[at - 1] ?? "") ? "_" : ""));
+			.replace(/`/g, "")
+			.replace(/[*~]/g, "");
 		const base = title
 			.toLowerCase()
 			.replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "")
@@ -56,7 +57,7 @@ function headingIds(text) {
 		const count = seen.get(base) ?? 0;
 		seen.set(base, count + 1);
 		ids.add(count === 0 ? base : `${base}-${count}`);
-	}
+	});
 	return ids;
 }
 

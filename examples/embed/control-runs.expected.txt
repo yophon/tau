@@ -1,0 +1,55 @@
+== 1. prompt(): the run advances as you read its events ==
+assistant_message stopReason: toolUse
+tool_start        crawl
+tool_update       docs: page 1 of 3
+tool_update       docs: page 2 of 3
+tool_update       docs: page 3 of 3
+tool_result       3 pages fetched.
+text_delta        "The docs hav"
+text_delta        "e 3 pages."
+assistant_message stopReason: stop
+agent_end         5 messages
+agent_settled     aborted: false
+idle: true
+
+== 2. Leaving the loop early cancels the run ==
+assistant_message stopReason: toolUse
+tool_start        crawl
+tool_update       docs: page 1 of 3
+idle: true, requests sent: 1
+conversation: user, assistant, toolResult "Stopped at page 1 of 3."
+
+== 3. startPrompt(): the run goes on whether or not anyone listens ==
+assistant_message stopReason: toolUse
+tool_start        crawl
+tool_update       docs: page 1 of 3
+(unsubscribed)
+idle: true
+answer: The docs have 3 pages.
+
+== 4. abort(): what a cancelled run leaves behind ==
+assistant_message stopReason: toolUse
+tool_start        crawl
+tool_update       docs: page 1 of 3
+tool_result       Stopped at page 1 of 3.
+tool_start        crawl
+tool_result       Operation aborted
+agent_end         5 messages
+agent_settled     aborted: true
+idle: true, requests sent: 1
+
+== 5. A signal of your own ==
+text_delta        "The docs hav"
+assistant_message stopReason: aborted
+agent_end         3 messages
+agent_settled     aborted: true
+
+== 6. One run at a time ==
+second run: busy: prompt() while prompt holds the agent
+answers: 2
+
+== 7. maxTurnsPerPrompt: a cap on turns ==
+max_turns: Prompt exceeded 2 turns without completing
+idle: true, requests sent: 2
+conversation: user, assistant, toolResult "3 pages fetched.", assistant, toolResult "3 pages fetched."
+answer: The docs have 3 pages.

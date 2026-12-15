@@ -1,0 +1,36 @@
+== 1. Two questions, messages kept in an array ==
+> What is the capital of France?
+The capital of France is Paris.
+> And of Italy?
+Rome. (This request carried 4 messages.)
+stored: system, user, assistant, user, assistant
+
+== 2. A tool loop, every message appended to a JSONL file ==
+> Do I need an umbrella in Paris today?
+[tool] get_weather({"city":"Paris"})
+[tool result] light rain, 18 C
+Yes, take one: Paris has light rain today.
+stored: system
+stored: user
+stored: assistant
+stored: toolResult
+stored: assistant (final)
+
+== 3. After a restart: read the file back, check it, ask again ==
+> And in Rome?
+[tool] get_weather({"city":"Rome"})
+[tool result] sunny, 27 C
+No: Rome is sunny. (This request carried 8 messages.)
+
+== 4. A crash between a tool call and its result ==
+the file ends with: assistant calling get_weather
+[recover] get_weather (call_1) has no stored result; storing an error result
+[recover] the last run did not finish; resuming it
+[tool] get_weather({"city":"Paris"})
+[tool result] light rain, 18 C
+Yes, take one: Paris has light rain today.
+> And in Rome?
+[tool] get_weather({"city":"Rome"})
+[tool result] sunny, 27 C
+No: Rome is sunny.
+needs recovery now: false

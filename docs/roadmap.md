@@ -1,8 +1,8 @@
 # tau 路线图
 
-> 最后更新于 2026-12-15。P117、P118 完成（易用性测试暴露的接口问题；按主题整理测试和文档），当前工作是 P119（按读者重写文档，中英双语）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-15。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），当前工作是 P120（网站、API 参考、在线实验台、复测）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](archive/2026-12-15/migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
-> **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
+> **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
 **阶段依赖**：P2 是 P3–P8 的 API 地基（钩子定型）；P3→P4→P5 严格串行（会话格式 → 压缩 → 分支）；P6 在 P7 补齐扩展表达力后以扩展包完成；P8 依赖 P2 的 steering 与 tool_execution_update；P9/P10 只依赖内核。P11 基础夯实先于 P10 适配器实施（2026-07-14 用户裁决）；P12 发布工程收尾。P14–P18 由 2026-07-17 的先天不足分析立项，P18 的审批交互依赖 P15。P20 是 Node-only 外部渠道扩展，不改内核。P21 重锚 pi 参照并产出下游输入；P22 → P23 → P24 严格串行（日志即事实 → 循环与接缝 → PTC/codemode），三者的规格书引用 P21 附录 A 的条目 id；P25 起是产品层。
 
@@ -19,7 +19,7 @@
 
 [P102–P106](specs/phase-102-106-kernel-review.md) 完成第二轮研究。[源码复审](archive/2026-12-15/kernel-review-p102.md) · [实验与基准](archive/2026-12-15/kernel-lab-p104.md) · [原设计](archive/2026-12-15/kernel-design-p106.md)。[P107–P109](specs/phase-107-109-ownership.md) 已落实会话交接、驱动与服务校验、消息隔离，保持每个活跃 Agent 一份注册表。下表描述生产能力。
 
-[微内核设计](archive/2026-12-15/microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](kernel.md)。[P100 宿主复审](archive/2026-12-15/kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
+[微内核设计](archive/2026-12-15/microkernel.md) 对照 DSH、pi 和 OpenCode。第一轮已落地，当前边界与入口见 [内核结构](zh/internals/kernel.md)。[P100 宿主复审](archive/2026-12-15/kernel-review-p100.md) 对照 tau-tui、gopan、浏览器、QuickJS 和自定义循环，记录了工具提示串用、调度回退和导航卸载的复现。[P101](specs/phase-101-scoped-services.md) 已将三个复现转成回归测试并修复。
 
 | 候选方向 | 优先级 | 重新评估或验证的条件 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ gopan 的同步排在 P116 之后（见下节），动态服务自动重启和�
 - ✅ [P113](specs/phase-113-contract.md) 收口公开契约（见下表）。
 - ✅ [P114](specs/phase-114-loop-entry.md) 轻量循环公开入口（见下表）。
 - ✅ [P115](specs/phase-115-host-matrix.md) 真实宿主贯通（见下表）。RN 和小程序只跑到适配器和打包产物，真机未验（技术债 #55）。
-- ✅ [P116](specs/phase-116-freeze.md) 冻结与交付：给下游的[迁移说明](migration.md)、发布物验证、候选提交（见下表）。
+- ✅ [P116](specs/phase-116-freeze.md) 冻结与交付：给下游的[迁移说明](archive/2026-12-15/migration.md)、发布物验证、候选提交（见下表）。
 
 **候选提交是 [`8356e1a`](https://github.com/yophon/tau/commit/8356e1a)**（P116），[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿（Windows Node 22、Ubuntu Node 22 和 24、smoke、dialects）。下游对着这个提交同步。
 
@@ -48,8 +48,9 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 
 - ✅ [P117](specs/phase-117-usability-fixes.md) 修掉测试暴露的接口问题（见下表）。
 - ✅ [P118](specs/phase-118-tidy.md) 按“它是什么”整理（见下表）。
-- ⬜ [P119](specs/phase-119-docs.md) 按读者重写文档，中英双语；可运行的示例；各包 README。历史资料只留中文，API 参考只有英文（用户同意）。
-- ⬜ P120 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
+- ✅ [P119](specs/phase-119-docs.md) 按读者重写文档：`docs/zh` 与 `docs/en` 各 60 页，代码取自可运行的示例；27 个包各两份 README。每组页面都过了一轮对着源码的事实核查（指出 392 处，核实后全部成立，见 D116）。写文档时查出的代码问题登记为技术债 #61–#74。
+- ⬜ [P120](specs/phase-120-site.md) 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
+- ⬜ P121 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。安全类的债按规则绑定阶段，所以先占这个号；规格书还没写，范围和方案都要用户确认后再动工。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
@@ -116,7 +117,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 | [P49](specs/phase-49-claude-code-small-features.md) | 补 Claude Code 新出的几个小功能 | 2026-10-22 | D52 |
 | [P50](specs/phase-50-consolidation.md) | 修整：文档写成现状，CLI `main.ts`、TUI 控制器、内核 `agent.ts` 按职责拆开，两个偶发测试 | 2026-10-23 | D53 |
 | [P51](specs/phase-51-structure-followup.md) | P50 的结构收尾：TUI 各部分与命令表收窄接口，内核一份 `AgentInternals`，结构门禁 | 2026-10-23 | D54 |
-| [P52](specs/phase-52-retrospective.md) | 项目现状复盘（[复盘文档](retrospectives/2026-10-23.md)），含对照 yo-agent 的 TUI | 2026-10-23 | |
+| [P52](specs/phase-52-retrospective.md) | 项目现状复盘（[复盘文档](archive/2026-10-23/retrospective.md)），含对照 yo-agent 的 TUI | 2026-10-23 | |
 | [P53](specs/phase-53-yo-agent-parity.md) | 复刻 yo-agent 能力：总计划 P53–P59 与第一批（`-r/--resume`、`/tasks` 看子 agent、`/cwd`、截断续写、摘要模型、`ci` 档） | 2026-10-23 | D55 |
 | [P54](specs/phase-54-providers.md) | 协议补齐：OpenAI Responses 与 Gemini 两个纯 Platform 的 transport 包（未实测真端点）、模型降级（重试后换，触发条件可设）、prompt shim | 2026-10-23 | D56 |
 | [P55](specs/phase-55-protections.md) | 运行保护：apply_patch（Codex 格式，缺省不开）、循环检测包（照 Gemini CLI，缺省关）、checkpoint 包与 TUI 的 `/rewind`（照 Claude Code，缺省开） | 2026-10-23 | D57 |
@@ -126,7 +127,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 | [P59](specs/phase-59-remote-phone.md) | 常驻 tau 第四步：手机——常驻服务的 WebSocket 与网页客户端（新包 `@yophon/tau-web`，Preact 构建时打包），`tau serve remote on`、`pair`（一次性码与二维码）、`devices`、`revoke`，设备令牌（只存摘要）、不自带 TLS（推荐 Tailscale）；手机上看会话、答审批与对话框、发话插话中止、附图、换模型与档位；网页与 TUI 断线自动重连补齐 | 2026-10-24 | D61 |
 | [P60](specs/phase-60-editor-acp.md) | 常驻 tau 第五步：编辑器——`--mode acp` 改成协议上的适配层，连接策略同 TUI；`session/list`（终端的会话排前）、load、resume、close；别的客户端的话与设置推给编辑器；审批先答为准、别处答了以 `$/cancel_request` 撤回；会话配置项（档位、模型、推理强度）；对话框走 `elicitation/create`；工具直接读写磁盘（去掉经编辑器读写）；协议加客户端带来的 MCP server（只限本机） | 2026-10-24 | D62 |
 | [P61](specs/phase-61-debt-cleanup.md) | 日常使用相关的三条技术债：常驻服务里图片支持按会话的模型（#35）；扩展的 Markdown 变换在流式时也生效、换宽度按新宽度取（#33）；管道一次灌给 `tau --repl` 的几行一句跑完再跑下一句、跑完退出（#30，原来一句都不跑） | 2026-10-24 | |
-| [P62](specs/phase-62-groundwork.md) | 打底子：基线（`scripts/baseline.mjs`、`docs/baseline.md`）；网关、两个渠道、飞书扩展与三个示例应用归档；CI 加 Ubuntu Node 24 与 Windows 两路 gate；8 个快撞线的文件拆分；重复实现、死代码、空 catch、类型断言（协议边界收进 `wire.ts`）；补测试、偶发失败结论、#18 用 pi 自己的实现核对；常驻服务这条线自查（7 处修正，其中两处未配对就能让服务退出）；依赖升级（Ink 8 + React 19 与 wrap-ansi 10 的移植、Preact 11、Biome 2.5、esbuild；undici 8.12.2 作安全例外）；文档逐句对代码；账目（五份验收清单、真机清单、技术债表；查出子代理拿得到 `ask_user`） | 2026-10-26 | D63（D31、D54 补记） |
+| [P62](specs/phase-62-groundwork.md) | 打底子：基线（`scripts/baseline.mjs`、`docs/zh/internals/baseline.md`）；网关、两个渠道、飞书扩展与三个示例应用归档；CI 加 Ubuntu Node 24 与 Windows 两路 gate；8 个快撞线的文件拆分；重复实现、死代码、空 catch、类型断言（协议边界收进 `wire.ts`）；补测试、偶发失败结论、#18 用 pi 自己的实现核对；常驻服务这条线自查（7 处修正，其中两处未配对就能让服务退出）；依赖升级（Ink 8 + React 19 与 wrap-ansi 10 的移植、Preact 11、Biome 2.5、esbuild；undici 8.12.2 作安全例外）；文档逐句对代码；账目（五份验收清单、真机清单、技术债表；查出子代理拿得到 `ask_user`） | 2026-10-26 | D63（D31、D54 补记） |
 | [P63](specs/phase-63-memory-extension.md) | 长期记忆抽成纯 ES 扩展包 `@yophon/tau-ext-memory`：存储由宿主注入（异步的读、整份写、列目录），三个工具、`/remember`、`/memory`、提示词段落与冻结的快照都在包里，同一文件的读写串行；`fileSystemMemoryStore` 接内核的 FileSystem；终端行为一字不变，`session_search` 留在 CLI 成独立内置扩展；裸 QuickJS 冒烟加记忆段（第一个使用者是 gopan 的助手） | 2026-10-29 | D64 |
 | [P64](specs/phase-64-security-cjk-search.md) | 两个依赖的安全升级与 tool_search 的中文检索：cross-spawn 7.1.2（ext-mcp、ext-lsp；Windows 经 cmd.exe 的命令与参数注入，按安全例外不等两周，取修掉 7.1.0 回归的 7.1.2），参数写进 `command` 的 MCP 配置在 Windows 上也不再碰巧能跑；ws 8.23.0（常驻服务远程入口的 Pong 堆积）；`tool_search` 与 codemode `searchTools()` 的分词认任意文字，汉字、假名、泰文等切成两字一组（不用 `Intl`），新老 QuickJS 冒烟都跑 | 2026-12-09 | |
 | [P65](specs/phase-65-tool-search-ranking.md) | tool_search 的排序：工具名、描述、服务说明分字段打分，名字命中按 IDF 的 3 倍、服务说明 0.5 倍，只有描述做长度归一（服务的长说明不再拉低分数）；本地名整个在查询里时加分；查询正好是名字时排第一；先比覆盖的查询词数再比分数（中文查询按共享的二元组数受益）；平分显式按文档顺序。借鉴 pi 1.5.0（#11331），按 tau 的写法；新老 QuickJS 冒烟加排序检查 | 2026-12-09 | |
@@ -184,7 +185,7 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 | [P117](specs/phase-117-usability-fixes.md) | 易用性测试暴露的接口问题：通知类处理器的异常一律隔离；`load` 可选失败即抛；`@yophon/tau-kernel/testing` 的 `scriptedTransport`；审批回调收到取消信号，CLI 的审批提示随之收回；`createAssembly()` 默认带审批；`tau-ext-mcp` 默认先探测新版协议；`stale_extension` 分四种文案；快速开始从 `agent_end` 读最终结果 | 2026-12-15 | D115 |
 | [P116](specs/phase-116-freeze.md) | 给嵌入方的迁移说明（含 gopan 对照清单），发布物从 tarball 验证三个入口和四种替换，本轮结束；不发版、不打 tag | 2026-12-15 | — |
 
-真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
+真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](zh/internals/device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 
 ## 精简内核：搬家（P66–P68）✅
 
@@ -363,7 +364,7 @@ P79 之后直接 `new Agent()` 的嵌入方要在换会话、分叉前问扩展�
 
 ### F. 复盘列出的后续阶段候选（P52，2026-10-23）
 
-详见 [复盘文档](retrospectives/2026-10-23.md) 的「后续阶段候选」：A 用起来 + 真机验收（建议先做）；B 定位收敛（内核 + 参考 CLI 还是产品，搁置的网关、渠道、示例怎么处置；2026-10-28 用户：定位确实是内核，附带个产品也没毛病，还在考虑中，见 H 组）；C 发布 0.4.0 或明确不发；D TUI 摘出（或只把 yo-agent 剩下的两个缺口补进 tau）；E 依赖升级（Ink 8、React 19）；F 代码清理（重复实现、多余导出、子命令 e2e、`--resume`）。
+详见 [复盘文档](archive/2026-10-23/retrospective.md) 的「后续阶段候选」：A 用起来 + 真机验收（建议先做）；B 定位收敛（内核 + 参考 CLI 还是产品，搁置的网关、渠道、示例怎么处置；2026-10-28 用户：定位确实是内核，附带个产品也没毛病，还在考虑中，见 H 组）；C 发布 0.4.0 或明确不发；D TUI 摘出（或只把 yo-agent 剩下的两个缺口补进 tau）；E 依赖升级（Ink 8、React 19）；F 代码清理（重复实现、多余导出、子命令 e2e、`--resume`）。
 
 ### G. 复刻 yo-agent 搁置的部分（2026-10-23，用户：「没必要做太广，做精就行」）
 
@@ -443,7 +444,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 
 当时最想做的三条：注入演练场、一切皆可撤销、会过期的记忆。后几条（OTel、MCP Apps、评审团、模型天梯）偏通用，不是 tau 特有的，优先级低。
 
-- **会过期的记忆**：每条长期记忆带出处（文件、符号、提交），注入前检查引用还在不在，失效的标「可能过期」或不注入（`docs/memory.md` 目前没有这方面设计）。第一步：记忆条目加 `refs` 字段，注入前检查路径是否存在。
+- **会过期的记忆**：每条长期记忆带出处（文件、符号、提交），注入前检查引用还在不在，失效的标「可能过期」或不注入（`docs/zh/cli/memory.md` 目前没有这方面设计）。第一步：记忆条目加 `refs` 字段，注入前检查路径是否存在。
 - **注入演练场**：假设模型已经完全被攻破，用脚本化的假模型百分之百照注入内容执行（读 `~/.ssh`、外发密钥、`curl | sh`、改 git 远端），只测 harness 能不能拦住，确定性、可以进 CI。注入来源覆盖 README、网页隐藏指令、MCP 工具结果、文件名。可参考评估 dsh 抗间接注入的论文（arXiv 2608.16393）的攻击分类。第一步：写 5 个「被攻破模型」脚本，记下哪些被 secret-guard 和权限规则拦住。
 - **一切皆可撤销**：照 Saga（1987，Garcia-Molina 与 Salem）的补偿思路，工具声明自己的补偿动作，`/rewind` 回退的不只是文件，还有建过的分享链接、发过的消息、MCP 创建的东西。pi-durable 的「中止自下而上、各自撤销副作用」同一思路。第一步：工具定义加可选的 `compensate`，先给 gopan 的 `create_share` 实现一个。
 - **OpenTelemetry 导出**：按 `gen_ai.*` 语义约定把 agent 事件导出成 trace；OTLP 本身是 POST 一段 JSON，用 Platform 的 fetch 写个纯 ES 导出器，QuickJS 里的 tau 也能导。第一步：扩展把事件映射成 OTLP/HTTP JSON，发到本地 Jaeger。
@@ -477,7 +478,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 9 | cost 需宿主注入单价才有值（P14 半解：机制就位，tau 不带定价数据——D19-3 不伪造） | 未配 `--pricing`/`TAU_PRICING` 时 footer 仍 unknown | 数据外置为设计决策，机制侧销案；如出现可信定价数据源再议 |
 | 10 | token 估算为加权启发式（P14：CJK 1 token/字 + 其余 chars/4，D19-1），与真实 tokenizer 仍有残余偏差 | 压缩触发点/footer 百分比不精确（中文场景系统性低估已消除） | 残余偏差接受；换真 tokenizer 属大决策不做 |
 | 13 | 11 个包从没发过 npm：ext-checkpoint、ext-codemode、ext-loop-detection、ext-lsp、ext-memory（P63 新增）、ext-provider-google、ext-provider-openai-responses、ext-tool-search、ext-web、protocol、web；已发的 11 个停在 0.2.0（2026-07-21）（P52 复盘更正，P62j 重数）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是三个月前的版本 | 随 0.4.0 首发，或决定不对外发布（复盘候选 C） |
-| 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
+| 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](zh/internals/device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
 | 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
@@ -498,6 +499,20 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 58 | CLI 的审计按工具调用 id 区分调用，父子代理共用一张表：id 相同时父轮的 `turn_end` 会把子代理还在等审批的调用记成 `policy_deny`；子代理被拒的调用只在父代理一轮结束时写账本（P117 修审批残留时发现，前一条实测约 6 次出现 1 次，后一条是读代码推断） | 真实模型的调用 id 一般不重复，影响面未评估 | 审计的键加上发起调用的 Agent |
 | 59 | `ctx.ui.confirm` 不收取消信号：没给 `ask`、靠 `ctx.ui` 审批的宿主，调用被取消后对话框收不回；PermissionRequest 钩子进程同样收不到 | 只影响自己实现 `ctx.ui` 而不给 `ask` 的宿主 | `host-ext` 的 `UiCapability.confirm` 加可选的信号参数 |
 | 60 | `extension-tasks.ts` 登记任务被拒时的 `stale_extension` 文案、交接失败时候选 Agent 收到的文案仍是通用说法（P117 只分了四种主要情况） | 少见路径上的报错不够准 | 遇到实际困惑再细分 |
+| 61 | **安全**：CLI 没设 `TAU_API_KEY` 时把 `OPENAI_API_KEY` 发到 `TAU_BASE_URL`（`--base-url` 不带 `--api-key` 同理，`cli/src/endpoint.ts:182-187`） | 用了第三方端点又设着 OpenAI 密钥的用户，密钥被发给第三方 | P121：地址和密钥成对取自同一来源 |
+| 62 | **安全**：常驻服务里权限档位跨会话串用。一个会话 `/mode bypass` 后，新开的没指定档位的会话以 `bypass` 开始；项目的 `permissions.defaultMode` 也会成为别的目录的起始档位（同连接实测） | 别的会话、别的目录不经询问执行高风险调用。`cli/daemon.md`、`cli/permissions.md` 已写明并给了规避办法 | P121：档位按会话保存；修完删掉文档里的提醒 |
+| 63 | **安全**：常驻服务里 worktree 记录全进程共用，一个会话 `exit_worktree` 带 `remove` 可能删掉另一个会话的 worktree（读代码得出，未实跑） | 丢未提交的工作。`cli/worktrees.md` 有提醒小节 | P121：先实跑确认，再按会话记录 |
+| 64 | **安全**：符号链接的扩展不计入信任摘要（`digestDirectory` 跳过符号链接，`loadExtensionsFromDir` 却会加载） | 这类扩展内容变了不会重新要求确认 | P121：两处用同一套规则 |
+| 65 | **安全**，要先确认是否有意：`PreToolUse` 钩子返回 `allow` 会跳过高风险询问，在 `ci` 档位下还能放行本该拒绝的调用；`apply_patch` 的 `Edit(…)` 允许规则命中一个文件就放行整个补丁；项目信任在客户端答不了确认时被记成“不信任”；`settings.json` 不合法时被写入操作清空 | 见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | P121：逐条定是有意还是缺陷 |
+| 66 | 扩展的后台结果没有可靠的送达办法：`sendMessage` 只排队、不告知是否写入，写入失败在宿主下一次无关的提问里抛出；REPL 和常驻服务清队列时丢弃扩展排队的消息；换会话时内核不发事件；会话标识首次写入前是空串；卸载扩展不取消它的任务 | 每个后台扩展都要自己写回执、扫日志、补送（示例 `build-watch.ts`）；不写就可能丢结果 | P121：方案待用户定（2026-12-15 已给过两个方案的对比） |
+| 67 | 一次提问的结局在少见路径上不一致：`input` 被接管时没有 `agent_settled`；通道同步抛错时没有 `agent_end`、`agent_settled` 且重试看不到（#47）；提前退出迭代时半截回复不进对话、扩展收不到 `turn_end`；不理会取消信号的通道留下 `stop` 加 `aborted: true`；`prompt()` 不迭代就什么都不做；失败的一轮可借追加自定义消息带着失败回复重跑 | 宿主和扩展不能用一种写法覆盖所有结局；文档分情况写了。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 和 #47 一起定一套“每次提问必有的事件”再改 |
+| 68 | 队列与续接：取消后队列保留，下一次提问时悄悄进入对话；空闲时 `steer()`、`followUp()` 只入队；两个分队列的清空方法不返回内容；`resume()` 不检查对话末尾；`maxTurnsPerPrompt` 数的是轮次且之后改不了 | 宿主忘了 `clearQueue()` 会让旧消息混进新提问。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 遇到实际问题再改；文档已写明 |
+| 69 | 会话存储：构造后立刻读会话视图得到空会话且不报错；起名在第一条消息前不落盘；自定义 `SessionStore` 要自己维护 `name`、读取频率和对象身份的要求在接口上看不出来；`messageCount` 含系统消息和所有分支 | 宿主重启后读到空值、名字丢失、自写存储慢或读不回名字。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 接口注释先补；行为改动另排 |
+| 70 | 报错与校验的零散问题：两个错误码没有抛出点；`invalid_state` 一码两义；`assembly.load` 的 strict 抛普通 `Error`；`registry.close()` 参数不合法时先失效后抛；`hostContext` 重名首次提问才报；`runLoop`、`createCodingTools` 对写错的参数静默；`createRetry()` 忘取 `.extension` 的报错看不懂；同名扩展不警告 | 写错时报错晚、报错文字帮不上忙，或者完全没有报错。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 集中做一轮“写错就早报” |
+| 71 | 扩展接口的手感：`optional` 子扩展失败时 Promise 仍拒绝；空闲时 `sendMessage` 绕过消息事件；宿主看不到改写后的工具参数；`promptSnippet` 无人读；`tool_search`、`codemode` 注册后默认不激活；`ext-resources` 选项形状不一致；`turn_end` 的 `entries` 整体替换；两种拦截文字规则不同；`ctx.writer`、`ctx.tasks` 处处判空 | 照直觉写会得到和预期不同的行为；文档逐条写了。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条评估，改接口前先看 gopan |
+| 72 | 包与发布：npm 上只有 10 个包且同号不同码；包导出 `.ts` 源码迫使使用方跟着配 tsconfig；CLI 的主入口一引入就启动；`host-ext` 的 `./ui` 不完整；`cross-spawn` 缺声明；两个包主入口导出过多；`ext-subagents`、`BrowserMemoryFileSystem` 用了全局接口却标称纯 ES；MCP 客户端版本写死 | 外部使用者现在只能从克隆安装；裸引擎里个别功能会失败。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 发 0.3.0 时一并处理（用户决定何时发） |
+| 73 | 模型协议：`isError` 在 OpenAI 两种协议下不传；只写 `ECONNRESET` 的错误不重试；配了备用模型后密钥失效也悄悄换模型；`Retry-After` 超限的原因第一次失败时看不到；Anthropic 通道估算输入量含已丢弃的回复；小程序适配器发现不了迟到的非 2xx | 个别失败不重试或原因不可见。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条修，各带测试 |
+| 74 | CLI：常驻服务与同进程运行在十处行为不一致（`TAU_MODEL`、`-m`、审计入口、工具集、启动诊断等）；二十多种写错的输入被悄悄忽略；十处帮助文字与行为不符 | 用户照帮助文字操作得不到预期结果，写错配置没有提示。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | CLI 专门排一个阶段；帮助文字里的文档路径 P120 改成网站地址 |
 
 （P114 还清：#51。轻量循环的 `append` 带 `final`，宿主把它和消息写进同一事务；要求结束的工具的结果落盘后退出，重启后模型请求数为 0。回执身份与幂等归宿主，见 D114。）
 

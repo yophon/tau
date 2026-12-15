@@ -25,7 +25,7 @@
 - **gopan 对照清单**（`docs/migration.md` 的一节）：只读 gopan 仓库，列出它 `web/src/assistant/` 等处从 tau 导入的每个符号现在在哪个包、叫什么、行为有没有变，以及 `vendor-tau.mjs` 要多打哪些包。不改 gopan。
 - **发布物验证**：`npm run build` 后用 `smoke:pack` 从 tarball 安装，三个入口（轻量循环、默认 Agent、自选部件）和四种替换（循环、模型通道、会话日志、工具执行器）都运行并通过类型检查。`smoke:pack:host-node`（如适用）一并跑。
 - **全套门禁**：`npm run check`、全量 `npm test`、全部 smoke（quickjs、quickjs:legacy、quickjs:mcp、browser、browser:runtime、weapp、web、pack；tui 两种模式在 WSL），push 后 CI 全绿。
-- **文档对齐**：`docs/kernel.md`、`architecture.md`、两份 README、`roadmap.md` 与代码一致；roadmap 标明本轮结束、候选提交号、下一步是同步 gopan（等用户发话）；暂缓项（多版本热切换、沙箱、自动重启、极端并发、FreeHand 式上下文后续）原样保留在路线图。
+- **文档对齐**：`docs/zh/internals/kernel.md`、`architecture.md`、两份 README、`roadmap.md` 与代码一致；roadmap 标明本轮结束、候选提交号、下一步是同步 gopan（等用户发话）；暂缓项（多版本热切换、沙箱、自动重启、极端并发、FreeHand 式上下文后续）原样保留在路线图。
 - **技术债登记**：本轮留下的已知限制集中列一次（例如 `tool_result` 事件的 `content` 与结果消息共用数组、RN 和小程序真机未验、轻量循环体积贴线）。
 
 ## 范围外（明确不做，防蔓延）
@@ -51,7 +51,7 @@
 
 2026-12-15，Windows 11，Node 24.18.1。本阶段没有改公开接口。
 
-**迁移说明。** [docs/migration.md](../migration.md) 按「以前这样写，现在这样写」分十节：包的拆分和符号搬家、构造 Agent、不装就没有的能力、扩展作者要改的、事件和消息、会话日志与恢复、三个入口怎么选、gopan 对照、tau-freehand、已知限制。每条对着工作区的代码核对过并标了出处。gopan 一节从它的实际 import 反推：39 个符号、13 个文件，其中 3 个文件要改 import，要改调用方式的只有 `new Agent` 的选项和扩展列表两处；`vendor-tau.mjs` 的包清单和另外三处配置要一起改；审批、自动压缩、重试三样不装扩展就没有，而且类型检查不会提醒。gopan 仓库只读，没有改动，重新 vendor 之后的编译和运行没有验证。
+**迁移说明。** [docs/archive/2026-12-15/migration.md](../archive/2026-12-15/migration.md) 按「以前这样写，现在这样写」分十节：包的拆分和符号搬家、构造 Agent、不装就没有的能力、扩展作者要改的、事件和消息、会话日志与恢复、三个入口怎么选、gopan 对照、tau-freehand、已知限制。每条对着工作区的代码核对过并标了出处。gopan 一节从它的实际 import 反推：39 个符号、13 个文件，其中 3 个文件要改 import，要改调用方式的只有 `new Agent` 的选项和扩展列表两处；`vendor-tau.mjs` 的包清单和另外三处配置要一起改；审批、自动压缩、重试三样不装扩展就没有，而且类型检查不会提醒。gopan 仓库只读，没有改动，重新 vendor 之后的编译和运行没有验证。
 
 **tau-freehand。** 用户 2026-12-15 决定停止维护（它最重要的模型自主管理上下文已经做成扩展）。它的 README 顶部已写明并指向 `createEditableContext`，仓库保留。本阶段不再核对它。
 
@@ -61,7 +61,7 @@
 
 **P113–P115 的提交（`f115755`）在 CI 上**：Ubuntu 的 Node 22、Node 24、smoke、dialects 通过，Windows 的 Node 22 有两项失败，都在 `packages/ext-compaction/test/editable-context-branches.test.ts`，与这一轮的改动无关。那条测试断言请求里没有 `r3`，而系统提示词带着临时目录的路径，这次随机出的目录名是 `tau-p90-rr3z3P`；日志里正则的两处匹配都落在路径上。第二项是连带失败（两个用例共用模块级的脚本列表）。断言已改成匹配带引号的 `"three"`、`"r3"`，随本阶段提交。同一轮里还放宽了 `tracing.test.ts` 一条断言耗时恰为 0 的写法（时钟跨毫秒时是 1）。
 
-**文档对齐。** [architecture.md](../architecture.md) 的代码地图补了 `tool-outcome.ts`、`batch-tools.ts`、`loop-ports.ts`、`turn-stream.ts` 四行；[kernel.md](../kernel.md) 的源码地图补了 11 个此前没点到名的文件。现在 `packages/kernel/src` 的每个文件在两份文档里都能查到。
+**文档对齐。** [architecture.md](../zh/internals/architecture.md) 的代码地图补了 `tool-outcome.ts`、`batch-tools.ts`、`loop-ports.ts`、`turn-stream.ts` 四行；[kernel.md](../zh/internals/kernel.md) 的源码地图补了 11 个此前没点到名的文件。现在 `packages/kernel/src` 的每个文件在两份文档里都能查到。
 
 **本轮留下的已知限制**（技术债登记表）：#52 轻量循环体积贴着断言上限；#53 上游信号解绑抛错时不发 `agent_settled`；#54 取消监听器的异常没有上报出口；#55 RN 和小程序真机未验。多版本热切换、插件沙箱、服务自动重启、极端并发和 FreeHand 式上下文的后续仍是暂缓项。
 

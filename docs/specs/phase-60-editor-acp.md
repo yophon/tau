@@ -103,7 +103,7 @@
   - 现有的 ACP 测试按新行为改（经编辑器读写的那些改成磁盘）。
 - [x] 结构门禁：适配层不读中枢一侧的对象。
 - [x] 真 DeepSeek：脚本化的 ACP 客户端连常驻服务，load 终端里的会话，发一句需要审批的话，审批在 ACP 这边答。
-- [ ] 真机（用户）：Zed 里 tau 的历史列表看到终端的会话，打开、发话，终端里看到；审批在终端答，Zed 里的请求消失。（P62j：列进 docs/device-acceptance.md）
+- [ ] 真机（用户）：Zed 里 tau 的历史列表看到终端的会话，打开、发话，终端里看到；审批在终端答，Zed 里的请求消失。（P62j：列进 docs/zh/internals/device-acceptance.md）
 - [x] check、全量测试、pack smoke、smoke-tui；push 后 CI 通过；D62；文档（protocol.md、rpc.md 的 ACP 一节、README 的编辑器一节）。
 
 ## 风险
@@ -133,7 +133,7 @@
 ## 实施记录（2026-10-24）
 
 - 提交：2ab9f52 规格、2aecbd5 60a（协议的 `mcpServers` 与中枢支持）、f56ad77 60b（适配层、测试、文档）。
-- 照规格实现：`modes/acp.ts` 改写成 tau/1 的客户端（会话方法、更新、审批撤回、对话框、配置项、断线重连），纯映射移到 `modes/acp-updates.ts`；`acp-hub.ts` 选连谁（`tui-link.ts` 的判断拆成 `residentAllowed`、`residentClient` 两个函数，TUI 与 ACP 共用；`local-hub.ts` 的 `startHub` 起本进程的中枢）；`main.ts` 里 `tau serve` 与本进程 ACP 共用一个中枢宿主。去掉经编辑器的 `fs/*` 读写（`ClientFileSystem`）与 ACP 自己装 MCP 的那套。结构门禁加第 5 条。协议说明见 [protocol.md](../protocol.md)、[rpc.md](../rpc.md)，理由见 D62。
+- 照规格实现：`modes/acp.ts` 改写成 tau/1 的客户端（会话方法、更新、审批撤回、对话框、配置项、断线重连），纯映射移到 `modes/acp-updates.ts`；`acp-hub.ts` 选连谁（`tui-link.ts` 的判断拆成 `residentAllowed`、`residentClient` 两个函数，TUI 与 ACP 共用；`local-hub.ts` 的 `startHub` 起本进程的中枢）；`main.ts` 里 `tau serve` 与本进程 ACP 共用一个中枢宿主。去掉经编辑器的 `fs/*` 读写（`ClientFileSystem`）与 ACP 自己装 MCP 的那套。结构门禁加第 5 条。协议说明见 [protocol.md](../zh/cli/daemon.md)、[rpc.md](../zh/cli/automation.md)，理由见 D62。
 - 和规格的出入与补充：
   - **MCP 的登录网页没转成 elicitation 的网址模式**（规格「审批与对话框」一项）：网址模式由编辑器自己打开网页，tau 的流程是用户同意后由服务打开，照搬会打开两次；它照旧是一个选择（在浏览器里打开 / 拒绝），网页在会话所在的机器上打开。要做好需要协议告诉服务「客户端已打开」，记在 D62。
   - **没声明 elicitation 的编辑器里，会话打开途中的对话框（项目信任问题）算取消**：`request_permission` 必须带会话 id，而那时会话还没有；声明了时用发起请求的 `requestId`（ACP 的 request-scoped elicitation）。项目信任在终端里答一次即存下。

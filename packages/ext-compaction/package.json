@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-compaction",
 	"version": "0.2.0",
-	"description": "Context compaction for tau, entirely outside the kernel: an extension that compacts before turns and after a context overflow, manual compaction, branch summaries, and pi's compaction policy; pure ES",
+	"description": "Context compaction for tau: summarizes older turns before the context window fills and after an overflow, with manual compaction and branch summaries.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

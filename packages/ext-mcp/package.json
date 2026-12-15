@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-mcp",
 	"version": "0.2.0",
-	"description": "MCP tool bridge extension for tau",
+	"description": "MCP for tau on Node.js: stdio and HTTP servers, OAuth, tools, resources, prompts and elicitation.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

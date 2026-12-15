@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-host-rn",
 	"version": "0.2.0",
-	"description": "React Native (Expo) Platform adapter for tau",
+	"description": "React Native (Expo) platform adapter for tau.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

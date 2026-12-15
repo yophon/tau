@@ -21,6 +21,7 @@ import {
 	type TransportRequest,
 	toolResultText,
 } from "@yophon/tau-kernel";
+import { scriptedTransport } from "@yophon/tau-kernel/testing";
 import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
 import { unwrapProviderEvents } from "@yophon/tau-providers";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
@@ -551,5 +552,48 @@ describe("P117 Assembly.load: strict", () => {
 			/Required extension extension #2 failed: no config/,
 		);
 		assert.equal(released, 1);
+	});
+});
+
+describe("P119 createAgent: the registry is this assembly's", () => {
+	const options = { platform, model: { id: "m" }, transport: scriptedTransport([]) };
+
+	it("takes the registry load() returned: the approval step applies without passing extensions", async () => {
+		const assembly = createAssembly();
+		const registry = await assembly.load([]);
+		let ran = 0;
+		const risky: Tool = {
+			name: "risky",
+			description: "",
+			parameters: { type: "object", properties: {} },
+			execute: async () => {
+				ran++;
+				return { content: [{ type: "text", text: "done" }] };
+			},
+		};
+		const transport = scriptedTransport([{ toolCalls: [{ name: "risky" }] }, "ok"]);
+		const agent = assembly.createAgent({ ...options, transport, tools: [risky] });
+		const results: string[] = [];
+		for await (const event of agent.prompt("go")) {
+			if (event.type === "tool_result") results.push(toolResultText(event.result));
+		}
+		assert.equal(ran, 0);
+		assert.match(results[0] ?? "", /^Denied by policy: approval required/);
+		await registry.close();
+	});
+
+	it("with standard extensions and no registry it refuses to build an agent", () => {
+		assert.throws(() => createAssembly().createAgent(options), /needs the registry of this assembly/);
+	});
+
+	it("stripped down, there is nothing to load and no registry is needed", () => {
+		const bare = createAssembly({
+			compaction: false,
+			retry: false,
+			providerEvents: false,
+			navigation: false,
+			permissions: false,
+		});
+		assert.ok(bare.createAgent(options) instanceof Agent);
 	});
 });

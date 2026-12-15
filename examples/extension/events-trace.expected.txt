@@ -1,0 +1,43 @@
+session_start (startup)
+input
+before_agent_start
+message_start (user)
+message_end (user)
+agent_start
+turn_start (turn 0)
+context
+context_with_system
+prepare_request (turn 0)
+message_start (assistant)
+message_update (tool_call)
+message_end (assistant)
+    host: assistant_message
+    host: tool_start
+tool_call (clock)
+before_tool_execution (clock)
+tool_execution_start (clock)
+tool_execution_update (clock)
+tool_execution_end (clock)
+tool_result (clock)
+    host: tool_update
+message_start (toolResult)
+message_end (toolResult)
+    host: tool_result
+turn_end (turn 0)
+turn_start (turn 1)
+context
+context_with_system
+prepare_request (turn 1)
+message_start (assistant)
+message_update (text_delta)
+    host: text_delta
+message_end (assistant)
+    host: assistant_message
+turn_end (turn 1)
+agent_end
+    host: agent_end
+agent_before_settle
+agent_settled
+    host: agent_settled
+session_info_changed
+session_shutdown (quit)

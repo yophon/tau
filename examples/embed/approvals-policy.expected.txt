@@ -1,0 +1,50 @@
+read-only    low: allow   medium: deny   high: deny
+supervised   low: allow   medium: ask   high: ask
+ci           low: allow   medium: ask   high: ask
+accept-edits low: allow   medium: ask   high: ask
+autonomous   low: allow   medium: allow   high: ask
+bypass       low: allow   medium: allow   high: allow
+
+supervised: the user allows the email and declines the deletion
+  ask: send_email({"to":"ada@example.com"}), medium risk
+  ask: delete_mailbox({}), high risk
+  list_inbox: list_inbox ran
+  send_email: send_email ran
+  delete_mailbox: Denied by policy: approval declined (high-risk tool call in supervised mode)
+
+read-only: nothing is asked
+  list_inbox: list_inbox ran
+  send_email: Denied by policy: medium-risk tool call in read-only mode
+  delete_mailbox: Denied by policy: high-risk tool call in read-only mode
+
+autonomous: only the high-risk call asks
+  ask: delete_mailbox({}), high risk
+  list_inbox: list_inbox ran
+  send_email: send_email ran
+  delete_mailbox: delete_mailbox ran
+
+ci: nothing is asked
+  list_inbox: list_inbox ran
+  send_email: Denied by policy: approval required (medium-risk tool call in ci mode), and ci mode never asks
+  delete_mailbox: Denied by policy: approval required (high-risk tool call in ci mode), and ci mode never asks
+
+supervised, no ask handler
+  list_inbox: list_inbox ran
+  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+
+supervised, the handler throws
+  send_email: Denied by policy: approval failed (the approval dialog failed to open)
+
+supervised with rules
+  ask: send_email({"to":"spy@rival.example"}), medium risk, reason: send_email(to:*@rival.example) (ask rule in app settings)
+  send_email: send_email ran
+  send_email: Denied by policy: approval declined (send_email(to:*@rival.example) (ask rule in app settings))
+  delete_mailbox: Denied by policy: delete_mailbox (deny rule in app settings)
+
+supervised with votes from an extension
+  ask: list_inbox({}), low risk
+  ask: delete_mailbox({}), high risk
+  list_inbox: list_inbox ran
+  send_email: send_email ran
+  delete_mailbox: Denied by policy: approval declined (high-risk tool call in supervised mode)

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-host-weapp",
 	"version": "0.2.0",
-	"description": "WeChat mini-program Platform adapter for tau",
+	"description": "WeChat mini-program platform adapter for tau.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

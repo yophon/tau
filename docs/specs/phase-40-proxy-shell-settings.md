@@ -19,7 +19,7 @@
 | pi：`coding-agent/src/utils/shell.ts`、`core/tools/powershell.ts`、`core/tools/bash.ts`、`core/agent-session.ts` | `shellPath` 找不到就报错；`shellCommandPrefix` 以 `前缀\n命令` 加在 bash 工具和 `!` 命令前；PowerShell 先找 `pwsh.exe` 再找 `powershell.exe`，参数 `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command`，命令前加一行把输出编码设成 UTF-8 |
 | Claude Code：docs/en/tools-reference（PowerShell tool） | Windows 上装了 Git Bash 时 PowerShell 工具默认开，PowerShell 是主 shell，Bash 留给 POSIX 脚本；超时和后台规则与 Bash 相同；不加载 profile；Bash 的 deny 规则会把 PowerShell 工具一起关掉，除非配了 PowerShell 规则 |
 | Claude Code：docs/en/permissions（PowerShell） | 规则形状与 Bash 相同：`*` 可在任意位置，`:*` 等于结尾的 ` *`，裸 `PowerShell` 匹配全部；常见别名先换成 cmdlet 名再匹配；不分大小写；复合命令按 `\|`、`;`、`&&`、`\|\|` 拆开，每段都要匹配 allow 规则 |
-| pi：`docs/settings.md`、`core/settings-manager.ts` | 键名与缺省值；项目设置覆盖用户设置（对象逐层合并）；`defaultTools` 的合并规则；资源列表两层合起来，各自相对自己的目录解析 |
+| pi：`docs/zh/cli/settings.md`、`core/settings-manager.ts` | 键名与缺省值；项目设置覆盖用户设置（对象逐层合并）；`defaultTools` 的合并规则；资源列表两层合起来，各自相对自己的目录解析 |
 | pi：`core/agent-session.ts` 的 `_checkCompaction`、`_runAutoCompaction` | 溢出恢复：请求因上下文溢出失败时，先把失败的那次从上下文里去掉，以 `overflow` 原因压缩，再重试这一轮；一次提问只试一次，第二次失败报 pi 的原话 |
 | pi：`core/extensions/types.ts` | `before_provider_request`、`after_provider_response`、`provider_stream_event`、`ui_prompt_start`/`ui_prompt_end`、`registerMarkdownTransformer`、`TreePreparation` 的形状 |
 
@@ -89,7 +89,7 @@
 | `httpProxy`、`httpIdleTimeoutMs` | 见 40a | |
 | `shellPath`、`shellCommandPrefix` | 见 40b | |
 
-- 新文档 `docs/settings.md`：列出 tau 认的全部设置项（新旧都列），每项写明作用、缺省、认不认项目层。
+- 新文档 `docs/zh/cli/settings.md`：列出 tau 认的全部设置项（新旧都列），每项写明作用、缺省、认不认项目层。
 - `/settings` 页面不加新条目。
 
 ### 40d pi 扩展面收尾
@@ -120,7 +120,7 @@
 ## 验收清单
 
 - [ ] 40a：（P62j：见 123）
-  - [ ] 设了 `HTTPS_PROXY`（或只设 `httpProxy`）时，模型请求、`web_fetch`、MCP HTTP 都经过一个本地测试代理；`NO_PROXY` 里的地址直连。（P62j：模型请求、web_fetch、NO_PROXY 有测试（p40 的三个代理用例）；MCP HTTP 走代理没有单独测试，列进 docs/device-acceptance.md）
+  - [ ] 设了 `HTTPS_PROXY`（或只设 `httpProxy`）时，模型请求、`web_fetch`、MCP HTTP 都经过一个本地测试代理；`NO_PROXY` 里的地址直连。（P62j：模型请求、web_fetch、NO_PROXY 有测试（p40 的三个代理用例）；MCP HTTP 走代理没有单独测试，列进 docs/zh/internals/device-acceptance.md）
   - [x] `httpIdleTimeoutMs` 设得很小时，迟迟不回响应头的请求按超时失败；设 0 不超时。（P62j：p40「httpIdleTimeoutMs bounds the wait for response headers」）
   - [x] 没有代理环境变量时行为不变；`tau gateway` 不装 dispatcher。（P62j：没有代理变量是所有其他测试的情形；网关的一半已归档）
 - [x] 40b：（P62j：子项都有证据）
@@ -133,7 +133,7 @@
   - [ ] 表里每个键各有测试证明生效。（P62j：p40 测了大部分键（重试、压缩、队列、轮数、defaultTools、sessionDir、扩展与资源、images、treeFilterMode、externalEditor 等）；没有逐键核到每一个）
   - [x] 信任过的项目里 `.tau/settings.json` 覆盖用户层，不信任时不读；只认用户层的键在项目层里写了也不生效。（P62j：p40「reads the project's file only when trusted…」「the project layer overrides, merges sections…」）
   - [x] `defaultTools` 两层合并符合 pi 的规则；`--tools` 在它之上再改。（P62j：p40「defaultTools picks the tools at start; --tools changes it; a trusted project's +/- list changes it too」）
-  - [x] `docs/settings.md` 列全。（P62j：P62i 用脚本对过 settings.md 的键表与 `TauSettings`、`USER_ONLY_KEYS`）
+  - [x] `docs/zh/cli/settings.md` 列全。（P62j：P62i 用脚本对过 settings.md 的键表与 `TauSettings`、`USER_ONLY_KEYS`）
 - [x] 40d：（P62j：子项都有证据）
   - [x] 三个模型请求事件在 OpenAI 兼容和 Anthropic 两种传输上都触发，替换请求体生效；传输层不支持时注册报错。（P62j：kernel p40「before_provider_request replaces the payload…」「a transport that does not report them makes those handlers an error…」）
   - [x] 扩展弹窗前后各有一次 `ui_prompt_start`、`ui_prompt_end`。（P62j：kernel p40「an extension's prompt is bracketed by the two events…」）
@@ -161,7 +161,7 @@
 | 035028e | 规格书 |
 | 7e5098e | 40a 代理与 HTTP 超时；顺带修 P39 树测试依赖当天日期 |
 | d5a37f0 | 40b PowerShell 工具、`shellPath`、`shellCommandPrefix`；设置分层的读取；修 P36 后台命令在 Windows 上的输出文件 |
-| 4b9767b | 40c 设置补齐与 `docs/settings.md` |
+| 4b9767b | 40c 设置补齐与 `docs/zh/cli/settings.md` |
 | 0181f3f | 40d pi 扩展面收尾 |
 
 ### 验收

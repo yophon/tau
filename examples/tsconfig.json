@@ -2,7 +2,7 @@
 	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
 		"lib": ["ES2023", "DOM", "DOM.Iterable"],
-		"types": []
+		"types": ["node"]
 	},
-	"include": ["extensions", "browser/src"]
+	"include": ["extensions", "browser/src", "loop", "embed", "extension"]
 }

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-codemode",
 	"version": "0.2.0",
-	"description": "codemode for tau: the model writes JavaScript that calls tools, run in a QuickJS sandbox (pi 0.99.0-1.4.0)",
+	"description": "Code mode for tau: the model writes JavaScript that calls tools, run in a QuickJS sandbox.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

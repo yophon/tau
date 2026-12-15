@@ -1,0 +1,122 @@
+== 1. A first extension: one tool, one event handler ==
+tools: count_words
+user: wc: the quick brown fox
+  request 1: 1 messages, the last is user: Count the words in this text: the quick brown fox
+  model calls count_words({"text":"the quick brown fox"})
+  tool count_words -> 4 words
+  request 2: 3 messages, the last is toolResult: 4 words
+  model: That text has 4 words.
+
+== 2. Load build-watch and build-status ==
+  [probe] setup runs: once per registry, before any agent exists
+tools: start_build, build_status, build_all
+  [probe] session_start (startup) in session-a
+
+== 3. The tool returns at once; the build runs in the background ==
+user: Build the app.
+  request 1: 2 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model calls start_build({"target":"app"})
+  tool start_build -> Started build #1 (app). Its result will arrive as a message.
+  request 2: 4 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model: The build is running in the background.
+builds running, as the host sees it: 1
+
+== 4. Another extension asks build-watch through a service ==
+user: How many builds are running?
+  request 3: 6 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model calls build_status({})
+  tool build_status -> 1 build running
+  request 4: 8 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model: One build is running.
+
+== 5. The build ends while the agent is idle; its result enters the session ==
+  the build of app ends: 0 errors
+session-a now ends with: custom(build_result): Build #1 (app) succeeded: 0 errors
+user: How did the build go?
+  request 5: 11 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model: Build #1 succeeded with 0 errors.
+what the model received in that request:
+    user: Build the app.
+    assistant: calls start_build({"target":"app"})
+    toolResult: Started build #1 (app). Its result will arrive as a message.
+    assistant: The build is running in the background.
+    user: How many builds are running?
+    assistant: calls build_status({})
+    toolResult: 1 build running
+    assistant: One build is running.
+    custom(build_result): Build #1 (app) succeeded: 0 errors
+    user: How did the build go?
+    custom(build_watch_status): [build-watch] 0 builds running
+status lines stored in the session: 0
+
+== 6. The host switches to another session while a build runs ==
+user: Now build the docs.
+  request 6: 13 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model calls start_build({"target":"docs"})
+  tool start_build -> Started build #2 (docs). Its result will arrive as a message.
+  request 7: 15 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model: The docs build has started.
+  [probe] session_start (startup) in session-b
+user: Hello.
+  request 1: 2 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model: Hello. Nothing is building in this session.
+builds running in the whole registry: 1
+  the build of docs ends: 0 errors, 2 warnings
+build results in session-b: 0
+
+== 7. Back in the first session, the result that could not be written is handed over ==
+  [probe] session_start (resume) in session-a
+user: Anything new?
+  request 1: 18 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model: Yes: build #2 (docs) succeeded with 2 warnings.
+what the model received in that request:
+    custom(build_result): Build #2 (docs) succeeded: 0 errors, 2 warnings
+    user: Anything new?
+    custom(build_watch_status): [build-watch] 0 builds running
+
+== 8. The host closes while a build runs ==
+user: Build the installer.
+  request 2: 20 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model calls start_build({"target":"installer"})
+  tool start_build -> Started build #3 (installer). Its result will arrive as a message.
+  request 3: 22 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model: The installer build has started.
+  [probe] session_shutdown (quit) in session-a
+  the build of installer was asked to cancel
+  the build of installer has stopped
+  [probe] onDispose cleanup runs
+close() returned: state=closed drain=completed dispose=completed
+  still pending: 0, errors: 0
+messages written after the cancel: 0
+the service after close: undefined
+
+== 9. The standard combination: approvals, a tool calling a tool, progress ==
+user: Build the app and the docs.
+  request 1: 2 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model calls build_all({"targets":["app","docs"]})
+  approval asked: start_build (medium risk, called by another tool) -> allowed
+  approval asked: start_build (medium risk, called by another tool) -> allowed
+  progress: started app
+  progress: started docs
+  tool build_all -> Started 2 builds: app, docs
+  request 2: 4 messages, the last is custom(build_watch_status): [build-watch] 2 builds running
+  model: Both builds have started.
+  the build of docs was asked to cancel
+  the build of app was asked to cancel
+  the build of docs has stopped
+  the build of app has stopped
+close() returned: state=closed
+
+== 10. A host with commands; unloading one extension ==
+user: Build the app.
+  request 1: 2 messages, the last is custom(build_watch_status): [build-watch] 0 builds running
+  model calls start_build({"target":"app"})
+  tool start_build -> Started build #1 (app). Its result will arrive as a message.
+  request 2: 4 messages, the last is custom(build_watch_status): [build-watch] 1 build running
+  model: The build has started.
+/builds -> 1 build running
+  the build of app was asked to cancel
+tools after the unload: build_status, build_all
+/builds -> build-watch is not loaded
+  the build of app has stopped
+close() returned: state=closed

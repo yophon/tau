@@ -161,7 +161,7 @@ export function fixedTools(
 - 既有测试里因本阶段改动的断言：`kernel-surface.test.ts` 的 `exports` 清单加 `./loop`、`./loop/tools` 两项，`barrel.test.ts` 的内部导出清单加 `refuseToolCalls`、`LoopCommitLog`、`LoopToolSource`，并把 `loop.ts`、`loop-tools.ts` 列为独立入口。
 - `final` 的口径以 [loop.ts](../../packages/kernel/src/loop.ts) 的 `LoopOptions.append` 注释为准：它描述历史，不描述运行怎么结束。整批都要求结束的批次，即使期间被取消或消费方已离开，最后一条结果仍是 final；被取消或放弃的批次留下中止错误结果时不是 final。「接口草案」补充里「工具执行期间取消、消费方提前退出」两项按这个口径理解。
 - 技术债 #51（工具结果与结束标记分两次落盘）还清：`final` 随消息一次写入，第四个崩溃点覆盖。回执身份和幂等归宿主，见 D114。新登记 #52（无工具入口的体积断言只剩 30 字节余量）。
-- 文档已归档：[architecture.md](../architecture.md)、[kernel.md](../kernel.md)、[decisions.md](../decisions.md) 的 D114、[roadmap.md](../roadmap.md)、[CHANGELOG.md](../../CHANGELOG.md)、两份 README。
+- 文档已归档：[architecture.md](../zh/internals/architecture.md)、[kernel.md](../zh/internals/kernel.md)、[decisions.md](../decisions.md) 的 D114、[roadmap.md](../roadmap.md)、[CHANGELOG.md](../../CHANGELOG.md)、两份 README。
 
 ### 审查修复（2026-12-15）
 

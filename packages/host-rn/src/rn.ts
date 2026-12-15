@@ -37,7 +37,7 @@ export function createRnPlatform(options: RnPlatformOptions): Platform {
 		// Hermes has no TextDecoder; the kernel ships a pure-ES one.
 		createUtf8Decoder: createIncrementalUtf8Decoder,
 		randomBytes: getRandomValues ? (length) => getRandomValues(new Uint8Array(length)) : lcgRandomBytes(),
-		// Enables kernel auto-retry and the stall watchdog (D15).
+		// Enables the retry extension's backoff and the stall watchdog (D15).
 		sleep,
 	};
 }

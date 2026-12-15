@@ -96,7 +96,7 @@ pi 没有这四样。参照 Claude Code 文档（P45 调研时存下的 10 月 2
 
 ### 46d 文档
 
-- D49；`docs/subagents.md`（如没有就并进现有说明）写续接与隔离；worktree 的说明并进 `--worktree` 的那一节；architecture、README、CHANGELOG、roadmap。pi-parity 不涉及。
+- D49；`docs/zh/cli/subagents.md`（如没有就并进现有说明）写续接与隔离；worktree 的说明并进 `--worktree` 的那一节；architecture、README、CHANGELOG、roadmap。pi-parity 不涉及。
 
 ## 接口草案
 

@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-host-browser",
 	"version": "0.2.0",
-	"description": "Browser capability providers for tau",
+	"description": "Browser capabilities for tau: a file system on OPFS or in memory.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

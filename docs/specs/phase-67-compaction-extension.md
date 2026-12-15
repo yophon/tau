@@ -224,7 +224,7 @@ export function createCompactor(options?: CompactorOptions): Compactor<Compactio
 | `scripts/smoke-dialects.mjs:82–83`、`:142` | `compaction: { keepRecentTokens: 1 }` 换成 `compactor: createCompactor({ settings: { keepRecentTokens: 1 } })` |
 | `scripts/smoke-quickjs.mjs`、`smoke-quickjs-legacy.mjs` | 新入口 `test-fixtures/quickjs/vm-entry-compaction.ts`：裸 QuickJS 里装压缩器、mock 模型下 `agent.compact()` 出一条摘要（P64 的做法：独立入口，不进 `vm-entry.ts`，免得影响最小入口的体积基线） |
 | `scripts/bench-long-session.mjs:186–188` | 不改（直接写 `recordCompaction`，内核接口不变） |
-| 文档 | `architecture.md`（代码地图里 compaction/branch/compaction-run/navigation 几行、「Agent 的运行」里所有 LLM 请求一条、「会话日志是唯一事实」的压缩一条、扩展包一节加新包）、`docs/settings.md` 的 compaction 说明（若写了"内核"）、`decisions.md` 加 D67、roadmap 阶段行、README 两份的包列表、CHANGELOG |
+| 文档 | `architecture.md`（代码地图里 compaction/branch/compaction-run/navigation 几行、「Agent 的运行」里所有 LLM 请求一条、「会话日志是唯一事实」的压缩一条、扩展包一节加新包）、`docs/zh/cli/settings.md` 的 compaction 说明（若写了"内核"）、`decisions.md` 加 D67、roadmap 阶段行、README 两份的包列表、CHANGELOG |
 
 **gopan（只写说明，本阶段不改）**
 

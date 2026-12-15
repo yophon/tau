@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-subagents",
 	"version": "0.2.0",
-	"description": "Subagent task delegation extension for tau",
+	"description": "Subagents for tau: a tool that delegates tasks to child agents, in sequence, in parallel or in the background.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

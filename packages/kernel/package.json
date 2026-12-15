@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-kernel",
 	"version": "0.2.0",
-	"description": "Runtime-agnostic agent kernel: pure ECMAScript plus an injectable platform seam",
+	"description": "An embeddable agent kernel in plain ECMAScript with zero runtime dependencies: the turn loop, tool scheduling, events, sessions and extensions.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

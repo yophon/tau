@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-ext-tool-search",
 	"version": "0.2.0",
-	"description": "tool_search for tau: BM25 search over deferred tools, loading the matches (pure ES, pi 0.99.0)",
+	"description": "Tool search for tau: keeps rarely used tools out of the prompt and lets the model find and load them by keyword.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

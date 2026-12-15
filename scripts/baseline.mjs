@@ -9,7 +9,7 @@
 // Sections: startup (`tau --version`, `--help`), print (`tau -p` with one tool call), serve (the
 // resident server: start, attach, a session, ten turns, its memory), long (bench-long-session.mjs),
 // tests (`npm test` wall clock), tui (first screen in tmux; Linux/WSL only). Not part of CI: the
-// numbers depend on the machine and its load (P42). docs/baseline.md keeps them.
+// numbers depend on the machine and its load (P42). docs/zh/internals/baseline.md keeps them.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

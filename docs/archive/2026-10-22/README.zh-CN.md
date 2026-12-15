@@ -27,7 +27,7 @@ React Native 这类宿主只需注入一个小适配器，而不必 polyfill 全
   过滤，所有宿主可用，包括 OPFS）。TUI 里按 Alt+V 粘贴截图，或者
   `tau @shot.png "这里为什么错位"`，模型就能看图。CLI 另带 `todo_write`（TUI 里显示清单）、
   关于你和关于项目的长期记忆（`memory_write`，TUI 里输入 `#事实`，见
-  [docs/memory.md](docs/memory.md)）、在历史会话里查找的 `session_search`、`web_fetch` /
+  [docs/zh/cli/memory.md](docs/zh/cli/memory.md)）、在历史会话里查找的 `session_search`、`web_fetch` /
   `web_search`、`ask_user`（带选项的提问；缺省模型问完接着干，你什么时候答、
   答案什么时候送到）和五档权限
   （read-only、supervised、accept-edits、autonomous、bypass）。
@@ -35,11 +35,11 @@ React Native 这类宿主只需注入一个小适配器，而不必 polyfill 全
   `permissions.allow/ask/deny`（`Bash(npm test *)`、`Edit(.env*)`、
   `WebFetch(domain:github.com)`、`mcp__github`），Claude Code 的规则复制过来就能用。
   审批时点「总是允许」存成这个项目的一条规则；`/permissions` 查看、增删，
-  `--add-dir`、`/add-dir` 增加工作目录。见 [docs/permissions.md](docs/permissions.md)。
+  `--add-dir`、`/add-dir` 增加工作目录。见 [docs/zh/cli/permissions.md](docs/zh/cli/permissions.md)。
 - **钩子**——在 `settings.json` 里写 shell 命令，挂在运行的固定时机（工具执行
   前后、审批时、发出提示时、一轮结束时……），格式与 Claude Code 相同：可以拦下
   调用、批准调用、改参数，或者把类型检查的报错交给模型。见
-  [docs/hooks.md](docs/hooks.md)。
+  [docs/zh/cli/hooks.md](docs/zh/cli/hooks.md)。
 - **模型**——在 `~/.tau/models.json`（pi 的格式）里把供应商和模型写一次；
   `/model` 在会话中途切换，可以跨协议，上下文窗口和单价按模型生效。
 - **子代理**——`subagent` 工具把任务交给拥有独立上下文的子代理：单个、多个
@@ -49,15 +49,15 @@ React Native 这类宿主只需注入一个小适配器，而不必 polyfill 全
   （`/tree`，或连按两下 Esc）、分叉（`/fork`）、自动上下文压缩（算法与 prompt
   逐字照抄 pi），以及 `/handoff <目标>`（pi）：带着和新目标相关的内容开一个新会话。
   `tau --worktree [名字]`（Claude Code）让会话在单独的 git worktree 里跑，同一个
-  仓库可以同时开几个（见 [docs/worktrees.md](docs/worktrees.md)）；自定义状态栏
-  （Claude Code 的 `statusLine`，见 [docs/statusline.md](docs/statusline.md)）在
+  仓库可以同时开几个（见 [docs/zh/cli/worktrees.md](docs/zh/cli/worktrees.md)）；自定义状态栏
+  （Claude Code 的 `statusLine`，见 [docs/zh/cli/statusline.md](docs/zh/cli/statusline.md)）在
   输入框下面显示你想看的内容。
 - **扩展**——镜像 pi 的扩展 API：25+ 生命周期事件、工具、slash 命令、flags、
   渲染器、widgets、快捷键。标准扩展包：子代理、MCP client 桥（零依赖、纯
   `Platform` 的 MCP 核心，Node 上另加 stdio 传输和 OAuth 登录）、tool_search 与 codemode、
   skills 与 prompt templates（与 pi 文件格式兼容）。CLI 从 `~/.tau/mcp.json`（pi 格式）读 MCP
   服务器，密钥存进 `tau credentials`、配置里写 `${cred:名字}`，不给模型看（见
-  [docs/connectors.md](docs/connectors.md)）。
+  [docs/zh/cli/connectors.md](docs/zh/cli/connectors.md)）。
 - **宿主**——终端（REPL / 产品级 TUI / 单次 `-p`）、浏览器（OPFS）、微信小
   程序、React Native（Expo）、手机（Flutter 经 `flutter_js`，内核跑在 QuickJS
   里），以及零 WinterTC 全局的裸 QuickJS 引擎——每一个都做过端到端验证，大部
@@ -68,7 +68,7 @@ React Native 这类宿主只需注入一个小适配器，而不必 polyfill 全
 的* coding agent，是另一个**能力问题**——没有 shell 就没有 `bash` 工具，除非经
 MCP 接一个远程的（这正是 Flutter demo 的叙事）。可移植性的真实广度、前提与边界
 （网络 + BYOK、老引擎的语言垫片、代码就位但尚未 e2e 验证的路径）见
-[docs/architecture.md](docs/architecture.md#可移植性广度前提与边界)。
+[docs/zh/internals/architecture.md](docs/zh/internals/architecture.md#可移植性广度前提与边界)。
 
 ## 包一览
 
@@ -129,7 +129,7 @@ FIFO 队列串行处理。
 3. **内核定义结构化类型，不是 lib 类型。** `PlatformFetch`、`PlatformResponse`、
    `TauAbortSignal` 都是最小结构子集。真实 `fetch`/`AbortSignal` 天然满足；
    `wx.request` 适配器同样满足。适配器必须双向桥接信号（见
-   `docs/development.md` 硬规则 8）——仓库内有三个参照实现。
+   `docs/zh/internals/development.md` 硬规则 8）——仓库内有三个参照实现。
 4. **零构建、内核零依赖。** Node ≥ 22.19（原生 type stripping）直接跑源码。
    内核没有任何 npm 依赖——甚至自带纯 ES 增量 UTF-8 解码器，供无 `TextDecoder`
    的宿主使用（小程序 iOS JSC、Hermes、裸 QuickJS）。
@@ -243,7 +243,7 @@ tau --mode acp                      # Agent Client Protocol：在 Zed 等编辑�
 
 Zed 里配置 `{ "agent_servers": { "tau": { "command": "tau", "args": ["--mode", "acp"] } } }`。
 审批变成编辑器的权限对话框，读写走编辑器缓冲区，todo_write 显示成计划，权限档位就是
-会话模式。协议细节与和 pi 的差异见 [docs/rpc.md](docs/rpc.md)。
+会话模式。协议细节与和 pi 的差异见 [docs/zh/cli/automation.md](docs/zh/cli/automation.md)。
 
 ## 常驻网关
 
@@ -301,7 +301,7 @@ export default guard;
 25+ 个 pi 语义的钩子覆盖完整生命周期：输入改写、逐请求上下文重写、消息/工具
 流式事件、工具拦截与结果覆盖、会话事件（压缩、分叉、树导航、切换）、模型/
 思考等级选择、项目信任、资源发现。完整清单与事件顺序保证见
-[docs/architecture.md](docs/architecture.md)。UI 交互走可选的 `UiCapability`；
+[docs/zh/internals/architecture.md](docs/zh/internals/architecture.md)。UI 交互走可选的 `UiCapability`；
 headless 宿主不提供它，扩展降级而不是挂起。
 
 CLI 从 `~/.tau/extensions/` 加载全局扩展（始终信任），项目扩展
@@ -313,20 +313,20 @@ CLI 从 `~/.tau/extensions/` 加载全局扩展（始终信任），项目扩展
 
 活文档在 [docs/](docs/)——接手开发从这里开始：
 
-- [docs/development.md](docs/development.md)——流程唯一事实源：命令、硬规则、规格书先行的阶段流程、Definition of Done
-- [docs/architecture.md](docs/architecture.md)——当前架构、内核代码地图、术语表
+- [docs/zh/internals/development.md](docs/zh/internals/development.md)——流程唯一事实源：命令、硬规则、规格书先行的阶段流程、Definition of Done
+- [docs/zh/internals/architecture.md](docs/zh/internals/architecture.md)——当前架构、内核代码地图、术语表
 - [docs/roadmap.md](docs/roadmap.md)——阶段计划（P0–P20）：状态、依赖、技术债登记
 - [docs/specs/](docs/specs/)——各阶段规格书（动码前撰写并经确认）
 - [docs/decisions.md](docs/decisions.md)——设计决策记录（D1–D40）
-- [docs/rpc.md](docs/rpc.md)——JSON、RPC、ACP 三种模式
+- [docs/zh/cli/automation.md](docs/zh/cli/automation.md)——JSON、RPC、ACP 三种模式
 - [docs/gateway.md](docs/gateway.md)——常驻网关与渠道插件
-- [docs/memory.md](docs/memory.md)——长期记忆与会话检索
-- [docs/connectors.md](docs/connectors.md)——MCP 连接器、凭据、OAuth、不给模型看密钥
-- [docs/audit.md](docs/audit.md)——审计账本：做了什么、谁批的、花了多少（`tau audit`）
-- [docs/hooks.md](docs/hooks.md)——用户钩子：在运行的固定时机执行 shell 命令（Claude Code 的格式）
-- [docs/permissions.md](docs/permissions.md)——权限规则、「总是允许」、工作目录（Claude Code 的格式）
-- [docs/statusline.md](docs/statusline.md)——自定义状态栏（Claude Code 的 `statusLine`）
-- [docs/worktrees.md](docs/worktrees.md)——`tau --worktree`：会话在单独的 git worktree 里跑
+- [docs/zh/cli/memory.md](docs/zh/cli/memory.md)——长期记忆与会话检索
+- [docs/zh/cli/connectors.md](docs/zh/cli/connectors.md)——MCP 连接器、凭据、OAuth、不给模型看密钥
+- [docs/zh/cli/audit.md](docs/zh/cli/audit.md)——审计账本：做了什么、谁批的、花了多少（`tau audit`）
+- [docs/zh/cli/hooks.md](docs/zh/cli/hooks.md)——用户钩子：在运行的固定时机执行 shell 命令（Claude Code 的格式）
+- [docs/zh/cli/permissions.md](docs/zh/cli/permissions.md)——权限规则、「总是允许」、工作目录（Claude Code 的格式）
+- [docs/zh/cli/statusline.md](docs/zh/cli/statusline.md)——自定义状态栏（Claude Code 的 `statusLine`）
+- [docs/zh/cli/worktrees.md](docs/zh/cli/worktrees.md)——`tau --worktree`：会话在单独的 git worktree 里跑
 - [docs/pi-parity.md](docs/pi-parity.md)——pi 生命周期/钩子对照清单
 
 ## 许可证

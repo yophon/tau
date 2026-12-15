@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-assembly",
 	"version": "0.2.0",
-	"description": "tau's standard assembly: compaction, provider events and prices, /tree navigation, permissions, tool result images, retries and subagents wired for one extension registry in the right order; pure ES",
+	"description": "The standard combination for a tau agent: compaction, approvals, retries, provider events, session navigation and optional subagents, loaded into one extension registry in the right order.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

@@ -197,4 +197,4 @@ P32（D36）的分层记忆、凭据库、密钥守卫与审计账本是 pi 没�
 
 ## 设计参考
 
-内核循环语义以 pi `packages/agent/src/types.ts` 与 `agent-loop.ts` 为准。旧表引用的 `packages/agent/docs/hooks.md` 是一份未落地的设计稿，上游已删除，不再作为参照。
+内核循环语义以 pi `packages/agent/src/types.ts` 与 `agent-loop.ts` 为准。旧表引用的 `packages/agent/docs/zh/cli/hooks.md` 是一份未落地的设计稿，上游已删除，不再作为参照。

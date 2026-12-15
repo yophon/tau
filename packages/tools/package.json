@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-tools",
 	"version": "0.2.0",
-	"description": "tau's coding tools (read, write, edit, apply_patch, grep, find, ls, bash, powershell, task_stop) over the kernel's capability interfaces, pure ES",
+	"description": "Coding tools for tau: read, write, edit, apply_patch, grep, find, ls, bash and powershell over capabilities the host provides.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

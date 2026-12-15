@@ -38,7 +38,7 @@
 - **`maxTurns`**：frontmatter，这个子 agent 最多跑几轮，覆盖全局的上限。
 - **`background`**：frontmatter `background: true` 时，这个 agent 总在后台运行，等同每次调用都带 `background`。
 - 内核：`AgentSpawnOptions` 加 `contextWindow`（子 agent 判断压缩的窗口），其余字段用已有的 `thinkingLevel`、`maxTurnsPerPrompt`、`toolNames`。
-- 文档：`docs/subagents.md` 的 agent 定义一节补上这几个字段。
+- 文档：`docs/zh/cli/subagents.md` 的 agent 定义一节补上这几个字段。
 
 ### 49b Read 的 `allow_large`（内核 `createCodingTools`）
 
@@ -68,7 +68,7 @@
   - 状态码不是 2xx 或连不上算失败（按 `onFailure` 处理）；
   - 有 `timeout`；走 P40a 的代理设置。
 - 网关（搁置中）：照旧只有 command 钩子的旧行为（P44 的 `legacy` 路径不变）。
-- 文档：`docs/hooks.md` 补上这几个字段与 HTTP 钩子。
+- 文档：`docs/zh/cli/hooks.md` 补上这几个字段与 HTTP 钩子。
 
 ### 49d 交互细节（TUI、REPL、CLI）
 

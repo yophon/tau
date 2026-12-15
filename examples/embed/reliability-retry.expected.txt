@@ -1,0 +1,70 @@
+
+A reply that breaks off, then succeeds
+  text_delta "The capital of Fr"
+  assistant_message stopReason=error (stream was interrupted)
+  retry 1/3 in 10 ms: stream was interrupted
+  text_delta "The capital of France is Paris."
+  retry end: recovered
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "The capital of France is Paris."
+
+The same kind of failure, read the wrong way
+  => failed: HTTP 429: rate limit exceeded
+  model requests: 1
+
+A failure that is not transient: no retry and no retry event
+  assistant_message stopReason=error (HTTP 401: invalid API key)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 401: invalid API key
+
+A request that keeps failing: the retries run out
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 1/3 in 10 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 2/3 in 20 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 3/3 in 40 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry end: gave up (HTTP 429: rate limit exceeded)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 429: rate limit exceeded
+
+The same, with a fallback model
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 1/3 in 10 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 2/3 in 20 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 3/3 in 40 ms: HTTP 429: rate limit exceeded
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry end: gave up (HTTP 429: rate limit exceeded)
+  switch scripted/main -> backup/backup (rate_limit)
+  text_delta "Hello from the backup model."
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "Hello from the backup model."
+
+Without the retry extension a transient failure ends the run
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 429: rate limit exceeded
+
+The second turn of a run fails once: the first turn's text is kept
+  text_delta "Let me look that up. "
+  assistant_message stopReason=toolUse
+  tool_start look_up
+  tool_result look_up
+  assistant_message stopReason=error (HTTP 429: rate limit exceeded)
+  retry 1/3 in 10 ms: HTTP 429: rate limit exceeded
+  text_delta "It is Paris."
+  retry end: recovered
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "Let me look that up. It is Paris."

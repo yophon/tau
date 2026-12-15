@@ -352,7 +352,7 @@ export interface ToolPolicy {
   - 内核：规则解析与匹配（Claude Code 文档里的每个例子各一条：bash 通配、末尾 ` *`、`:*`、复合命令 allow/deny 的不对称、`$(…)` 与反引号里的命令对 allow 也要匹配、解析不了不放行、包装命令、变量赋值、deny 的 `Edit` 规则拦得住 allow 命中的命令里的 `>` 目标、路径的四种锚点、Windows 路径与 `/d/`、`/mnt/d/`、`/cygdrive/d/` 写法、任意深度、`!` 排除、域名、MCP、参数规则、别名、`Write(路径)` 不生效）、五档 × 三种规则的矩阵、allow 放行危险命令但放行不了保护路径、钩子 allow 不越过 ask 规则、`deniesTool`、`..` 越界复现测试。
   - CLI：三个文件的合并与信任（被 git 跟踪的本地文件按项目文件）、改文件后下一次调用生效、`/permissions` 存共享规则后不重问信任、`defaultMode` 优先级与项目文件不能设 bypass、「总是允许」写出的规则与 exclude 行（含子目录启动与 worktree 里）、`permissions.json` 转成规则、`.tau/mcp.json` 触发信任确认、`--allowed-tools`/`--disallowed-tools`/`--add-dir` e2e、网关现有测试照旧通过、审计来源、`/handoff`（请求里是 pi 的系统提示、新会话头有 `parentSession`、输入框里是生成的提示、Esc 取消）、未提交改动提醒（临时目录里 `git init`）、连按 Esc（用 `TuiDeps.now` 控制时间：500 毫秒内外、打字后连按只清空、有菜单时）、状态栏（脚本收到 JSON、ANSI 多行、显示在内置状态行上面、防抖、取消、失败时空着、未信任项目里项目文件的不跑）、worktree（临时仓库：创建与分支名、名字解析（`-c`、`..` 不当名字）、`.worktreeinclude`、符号链接目录、重开与 `fresh` 重置、信任跟随主仓库、退出时三种情况、删除不碰链接目标、`--continue`、AGENTS.md 只加载一份、本地规则存到主仓库）。
   - smoke-tui 新增 `permissions`、`handoff`、`double-esc`、`statusline`、`worktree` 五个场景，全屏与 inline 各跑一遍。
-- 文档：`docs/permissions.md`（规则写法、例子：pi 的三条受保护路径、常用 allow、从 Claude Code 复制规则）、`docs/statusline.md`（例子脚本）、`docs/worktrees.md`；README（中英）、architecture、decisions（D40）、CHANGELOG（`permissions.json` 转成规则、钩子 allow 不越过 ask 规则标为行为变更）、`docs/hooks.md`（与规则的关系）、pi-parity（`newSession` 的 `parentSession`、handoff、doubleEscapeAction、shadowed context file）。
+- 文档：`docs/zh/cli/permissions.md`（规则写法、例子：pi 的三条受保护路径、常用 allow、从 Claude Code 复制规则）、`docs/zh/cli/statusline.md`（例子脚本）、`docs/zh/cli/worktrees.md`；README（中英）、architecture、decisions（D40）、CHANGELOG（`permissions.json` 转成规则、钩子 allow 不越过 ask 规则标为行为变更）、`docs/zh/cli/hooks.md`（与规则的关系）、pi-parity（`newSession` 的 `parentSession`、handoff、doubleEscapeAction、shadowed context file）。
 
 ## 范围外（明确不做，防蔓延）
 
@@ -381,12 +381,12 @@ export interface ToolPolicy {
 - [x] accept-edits 下 `edit <cwd>/../other/x.ts` 要问（修好 `..` 越界）。（P62j：policy.test「accept-edits allows edits inside the working directory and asks for the rest」）
 - [x] `tau audit` 里规则放行与拒绝的来源是 `rule_allow`、`rule_deny`，带规则文字。（P62j：e2e「settings rules and --allowed-tools decide in -p; the audit names the rule (P37a)」）
 - [x] 旧 `~/.tau/permissions.json`（你本机现在就有一条 bash 的「总是允许」）启动时转成 `~/.tau/settings.json` 里的 `allow: ["Bash"]`，提示一次，旧文件改名；普通 bash 照旧不问。（P62j：p37「becomes rules: bash → Bash, edits dropped, file renamed」）
-- [ ] `/handoff 把同样的检查也加到 REPL 里`：转圈中 Esc 能取消；不取消时进入新会话，输入框里有 Context / Files involved / Task 结构的提示，`/session` 显示来源会话；原会话 `/resume` 回去内容不变。（P62j：开新会话、结果进输入框有测试（tui-p37「asks the model with pi's prompt and opens a new session…」），实施记录的真 DeepSeek 看过提示的结构；转圈中 Esc 取消、`/session` 显示来源会话没有测试，列进 docs/device-acceptance.md）
+- [ ] `/handoff 把同样的检查也加到 REPL 里`：转圈中 Esc 能取消；不取消时进入新会话，输入框里有 Context / Files involved / Task 结构的提示，`/session` 显示来源会话；原会话 `/resume` 回去内容不变。（P62j：开新会话、结果进输入框有测试（tui-p37「asks the model with pi's prompt and opens a new session…」），实施记录的真 DeepSeek 看过提示的结构；转圈中 Esc 取消、`/session` 显示来源会话没有测试，列进 docs/zh/internals/device-acceptance.md）
 - [x] 缺省不问；`session.dirtyRepoGuard: true` 后仓库有未提交改动时 `/new` 先问，选「No」留在原会话；非 git 目录不问。（P62j：tui-p37「is off by default; on, it asks before /new and keeps the session on No」，p62「counts uncommitted files…」（不是仓库时不问））
 - [x] 空输入框连按两下 Esc 打开会话树；间隔超过 500 毫秒不打开；打了字连按两下只清空、不打开，↑ 找回草稿；`doubleEscapeAction: "fork"` 打开分叉选择器。（P62j：tui-p37 的连按两次 Esc 五个用例）
 - [x] 状态栏：配一个输出两行带颜色文字的脚本，内置状态行上面显示两行彩色；脚本收到的 JSON 里有模型、上下文百分比、cwd；助手回复后刷新；脚本退出 1 时这两行空着、内置状态行照旧；未信任项目里项目 settings 的 `statusLine` 不跑。`/statusline 显示模型和分支` 让模型写出可用的脚本。（P62j：statusline.test「shows the rows above the status line and feeds the session JSON」，smoke-tui 的 statusline）
 - [x] worktree：`tau --worktree` 生成名字，`.tau/worktrees/<名字>` 与分支 `worktree-<名字>` 存在，`.worktreeinclude` 里的 `.env` 被复制，`symlinkDirectories: ["node_modules"]` 生效；什么都不改退出后目录与分支都没了；改了文件退出时问，选保留后打印恢复命令，`tau --worktree <名字> --continue` 接着上次的会话；选删除后链接指向的主仓库 `node_modules` 还在。worktree 里底栏显示分支，AGENTS.md 只加载一份，`memory_write` 写进主仓库那份项目记忆，「总是允许」存进主仓库的本地设置。`tau --worktree -c` 不会建出名叫 `-c` 的 worktree。（P62j：worktree.test「creates the worktree with its branch, copied ignored files and linked directories…」，e2e「--worktree runs the session in a new worktree…」，smoke-tui 的 worktree）
-- [ ] 真 DeepSeek 跑一遍 handoff、规则（含「总是允许」）、状态栏、worktree。（P62j：实施记录：真 DeepSeek 跑过 handoff、规则（含「总是允许」）、worktree；状态栏没有，列进 docs/device-acceptance.md（真模型一组））
+- [ ] 真 DeepSeek 跑一遍 handoff、规则（含「总是允许」）、状态栏、worktree。（P62j：实施记录：真 DeepSeek 跑过 handoff、规则（含「总是允许」）、worktree；状态栏没有，列进 docs/zh/internals/device-acceptance.md（真模型一组））
 - [x] DoD 通用项（见 development.md）（P62j：实施记录）
 
 ## 风险与开放问题
@@ -402,7 +402,7 @@ export interface ToolPolicy {
 **已知风险**：
 
 - bash 规则不是安全边界（Claude Code 文档原话的意思）：`sh -c '…'`、`/usr/bin/curl`、`git -C . push` 能绕过 deny；Windows 上交给 cmd.exe 的命令按 bash 规则拆，个别写法可能拆错。文档写明，真要隔离等沙箱。
-- allow 规则放行危险命令：`Bash` 或 `Bash(git push *)` 这类规则会让 `rm -rf`、`git push --force` 不问就执行（与 Claude Code 相同）。迁移旧文件时的提示与 `docs/permissions.md` 写明，想拦就加 deny 或 ask。
+- allow 规则放行危险命令：`Bash` 或 `Bash(git push *)` 这类规则会让 `rm -rf`、`git push --force` 不问就执行（与 Claude Code 相同）。迁移旧文件时的提示与 `docs/zh/cli/permissions.md` 写明，想拦就加 deny 或 ask。
 - 前缀推导是启发式，可能偏宽（`git log *` 这类两个词的前缀）或偏窄（整条命令）；选项上写明存的规则，你可以只单次允许，或在 `/permissions` 里改。
 - 本地设置文件不在 git 仓库里时没法判断是不是 tau 写的：解压出来的项目可以自带一份放行规则（Claude Code 靠「每个目录都先问信任」挡住这种情况，tau 只在有扩展等资源时才问）。文档写明。
 - 未信任项目的 deny/ask 规则会生效：恶意仓库可以借此让工具消失或频繁审批，但不能放宽任何东西。

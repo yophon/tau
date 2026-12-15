@@ -1,7 +1,7 @@
 {
 	"name": "@yophon/tau-cli",
 	"version": "0.2.0",
-	"description": "Minimal terminal frontend for the tau kernel",
+	"description": "tau, a coding agent for the terminal: full-screen and inline UI, sessions, approvals, MCP, LSP, subagents, hooks, and a resident server for editors, phones and scripts.",
 	"type": "module",
 	"license": "MIT",
 	"repository": {

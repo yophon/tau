@@ -67,7 +67,7 @@
   - 长会话：`bench-long-session.mjs` 的现有指标；
   - 全量 `npm test` 的墙钟时间。
 - TUI 从启动到首屏可输入，在 WSL 的 tmux 里量（脚本里的一项，只在 WSL 跑）。
-- 结果记进 `docs/baseline.md`（日期、机器、Node 版本、每项数值），阶段末补第二列。不设门槛，不进 CI（机器噪声大，P42 的经验）。
+- 结果记进 `docs/zh/internals/baseline.md`（日期、机器、Node 版本、每项数值），阶段末补第二列。不设门槛，不进 CI（机器噪声大，P42 的经验）。
 
 ### 62b 归档搁置部分
 
@@ -163,12 +163,12 @@
 
 - **逐句对照代码复核**（P50 的教训：不照旧文档和记忆重写）：`architecture.md`（按 62b、62d 的变化重写代码地图）、README、`development.md`、`settings.md`、`permissions.md`、`hooks.md`、`protocol.md`、`rpc.md`、`connectors.md`、`subagents.md`、`worktrees.md`、`memory.md`、`audit.md`、`statusline.md`。
 - **标清未实测的路径**：README 里明写哪些只有 mock 测试、没对过真端点（`web_search`、Gemini 与 OpenAI Responses 两个提供方、Anthropic 官方端点）。
-- `docs/baseline.md`（62a）、`archive/README.md`（62b）。
+- `docs/zh/internals/baseline.md`（62a）、`archive/README.md`（62b）。
 
 ### 62j 账目
 
 - **验收清单对账**：P35、P37、P39、P40、P41 没勾的项逐条核——有测试或这次能实测证明的，勾上并注明证据（测试名或实测方式）；只能真机验的，移进下面的真机清单；做不到或后来改了的，如实标注；属于归档部分的，标「已归档」。
-- **真机验收合成一份清单**（#28）：`docs/device-acceptance.md`，P34–P49、P58–P60 所有只能真机验的项，按功能分组（输入与按键、剪贴板与图片、通知、全屏显示、MCP 网页登录、常驻服务与多客户端、手机、编辑器），每组按「最可能出问题」排序，每条写清步骤与预期。用户找时间走一遍；这一阶段不要求走完。
+- **真机验收合成一份清单**（#28）：`docs/zh/internals/device-acceptance.md`，P34–P49、P58–P60 所有只能真机验的项，按功能分组（输入与按键、剪贴板与图片、通知、全屏显示、MCP 网页登录、常驻服务与多客户端、手机、编辑器），每组按「最可能出问题」排序，每条写清步骤与预期。用户找时间走一遍；这一阶段不要求走完。
 - **技术债表逐条复核**：还清的删行（预计 #18、#19、#20、#24、#25、#27、#31、#32，#36 视 62f 结果），过时的改写，这次新发现的登记。
 
 ## 范围内
@@ -186,7 +186,7 @@
 
 ## 验收清单
 
-- [x] 62a：`scripts/baseline.mjs` 可跑，`docs/baseline.md` 有阶段前后两列
+- [x] 62a：`scripts/baseline.mjs` 可跑，`docs/zh/internals/baseline.md` 有阶段前后两列
 - [x] 62b：七项移进 `archive/2026-10-25/`；`tau gateway` 不再存在；CLI 只给网关用的分支删掉，其他宿主行为不变；cron 搬进 CLI 且测试随行；`smoke:weapp`、`smoke:quickjs:mcp` 改完通过；`archive/README.md` 写明找回方法；secret-guard 与凭据审计对网关文件的保护照旧
 - [x] 62c：CI 的 Ubuntu Node 22、Ubuntu Node 24、Windows 三路 gate 与 smoke 全绿
 - [ ] 62d：8 个文件都在拆后目标以内；`check-structure.mjs` 的上限按规则更新（`extensions.ts` 拆后 1100 行，超目标 50 行，见实施记录 62d 的偏差）
@@ -195,7 +195,7 @@
 - [x] 62g：自查记录（看了哪些文件、发现什么、怎么处理）写进实施记录；修掉的问题各有测试
 - [ ] 62h：依赖按规则升完；`npm audit` 无高危；smoke-tui 两种模式整套、`smoke:web`、pack smoke 通过；WSL 里人工看过缩放、滚动、选择复制（人工看缩放、滚动、选择复制列进真机清单）
 - [x] 62i：所列文档逐句核过；README 标明未实测路径
-- [x] 62j：五份规格书的清单对完账；`docs/device-acceptance.md` 成稿；技术债表复核完
+- [x] 62j：五份规格书的清单对完账；`docs/zh/internals/device-acceptance.md` 成稿；技术债表复核完
 - [x] 真 DeepSeek 回归：`-p` 带工具调用；从不通的端口降级到 DeepSeek（走拆出去的重试与换模型）；REPL、rpc、ACP 各一轮；WSL 里 TUI 一轮（审批、Ctrl+C、`/compact`、缩放）；常驻服务两端接同一会话；会话内定时（`/loop` 或 `cron_create`，走搬进 CLI 的 cron）（见实施记录「收尾」）
 - [x] DoD 通用项（见 development.md）（每个子阶段：check、全量测试；最后一次改代码的提交 e3d4a11 的 CI 三路 gate、smoke、dialects 全绿，之后只改文档）
 
@@ -211,7 +211,7 @@
 
 ### 62a 基线（0ddc8d4）
 
-- `scripts/baseline.mjs` 与 `docs/baseline.md`（阶段前一列）。各项见 baseline.md；Windows 上 `tau --version` 406 ms、`-p` 一轮 693 ms、常驻服务空闲 105 MB、全量测试 165 秒。
+- `scripts/baseline.mjs` 与 `docs/zh/internals/baseline.md`（阶段前一列）。各项见 baseline.md；Windows 上 `tau --version` 406 ms、`-p` 一轮 693 ms、常驻服务空闲 105 MB、全量测试 165 秒。
 - **量的时候发现的**：WSL 里的仓库副本（smoke-tui 在那里跑，P48）`tau --version` 要 2.3 秒、TUI 首屏 4.9 秒。原因是 npm 的工作区链接在 Windows 上是 junction，经 rsync 进 WSL 变成指向 `/mnt/d/…` 的绝对链接，按包名的导入仍走 9P。新脚本 `scripts/wsl-copy.sh` 同步后把链接改指副本内部（0.29 秒、0.76 秒），`smoke-tui-wsl.sh` 改用它。smoke-tui 偶发的首屏空白可能与此有关，留给 62f 看。
 
 ### 62b 归档
@@ -356,12 +356,12 @@
 - **验收清单对账**（P35、P37、P39、P40、P41 原来没勾的 96 条）：每条行末注明 P62j 的结论与证据（测试名、smoke 场景、实施记录里的真 DeepSeek、或这次实测）。勾上 78 条；P41 全部勾上。没勾的 18 条：P39a 暂缓的 5 条（标注见实施记录）、网关 1 条（已归档）、只能真机看或缺一部分证据的 8 条（列进真机清单，每条写明缺的是哪一半）、P40 的「表里每个键各有测试」1 条（大部分键有测试，没有逐键核）、分组标题 3 条（P39 一条、P40 两条，它们下面有没勾的）。
 - **对账时查出一个漏做的**：P35 定了子代理没有 `ask_user`（照 Claude Code，有疑问写进结果交回主会话），规格也写了「子代理的工具列表排除它」，可代码没排除；子代理的 `ui` 继承自父会话，所以子代理调 `ask_user` 会真的去问用户。先写复现（`modes.test`「a subagent does not get ask_user」，起真 CLI 的 `--mode rpc`，看 mock 收到的子代理那次请求声明的工具），确认失败后把 `ask_user` 加进 CLI 给子代理扩展的 `parentOnlyTools`。subagents.md、CHANGELOG 同步。
 - **这次实测的**（scratchpad 的脚本，mock 模型）：`--mode rpc` 下 `ask_user` 的单选、多选分别发成 `select`、`multiselect`；`-p` 声明的工具里没有 `ask_user`。顺带重跑 `check-pi-parity.mjs`：91 个成员通过。
-- **真机清单** `docs/device-acceptance.md`（技术债 #28 改写成指向它）：P34–P60 只能真机验的场景，分 11 组——全屏显示与鼠标（P62 换了 Ink 8，排第一）、输入与按键、剪贴板与图片、通知、MCP 网页登录（P62f 改了 Windows 上打开链接的方式）、常驻服务与多客户端、手机、编辑器、会话与命令、真模型、网络；每条写了步骤与预期。各规格书里对应的真机项注明已列进清单。README 的文档列表加上它。
+- **真机清单** `docs/zh/internals/device-acceptance.md`（技术债 #28 改写成指向它）：P34–P60 只能真机验的场景，分 11 组——全屏显示与鼠标（P62 换了 Ink 8，排第一）、输入与按键、剪贴板与图片、通知、MCP 网页登录（P62f 改了 Windows 上打开链接的方式）、常驻服务与多客户端、手机、编辑器、会话与命令、真模型、网络；每条写了步骤与预期。各规格书里对应的真机项注明已列进清单。README 的文档列表加上它。
 - **技术债表**：还清删行 #18（62f）、#25（62h）、#27（62e）、#31、#32（62d），写进表下的说明；改写 #13（没发过 npm 的包实际是 10 个）、#24（undici 等两周规则）、#28（指向真机清单）、#36（62f 的诊断）；62g 新登记 #38。#9、#10 是设计取舍，照旧。
 
 ### 收尾
 
 - **真 DeepSeek 回归**（deepseek-flash，官方端点；脚本在 scratchpad 的 `deepseek-p62.mjs`、`deepseek-p62-cron.mjs`、`p62-tui-deepseek*.sh`）：`-p` 读文件答出暗号；主端点指向不通的端口时 `--fallback-model` 换到 DeepSeek 答对；REPL 管道两句都跑完、退出码 0；`--mode rpc` 读文件答对；`--mode acp`（`--no-daemon`）一轮 `end_turn`；常驻服务上两个客户端接同一会话，另一端看到回复、`tau serve status` 报 2 个客户端；常驻服务上模型用 `cron_create` 定了下一分钟的一次性任务，一分钟后会话空闲时自己开了一轮。WSL 里 TUI（Ink 8）：全屏（自动起常驻服务）与 `--inline --no-daemon` 各读一次文件；全屏 supervised 一轮里批准一次 bash、Ctrl+C 中断 `sleep 40`（工具结果 aborted、■ Interrupted）、`/compact`（保留 2/7 条）、把窗口从 120×40 改成 90×30 后只有一个输入框、对话都在。第一次写的检查有三处条件写错（拿命令本身含的词、对话太短时正确的「Nothing to compact.」当失败），改正后重跑全过；`--mode rpc` 本来就没有 cron 工具（P44：只给 TUI 与 REPL，常驻服务的会话按 REPL 算），定时那一项改在常驻服务上做。
 - **冒烟**：smoke-tui 两种模式整套（各 41 个场景，WSL）在 62f 后、Ink 8 升级后各跑过，62g 后跑过全屏；pack smoke、`smoke:web`、`build:web`、`smoke:weapp`、`smoke:quickjs`、`smoke:quickjs:mcp`、`smoke:browser`、`smoke:browser:runtime` 在 62h 跑过。
-- **基线**（`docs/baseline.md` 的「P62 之后」）：启动、`-p`、常驻服务、TUI 首屏与 P62 之前持平。变的两项单独核过：全屏首次全部渲染在 2000 条时慢约 12 ms（同一进程里新旧 wrap 移植交替对比，是 wrap-ansi 10 的移植多做的事；10000 条时持平）；全量测试两次 177 s、200 s（测试少了 88 个，这天机器波动大，单独跑时报的耗时是 154–164 s）。
+- **基线**（`docs/zh/internals/baseline.md` 的「P62 之后」）：启动、`-p`、常驻服务、TUI 首屏与 P62 之前持平。变的两项单独核过：全屏首次全部渲染在 2000 条时慢约 12 ms（同一进程里新旧 wrap 移植交替对比，是 wrap-ansi 10 的移植多做的事；10000 条时持平）；全量测试两次 177 s、200 s（测试少了 88 个，这天机器波动大，单独跑时报的耗时是 154–164 s）。
 - **没做完的**：WSL 里人工看缩放、滚动、选择复制（列进真机清单第一组）；62d 的 `extensions.ts` 比目标多 50 行（见 62d 的偏差）。

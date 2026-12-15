@@ -1,0 +1,15 @@
+== First process ==
+> What is the capital of France?
+The capital of France is Paris.
+row: chat-1 e1 <- none  message (system)
+row: chat-1 e2 <- e1  message (user)
+row: chat-1 e3 <- e2  message (assistant)
+row: chat-1 e4 <- e3  session_info
+
+== Second process: the same table, a new store and a new agent ==
+restored: system, user, assistant
+name: Capitals
+> And of Italy?
+Rome.
+request: What is the capital of France? | The capital of France is Paris. | And of Italy?
+rows: 6

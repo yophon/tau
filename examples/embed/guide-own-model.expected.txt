@@ -1,0 +1,1 @@
+It lists each changed file with the number of lines added and removed.

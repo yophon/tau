@@ -171,9 +171,9 @@ export interface CustomMessageInput {
 export type BeforeAgentStartEventResult = { systemPrompt?: string; message?: CustomMessageInput } | undefined;
 
 /**
- * Fired when an assistant message starts streaming. The message is partial.
- * Deviation from pi: currently fired for assistant messages only (pi also
- * fires for user/toolResult); revisit with session events in Phase 3.
+ * Fired when a message starts: for an assistant message when it begins streaming (the message is
+ * partial), for every other message that enters the session (user, custom, tool result) just before
+ * its message_end.
  */
 export interface MessageStartEvent {
 	type: "message_start";
@@ -386,7 +386,12 @@ export interface ToolResultEventResult {
 	usage?: Usage;
 }
 
-/** Fired when an interactive host switches models. */
+/**
+ * Fired when an extension switches models (api.setModel, ctx.writer.setModel): before the switch,
+ * where a handler may cancel or pick another model, and after it. agent.setModel() does not fire it;
+ * a host that wants its own switches to pass through the handlers calls registry.runModelSelectBefore
+ * and registry.notifyModelSelected itself.
+ */
 export interface ModelSelectEvent {
 	type: "model_select";
 	phase: "before" | "after";

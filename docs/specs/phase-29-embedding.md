@@ -18,7 +18,7 @@
 | pi 文件 | 读后结论 |
 |---|---|
 | `coding-agent/docs/json.md`、`src/modes/json-event.ts` | 首行会话头，之后是会话事件；`message_update` 只带增量（去掉累积的 `message` 与 `partial`）；严格按 LF 分帧，stdout 只写协议记录，日志进 stderr。照抄 |
-| `coding-agent/docs/rpc.md`、`rpc-commands.md` | 命令带可选 `id`，响应 `{type:"response", command, success, data?/error?}` 回带 `id`；`prompt` 的 `data.disposition` 为 started/queued/handled，运行中必须给 `streamingBehavior`；关闭 stdin 即有序退出。照抄框架与下表列出的命令 |
+| `coding-agent/docs/zh/cli/automation.md`、`rpc-commands.md` | 命令带可选 `id`，响应 `{type:"response", command, success, data?/error?}` 回带 `id`；`prompt` 的 `data.disposition` 为 started/queued/handled，运行中必须给 `streamingBehavior`；关闭 stdin 即有序退出。照抄框架与下表列出的命令 |
 | `coding-agent/docs/rpc-extension-ui.md` | `extension_ui_request`/`extension_ui_response` 子协议：select、confirm、input、editor 阻塞等响应，notify 不等。照抄 |
 | `coding-agent/src/modes/print-mode.ts` | `-p` 与 `--mode json` 的关系：json 是 print 的结构化版本。照抄 |
 | ACP 协议（agentclientprotocol.com，schema.json） | JSON-RPC 2.0 over stdio。tau 只做 agent 一侧；照「抄协议不抄 SDK」手写，协议版本锁 1，实现时以当时的 `schema.json` 逐字段核对 |
@@ -96,7 +96,7 @@ Zed 配置示例：
 - 29b RPC 模式：上表命令、扩展 UI 子协议、审批映射、斜杠命令处理。
 - 29c ACP 模式：上表全部；client fs 适配器；MCP 服务器透传；待办 → plan；档位 → mode。
 - 测试：JSONL 分帧（含 U+2028）、命令与响应配对、并发命令、中途 abort、扩展 UI 往返；ACP 用脚本化的假客户端跑完整会话（含审批、fs 方法、load 回放）。
-- 文档：README「在脚本和编辑器里用 tau」、`docs/rpc.md`（tau 与 pi 的差异）、Zed 配置示例、CHANGELOG、architecture、roadmap、pi-parity。
+- 文档：README「在脚本和编辑器里用 tau」、`docs/zh/cli/automation.md`（tau 与 pi 的差异）、Zed 配置示例、CHANGELOG、architecture、roadmap、pi-parity。
 
 ## 范围外（明确不做，防蔓延）
 
@@ -136,8 +136,8 @@ Zed 配置示例：
 - **`main.ts` 收出 `openWorkspace`**：按工作目录装配的部分（扩展与项目信任、FileSystem/Shell、项目上下文、会话库、buildAgent）原本散在 `main()` 里，绑死进程 cwd。ACP 每个会话一个 cwd，于是收成一个函数，TUI、REPL、`-p`、JSON、RPC 走同一条路径。
 - **这三种模式下 `console.log` 改道 stderr**：扩展加载等处会往 stdout 打印提示，协议流必须干净。
 - **`--no-session` 的 JSON 会话头 id 是一次性的**：内存会话在第一条条目写入前没有可读的 id。
-- **事件顺序与 pi 的一处差异**：用户消息的 `message_start/end` 排在 `agent_start` 之前（tau 的扩展事件顺序），写进 docs/rpc.md。
+- **事件顺序与 pi 的一处差异**：用户消息的 `message_start/end` 排在 `agent_start` 之前（tau 的扩展事件顺序），写进 docs/zh/cli/automation.md。
 - **工具调用在审批前就宣告**：ACP 的 `tool_call` 先以 `pending` 出现，再有权限请求，结果到达时变 `completed`/`failed`。
 - **ACP 模块按需加载**：它依赖 MCP 客户端（CLI 新增依赖 `@yophon/tau-ext-mcp`），普通启动不加载。
 - **`/memory` 等内置扩展的全局状态按最后一个工作区**：ACP 同时开多个不同目录的会话时，长期记忆文件跟随最后打开的那个。少见，先记下。
-- 协议说明写在 `docs/rpc.md`。
+- 协议说明写在 `docs/zh/cli/automation.md`。

@@ -11,7 +11,7 @@
 
 | pi 文件（快照 v0.80.3） | 读后结论 |
 |---|---|
-| `packages/agent/docs/hooks.md` | pi harness 钩子最终设计：事件用幻影类型承载 result；`observe()`（只读全量）与 `on(type)`（参与语义）分离；`emit()` 是唯一入口。**抄语义，不抄幻影类型**——tau 已用显式 `ExtensionHandler<E, R>` + 重载 `on()`，等价且更简单，保持现状（偏离原因：幻影类型是 pi 为泛型 harness 服务的，tau 事件集封闭）。`observe()` 本期不做（无消费方，P3 会话记录时再评估） |
+| `packages/agent/docs/zh/cli/hooks.md` | pi harness 钩子最终设计：事件用幻影类型承载 result；`observe()`（只读全量）与 `on(type)`（参与语义）分离；`emit()` 是唯一入口。**抄语义，不抄幻影类型**——tau 已用显式 `ExtensionHandler<E, R>` + 重载 `on()`，等价且更简单，保持现状（偏离原因：幻影类型是 pi 为泛型 harness 服务的，tau 事件集封闭）。`observe()` 本期不做（无消费方，P3 会话记录时再评估） |
 | `packages/agent/src/agent.ts` | steering 队列：`PendingMessageQueue`（`enqueue/hasItems/drain/clear`，`QueueMode = "one-at-a-time" \| "all"`，默认 one-at-a-time）；公开 API `steer(message)` / `followUp(message)` / `clearSteeringQueue()` / `clearFollowUpQueue()` / `hasQueuedMessages()`。**照抄队列语义与方法名**；tau 的 steer/followUp 参数简化为 `string`（tau 消息无 images，偏离原因：D3 范围） |
 | `coding-agent/src/core/extensions/types.ts` L560–780 | `context`（messages 数组，handler 可返回替换）、`before_agent_start`（prompt + systemPrompt，result 可换 systemPrompt，多扩展链式）、`message_start/update/end`（end 可替换消息，须保持 role）、`tool_execution_start/update/end`（update 带 partialResult）。**事件名、字段名全部照抄**；`before_agent_start` 的 result 里 pi 还有 `message?`（注入自定义消息）——依赖 P3 的 custom message，本期只做 `systemPrompt?`，pi-parity 标注部分完成 |
 | 同上 L500–530 | `project_trust` 事件：`{cwd}` → `{trusted: "yes"\|"no"\|"undecided", remember?}`，专用 ctx（带 ui）。照抄事件形状；触发时机 tau 化：全局扩展可订阅它来决定项目目录信任，无人订阅时走 CLI 内置询问 |

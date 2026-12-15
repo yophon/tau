@@ -273,7 +273,7 @@ export interface UiHost {
 - **内核**：`extension-types.ts`、`extension-events.ts`、`extensions.ts`、`agent.ts`（`promptingUi` 删、`extensionContext` 的 `ui` 与 `discoverResources`）、`index.ts`。`subagent-spawn.ts:55` 的守卫注册表不传插口，不改。
 - **根目录与脚本**：`package.json` 的 `check:types`、`test` 列表加新包；`scripts/check-kernel-purity.mjs` 加新包；`scripts/release-lib.mjs` 包清单。
 - **示例**：`examples/extensions/guard.ts` 只用 `registerCommand` 和 `tool_call`，不改。
-- **文档**：architecture.md（扩展系统一节、代码地图、术语表）、`docs/hooks.md`（若写到 `user_bash`）、roadmap、decisions.md（D71）、CHANGELOG、两份 README 的包表。
+- **文档**：architecture.md（扩展系统一节、代码地图、术语表）、`docs/zh/cli/hooks.md`（若写到 `user_bash`）、roadmap、decisions.md（D71）、CHANGELOG、两份 README 的包表。
 
 ## 嵌入方（只写说明，本阶段不改这两个仓库）
 

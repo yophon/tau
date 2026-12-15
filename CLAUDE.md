@@ -4,11 +4,11 @@
 
 ## 新会话必读（按序）
 
-1. `docs/development.md` — 流程唯一事实源：命令、硬规则、阶段执行流程（spec-first + DoD）、测试模式
-2. `docs/architecture.md` — 按包和模块写的当前架构、代码地图、术语表
+1. `docs/zh/internals/development.md` — 流程唯一事实源：命令、硬规则、阶段执行流程（spec-first + DoD）、测试模式
+2. `docs/zh/internals/architecture.md` — 按包和模块写的当前架构、代码地图、术语表
 3. `docs/roadmap.md` — 第一个非 ✅ 阶段 = 当前工作（含阶段依赖图、技术债登记）
 4. `docs/specs/phase-<N>-*.md` — 当前阶段规格书（若无，先写它：模板 `docs/specs/TEMPLATE.md`，经用户确认再动码）
-5. `docs/decisions.md` — 决策理由（D1–D115），改设计前先查
+5. `docs/decisions.md` — 决策理由（D1–D116），改设计前先查
 
 ## 最重要的四条
 

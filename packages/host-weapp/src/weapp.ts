@@ -64,7 +64,7 @@ export function createWeappPlatform(wx: WeappApi, options?: WeappPlatformOptions
 		// iOS mini-program JSC has no TextDecoder; the kernel ships a pure-ES one.
 		createUtf8Decoder: createIncrementalUtf8Decoder,
 		randomBytes: getRandomValues ? (length) => getRandomValues(new Uint8Array(length)) : lcgRandomBytes(),
-		// One line of setTimeout buys kernel auto-retry and the stall watchdog (D15).
+		// One line of setTimeout buys the retry extension's backoff and the stall watchdog (D15).
 		sleep,
 	};
 }

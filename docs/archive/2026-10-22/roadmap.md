@@ -331,7 +331,7 @@ tau 当前只有一个 Agent，因此多个聊天共享上下文并由扩展 FIF
 
 ## Phase 40 ✅ 代理、Windows 命令环境与设置对齐 pi（2026-10-20）
 
-规格书（2026-10-20 确认；用户：「可以，都做吧，写」）：[specs/phase-40-proxy-shell-settings.md](specs/phase-40-proxy-shell-settings.md)。40a 代理与 HTTP 超时（pi 的 undici dispatcher，认 `HTTPS_PROXY`/`NO_PROXY` 与 `httpProxy`）；40b PowerShell 工具（Windows 上默认开，权限规则照 Claude Code）与 `shellPath`、`shellCommandPrefix`（pi）；40c 设置补齐（pi 键名，项目 `.tau/settings.json` 信任后整体生效，新文档 `docs/settings.md`）；40d pi 扩展面收尾（模型请求三个事件、扩展弹窗事件、Markdown 变换、溢出时压缩并重试、换分支的 label 与 userWantsSummary）。
+规格书（2026-10-20 确认；用户：「可以，都做吧，写」）：[specs/phase-40-proxy-shell-settings.md](specs/phase-40-proxy-shell-settings.md)。40a 代理与 HTTP 超时（pi 的 undici dispatcher，认 `HTTPS_PROXY`/`NO_PROXY` 与 `httpProxy`）；40b PowerShell 工具（Windows 上默认开，权限规则照 Claude Code）与 `shellPath`、`shellCommandPrefix`（pi）；40c 设置补齐（pi 键名，项目 `.tau/settings.json` 信任后整体生效，新文档 `docs/zh/cli/settings.md`）；40d pi 扩展面收尾（模型请求三个事件、扩展弹窗事件、Markdown 变换、溢出时压缩并重试、换分支的 label 与 userWantsSummary）。
 
 **完成记录**：
 - 测试：全量 1129 个，1124 通过、5 跳过；check、pack smoke 通过；smoke-tui 33 个场景在全屏与 inline 下各跑一遍都通过。

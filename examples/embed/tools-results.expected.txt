@@ -1,0 +1,7 @@
+[lookup_order ok] Order 12: desk lamp, shipped.  details: {"carrier":"DHL"}
+[lookup_order error] There is no order 99.
+[lookup_order error] Invalid arguments for lookup_order: number: expected integer, got string; format: must be one of "short", "full"
+[check_stock error] The warehouse service did not answer for "desk lamp".
+[refund_order error] Unknown tool: refund_order
+[hand_off ok] A human agent takes over from here.
+model requests: 2, last message: toolResult

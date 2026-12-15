@@ -251,7 +251,7 @@ function modelOf(display: string): { provider: string; id: string } {
 /**
  * Run the RPC loop until stdin closes (P57: an adapter over the protocol — pi's commands become
  * requests to the hub, its session records come as thread/sessionEvent, compaction and retry
- * records from thread/event; docs/rpc.md is unchanged).
+ * records from thread/event; docs/zh/cli/automation.md is unchanged).
  */
 export async function runRpcMode(options: RpcModeOptions): Promise<void> {
 	const { session, bridge, out } = options;
