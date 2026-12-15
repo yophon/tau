@@ -134,6 +134,7 @@ A 用户提问
 | 入口 | 适用场景 |
 | --- | --- |
 | `@yophon/tau-kernel` | 默认 Agent，包含标准循环、日志和工具执行 |
+| `@yophon/tau-kernel/loop`、`/loop/tools` | 轻量循环。宿主自己保存消息，`runLoop` 跑一次问答或一段工具循环，`fixedTools` 提供一组固定工具。产物里没有 AgentCore、会话日志和扩展注册表 |
 | `@yophon/tau-kernel/compose` | `new AgentCore(options, { loop })` 默认用标准会话日志并禁用工具。`session`、`tools` 可分别指定 |
 | `@yophon/tau-kernel/standard` | 单独选用标准循环或批量工具执行器 |
 | `@yophon/tau-assembly` | 排列扩展依赖，接入权限、压缩、重试和子任务 |
@@ -151,13 +152,42 @@ A 用户提问
 | 跟踪后台任务 | 先用 `ctx.tasks.register(label, cancel)` 登记，结束时调用一次 `finish()`。取消后丢弃结果，正常完成仍须用原写入端 |
 | 关闭实例 | `registry.close()` 停止新写入、请求取消、等待任务完成、逆序释放。超时或清理失败返回 `degraded`，排空超时会列出未完成任务并跳过释放 |
 
-自定义循环可以在 `LoopFactory.capabilities` 声明事件、工具和两类输入。宿主把相同声明传给装配计划，`PlanEntry.driver` 列出插件需求，`needs` 指定提供者和共享服务键。必需项缺失会阻止装配，可选项跳过并给出原因。驱动收到冻结的钩子集合。明确不支持的输入在入队前被拒绝，禁用工具时显式传入工具也会报错。
+自定义循环可以在 `LoopFactory.capabilities` 声明事件、工具和两类输入。宿主把相同声明传给装配计划，`PlanEntry.driver` 列出插件需求，`needs` 指定提供者和共享服务键。必需项缺失会阻止装配，可选项跳过并给出原因。两边用的是同一个类型 `LoopCapabilities`，从 compose 入口导出。只有声明了的成员才算数：驱动没有声明某项能力，或宿主没有传声明时，计划层对这一项放行，条目照常加载。要让计划层拒绝，驱动得显式声明 `false`，或给出不含该事件的 `events` 列表。驱动收到冻结的钩子集合。明确不支持的输入在入队前被拒绝，禁用工具时显式传入工具也会报错。
 
 **消息归属。** 历史按只读快照使用。标准循环和 `nextRequest()` 各自创建请求列表。有上下文处理器时，它们依次编辑同一份副本。没有处理器时，只有深度冻结的普通数据可以复用，传输层要编辑这些消息需先复制。流式 `message_update` 是实时预览，只读且不宜留存。
 
 子任务继承祖先守卫，最终参数在校验后固定。普通扩展可以要求询问，只有宿主指定的 `allowVotesFrom` 可以放宽风险询问，显式拒绝和强制询问依旧生效。
 
 CLI 仅在空闲时重载。准备失败保留旧注册表、工作区和补全。切换时先交接独占资源，成功后回收旧作用域。详见 [重载边界](specs/phase-99-idle-reload.md)。
+
+### 替换会话日志
+
+只想把条目存到别处的宿主，传 `AgentOptions.session` 就够了：一个包着自己 `SessionStore` 的 `SessionRecorder`，日志本身仍是标准实现。要换掉日志本身，在 compose 入口传 `session` 工厂，返回一个 `AgentLog`。
+
+必需成员只有三个，足够跑提问、回复、工具结果和取消。
+
+| 必需成员 | 语义 |
+| --- | --- |
+| `messages` | 模型可见的对话，只读。`record` 兑现后包含那条消息 |
+| `record(message, onRecorded?)` | 按调用顺序写入一条消息，消息已存好并进入 `messages` 后兑现为条目 id。`onRecorded` 可以不调，内核把兑现的 `record()` 当作已写入。只有消息已存好、`record()` 仍可能拒绝时才需要调它，免得同一条排队输入被再交一次 |
+| `flushWrites()` | 等所有写入落地。交给 `background` 的写入失败在这里抛出 |
+
+其余 11 个成员可选。成员缺席时，依赖它的入口抛出或拒绝 `TauError("unsupported")`，消息里写明缺的成员名，不会静默丢掉写入。个别入口不报错，表里单独写出。
+
+| 可选成员 | 缺席时 |
+| --- | --- |
+| `background(write)`，接管一次没人等的写入 | 空闲或导航期间的 `api.sendMessage`、`api.appendEntry`、`api.setLabel` 抛 `unsupported`。运行中的 `sendMessage` 走队列，不受影响 |
+| `appendEntry(draft)`，写非消息条目 | `setSessionName`、`setLabel`、`appendUsage`、`api.appendEntry`、自定义循环的 `appendCustom` 抛出或拒绝 `unsupported`。`ctx.appendUsage` 不出现在上下文里 |
+| `sessionManager()`、`entryIdOf(message)` | `Agent.sessionManager()`、`setLabel`、`api.setLabel` 抛出或拒绝 `unsupported`，`ctx.sessionManager` 不出现。`api.getSessionName()` 和 `Agent.entryIdOf()` 返回 `undefined` |
+| `sessionUsage` | `Agent.getSessionUsage()` 抛 `unsupported` |
+| `appendCompaction`、`appendContextEdit` | `Agent` 上的同名方法拒绝 `unsupported`。`ctx` 上对应成员不出现，扩展按能力可选自行降级 |
+| `moveLeaf(plan, signal)`、`activePath` | `Agent.moveLeaf()` 拒绝 `unsupported`，不占用运行槽。日志不回调 `onBranchLoaded` 时不从转录恢复工具，沿用宿主给的工具 |
+| `assertTranscriptMatchesLog()` | `verifyTranscript` 缺省为关。显式传 `true` 时构造 Agent 即抛 `unsupported` |
+| `recoverInterruptedBatch()` | 不报错。内核按 `messages` 找出最后一批缺结果的工具调用，用 `record` 补上同样的「执行状态未知」错误结果。`messages` 可能隐藏某条结果时，应自己实现这个成员 |
+
+还有一处不报错。日志缺 `appendEntry` 或 `background` 时，`setModel` 和 `setThinkingLevel` 照常生效，只是不写 `model_change`、`thinking_level_change` 条目。这两条是日志给自己恢复用的记录，只存消息的宿主也要能切模型。
+
+标准日志 `createSessionLog` 实现全部成员，默认 `Agent` 的行为和事件顺序不变。[最小日志测试](../packages/kernel/test/p113-session-log.test.ts)用三个成员跑通带工具的问答、取消和中断后续接。
 
 ### 插件间调用
 
@@ -265,6 +295,24 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 
 ## 如何选择接入方式
 
+内核包有三种入口。先看对话由谁保存，再看要不要换内核的部件。
+
+| 入口 | 适合谁 | 得到什么，没有什么 | 压缩体积 |
+| --- | --- | --- | ---: |
+| 轻量循环 `@yophon/tau-kernel/loop` | 已经有消息存储的宿主，例如自己的数据库或业务后端，只想让 tau 跑一次问答或一段工具循环 | 与默认 Agent 相同的轮次循环和事件。没有会话日志、扩展、审批、嵌套调用、动态工具集、插话和后续消息队列 | 22,721（带固定工具 35,467） |
+| 默认 `Agent` `@yophon/tau-kernel` | 让 tau 管理会话的宿主，例如对话窗口、编码助手、要装扩展的应用 | 会话日志与分支、扩展、工具调度、消息队列、中断恢复 | 74,387 |
+| 高级入口 `@yophon/tau-kernel/compose`、`/standard` | 要替换循环驱动、会话日志或工具执行器的宿主 | 自选部件，没选的不进打包产物。驱动是受信任的宿主代码，组合要自己测试 | 46,706 起（自定义循环、无工具） |
+
+体积是 2026-12-15 用 esbuild 打成 neutral ESM、ES2020、minify 后的字节数，gzip 9 后依次为 7,785、22,942、14,511 字节。量法见 [`kernel-size.mjs`](../scripts/review/kernel-size.mjs)。
+
+**轻量循环怎么用。** 每次调用 `runLoop` 都由宿主传入历史、模型和通道。省略 `input` 表示续接一段还没回答的历史。历史里有缺结果的工具调用时，`runLoop` 拒绝运行，也不自动补。宿主先用 `inspectHistory()` 找出这些调用，核对外部状态后补录结果，再续接。
+
+每条消息在发布事件和启动工具之前交给 `append(message, { final })`，回调拒绝则运行在此停止。`final` 为真表示这条消息落盘后，本次运行不会再请求模型。宿主把它和消息写进同一事务，重启后读到 `final` 就知道这次运行已经结束。`final` 说的是这段历史，不是运行怎么结束的：整批工具都要求结束时，即使运行同时被取消，最后一条结果仍是 final。其余情况下最后一条消息不是 final，这段历史可以续接，例如撞到轮次上限、写入被拒，或批次被取消后留下的是中止错误结果。
+
+带工具时从 `@yophon/tau-kernel/loop/tools` 引入 `fixedTools()`，它接受一组固定的、直接暴露给模型的工具。不传工具时，模型发来的调用会得到配对的错误结果。外部副作用的幂等键和回执查询由宿主负责。内核只保证按顺序提交、检测未配对的调用、拒绝盲目续接。[入口测试](../packages/kernel/test/p114-loop-entry.test.ts)和 [SQLite 宿主夹具](../test-fixtures/p112/host.ts)展示了完整用法。
+
+选定默认 `Agent` 之后，再看从哪里起步。
+
 | 需求 | 起点 | 宿主负责 |
 | --- | --- | --- |
 | 自己控制模型、工具与事件 | [`new Agent()`](../README.zh-CN.md#嵌入内核) | 提供 `model`、`transport`，按需注册工具与扩展 |
@@ -289,7 +337,7 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 | 平台和能力接口 | 375 | 定义宿主、模型通道、文件系统和 Shell 接口 | [`platform.ts`](../packages/kernel/src/platform.ts)、[`transport.ts`](../packages/kernel/src/transport.ts)、[`capabilities.ts`](../packages/kernel/src/capabilities.ts) |
 | 通用功能与公开接口 | 778 | 错误、编解码、标识符、流解析、用量估算和导出 | [`errors.ts`](../packages/kernel/src/errors.ts)、[`base64.ts`](../packages/kernel/src/base64.ts)、[`utf8.ts`](../packages/kernel/src/utf8.ts)、[`uuid.ts`](../packages/kernel/src/uuid.ts)、[`sse.ts`](../packages/kernel/src/sse.ts)、[`token-estimate.ts`](../packages/kernel/src/token-estimate.ts)、[`index.ts`](../packages/kernel/src/index.ts) |
 
-表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。 P94 将 Agent 主体、输入与提交分别移入 [agent-core.ts](../packages/kernel/src/agent-core.ts)、[loop-input.ts](../packages/kernel/src/loop-input.ts) 和 [loop-commit.ts](../packages/kernel/src/loop-commit.ts)。[单次问答夹具](../test-fixtures/p94/mini.ts) 用于验证驱动可以静态替换。
+表中数字没有随后续阶段更新。P88 把 `agent.ts` 从 2,053 行减到 921 行（2026-12-12 实测）：从中拆出 [`run-lifecycle.ts`](../packages/kernel/src/run-lifecycle.ts)（运行句柄与收尾）、[`turn-loop.ts`](../packages/kernel/src/turn-loop.ts)（提问、运行与轮次）和 [`session-coordinator.ts`](../packages/kernel/src/session-coordinator.ts)（日志写入与投影），从 `tool-batch.ts` 拆出 [`tool-scheduling.ts`](../packages/kernel/src/tool-scheduling.ts)。P86 在扩展系统旁新增 [`tracing.ts`](../packages/kernel/src/tracing.ts)，P93 新增内部的 [`extension-scope.ts`](../packages/kernel/src/extension-scope.ts)（每个扩展 setup 的撤销记录与事件总线）。 P94 将 Agent 主体、输入与提交分别移入 [agent-core.ts](../packages/kernel/src/agent-core.ts)、[loop-input.ts](../packages/kernel/src/loop-input.ts) 和 [loop-commit.ts](../packages/kernel/src/loop-commit.ts)。[单次问答夹具](../test-fixtures/p94/mini.ts) 用于验证驱动可以静态替换。P113 新增 [agent-log.ts](../packages/kernel/src/agent-log.ts)，放内核面对不完整会话日志时的处理；会话日志的契约 `AgentLog` 在 [agent-parts.ts](../packages/kernel/src/agent-parts.ts)。[`navigation.ts`](../packages/kernel/src/navigation.ts) 只剩类型，移动叶子的实现在 `session-coordinator.ts`。P114 新增轻量循环的两个入口文件 [loop.ts](../packages/kernel/src/loop.ts) 和 [loop-tools.ts](../packages/kernel/src/loop-tools.ts)。2026-12-15 `packages/kernel/src` 共 50 个 TypeScript 文件。
 
 平台接口的核心是 `fetch`、`createUtf8Decoder` 和 `randomBytes`。可选的 `sleep` 支持可中断的等待。Node.js 和现代浏览器可以使用 `defaultPlatform()`，其他环境可参考[微信小程序](../packages/host-weapp/src/)与 [React Native](../packages/host-rn/src/) 适配器。`npm run check:purity` 用于检查内核和可移植包对宿主 API 的依赖。
 

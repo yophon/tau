@@ -1,9 +1,9 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-14 的 P112。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-15 的 P114。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](roadmap.md)，决策理由见 [decisions.md](decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
-[低层循环实验](specs/phase-111-loop-lab.md) 在测试夹具中复用标准循环，由宿主持有历史。[恢复实验](specs/phase-112-loop-recovery.md) 在消息提交时等待宿主落盘，缺失工具结果时由宿主核对和补录。SQLite 只用于 Node 测试。公开入口仍为根包、compose 和 standard。
+内核包有两种主要用法和一个高级入口。根入口 `@yophon/tau-kernel` 是默认 `Agent`，自带会话日志、扩展和工具执行。`@yophon/tau-kernel/loop`（加 `/loop/tools`）是轻量循环：宿主自己持有消息历史，产物里没有 AgentCore、会话日志和扩展注册表。`@yophon/tau-kernel/compose` 和 `/standard` 是高级入口，宿主自选循环驱动、会话日志和工具执行器。SQLite 宿主（`test-fixtures/p112`）只是 Node 测试夹具，内核不带任何存储依赖。
 
 ## 一句话
 
@@ -66,19 +66,23 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `extension-tasks.ts` | 一次性任务句柄、取消与排空，关闭期限由宿主传入 |
 | `message-copy.ts` | 请求与历史隔离。上下文处理器拿可写副本，无处理器时复用经过检查的冻结数据 |
 | `agent-core.ts` | 每个 Agent 各自装配会话、运行槽、输入、消息提交、工具执行和驱动，最后绑定扩展宿主动作。模型和传输通道由宿主注入。只依赖驱动契约，精简入口不需要导入默认实现 |
-| `loop-contract.ts` | 仅类型。驱动实现 `prompt` 和 `resume`，经 `LoopPorts` 使用输入、运行边界、会话、提交、模型、工具和扩展钩子 |
+| `agent-parts.ts` | 仅类型。一个 Agent 由三样部件装配：循环驱动、会话日志、工具执行器，各是构造时运行一次的工厂（`AgentParts`，只有 `loop` 必传）。`AgentLog` 是会话日志的契约：必需 `messages`、`record`、`flushWrites` 三个成员，另有 11 个可选成员，缺席时的行为见下节「会话日志是唯一事实」。`SessionFactory` 的参数是标准日志的选项（`session`、`seed`、`platform`、`onBranchLoaded`） |
+| `agent-log.ts` | 日志只实现了部分 `AgentLog` 时内核怎么办，不进 barrel。`logWith` 取出入口需要的可选成员，缺了就抛 `TauError("unsupported")` 并写明成员名。`recordConfirmed` 保证 `onRecorded` 对一条已写入的消息恰好运行一次（日志没调时由内核补调）。`noteChange` 记模型与思考级别的切换，日志缺 `appendEntry` 或 `background` 时不记也不报错。`labelEntry`、`usageEntry` 经 `appendEntry` 写标签和用量。`missingToolResults` 找出最后一批缺结果的工具调用并生成「执行状态未知」的错误结果，标准日志也用它。`recoverFromMessages` 在日志没有自己的恢复时按 `messages` 补录 |
+| `loop-contract.ts` | 仅类型。驱动实现 `prompt` 和 `resume`，经 `LoopPorts` 使用输入、运行边界、会话、提交、模型、工具和扩展钩子。`LoopSessionPort` 是独立接口，建在任意 `AgentLog` 之上。`LoopCapabilities` 既是循环工厂的声明，也是扩展对循环的需求（装配包的 `PlanEntry.driver`）：只有声明了的成员才算数，未声明即放行。`LoopToolSource` 是轻量循环取工具端口的内部类型，不从任何入口导出 |
 | `loop-input.ts` | `LoopInput` 管插话、跟进、延后消息、异步扩展输入及隐藏工具声明。由驱动决定消费时机 |
-| `loop-commit.ts` | `LoopCommitter` 供驱动和工具批次执行器共用，统一消息钩子与落盘，合并嵌套调用及用量，按实际写入的结果生成工具事件 |
+| `loop-commit.ts` | `LoopCommitter` 供驱动和工具批次执行器共用，统一消息钩子与落盘，合并嵌套调用及用量，按实际写入的结果生成工具事件。工具结果的 `terminate` 在进日志前被剥掉，所以提交器把「这条和本批此前的结果是否都要求结束」随写入一起交给日志（`LoopCommitLog.record` 的第三个参数），标准日志不读它，轻量循环用它算 `final` |
+| `loop.ts` | 入口 `@yophon/tau-kernel/loop`（参照 pi `agent-loop.ts` 的 `agentLoop`、`agentLoopContinue`）。`runLoop(options)` 在宿主给的历史的私有副本上跑标准循环，省略 `input` 表示续接；`inspectHistory(history)` 给出最后一条消息和缺结果的工具调用。只做装配：直接构造 `TurnLoop`，配 `LoopCommitter` 和 `LoopInput`，不经 `createTurnLoop` 工厂。到 AgentCore、会话日志、扩展注册表和工具批次没有值依赖。历史里有缺结果的调用就拒绝运行，不自动补。`append(message, { final })` 在事件发布和工具启动之前调用，拒绝则运行在此停止。没传 `tools` 时模型发来的调用得到配对的错误结果（`no-tools.ts` 的 `refuseToolCalls`，与 `noToolExecution` 共用） |
+| `loop-tools.ts` | 入口 `@yophon/tau-kernel/loop/tools`，只有带工具的宿主导入。`fixedTools(tools, { timeoutMs?, sleep? })` 把一组固定的、直接暴露的工具交给标准的 `ToolBatchRunner`：参数校验、串行或并行执行、结果按调用顺序提交。每次运行一个执行器和一把预检锁。没有审批、嵌套调用和动态工具集。返回值是不透明的 `LoopTools`。设了 `timeoutMs` 却没给 `sleep` 时当场抛 `invalid_options` |
 | `run-lifecycle.ts` | P88 从 agent.ts 拆出。`startRun` 造 `AgentRun` 句柄（P83，P85a 的订阅规则见下节「运行与订阅」）。`RunLifecycle` 管操作占用与释放、当前中止句柄、运行收尾和 `agent_settled`，结算期间处理器发起的运行推迟到结算之后 |
 | `turn-loop.ts` | P88 从 agent.ts 拆出（pi `agent-loop.ts` 的 runLoop）。`TurnLoop` 管输入钩子、`before_agent_start`、声明 prompt 与工具、一次提问内的多个运行（`runLoop`）和每轮步骤（`runTurns`）、`turn_end` 与 `agent_before_settle` 边界、工具批次的发布与结果提交 |
-| `session-coordinator.ts` | P88 从 agent.ts 拆出。`SessionCoordinator` 是唯一写入者队列（`enqueueWrite`、后台写、`flush`），管投影刷新与原地追加、条目索引、会话用量、只读 `sessionManager`、`verifyTranscript`、中断批次恢复，以及 usage、compaction、context_edit、label、name 的写入 |
-| `agent-internals.ts` | `AgentInternals`：拆出的模块可以读的 Agent 状态与方法。Agent 里只有一个适配器（`exposeInternals`，getter 读当前值、方法转调），建一次；各模块的 host 类型是它的 `Pick`（`ToolStateHost` 等），所以每个模块碰了 Agent 的什么一眼可见，`Agent` 的公开面不因此变宽 |
+| `session-coordinator.ts` | P88 从 agent.ts 拆出。`SessionCoordinator` 是标准会话日志（`createSessionLog`），实现 `AgentLog` 的全部成员。写入者队列和 `SessionRecorder` 是它的内部件，不属于契约。对外是 `record`、`appendEntry(draft)`（custom、label、session_info、model_change、thinking_level_change、usage 六种条目草稿）、`background`（接管一次没人等的写入，失败留到下次 `flushWrites` 抛出）和 `flushWrites`；另管投影刷新与原地追加、条目索引、会话用量、只读 `sessionManager`、`verifyTranscript` 的检查、中断批次恢复、compaction 与 context_edit 的写入，以及 `moveLeaf`（`Agent.moveLeaf` 的实际工作，在自己的写入器里完成） |
+| `agent-internals.ts` | `AgentInternals`：拆出的模块可以读的 Agent 状态。Agent 里只有一个适配器（`exposeInternals`，getter 读当前值），建一次。现在只剩工具集在读的三个成员：`activePath`（日志没有它时为空）、`baseTools`、`extensions`。`ToolStateHost` 是它的 `Pick`，`Agent` 的公开面不因此变宽 |
 | `tool-state.ts` | 工具集（`ToolState`）：已注册工具的合并（基础工具，扩展工具按名覆盖）、active 集（声明给模型的那些）、从转录恢复的名字等它注册（pi `_pendingToolNames`）、`setDefaultTools` 的 `+/-`、按请求算 loadout（`prepareLoadout` 改描述、隐藏声明）；`withoutHiddenDeclarations` 把隐藏的声明滤出请求 |
 | `tool-batch.ts` | `ToolBatchRunner` 在预检锁内依次运行工具钩子、检查中止、校验参数和通知执行开始。按请求时的工具快照分派，结果按源序提交。`ToolScheduling` 可限制同批并发、按资源键互斥、设置协作超时和未读进度上限，类型仍从这里导出。进度收尾失败只报告（P92）；`tool_result` 改写器抛错时报告，已运行的调用换成说明输出被隐去、不要重复调用的错误结果，只留用量和 `terminate`，未运行的保留中止结果，各模式一致 |
-| `tool-scheduling.ts` | P88 从 tool-batch.ts 拆出的调度原语，不认识钩子与日志。`validateScheduling` 校验宿主选项，`ToolSlots` 管名额与资源键，`CallTimeout` 只中止调用自己的信号，无视信号的工具退出前一直占着名额和键。`ProgressRelay` 是有界进度中继（P85a），设了 `maxPendingUpdates` 时每个调用的 `tool_execution_update` 处理器逐条运行、最多一条在途，排队超出上限丢最旧的。处理器失败记下第一个错误，执行收尾时抛出（由 tool-batch 报告，结果不变），结束事件与结果钩子排在最后一条进度之后 |
+| `tool-scheduling.ts` | P88 从 tool-batch.ts 拆出的调度原语，不认识钩子与日志。`validateScheduling` 校验宿主选项，对平台只要 `sleep`（设了超时才用），`ToolSlots` 管名额与资源键，`CallTimeout` 只中止调用自己的信号，无视信号的工具退出前一直占着名额和键。`ProgressRelay` 是有界进度中继（P85a），设了 `maxPendingUpdates` 时每个调用的 `tool_execution_update` 处理器逐条运行、最多一条在途，排队超出上限丢最旧的。处理器失败记下第一个错误，执行收尾时抛出（由 tool-batch 报告，结果不变），结束事件与结果钩子排在最后一条进度之后 |
 | `nested-calls.ts` | 嵌套工具调用（照抄 pi）：`ctx.executeTool` 背后的运行器，嵌套 id `<parent>/<n>`，走同一条 preflight 管线，记在调用方 `ToolResultMessage.nestedCalls` 并累加用量；`NESTED_CALL_LIMITS`；参数超限被省略时留下字符串 `path`（D29，P67 起不分工具） |
 | `pending-queue.ts` | steering 与 follow-up 队列（照抄 pi 的 PendingMessageQueue，`QueueMode`）；P53 结构门禁到线时从 agent.ts 拆出 |
-| `navigation.ts` | `runLeafMove`（`Agent.moveLeaf` 的实际工作，P78）：在操作锁里读当前叶子（先落盘待写），跑宿主的 `plan`，写入移动（可带一条 `branch_summary` 和一个标签，标签缺省标在这条摘要上），刷新消息视图、恢复新分支的工具集；`LeafMove`/`LeafMoveResult`/`LeafMoveState`。P50–P77b 这里是整个 `/tree`（`runNavigation`、`collectEntriesForBranchSummary`、两个树事件），P78 搬去 tau-sessions |
+| `navigation.ts` | 仅类型：`LeafMove`、`LeafMoveResult`、`LeafMoveState`（P78）。移动叶子的实际工作在会话日志里（`AgentLog.moveLeaf`，标准实现是 `SessionCoordinator.moveLeaf`）：在操作锁里读当前叶子（先落盘待写），跑宿主的 `plan`，写入移动（可带一条 `branch_summary` 和一个标签，标签缺省标在这条摘要上），刷新消息视图、恢复新分支的工具集。选中哪条去哪、摘要和树事件是 tau-sessions 的 `createTreeNavigation` |
 | **会话** | |
 | `session.ts` | **会话条目**（pi v3 会话格式的条目形状）：message/custom/custom_message/session_info/compaction/branch_summary/context_edit/label/usage/model_change/thinking_level_change，外加 tau 的 leaf；未知类型作为不透明链节点保留，条目入树即深冻结。`SessionStore`（镜像 pi 的 SessionStorage）与 `InMemorySessionStore`（`Agent` 不传存储时的缺省；条目 id 是 8 位随机十六进制）；`SessionRecorder` 维护 parentId 链，`restoreSession`/`messagesFromPath` 从活动路径恢复。一个地方有哪些会话、怎么存成文件不在内核：`@yophon/tau-sessions`（P69） |
 | `projection.ts` | 日志到模型上下文的纯函数：`buildContextEntries`/`buildSessionProjection`（最新压缩在前、context_edit 按分支取最新）、转录回放（`getCurrentSystemMessage`/`getCurrentTools`/`getToolStateChanges`/`diffSystemPromptSections`）、`sumSessionUsage` |
@@ -91,11 +95,11 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `extensions.ts` | 扩展系统（见下节）：`ExtensionRegistry`（暂存与回滚、失效、内核事件的派发、非内核事件的 `defineEvent`/`channel`/`undefinedEvents`、宿主插口）、`isKernelEvent`。事件、事件表 `ExtensionEventMap` 与 `EventChannel` 在 `extension-events.ts`；`KernelExtensionAPI`/`ExtensionAPI<H>`、上下文、宿主动作 `ExtensionHostActions`、`HostExtensionPoints`/`HostStaging` 在 `extension-types.ts`，由 `extensions.ts` 转出 |
 | `extension-scope.ts` | P93 的内部件（不进 barrel）。`SetupScope` 记下一个 setup 的每项注册怎么撤销，失败时倒序撤销，并给它的 api、总线视图和通道做存活检查；`createEventBus` 是普通 map 上的 pi EventBus；`staleExtensionError` |
 | `tracing.ts` | P86 的进程内追踪（span 形状参照 pi telemetry 的 StoredSpan）。`createTracer({ sink, now?, newId? })` 返回 `Tracer`，经 `ExtensionRegistry.setTracer` 挂上。注册表在各分派点报告、包住每次处理器调用，并在 `runPrepareRequest` 最后包住最终通道。没挂时处理器与通道原样调用 |
-| `index.ts` | 唯一的公开出口。`test/barrel.test.ts` 检查每个模块导出都经它再导出，内部件列在 INTERNAL |
+| `index.ts` | 根入口。`test/barrel.test.ts` 检查每个模块导出都经它再导出，内部件列在 INTERNAL。另外四个入口各自成文件：`compose.ts`、`standard.ts`（`p100-kernel-surface.test.ts` 检查）和 `loop.ts`、`loop-tools.ts`（`p114-loop-entry.test.ts` 检查） |
 
 ### Agent 的运行
 
-- **运行槽**：`prompt`/`resume`/`compact`/`moveLeaf` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
+- **运行槽**：`prompt`/`resume`/`moveLeaf` 互斥（同时来的抛 `busy`），`abort()` 对槽里的任何操作生效。
 - **所有 LLM 请求**（对话、压缩、分支摘要）都经 `AgentOptions.transport` 发出（必传，P70）；内核之外的请求（`/btw`、会话标题、`/handoff`、子 Agent）用 `agent.transport` 或 `agent.nextRequest()` 给的通道（P73）；压缩器的摘要请求经内核给的 `Complete`，除非请求带着摘要模型的 `route`（P67）。`setModel(id, { transport, provider, api, contextWindow, maxOutputTokens })` 在两轮之间换供应商与协议（给了新 transport 而没给标签时，标签跟着新 transport），跨协议回放由 transport 的 `transformMessages` 负责（D33）。消息与 `model_change` 条目的 provider/api 标签取 `AgentOptions.model` 的覆盖，否则 transport 自带的，否则 "unknown"（P70）。每次请求前跑 `prepare_request`（P76，pi `prepareRequest`）：处理器按注册顺序依次可以换这一次请求的 transport 和模型（各自看到前一个的选择），不改 `agent.transport`/`agent.model`/`nextRequest()`，不写 `model_change`；运行的通道在运行开始时取定。ext-retry 的备用模型挂在这里。模型与思考等级随每次请求下发，切换记成 `model_change`/`thinking_level_change`。
 - **运行与订阅**　`prompt()` 和 `resume()` 按需推进。工具批次中途关闭迭代器时，Agent 发出取消信号并继续读取这批结果，直到全部写入。`startPrompt()` 和 `startResume()` 立即运行，返回的 `AgentRun` 提供 `subscribe()`、`abort()` 和 `done`。退订不影响本次执行。监听器同步抛错或返回被拒绝的 Promise 都只移除它自己，不产生未处理的拒绝。运行不等监听器，`done` 在收尾后（运行抛错时也一样）等已返回的 Promise 全部落定，再以运行错误或第一个监听器错误拒绝，运行错误优先（P85a）。
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
@@ -115,6 +119,8 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 存储接受一条排队输入后，Agent 就标记它已交付。若随后读取日志失败，下一次写入或 `flush()` 会先重试读取。这样既能恢复压缩后的上下文，也能避免重复写入已交付的消息。
 
 Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一条代码路径）。所有写入经单一串行写入器追加条目；`Agent.messages` 是活动路径的投影（冻结数组，写入后能原地追加就原地追加，否则重建）；每次 LLM 请求都从它构造，`verifyTranscript`（缺省开）发出前用 JSON 往返重放日志核对。每轮请求前按需追加声明 prompt（含 before_agent_start 的改写，D27）与工具差分的 system 消息；重试把失败的尝试用 context_edit 移出上下文（失败的尝试留在日志里）。用量按全部条目汇总（`getSessionUsage()`，压缩不会让它变小）。扩展经 `ctx.sessionManager`（只读、同步）读日志。
+
+**会话日志可以整个换掉**（compose 入口的 `AgentParts.session`，契约是 `agent-parts.ts` 的 `AgentLog`）。只想换存储的宿主传 `AgentOptions.session`（一个包着自己 `SessionStore` 的 `SessionRecorder`）就够了，不用实现它。自己实现时，`messages`、`record`、`flushWrites` 三个必需成员足够跑提问、回复、工具结果和取消。其余 11 个成员可选，分七组：后台写入（`background`）、非消息条目（`appendEntry`）、会话视图（`sessionManager`、`entryIdOf`）、用量（`sessionUsage`）、上下文改写（`appendCompaction`、`appendContextEdit`）、会话树（`moveLeaf`、`activePath`）、自检与恢复（`assertTranscriptMatchesLog`、`recoverInterruptedBatch`）。成员缺席时，依赖它的入口抛出或拒绝 `TauError("unsupported")` 并写明缺的成员名，不静默丢写入。不报错的几处：`Agent.entryIdOf()` 和 `api.getSessionName()` 返回 `undefined`；`ctx` 上对应的成员不出现；`verifyTranscript` 缺省为关；中断批次由内核按 `messages` 补录；`setModel`、`setThinkingLevel` 照常生效但不写记录。逐项对照见 [内核导读](kernel.md#替换会话日志)。
 
 - **压缩**（P74 起整个在内核外）：内核不压缩，只记 `compaction` 条目（`appendCompaction` 写入时查 `firstKeptEntryId` 在当前分支上、带 system 检查点，usage 照写——P77a 起 cost 由摘要请求走的通道算好）并照条目投影。什么时候压、怎么压、溢出后怎么办都是 `@yophon/tau-ext-compaction` 的。
 - **分支**：`moveLeaf` 在同一棵树里移动叶子，按宿主的计划记 `branch_summary` 和标签（P78：选中哪条去哪、摘要、交回编辑器的文字是 tau-sessions 的 `createTreeNavigation`）；resume 与导航后 active 工具集取自转录。

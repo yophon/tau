@@ -13,6 +13,8 @@
 		".": "./src/index.ts",
 		"./compose": "./src/compose.ts",
 		"./standard": "./src/standard.ts",
+		"./loop": "./src/loop.ts",
+		"./loop/tools": "./src/loop-tools.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [

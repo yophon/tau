@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type TestContext, test } from "node:test";
-import { fixedTools } from "../../../test-fixtures/p111/tools.ts";
 import { LoopHost } from "../../../test-fixtures/p112/host.ts";
 import {
 	type AgentEvent,
@@ -14,8 +13,10 @@ import {
 	type ToolResultMessage,
 	textResult,
 } from "../../kernel/src/index.ts";
+import { fixedTools } from "../../kernel/src/loop-tools.ts";
 
-function setup(t: TestContext, terminate = false) {
+/** `terminate`: the written values whose tool result asks to end the run (true: every one). */
+function setup(t: TestContext, terminate: boolean | string[] = false) {
 	const dir = mkdtempSync(join(tmpdir(), "tau-recovery-"));
 	const file = join(dir, "run.db");
 	const host = new LoopHost(file);
@@ -33,7 +34,8 @@ function setup(t: TestContext, terminate = false) {
 			parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
 			async execute({ value }) {
 				effects.push(String(value));
-				return { ...textResult(String(value)), terminate };
+				const ends = typeof terminate === "boolean" ? terminate : terminate.includes(String(value));
+				return { ...textResult(String(value)), terminate: ends };
 			},
 		},
 	]);
@@ -57,6 +59,15 @@ function reply(...ids: string[]): ChatTransport {
 			},
 		};
 	};
+}
+
+/** One transport per request, in order; `requests` counts the requests made. */
+function sequence(...replies: ChatTransport[]) {
+	const state = { requests: 0, transport: undefined as unknown as ChatTransport };
+	state.transport = async function* (request) {
+		yield* replies[state.requests++](request);
+	};
+	return state;
 }
 
 const finish = { model: "m", transport: reply() };
@@ -153,7 +164,10 @@ for (const stop of ["early exit", "turn limit"]) {
 		if (stop === "early exit") {
 			for await (const event of run) {
 				if (event.type === "tool_start") {
-					event.toolCall.id = "changed";
+					// The call is the stored reply's, frozen: a consumer cannot redirect the result.
+					assert.throws(() => {
+						event.toolCall.id = "changed";
+					}, TypeError);
 					await assert.rejects(drain(host.run(finish)), invalid);
 				}
 				if (event.type === "tool_result") break;
@@ -173,7 +187,7 @@ test("P112: duplicate call ids cannot enter the log or reach a tool", async (t) 
 	assert.equal(host.read().last?.role, "user");
 });
 
-test("P112: a terminating tool ends the run without leaking its end marker into the next prompt", async (t) => {
+test("P112: a terminating tool ends the run, and a prompt that failed to land leaves it ended", async (t) => {
 	const { host, file, tools, db } = setup(t, true);
 	await drain(host.run({ model: "m", input: "go", tools, transport: reply("a"), maxTurns: 1 }));
 	const reopened = new LoopHost(file);
@@ -194,4 +208,62 @@ test("P112: a terminating tool ends the run without leaking its end marker into 
 	} finally {
 		reopened.close();
 	}
+});
+
+const finals = (db: DatabaseSync) =>
+	db
+		.prepare("SELECT final FROM messages ORDER BY seq")
+		.all()
+		.map((row) => row.final);
+
+test("P114: the last result of a batch that unanimously asks to end is stored as final, with no later write", async (t) => {
+	const { host, db, tools, effects } = setup(t, true);
+	const model = sequence(reply("a", "b"));
+	await drain(host.run({ model: "m", input: "go", tools, transport: model.transport }));
+	assert.equal(model.requests, 1);
+	assert.deepEqual(effects.slice().sort(), ["a", "b"]);
+	// system, user, the reply with two calls, result a, result b.
+	assert.deepEqual(finals(db), [0, 0, 0, 0, 1]);
+	assert.equal(host.read().ended, true);
+	await assert.rejects(drain(host.run(finish)), invalid);
+});
+
+test("P114: a mixed batch is not final, and the model is asked again", async (t) => {
+	for (const ending of [["a"], ["b"]]) {
+		const dir = setup(t, ending);
+		const model = sequence(reply("a", "b"), reply());
+		await drain(dir.host.run({ model: "m", input: "go", tools: dir.tools, transport: model.transport }));
+		assert.equal(model.requests, 2, `terminate from ${ending}`);
+		assert.deepEqual(finals(dir.db), [0, 0, 0, 0, 0, 1]);
+		assert.equal(dir.host.read().last?.role, "assistant");
+	}
+});
+
+test("P114: a reconciled result is not final, even for a tool that asked to end", async (t) => {
+	const { host, db, tools, effects } = setup(t, true);
+	db.exec(`CREATE TRIGGER fail BEFORE INSERT ON messages WHEN json_extract(NEW.body, '$.toolCallId') = 'a'
+		BEGIN SELECT raise(ABORT, 'result failed'); END`);
+	await assert.rejects(drain(host.run({ model: "m", tools, input: "go", transport: reply("a") })), /result failed/);
+	db.exec("DROP TRIGGER fail");
+	assert.deepEqual(effects, ["a"]);
+	const { version, pending } = host.read();
+	assert.deepEqual(
+		pending.map((c) => c.id),
+		["a"],
+	);
+	host.reconcile(version, {
+		role: "toolResult",
+		toolName: "write",
+		toolCallId: "a",
+		isError: false,
+		timestamp: 2,
+		content: [{ type: "text", text: "a" }],
+	});
+	// The tool's wish to end was never stored: the host only knows the result, so the model answers.
+	assert.equal(host.read().ended, false);
+	const model = sequence(reply());
+	await drain(host.run({ model: "m", tools, transport: model.transport }));
+	assert.equal(model.requests, 1);
+	assert.deepEqual(finals(db), [0, 0, 0, 0, 1]);
+	assert.deepEqual(effects, ["a"]);
 });

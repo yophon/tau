@@ -1,14 +1,16 @@
-// P111: no fetch, timers, AbortController or Node in the VM.
+// P111: no fetch, timers, AbortController or Node in the VM. P114: the public entries, which take
+// no platform object at all (the tool scheduler asks for a timer only with a timeout).
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { getQuickJS } from "quickjs-emscripten";
 
 const contents = `
-import {runLoop} from "./test-fixtures/p111/loop.ts";
-import {fixedTools} from "./test-fixtures/p111/tools.ts";
+import {runLoop} from "@yophon/tau-kernel/loop";
+import {fixedTools} from "@yophon/tau-kernel/loop/tools";
 import {emptyUsage} from "./packages/kernel/src/messages.ts";
 async function test() {
-	if (typeof fetch !== "undefined") throw Error("expected a bare VM");
+	for (const name of ["fetch","setTimeout","AbortController","TextDecoder","crypto","process"])
+		if (typeof globalThis[name] !== "undefined") throw Error("expected a bare VM, found " + name);
 	let turns=0;
 	const transport=async function*({messages}){
 		const first=turns++===0;
@@ -17,8 +19,10 @@ async function test() {
 		yield {type:"response_end",message:{role:"assistant",api:"x",provider:"x",model:"m",content,usage:emptyUsage(),timestamp:0,stopReason:first?"toolUse":"stop"}};
 	};
 	const tools=fixedTools([{name:"echo",description:"echo",parameters:{type:"object",properties:{}},execute:async()=>({content:[{type:"text",text:"ok"}]})}]);
-	for await(const event of runLoop({model:"m",input:"hi",transport,tools})){
-		if(event.type==="agent_end")globalThis.result=JSON.stringify(event.messages.map(m=>m.role==="toolResult"?m.content[0].text:m.role));
+	const finals=[];
+	const append=(message,info)=>{finals.push(info.final)};
+	for await(const event of runLoop({model:"m",input:"hi",transport,tools,append})){
+		if(event.type==="agent_end")globalThis.result=JSON.stringify([event.messages.map(m=>m.role==="toolResult"?m.content[0].text:m.role),finals]);
 	}
 }
 test().catch(e=>globalThis.result=String(e));`;
@@ -46,8 +50,12 @@ try {
 	const out = vm.getProp(vm.global, "result");
 	const raw = vm.dump(out);
 	out.dispose();
-	assert.equal(raw, '["system","user","assistant","ok","assistant"]');
-	console.log("P111 QuickJS: tool result committed, follow-up answered");
+	assert.equal(raw, '[["system","user","assistant","ok","assistant"],[false,false,false,false,true]]');
+	assert.ok(
+		!/No platform I\/O|createUtf8Decoder|randomBytes/.test(bundle.outputFiles[0].text),
+		"a platform placeholder is bundled",
+	);
+	console.log("P114 QuickJS: tool result committed, follow-up answered, only the answer final");
 } finally {
 	vm.dispose();
 }

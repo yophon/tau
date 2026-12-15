@@ -4,6 +4,8 @@
 // P109: message_update handlers see the live partial — a preview to read, not to keep or edit, since
 // copying it for each delta would make a stream quadratic. The final message is the kernel's own
 // object: the transport's is not written to, so a transport may hand out a frozen or reused one.
+// P114: its content is the transport's, and is frozen with the reply when that is committed
+// (loop-commit.ts), so a transport hands out content it will not edit afterwards.
 import type { AgentEvent } from "./agent-core.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { TauError, toError } from "./errors.ts";

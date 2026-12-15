@@ -184,6 +184,11 @@ export class RunLifecycle {
 	 * early still settles, without the consumer seeing agent_settled. P78a: a run that ended
 	 * aborted settles as aborted also when the signal never fired (the provider said so). P108: it
 	 * settles once, and leaves the loop on release also when the driver never called exitLoop().
+	 * P114: a consumer that drops the generator before the run ended (break, return(), throw()) cancels
+	 * the run first and closes the driver after — P83's early close, which so far cancelled only inside
+	 * a tool batch. A model channel or tool that lets go only once it is cancelled no longer holds the
+	 * consumer, and the run settles as aborted. A run that throws by itself is not cancelled, and a run
+	 * started with startPrompt()/startResume() has no consumer to drop it (unsubscribing is not one).
 	 */
 	async *run(
 		operation: "prompt" | "resume",
@@ -195,7 +200,29 @@ export class RunLifecycle {
 		let finished = false;
 		let outcome: ActivityOutcome | undefined;
 		try {
-			outcome = yield* body(handle.signal);
+			const driver = body(handle.signal);
+			// Not yield*: that closes the driver before this generator learns its consumer left.
+			let dropped = false;
+			try {
+				for (let step = await driver.next(); ; step = await driver.next()) {
+					if (step.done) {
+						outcome = step.value;
+						break;
+					}
+					dropped = true;
+					yield step.value;
+					dropped = false;
+				}
+			} finally {
+				if (dropped) {
+					try {
+						handle.abort(new TauError("aborted", "The run's consumer stopped iterating"));
+					} finally {
+						// Closing the driver records the batch in flight (P83), whatever cancelling threw.
+						await driver.return(undefined);
+					}
+				}
+			}
 			finished = true;
 		} finally {
 			this.release();

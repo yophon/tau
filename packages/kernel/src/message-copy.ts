@@ -56,6 +56,18 @@ export function isDeepFrozen(value: object): boolean {
 	return true;
 }
 
+/**
+ * Freeze a JSON value and everything in it, in place (P114). Children first and without stopping at a
+ * frozen node, so a value that came frozen only at the top ends up frozen all the way down.
+ */
+export function deepFreeze<T>(value: T): T {
+	if (value && typeof value === "object") {
+		for (const child of Object.values(value)) deepFreeze(child);
+		Object.freeze(value);
+	}
+	return value;
+}
+
 /** A JSON value as JSON.parse would give it back, or NOT_PLAIN for what JSON.stringify must handle. */
 function copyItem(item: unknown, depth: number): unknown {
 	switch (typeof item) {

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { build } from "esbuild";
-import { runLoop } from "../../../test-fixtures/p111/loop.ts";
-import { fixedTools } from "../../../test-fixtures/p111/tools.ts";
+// P111's comparison of the lightweight loop with the default Agent, since P114 against the public
+// entries (@yophon/tau-kernel/loop and /loop/tools). p114-loop-entry.test.ts covers what P114 added.
 import {
 	Agent,
 	type AgentEvent,
@@ -15,6 +15,8 @@ import {
 	type ToolCall,
 	textResult,
 } from "../src/index.ts";
+import { runLoop } from "../src/loop.ts";
+import { fixedTools } from "../src/loop-tools.ts";
 
 const call: ToolCall = { type: "toolCall", id: "c", name: "echo", arguments: { value: "ok" } };
 const echo: Tool = {
@@ -285,8 +287,8 @@ test("P111: a runnable standalone loop drops AgentCore, session and registry", a
 	for (const tools of [false, true]) {
 		const bundle = await build({
 			stdin: {
-				contents: `export { runLoop } from "./loop.ts";${tools ? 'export { fixedTools } from "./tools.ts";' : ""}`,
-				resolveDir: resolve(import.meta.dirname, "../../../test-fixtures/p111"),
+				contents: `export { runLoop } from "./loop.ts";${tools ? 'export { fixedTools } from "./loop-tools.ts";' : ""}`,
+				resolveDir: resolve(import.meta.dirname, "../src"),
 			},
 			write: false,
 			bundle: true,

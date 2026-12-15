@@ -1,7 +1,8 @@
 // P111. A new branch from the same JSON history each time. No network, tools or persistence.
+// P114: measures the public entry.
 import assert from "node:assert/strict";
 import { emptyUsage } from "@yophon/tau-kernel";
-import { runLoop } from "../../test-fixtures/p111/loop.ts";
+import { runLoop } from "@yophon/tau-kernel/loop";
 
 const transport = async function* ({ messages }) {
 	yield {

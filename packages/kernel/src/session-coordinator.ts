@@ -2,11 +2,14 @@
 // model context (P22): every write is an append through one writer queue, `messages` is the active
 // path's projection, refreshed after each write (in place when the log only grew, P42b), and the
 // read-only session view extensions get is built over it (pi ReadonlySessionManager,
-// _refreshFinalizedContext, _entryIdsByMessage).
-import { SessionError, TauError, toError } from "./errors.ts";
+// _refreshFinalizedContext, _entryIdsByMessage). P113: it implements every member of AgentLog
+// (agent-parts.ts); the writer queue and the recorder are its own and no part of that contract.
+import { missingToolResults } from "./agent-log.ts";
+import { TauError, toError } from "./errors.ts";
 import type { ReadonlySessionManager } from "./extensions.ts";
-import { type AgentMessage, combineUsage, emptyUsage, toolCallsOf, type Usage } from "./messages.ts";
-import type { Platform } from "./platform.ts";
+import { type AgentMessage, combineUsage, emptyUsage, type Usage } from "./messages.ts";
+import type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";
+import type { Platform, TauAbortSignal } from "./platform.ts";
 import {
 	buildContextEntries,
 	buildSessionProjection,
@@ -21,9 +24,9 @@ import {
 	type ContextEditableContent,
 	InMemorySessionStore,
 	type SessionEntry,
+	type SessionEntryDraft,
 	type SessionMetadata,
 	SessionRecorder,
-	type UsageEntryInput,
 } from "./session.ts";
 import { uuidv7 } from "./uuid.ts";
 
@@ -35,7 +38,11 @@ export interface SessionCoordinatorOptions {
 	/** Normalized seed messages: logged into a private store, or the view until a host's session loads. */
 	seed: readonly AgentMessage[];
 	platform: Platform;
-	/** A refresh reloaded the branch (the initial load, a move): restore the tools it recorded. */
+	/**
+	 * A refresh reloaded the branch (the initial load, a move): restore the tools it recorded. A log
+	 * calls it once `activePath` holds the loaded branch: any time after the factory returned, or inside
+	 * the factory (P113) — the agent then restores as soon as it has the log the factory returns.
+	 */
 	onBranchLoaded(initial: boolean): void;
 }
 
@@ -107,22 +114,13 @@ export class SessionCoordinator {
 		return this.usage;
 	}
 
-	get metadata(): SessionMetadata | undefined {
-		return this.sessionMetadata;
-	}
-
-	/** Whether the last refreshed log holds an entry with this id. */
-	hasEntry(entryId: string): boolean {
-		return this.entriesById.has(entryId);
-	}
-
 	/** Session entry id a projected message came from. */
 	entryIdOf(message: AgentMessage): string | undefined {
 		return this.entryIds.get(message);
 	}
 
 	/** Run a log write after every earlier one; its failure goes to the caller. */
-	enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+	private enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
 		const run = this.writes.then(async () => {
 			if (this.pendingRefresh) await this.refresh(this.pendingRefresh);
 			return write();
@@ -134,11 +132,15 @@ export class SessionCoordinator {
 		return run;
 	}
 
-	/** Enqueue a write nobody awaits (sync extension actions); a failure surfaces at the next flushWrites(). */
-	enqueueBackground(write: () => Promise<unknown>): void {
-		this.enqueueWrite(write).catch((error: unknown) => {
+	/** Adopt a write nobody awaits (sync extension actions); a failure surfaces at the next flushWrites(). */
+	background(write: Promise<unknown>): void {
+		write.catch((error: unknown) => {
 			this.writeFailure ??= toError(error);
 		});
+	}
+
+	private enqueueBackground(write: () => Promise<unknown>): void {
+		this.background(this.enqueueWrite(write));
 	}
 
 	/** Wait for every queued write; rethrow a background write's failure. */
@@ -153,38 +155,27 @@ export class SessionCoordinator {
 	}
 
 	/** Retry only the read after a failed refresh. The write is already durable. */
-	async refresh(kind: RefreshKind = "entries"): Promise<void> {
+	private async refresh(kind: RefreshKind = "entries"): Promise<void> {
 		this.pendingRefresh = kind;
 		await this.reloadProjection();
 		if (kind !== "entries") this.onBranchLoaded(kind === "initial");
 		this.pendingRefresh = undefined;
 	}
 
-	/** Append a message to the log and refresh the projection; returns its entry id. Call inside the writer. */
-	async appendAndRefresh(message: AgentMessage, onRecorded?: () => void): Promise<string> {
-		const entry = await this.session.recordMessage(message);
-		onRecorded?.();
-		await this.refresh();
-		return entry.id;
-	}
-
-	/** Log a message after every queued write; returns its entry id. */
+	/** Log a message after every queued write and refresh the projection; returns its entry id. */
 	record(message: AgentMessage, onRecorded?: () => void): Promise<string> {
-		return this.enqueueWrite(() => this.appendAndRefresh(message, onRecorded));
-	}
-
-	/** Append an entry draft (custom, model or thinking change, …) in the writer and refresh. */
-	appendEntry(write: (session: SessionRecorder) => Promise<unknown>): Promise<void> {
 		return this.enqueueWrite(async () => {
-			await write(this.session);
+			const entry = await this.session.recordMessage(message);
+			onRecorded?.();
 			await this.refresh();
+			return entry.id;
 		});
 	}
 
-	/** appendEntry nobody awaits; a failure surfaces at the next flushWrites(). */
-	appendInBackground(write: (session: SessionRecorder) => Promise<unknown>): void {
-		this.enqueueBackground(async () => {
-			await write(this.session);
+	/** Append an entry draft (custom, label, name, model or thinking change, usage) in the writer and refresh. */
+	appendEntry(draft: SessionEntryDraft): Promise<void> {
+		return this.enqueueWrite(async () => {
+			await this.session.append(draft);
 			await this.refresh();
 		});
 	}
@@ -333,60 +324,56 @@ export class SessionCoordinator {
 	 */
 	async recoverInterruptedBatch(): Promise<void> {
 		await this.flushWrites();
-		const seen = new Set<string>();
-		for (let i = this.path.length - 1; i >= 0; i--) {
-			const entry = this.path[i];
+		for (const message of missingToolResults(this.branchTail())) await this.record(message);
+	}
+
+	/** The branch's messages from its end back to the last compaction or branch summary. */
+	private *branchTail(): Generator<AgentMessage> {
+		const path = this.path;
+		for (let i = path.length - 1; i >= 0; i--) {
+			const entry = path[i];
 			if (entry.type === "compaction" || entry.type === "branch_summary") return;
-			if (entry.type !== "message") continue;
-			const message = entry.message;
-			if (message.role === "toolResult") {
-				seen.add(message.toolCallId);
-				continue;
-			}
-			if (message.role === "system" || message.role === "custom") continue;
-			if (message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted") return;
-			for (const call of toolCallsOf(message)) {
-				if (seen.has(call.id)) continue;
-				await this.record({
-					role: "toolResult",
-					toolCallId: call.id,
-					toolName: call.name,
-					content: [
-						{
-							type: "text",
-							text: "Execution status unknown after interruption. Check for side effects before retrying.",
-						},
-					],
-					isError: true,
-					timestamp: Date.now(),
-				});
-				seen.add(call.id);
-			}
-			return;
+			if (entry.type === "message") yield entry.message;
 		}
 	}
 
-	/** Label an entry (or clear its label); throws for an unknown entry (pi appendLabelChange). */
-	async setLabel(entryId: string, label: string | undefined): Promise<void> {
+	/**
+	 * Agent.moveLeaf's work, inside the operation the agent holds (P78; abort cancels through `signal`).
+	 * P113: the log's own, so the recorder and the writer stay inside it (navigation.ts has the types).
+	 */
+	async moveLeaf(
+		plan: (state: LeafMoveState) => LeafMove | undefined | Promise<LeafMove | undefined>,
+		signal: TauAbortSignal,
+	): Promise<LeafMoveResult> {
 		await this.flushWrites();
-		if (!this.entriesById.has(entryId)) throw new SessionError("not_found", `Entry ${entryId} not found`);
-		const text = label?.trim();
-		await this.appendEntry((session) => session.appendLabel(entryId, text ? text : undefined));
-	}
-
-	/** A `usage` entry (P73, D73), written as given after every queued write. */
-	appendUsage(entry: UsageEntryInput): Promise<void> {
-		const usage = entry.usage;
-		return this.appendEntry((session) =>
-			session.append({
-				type: "usage",
-				kind: entry.kind,
-				provider: entry.provider,
-				model: entry.model,
-				usage,
-				...(entry.note !== undefined ? { note: entry.note } : {}),
-			}),
-		);
+		const session = this.session;
+		const store = session.store;
+		const oldLeafId = await store.getLeafId();
+		const move = await plan({ oldLeafId, signal, store });
+		if (!move || signal.aborted) return { moved: false, oldLeafId, newLeafId: oldLeafId };
+		let moved = false;
+		const summaryEntry = await this.enqueueWrite(async () => {
+			// P113: cancelled while this waited for the writer — the leaf stays where it is.
+			if (signal.aborted) return undefined;
+			moved = true;
+			let entry: SessionEntry | undefined;
+			const before = session.currentLeafId;
+			try {
+				entry = await session.moveTo(move.leafId, move.branchSummary);
+				const labelled = move.label?.entryId ?? entry?.id;
+				if (move.label && labelled) await session.appendLabel(labelled, move.label.text);
+			} catch (error) {
+				// A leaf move is persistent even if a later summary or label failed.
+				// Preserve the write error. A failed refresh is retried at the next flush.
+				if (session.currentLeafId !== before) await this.refresh("branch").catch(() => undefined);
+				throw error;
+			}
+			await this.refresh("branch");
+			return entry;
+		});
+		if (!moved) return { moved: false, oldLeafId, newLeafId: oldLeafId };
+		const newLeafId = await store.getLeafId();
+		return { moved: true, oldLeafId, newLeafId, ...(summaryEntry ? { summaryEntry } : {}) };
 	}
 
 	/** A `compaction` entry on the current branch, checkpointing the current system message (P74, D74). */

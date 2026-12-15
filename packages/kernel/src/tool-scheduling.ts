@@ -55,7 +55,10 @@ function isPositiveInteger(value: unknown): value is number {
 }
 
 /** Check a host's ToolScheduling (JS callers get past the types) and snapshot it. */
-export function validateScheduling(scheduling: unknown, platform: Platform | undefined): ToolScheduling | undefined {
+export function validateScheduling(
+	scheduling: unknown,
+	platform: Pick<Platform, "sleep"> | undefined,
+): ToolScheduling | undefined {
 	if (scheduling === undefined) return undefined;
 	if (scheduling === null || typeof scheduling !== "object") throw invalidScheduling("expected an object");
 	const { maxConcurrency, resourceKey, timeoutMs, maxPendingUpdates } = scheduling as Record<string, unknown>;
@@ -255,7 +258,7 @@ export class CallTimeout {
 		this.call.abort(this.upstream?.reason);
 	};
 
-	constructor(ms: number, message: string, upstream: TauAbortSignal | undefined, platform: Platform) {
+	constructor(ms: number, message: string, upstream: TauAbortSignal | undefined, platform: Pick<Platform, "sleep">) {
 		this.signal = this.call.signal;
 		this.upstream = upstream;
 		if (upstream?.aborted) {

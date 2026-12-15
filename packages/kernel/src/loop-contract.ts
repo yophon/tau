@@ -16,10 +16,9 @@ import type { AgentEvent, AgentOptions } from "./agent-core.ts";
 import type { ActivityOutcome, ExtensionContext, ExtensionRegistry, ThinkingLevel } from "./extensions.ts";
 import type { LoopCommitter } from "./loop-commit.ts";
 import type { LoopInput } from "./loop-input.ts";
-import type { ToolCall, UserContent } from "./messages.ts";
+import type { AgentMessage, ToolCall, UserContent } from "./messages.ts";
 import type { QueueMode } from "./pending-queue.ts";
 import type { TauAbortSignal } from "./platform.ts";
-import type { SessionCoordinator } from "./session-coordinator.ts";
 import type { ToolBatch } from "./tool-outcome.ts";
 import type { ToolExecutionMode } from "./tools.ts";
 import type { ChatTransport, ToolDefinition } from "./transport.ts";
@@ -51,7 +50,9 @@ export type LoopInputPort = Pick<
 	| "hasPendingInputs"
 	| "finishInputs"
 	| "takeNextTurn"
+	| "restoreNextTurn"
 	| "takeAfterTurn"
+	| "restoreAfterTurn"
 	| "hiddenDeclarations"
 	| "setHiddenDeclarations"
 >;
@@ -69,14 +70,28 @@ export interface LoopRunPort {
 	abort(): void;
 }
 
-/** The session: the current transcript (read-only), recovery, raw records (system declarations) and flushing. */
-export type LoopSessionPort = Pick<
-	SessionCoordinator,
-	"messages" | "recoverInterruptedBatch" | "flushWrites" | "assertTranscriptMatchesLog" | "record"
-> & {
-	/** Log a custom entry (a boundary handler's draft) in turn with the other writes (P100: not the recorder). */
+/**
+ * The session: the current transcript (read-only), recovery, raw records (system declarations) and
+ * flushing. P113: a contract of its own over the agent's log (AgentLog), whatever implements that.
+ */
+export interface LoopSessionPort {
+	readonly messages: readonly AgentMessage[];
+	/** Answer the tool calls an interrupted run left without results; the agent's own when its log has none. */
+	recoverInterruptedBatch(): Promise<void>;
+	flushWrites(): Promise<void>;
+	/** The verifyTranscript check; TauError("unsupported") over a log without it (settings.verifyTranscript is false then). */
+	assertTranscriptMatchesLog(): Promise<void>;
+	/**
+	 * Log a message without the hooks, after every queued write; returns its entry id. `onRecorded` runs
+	 * exactly once when the message is stored — also when the log left it uncalled, or record() rejects after storing.
+	 */
+	record(message: AgentMessage, onRecorded?: () => void): Promise<string>;
+	/**
+	 * Log a custom entry (a boundary handler's draft) in turn with the other writes (P100: not the
+	 * recorder); TauError("unsupported") over a log without appendEntry.
+	 */
 	appendCustom(customType: string, data: unknown): Promise<void>;
-};
+}
 
 /** Messages and tool results through the hooks into the log; shared with the tool batch runner. */
 export type LoopCommitPort = Pick<
@@ -128,6 +143,13 @@ export interface LoopToolPort {
 	clearNested(): void;
 }
 
+/**
+ * How the lightweight loop (loop.ts, P114) gets the tool port of one run: it hands over where results
+ * commit, in source order. loop-tools.ts builds such a source over the standard batch runner; a host
+ * holds it as the opaque LoopTools.
+ */
+export type LoopToolSource = (commit: LoopCommitPort["commitToolResult"]) => LoopToolPort;
+
 /** The registry methods a loop calls. */
 type LoopHookName =
 	| "runInput"
@@ -168,15 +190,22 @@ export interface LoopPorts {
 /**
  * What a loop takes and what its runs dispatch (P108), read once when an agent is built. The agent
  * refuses input the loop does not take with TauError("unsupported") before an input handler sees it
- * or a queue holds it, and declares no tools for a loop that runs none. A host's assembly checks
- * `events` against the events its extensions need. An omitted member declares nothing: that input
- * is queued and tools are declared as before P108.
+ * or a queue holds it, and declares no tools for a loop that runs none. P113: the same members say
+ * what an extension needs of a loop (@yophon/tau-assembly's PlanEntry.driver), checked against what
+ * the host's loop declares before the extension is set up.
+ *
+ * Only declared members count. An omitted member promises nothing and requires nothing, so every check
+ * against it passes: the agent queues that input and declares tools as before P108, and an assembly
+ * loads every entry when the host declares no capabilities at all. Refusal needs an explicit
+ * `false`, or an `events` list that lacks the event.
  */
 export interface LoopCapabilities {
 	/**
 	 * The extension events a run can dispatch: through the hooks, the commits (message_start,
 	 * message_end), the tool batches it runs (the tool events, when the tool execution runs tools) and
-	 * entering the loop (agent_settled). The standard loop lists every one of them.
+	 * entering the loop (agent_settled). The standard loop lists every one of them. Not the agent's own
+	 * (session_start, session_shutdown, model_select, session_info_changed): no loop lists those, so an
+	 * extension does not ask a loop for them.
 	 */
 	readonly events?: readonly string[];
 	/** Whether the loop consumes steering; false refuses steer() and, while it runs, steering sendMessage/sendUserMessage. */

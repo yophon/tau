@@ -25,6 +25,7 @@ import {
 	PreflightLock,
 	type Tool,
 } from "@yophon/tau-kernel";
+import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 import {
 	type ApprovalRequest,
 	createToolPermissions,
@@ -41,10 +42,9 @@ import {
 import { createTreeNavigation, type TreeNavigation } from "@yophon/tau-sessions";
 import { createCodingTools, createToolResultImages, type ReadToolOptions } from "@yophon/tau-tools";
 
-import { type DriverCapabilities, loadPlan, type PlanEntry } from "./plan.ts";
+import { loadPlan, type PlanEntry } from "./plan.ts";
 
 export {
-	type DriverCapabilities,
 	type ExtensionPlan,
 	loadPlan,
 	type PlanEntry,
@@ -125,7 +125,7 @@ export interface Assembly {
 	 */
 	load(
 		extensions: readonly (AnyExtension | PlanEntry)[],
-		options?: { tail?: readonly AnyExtension[]; driver?: DriverCapabilities },
+		options?: { tail?: readonly AnyExtension[]; driver?: LoopCapabilities },
 	): Promise<ExtensionRegistry>;
 	/** An agent's channel: its provider events around the priced `base` (wrap(withPricing(base))). */
 	transport(base: ChatTransport, context: () => ExtensionContext, pricing?: AssemblyPricing): ChatTransport;

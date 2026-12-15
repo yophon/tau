@@ -92,9 +92,19 @@ export class LoopInput {
 		return this.nextTurn.splice(0);
 	}
 
+	/** Put messages taken for a run but never logged back at the front, in order (P113: a write failed). */
+	restoreNextTurn(messages: CustomMessage[]): void {
+		this.nextTurn.unshift(...messages);
+	}
+
 	/** Take the messages held until the current turn ended. */
 	takeAfterTurn(): CustomMessage[] {
 		return this.afterTurn.splice(0);
+	}
+
+	/** Put messages taken at a turn's end but never logged back at the front, in order (P114: a write failed). */
+	restoreAfterTurn(messages: CustomMessage[]): void {
+		this.afterTurn.unshift(...messages);
 	}
 
 	hasQueuedMessages(): boolean {

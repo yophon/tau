@@ -4,6 +4,9 @@
 // session as custom entries rather than the recorder, and an agent that runs no tools declares none.
 // P108: the hook port is a frozen object of the loop's hook calls bound to the registry, and whether
 // an agent declares tools also follows its loop's declaration (loopRunsTools).
+// P113: the session port is built over any AgentLog (agent-log.ts): what needs an optional member the
+// log lacks is refused, and an interrupted batch is recovered from `messages` when the log has no recovery.
+import { recordConfirmed, recoverFromMessages, unsupportedByLog } from "./agent-log.ts";
 import type { AgentLog, ToolExecution } from "./agent-parts.ts";
 import { TauError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
@@ -94,7 +97,9 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 			},
 			finishInputs: () => input.finishInputs(),
 			takeNextTurn: () => input.takeNextTurn(),
+			restoreNextTurn: (messages) => input.restoreNextTurn(messages),
 			takeAfterTurn: () => input.takeAfterTurn(),
+			restoreAfterTurn: (messages) => input.restoreAfterTurn(messages),
 			get hiddenDeclarations() {
 				return input.hiddenDeclarations;
 			},
@@ -109,11 +114,13 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 			get messages() {
 				return log.messages;
 			},
-			recoverInterruptedBatch: () => log.recoverInterruptedBatch(),
+			recoverInterruptedBatch: () => log.recoverInterruptedBatch?.() ?? recoverFromMessages(log),
 			flushWrites: () => log.flushWrites(),
-			assertTranscriptMatchesLog: () => log.assertTranscriptMatchesLog(),
-			record: (message, onRecorded) => log.record(message, onRecorded),
-			appendCustom: (customType, data) => log.appendEntry((session) => session.appendCustom(customType, data)),
+			assertTranscriptMatchesLog: () =>
+				log.assertTranscriptMatchesLog?.() ?? Promise.reject(unsupportedByLog("assertTranscriptMatchesLog")),
+			record: (message, onRecorded) => recordConfirmed(log, message, onRecorded),
+			appendCustom: (customType, data) =>
+				log.appendEntry?.({ type: "custom", customType, data }) ?? Promise.reject(unsupportedByLog("appendEntry")),
 		},
 		commit: {
 			commitMessage: (message, ctx) => committer.commitMessage(message, ctx),

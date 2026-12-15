@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { getQuickJS } from "quickjs-emscripten-legacy";
 import { checkMiniAgent } from "./quickjs-mini.mjs";
+import { checkScenarios } from "./scenario-matrix.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -161,8 +162,12 @@ if (compactionFailures.length > 0) fail(compactionFailures.join("; "));
 const miniFailures = await checkMiniAgent(QuickJS, root, "test-fixtures/p94/vm-entry-mini-legacy.ts", "es2020");
 if (miniFailures.length > 0) fail(miniFailures.join("; "));
 
+// ---- 7) P115：各宿主环境共用的场景（轻量循环与默认 Agent 各跑流式问答、工具调用、取消、续接），带 polyfills，摘要与 Node 逐项相等 ----
+const scenarioFailures = await checkScenarios(QuickJS, root, "test-fixtures/scenarios/vm-entry-legacy.ts", "es2020");
+if (scenarioFailures.length > 0) fail(scenarioFailures.join("; "));
+
 console.log(
-	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills, the compactor compacts and summarizes a branch, a separately bundled MiniAgent streams, persists and settles without the standard loop.",
+	"QuickJS legacy smoke passed: carrier is genuinely 2021-03-27 era, bare run fails as expected, polyfilled two-turn agent loop is green, tool_search ranks Chinese queries, names and coverage without polyfills, the compactor compacts and summarizes a branch, a separately bundled MiniAgent streams, persists and settles without the standard loop, the shared scenarios match Node's summary.",
 );
 
 /** P67: the same expectations as smoke-quickjs.mjs's checkCompaction. */

@@ -43,6 +43,13 @@ export interface TransportRequest {
  * Streams one LLM response: text, reasoning and tool-call events, then response_end with the
  * whole message. Failures must be normalized to TauError (D14) so the
  * agent converts them into stopReason error/aborted messages.
+ *
+ * P114: a transport is trusted host code, and the message it ends with must be plain data — objects,
+ * arrays and primitives as JSON has them, with no accessors, proxies or references the transport (or
+ * anything else) goes on editing. The kernel takes that for granted: it freezes the reply in place
+ * when it is committed and uses that one object for the log, the assistant_message event and the tool
+ * calls it runs, without copying it first. A reply that breaks this (a getter for a tool call's
+ * arguments, say) can be logged with one value and run with another.
  */
 export type ChatTransport = ((request: TransportRequest) => AsyncGenerator<ChatStreamEvent>) & {
 	/**

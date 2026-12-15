@@ -166,9 +166,19 @@ export class TurnLoop implements LoopDriver {
 		await session.record(update);
 	}
 
-	/** Commit the custom messages held for after a turn (triggerTurn:false; pi 0.84.4). */
+	/**
+	 * Commit the custom messages held for after a turn (triggerTurn:false; pi 0.84.4). P114: as the ones
+	 * held for the next turn (P113) — each leaves `held` when the log confirms it, and what a failed
+	 * write left goes back to the front of its queue, for the run's last landing or the next run's turn.
+	 */
 	private async landAfterTurn(ctx: ExtensionContext): Promise<void> {
-		for (const held of this.ports.input.takeAfterTurn()) await this.ports.commit.commitMessage(held, ctx);
+		const { input, commit } = this.ports;
+		const held = input.takeAfterTurn();
+		try {
+			while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
+		} finally {
+			input.restoreAfterTurn(held);
+		}
 	}
 
 	/**
@@ -183,12 +193,16 @@ export class TurnLoop implements LoopDriver {
 		systemPrompt: string,
 		signal: TauAbortSignal,
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const { input, hooks, run: boundary } = this.ports;
+		const { input, hooks, commit, run: boundary } = this.ports;
 		const extensions = hooks.extensions;
 		// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
-		// enter the conversation before this run's first LLM call, as in pi.
-		for (const held of input.takeNextTurn()) {
-			await this.ports.commit.commitMessage(held, ctx);
+		// enter the conversation before this run's first LLM call, as in pi. P113: each leaves `held` when
+		// the log confirms it; what a failed write left goes back to the front of its queue, as steering does (P81).
+		const held = input.takeNextTurn();
+		try {
+			while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
+		} finally {
+			input.restoreNextTurn(held);
 		}
 
 		boundary.enterLoop();
@@ -340,7 +354,8 @@ export class TurnLoop implements LoopDriver {
 					await extensions?.notifyTurnStart(turnIndex, ctx);
 					while (delivered < pending.length && !signal.aborted) {
 						const { message } = await commit.commitMessageWithId(pending[delivered], ctx, () => {
-							// A projection read may fail after the log accepted this input.
+							// A projection read may fail after the log accepted this input. P113: the commit port
+							// confirms exactly once per stored message, also for a log that never calls back.
 							delivered++;
 						});
 						yield { type: "user_message", message: message as UserMessage | CustomMessage };

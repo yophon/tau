@@ -550,6 +550,52 @@ describe("P57 session hub: moving between sessions", () => {
 		const clone = await tui.client.call("thread/fork", { threadId: forked.thread.id });
 		assert.deepEqual(roles(clone.messages ?? []), ["user", "assistant"]);
 	});
+
+	// P115: the hub's side of "ask on after /fork" (e2e.test.ts has the REPL's, which does not go through the hub).
+	it("a forked session answers the next question over the copied history; the source keeps its own", async () => {
+		const asked: string[][] = [];
+		const { host } = testHost({
+			responses: [
+				makeSseResponse(textTurn("one")),
+				makeSseResponse(textTurn("two")),
+				(init) => {
+					const body = JSON.parse(init?.body ?? "{}") as { messages: { role: string }[] };
+					asked.push(roles(body.messages));
+					return makeSseResponse(textTurn("three"));
+				},
+			],
+		});
+		const hub = newHub(host);
+		const tui = await connect(hub, "tui", true);
+		const { thread } = await tui.client.startThread();
+		await tui.client.startTurn(thread.id, "first question");
+		await tui.client.startTurn(thread.id, "second question");
+		await until(() => of(tui.events, "turn/completed").length === 2, "two turns");
+		const { entries } = await tui.client.call("thread/entries", { threadId: thread.id });
+		const second = entries.filter(
+			(entry) => entry.type === "message" && (entry.message as { role: string }).role === "user",
+		)[1];
+		assert.ok(second);
+
+		const forked = await tui.client.call("thread/fork", { threadId: thread.id, entryId: second.id });
+		const before = tui.events.length;
+		await tui.client.startTurn(forked.thread.id, "another second question");
+		await until(() => of(tui.events, "turn/completed").length === 3, "the turn in the fork");
+		assert.deepEqual(asked, [["user", "assistant", "user"]]);
+		assert.equal(of(tui.events, "turn/completed").at(-1)?.params.threadId, forked.thread.id);
+		assert.deepEqual(roles(mirror(forked.messages ?? [], tui.events.slice(before))), [
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+		]);
+		const answers = async (threadId: string) =>
+			(await tui.client.readThread(threadId)).items.flatMap((item) =>
+				item.type === "agentMessage" ? [item.text] : [],
+			);
+		assert.deepEqual(await answers(forked.thread.id), ["one", "three"]);
+		assert.deepEqual(await answers(thread.id), ["one", "two"]);
+	});
 });
 
 describe("P57 session hub: the extensions' side of the screen", () => {

@@ -1,4 +1,5 @@
 // P112: terminate the child without closing the generator or the database.
+// P114: `terminate` makes the tool ask to end the run, so its result is the run's final message.
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,12 +9,12 @@ import {
 	type ToolCall,
 	textResult,
 } from "../../packages/kernel/src/index.ts";
-import { fixedTools } from "../p111/tools.ts";
+import { fixedTools } from "../../packages/kernel/src/loop-tools.ts";
 import { LoopHost } from "./host.ts";
 
 export const call: ToolCall = { type: "toolCall", id: "c1", name: "append", arguments: {} };
 
-export function scenario(receipt: string, requests: AgentMessage[][], crashAt?: string) {
+export function scenario(receipt: string, requests: AgentMessage[][], crashAt?: string, terminate = false) {
 	const tools = fixedTools([
 		{
 			name: call.name,
@@ -22,7 +23,7 @@ export function scenario(receipt: string, requests: AgentMessage[][], crashAt?: 
 			async execute() {
 				appendFileSync(receipt, `${call.id}\n`, { flush: true });
 				if (crashAt === "effect") process.exit(42);
-				return textResult(call.id);
+				return { ...textResult(call.id), terminate };
 			},
 		},
 	]);
@@ -46,9 +47,10 @@ export function scenario(receipt: string, requests: AgentMessage[][], crashAt?: 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const [, , database, receipt, crashAt] = process.argv;
+	const [, , database, receipt, crashAt, terminate] = process.argv;
 	const host = new LoopHost(database);
-	for await (const event of host.run({ ...scenario(receipt, [], crashAt), input: "append once" })) {
+	const options = scenario(receipt, [], crashAt, terminate === "terminate");
+	for await (const event of host.run({ ...options, input: "append once" })) {
 		if (event.type === crashAt) process.exit(42);
 	}
 	throw new Error("Crash point was not reached");

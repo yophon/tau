@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Agent, type Tool } from "@yophon/tau-kernel";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
+import { startScenarioServer } from "../../../test-fixtures/scenarios/http-wire.ts";
+import { runScenarios } from "../../../test-fixtures/scenarios/scenarios.ts";
+import { httpWire, memoryHost, scenarioHost } from "../../../test-fixtures/scenarios/wire.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { TestAbortController } from "../../kernel/test/helpers.ts";
 import { createRnPlatform, type RnFetchLike } from "../src/index.ts";
@@ -90,5 +93,21 @@ test("real-HTTP e2e: aborting a held stream yields an aborted assistant message 
 		assert.equal(finalStopReason, "aborted");
 	} finally {
 		await mock.close();
+	}
+});
+
+// P115: the scenario set every host environment runs (the lightweight loop and the default Agent: a
+// streamed answer, a tool call, a cancellation at the model channel's hold, a continued conversation),
+// here through createRnPlatform over real streaming HTTP. Its summary equals the one Node produces
+// over the in-memory wire. On a device, with expo/fetch and Hermes, this has not been run.
+test("P115: the shared scenarios through createRnPlatform match Node's summary", { timeout: 30_000 }, async () => {
+	const server = await startScenarioServer();
+	try {
+		const post = async (url: string, body: string) => (await fetch(url, { method: "POST", body })).text();
+		const platform = createRnPlatform({ fetch: globalThis.fetch as unknown as RnFetchLike });
+		const actual = await runScenarios(scenarioHost(platform, httpWire(server.origin, post)));
+		assert.deepEqual(actual, await runScenarios(memoryHost()));
+	} finally {
+		await server.close();
 	}
 });

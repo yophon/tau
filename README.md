@@ -45,7 +45,7 @@ The kernel never retries a request, never compacts context and has no concept of
 
 ## Embedding the kernel
 
-There are two ways in. [Construct an agent directly](docs/quickstart.md#embedding-the-kernel) with a platform, a model and a transport, add only the tools and extensions you want, and consume its events as an async stream. Or use the [assembly package](packages/assembly/), which wires compaction and retries, plus any approvals and subagents you configure, in the order the terminal CLI uses. The kernel has no built-in approval policy. Set a [permission policy](docs/permissions.md) before exposing file writes or a shell.
+There are three ways in. A host that already stores its own messages can call the [lightweight loop entry](docs/kernel.md#如何选择接入方式) for a single answer or a run of tool calls, without the session log or extensions. To let the kernel manage the session, [construct an agent directly](docs/quickstart.md#embedding-the-kernel) with a platform, a model and a transport, add only the tools and extensions you want, and consume its events as an async stream. Or use the [assembly package](packages/assembly/), which wires compaction and retries, plus any approvals and subagents you configure, in the order the terminal CLI uses. The kernel has no built-in approval policy. Set a [permission policy](docs/permissions.md) before exposing file writes or a shell.
 
 | Host | What it demonstrates |
 | --- | --- |

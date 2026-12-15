@@ -79,8 +79,8 @@ export interface ToolBatchHost {
 	readonly preflightLock: PreflightLock;
 	/** Host limits on execution (P84); validated when the runner is built. */
 	readonly scheduling?: ToolScheduling;
-	/** Platform.sleep backs scheduling.timeoutMs. */
-	readonly platform: Platform;
+	/** Platform.sleep backs scheduling.timeoutMs; the runner reads nothing else of the platform (P114). */
+	readonly platform: Pick<Platform, "sleep">;
 	/** The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call. */
 	toolContext(ctx: ExtensionContext, toolCallId: string, signal: TauAbortSignal | undefined): ExtensionToolContext;
 	/** Log one tool result and return its AgentEvent. */

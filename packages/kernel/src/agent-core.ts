@@ -3,7 +3,9 @@
 // to its registry and the public surface. P97: the loop driver, the session log and the tool
 // execution come from the factories the entry passes (agent-parts.ts): agent.ts, the default entry,
 // passes the standard ones. A custom loop defaults to a session log and no tool execution (P110).
+// P113: the log is any AgentLog; an entry that needs an optional member the log lacks is refused (agent-log.ts).
 import type { AgentInternals } from "./agent-internals.ts";
+import { labelEntry, logWith, noteChange, recordConfirmed, usageEntry } from "./agent-log.ts";
 import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
 import { SessionError, TauError } from "./errors.ts";
 import { staleExtensionError } from "./extension-scope.ts";
@@ -32,7 +34,7 @@ import type {
 	UserContent,
 	UserMessage,
 } from "./messages.ts";
-import { type LeafMove, type LeafMoveResult, type LeafMoveState, runLeafMove } from "./navigation.ts";
+import type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";
 import type { ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { noToolExecution } from "./no-tools.ts";
 import type { QueueMode } from "./pending-queue.ts";
@@ -163,7 +165,7 @@ export interface AgentOptions {
 	 * Before every LLM request, rebuild the projection from a JSON round trip of
 	 * the session log and require it to equal the conversation about to be sent
 	 * (P22: model-visible means logged). A mismatch is a kernel bug and throws
-	 * TauError("invalid_state"). Default true.
+	 * TauError("invalid_state"). Default true; over a log without the check (P113) false, and true is refused.
 	 */
 	verifyTranscript?: boolean;
 	/**
@@ -263,12 +265,17 @@ export class AgentCore {
 		this.extensions = options.extensions;
 		this.hostContext = options.hostContext;
 		this.capabilities = { ...options.capabilities, platform: this.platform };
+		let early: boolean | undefined; // P113: a factory reported its branch before it returned the log
 		this.log = (parts.session ?? createSessionLog)({
 			session: options.session,
 			seed: (options.initialMessages ?? []).map(normalizeMessageContent),
 			platform: this.platform,
-			onBranchLoaded: (initial) => this.toolState.restoreToolsFromTranscript({ initial }),
+			onBranchLoaded: (initial) => {
+				if (this.log) this.toolState.restoreToolsFromTranscript({ initial });
+				else early = early || initial;
+			},
 		});
+		if (early !== undefined) this.toolState.restoreToolsFromTranscript({ initial: early });
 		this.lifecycle = new RunLifecycle({
 			extensions: this.extensions,
 			extensionContext: () => this.extensionContext(),
@@ -279,13 +286,14 @@ export class AgentCore {
 		this.executionMode = options.toolExecution ?? "parallel";
 		const steeringMode = options.steeringMode ?? "one-at-a-time";
 		const followUpMode = options.followUpMode ?? "one-at-a-time";
+		if (options.verifyTranscript) logWith(this.log, "assertTranscriptMatchesLog");
 		this.input = new LoopInput(
 			{ extensions: this.extensions, extensionContext: () => this.extensionContext() },
 			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
 		const committer = new LoopCommitter({
 			extensions: this.extensions,
-			log: this.log,
+			log: { record: (message, onRecorded, ending) => recordConfirmed(this.log, message, onRecorded, ending) },
 			nested: { take: (id) => this.nestedCalls?.takeRecord(id) },
 		});
 		const toolExecution = (parts.tools ?? noToolExecution)({
@@ -310,7 +318,7 @@ export class AgentCore {
 			maxTurnsPerPrompt: options.maxTurnsPerPrompt ?? DEFAULT_MAX_TURNS,
 			continueAfterLength: Math.max(0, options.continueAfterLength ?? 0),
 			toolExecution: this.executionMode,
-			verifyTranscript: options.verifyTranscript ?? true,
+			verifyTranscript: options.verifyTranscript ?? !!this.log.assertTranscriptMatchesLog,
 			finishTurn: options.finishTurn,
 			steeringMode,
 			followUpMode,
@@ -342,13 +350,14 @@ export class AgentCore {
 						else this.input.steering.enqueue(message);
 						return;
 					}
+					const log = logWith(this.log, "background");
 					// A navigation is moving the leaf: append once it ends, so the message lands on the
 					// resulting path instead of an abandoned one.
 					if (this.lifecycle.operation === "navigate") {
 						this.heldMessages.push({ message, triggerTurn: sendOptions?.triggerTurn === true });
 						return;
 					}
-					this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
+					log.background(log.record(message));
 					if (sendOptions?.triggerTurn) {
 						const resume = this.hostAction("resumeTurn");
 						if (resume) this.lifecycle.startOrDefer(resume);
@@ -384,13 +393,16 @@ export class AgentCore {
 					this.lifecycle.startOrDefer(() => submit(content));
 				},
 				appendEntry: (customType, data) => {
-					this.log.appendInBackground((session) => session.appendCustom(customType, data));
+					const log = logWith(this.log, "appendEntry", "background");
+					log.background(log.appendEntry({ type: "custom", customType, data }));
 				},
 				setSessionName: (name) => this.setSessionName(name),
 				setLabel: (entryId, label) => {
+					const log = logWith(this.log, "sessionManager", "appendEntry", "background");
 					// pi throws for an unknown target; the check runs on the last refreshed log.
-					if (!this.log.hasEntry(entryId)) throw new SessionError("not_found", `Entry ${entryId} not found`);
-					this.log.appendInBackground((session) => session.appendLabel(entryId, label));
+					if (!log.sessionManager().getEntry(entryId))
+						throw new SessionError("not_found", `Entry ${entryId} not found`);
+					log.background(log.appendEntry({ type: "label", targetId: entryId, label }));
 				},
 				abort: () => {
 					this.abort("Aborted by extension");
@@ -398,7 +410,7 @@ export class AgentCore {
 				getActiveTools: () => this.toolState.getActiveTools(),
 				getAllTools: () => this.toolState.getAllTools(),
 				setActiveTools: (toolNames) => this.toolState.setActiveTools(toolNames),
-				getSessionName: () => this.log.metadata?.name,
+				getSessionName: () => this.log.sessionManager?.().getSessionName(),
 				setModel: (model) => this.switchModelForExtension(model),
 				getThinkingLevel: () => this.currentThinkingLevel,
 				setThinkingLevel: (level) => this.setThinkingLevel(level),
@@ -495,7 +507,7 @@ export class AgentCore {
 
 	/** The read-only session view handed to extensions as ctx.sessionManager (pi ReadonlySessionManager). */
 	sessionManager(): ReadonlySessionManager {
-		return this.log.sessionManager();
+		return logWith(this.log, "sessionManager").sessionManager();
 	}
 
 	/**
@@ -508,9 +520,9 @@ export class AgentCore {
 		await this.log.flushWrites();
 	}
 
-	/** Session entry id a projected message came from (undefined for messages not in `messages`). */
+	/** Session entry id a projected message came from (undefined for messages not in `messages`, or a log without entry ids). */
 	entryIdOf(message: AgentMessage): string | undefined {
-		return this.log.entryIdOf(message);
+		return this.log.entryIdOf?.(message);
 	}
 
 	/** Context handed to extension handlers; also usable by hosts to dispatch extension commands. */
@@ -535,18 +547,25 @@ export class AgentCore {
 			capabilities: this.capabilities,
 			// P73, P74: neutral reads and writes (the CLI's /btw, @yophon/tau-ext-compaction build on them).
 			nextRequest: (options) => this.nextRequest(options),
-			appendUsage: (entry) => {
-				this.binding?.check();
-				return this.appendUsage(entry);
-			},
-			appendCompaction: (result) => {
-				this.binding?.check();
-				return this.appendCompaction(result);
-			},
-			appendContextEdit: (targetId, replacement) => {
-				this.binding?.check();
-				return this.appendContextEdit(targetId, replacement);
-			},
+			// P113: a write the log cannot take is absent, so an extension degrades before it spends a request.
+			appendUsage:
+				this.log.appendEntry &&
+				((entry) => {
+					this.binding?.check();
+					return this.appendUsage(entry);
+				}),
+			appendCompaction:
+				this.log.appendCompaction &&
+				((result) => {
+					this.binding?.check();
+					return this.appendCompaction(result);
+				}),
+			appendContextEdit:
+				this.log.appendContextEdit &&
+				((targetId, replacement) => {
+					this.binding?.check();
+					return this.appendContextEdit(targetId, replacement);
+				}),
 			get modelInfo() {
 				return agent.modelInfo;
 			},
@@ -572,7 +591,7 @@ export class AgentCore {
 			get thinkingLevel() {
 				return agent.currentThinkingLevel;
 			},
-			sessionManager: this.sessionManager(),
+			sessionManager: this.log.sessionManager?.(),
 			getSystemPrompt: () => getCurrentSystemPrompt(this.messages),
 		};
 		// P77b (D77b): the host's members (the CLI's ui, isProjectTrusted), passed on as given.
@@ -670,7 +689,7 @@ export class AgentCore {
 		}
 		this.currentModel = model;
 		const { provider } = this.labels();
-		this.log.appendInBackground((session) => session.append({ type: "model_change", provider, modelId: model }));
+		noteChange(this.log, { type: "model_change", provider, modelId: model });
 	}
 
 	/** The thinking level sent with requests; undefined = the endpoint's default. */
@@ -683,9 +702,7 @@ export class AgentCore {
 		if (level === this.currentThinkingLevel) return;
 		this.currentThinkingLevel = level;
 		if (level === undefined) return;
-		this.log.appendInBackground((session) =>
-			session.append({ type: "thinking_level_change", thinkingLevel: level === "none" ? "off" : level }),
-		);
+		noteChange(this.log, { type: "thinking_level_change", thinkingLevel: level === "none" ? "off" : level });
 	}
 
 	/** The extension-facing model switch: model_select before, the switch, model_select after (pi setModel). */
@@ -710,13 +727,14 @@ export class AgentCore {
 	 * the session cost; how full the context is is an extension's (P74: @yophon/tau-ext-compaction).
 	 */
 	getSessionUsage(): Usage {
-		return this.log.sessionUsage;
+		return logWith(this.log, "sessionUsage").sessionUsage;
 	}
 
 	/** Extension messages held during a navigation land once it released the agent. */
 	private landHeldMessages(): void {
 		const held = this.heldMessages.splice(0);
-		for (const { message } of held) this.log.enqueueBackground(() => this.log.appendAndRefresh(message));
+		const log = held.length > 0 ? logWith(this.log, "background") : undefined;
+		for (const { message } of held) log?.background(log.record(message));
 		if (!held.some((entry) => entry.triggerTurn)) return;
 		// P97: a stale agent finishes its own log, but never starts a run on the agent that replaced it.
 		if (this.binding && !this.binding.current) {
@@ -741,7 +759,7 @@ export class AgentCore {
 	 * a write (another rename included). Rejects when the write fails; a failing listener is reported.
 	 */
 	async setSessionName(name: string): Promise<void> {
-		await this.log.appendEntry((session) => session.setName(name));
+		await logWith(this.log, "appendEntry").appendEntry({ type: "session_info", name });
 		await this.extensions?.notifySessionInfoChanged(name, this.extensionContext());
 	}
 
@@ -750,7 +768,7 @@ export class AgentCore {
 	 * host's /tree; pi's setLabel through appendLabelChange). Throws for an unknown entry.
 	 */
 	async setLabel(entryId: string, label: string | undefined): Promise<void> {
-		await this.log.setLabel(entryId, label);
+		await labelEntry(this.log, entryId, label);
 	}
 
 	/**
@@ -791,7 +809,7 @@ export class AgentCore {
 	 * queued write.
 	 */
 	async appendUsage(entry: UsageEntryInput): Promise<void> {
-		await this.log.appendUsage(entry);
+		await usageEntry(this.log, entry);
 	}
 
 	/**
@@ -804,7 +822,7 @@ export class AgentCore {
 	 * Returns the entry.
 	 */
 	async appendCompaction(result: CompactionResult & { fromHook?: boolean }): Promise<SessionEntry> {
-		return this.log.appendCompaction(result);
+		return logWith(this.log, "appendCompaction").appendCompaction(result);
 	}
 
 	/**
@@ -816,7 +834,7 @@ export class AgentCore {
 		targetId: string,
 		replacement: { content: ContextEditableContent } | null,
 	): Promise<SessionEntry> {
-		return this.log.appendContextEdit(targetId, replacement);
+		return logWith(this.log, "appendContextEdit").appendContextEdit(targetId, replacement);
 	}
 
 	/**
@@ -920,9 +938,10 @@ export class AgentCore {
 		plan: (state: LeafMoveState) => LeafMove | undefined | Promise<LeafMove | undefined>,
 		options?: { signal?: TauAbortSignal },
 	): Promise<LeafMoveResult> {
+		const log = logWith(this.log, "moveLeaf");
 		const handle = this.lifecycle.claim("navigate", options?.signal);
 		try {
-			return await runLeafMove(this.internals, plan, handle.signal);
+			return await log.moveLeaf(plan, handle.signal);
 		} finally {
 			this.lifecycle.release();
 		}
@@ -966,29 +985,13 @@ export class AgentCore {
 		const agent = this;
 		return {
 			get activePath() {
-				return agent.log.activePath;
+				return agent.log.activePath ?? [];
 			},
 			get baseTools() {
 				return agent.baseTools;
 			},
-			enqueueWrite: (write) => agent.log.enqueueWrite(write),
-			extensionContext: () => agent.extensionContext(),
 			get extensions() {
 				return agent.extensions;
-			},
-			flushWrites: () => agent.log.flushWrites(),
-			get messages() {
-				return agent.messages;
-			},
-			get modelInfo() {
-				return agent.currentModelInfo;
-			},
-			get platform() {
-				return agent.platform;
-			},
-			refreshBranch: () => agent.log.refresh("branch"),
-			get session() {
-				return agent.log.session;
 			},
 		};
 	}

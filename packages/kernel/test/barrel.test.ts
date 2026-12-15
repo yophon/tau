@@ -37,6 +37,7 @@ const INTERNAL = new Set([
 	"services.ts:ServiceTable",
 	"agent-binding.ts:AgentBindings",
 	"message-copy.ts:isDeepFrozen",
+	"message-copy.ts:deepFreeze",
 	"message-copy.ts:copyJson",
 	"message-copy.ts:copyMessages",
 	"message-copy.ts:requestMessages",
@@ -58,6 +59,10 @@ const INTERNAL = new Set([
 	"batch-tools.ts:batchToolExecution",
 	"no-tools.ts:NO_TOOLS_TEXT",
 	"no-tools.ts:noToolExecution",
+	// P114: the refusal noToolExecution and the lightweight loop share, and that loop's internal seams.
+	"no-tools.ts:refuseToolCalls",
+	"loop-commit.ts:LoopCommitLog",
+	"loop-contract.ts:LoopToolSource",
 	"session-coordinator.ts:createSessionLog",
 	"loop-contract.ts:RequestTools",
 	"loop-contract.ts:LoopHooks",
@@ -94,9 +99,15 @@ const INTERNAL = new Set([
 	"tool-state.ts:withoutHiddenDeclarations",
 	// The agent's steering and follow-up queues (P53c split); hosts use steer/followUp.
 	"pending-queue.ts:PendingMessageQueue",
-	// Moving the session's leaf (P50 split; P78: only the mechanism); hosts call agent.moveLeaf.
-	"navigation.ts:NavigationHost",
-	"navigation.ts:runLeafMove",
+	// P113: what the agent does over a session log with only part of AgentLog; hosts implement AgentLog.
+	"agent-log.ts:unsupportedByLog",
+	"agent-log.ts:logWith",
+	"agent-log.ts:recordConfirmed",
+	"agent-log.ts:noteChange",
+	"agent-log.ts:labelEntry",
+	"agent-log.ts:usageEntry",
+	"agent-log.ts:missingToolResults",
+	"agent-log.ts:recoverFromMessages",
 	// The agent drives nested calls; tools reach them through ctx.executeTool (P24c).
 	"nested-calls.ts:NestedToolCallHost",
 	"nested-calls.ts:NestedToolCallRunner",
@@ -135,7 +146,9 @@ test("the kernel barrel re-exports every public module export", () => {
 	const missing: string[] = [];
 	for (const file of readdirSync(SRC)) {
 		// P100: the package's entries re-export; compose.ts and standard.ts are checked by p100-kernel-surface.test.ts.
-		if (!file.endsWith(".ts") || file === "index.ts" || file === "compose.ts" || file === "standard.ts") continue;
+		// P114: loop.ts and loop-tools.ts are entries of their own (p114-loop-entry.test.ts).
+		if (!file.endsWith(".ts") || ["index.ts", "compose.ts", "standard.ts", "loop.ts", "loop-tools.ts"].includes(file))
+			continue;
 		for (const name of exportedNames(readFileSync(join(SRC, file), "utf8"))) {
 			if (!barrelNames.has(name) && !INTERNAL.has(`${file}:${name}`)) missing.push(`${file}:${name}`);
 		}

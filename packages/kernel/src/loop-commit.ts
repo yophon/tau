@@ -2,8 +2,16 @@
 // share them): a message through message_start/message_end and into the log, a streamed reply through
 // message_end, and a tool result with its nested calls and usage. The tool batch runner and the loop
 // driver both get this object when the agent is built; neither reaches the other through it.
+// P114: a tool result's terminate hint is stripped before the log sees the message, so the committer
+// tells the log, with the write, whether the batch still unanimously asks to end the run (`ending`).
+// A reply is frozen once its message_end handlers are done: the loop publishes that object and runs
+// its tool calls from it, so nothing an event's consumer does can make the run differ from the log.
+// A tool result is committed as the kernel's own copy of what its message_end handlers left, frozen
+// the same way: the tool keeps the object it returned, and neither it nor a tool_result event's
+// consumer can edit what was committed.
 import type { AgentEvent } from "./agent-core.ts";
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
+import { copyJson, deepFreeze } from "./message-copy.ts";
 import {
 	type AgentMessage,
 	type AssistantMessage,
@@ -12,14 +20,24 @@ import {
 	type ToolResultMessage,
 } from "./messages.ts";
 import type { NestedCallRecords } from "./nested-calls.ts";
-import type { SessionCoordinator } from "./session-coordinator.ts";
 import { normalizeToolOutcome, type ToolBatch, type ToolOutcome } from "./tool-outcome.ts";
 import type { ToolResult } from "./tools.ts";
+
+/** The log writer a committer records through (the agent's SessionCoordinator.record fits). */
+export interface LoopCommitLog {
+	/**
+	 * Log a message after every queued write; returns its entry id. P114: `ending` comes with a tool
+	 * result only — true when it and every result its batch committed before it asked to end the run
+	 * (terminate). The last result of a batch with `ending` set is where the standard loop stops
+	 * requesting, known here before the write so a log can store it with the message.
+	 */
+	record(message: AgentMessage, onRecorded?: () => void, ending?: boolean): Promise<string>;
+}
 
 /** What committing reads: the hooks, the log writer and the nested-call records. */
 export interface LoopCommitHost {
 	readonly extensions: ExtensionRegistry | undefined;
-	readonly log: Pick<SessionCoordinator, "record">;
+	readonly log: LoopCommitLog;
 	readonly nested: Pick<NestedCallRecords, "take">;
 }
 
@@ -41,23 +59,32 @@ export class LoopCommitter {
 		ctx: ExtensionContext,
 		onRecorded?: () => void,
 	): Promise<{ message: AgentMessage; entryId: string }> {
-		let final = message;
-		const extensions = this.host.extensions;
-		if (extensions) {
-			await extensions.notifyMessageStart(final, ctx);
-			final = await extensions.runMessageEnd(final, ctx);
-		}
+		const final = await this.ended(message, ctx);
 		const entryId = await this.host.log.record(final, onRecorded);
 		return { message: final, entryId };
 	}
 
-	/** A streamed reply (message_start fired when it began): message_end handlers, then the log. */
+	/** message_start and message_end for a message that was not streamed: what the handlers left of it. */
+	private async ended(message: AgentMessage, ctx: ExtensionContext): Promise<AgentMessage> {
+		const extensions = this.host.extensions;
+		if (!extensions) return message;
+		await extensions.notifyMessageStart(message, ctx);
+		return extensions.runMessageEnd(message, ctx);
+	}
+
+	/**
+	 * A streamed reply (message_start fired when it began): message_end handlers, then the log. P114:
+	 * the reply the handlers left is frozen in place before it is logged, and returned as it is — the
+	 * one object the log copies, the assistant_message event carries and the loop takes tool calls from.
+	 */
 	async commitReply(
 		message: AssistantMessage,
 		ctx: ExtensionContext,
 	): Promise<{ message: AssistantMessage; entryId: string }> {
 		const extensions = this.host.extensions;
-		const final = extensions ? ((await extensions.runMessageEnd(message, ctx)) as AssistantMessage) : message;
+		const final = deepFreeze(
+			extensions ? ((await extensions.runMessageEnd(message, ctx)) as AssistantMessage) : message,
+		);
 		const entryId = await this.host.log.record(final);
 		return { message: final, entryId };
 	}
@@ -85,14 +112,22 @@ export class LoopCommitter {
 			...(usage ? { usage } : {}),
 			...(nested?.calls ? { nestedCalls: nested.calls } : {}),
 		};
-		const committed = await this.commitMessageWithId(toolResultMessage, ctx);
-		const logged = committed.message as ToolResultMessage;
+		// Early termination needs every result of the batch to ask for it (turn-loop.ts reads batch.terminate).
+		const ending = terminate === true && batch.terminate.every(Boolean);
+		// P114: the message_end handlers get the tool's own blocks (a tool result's images are shrunk
+		// there, and @yophon/tau-tools' createToolResultImages knows the ones its tool_result handler
+		// already did by identity). What they left is committed as a copy, as JSON (what a log keeps),
+		// frozen like a reply: it shares nothing with the object the tool returned, so a tool that keeps
+		// and edits its result changes no history, and finishTurn, turn_end and the tool_result event
+		// read an object none of them can edit.
+		const logged = deepFreeze(copyJson(await this.ended(toolResultMessage, ctx))) as ToolResultMessage;
+		const entryId = await this.host.log.record(logged, undefined, ending);
 		batch.messages.push(logged);
-		batch.entryIds.push(committed.entryId);
+		batch.entryIds.push(entryId);
 		batch.terminate.push(terminate === true);
-		// P77a: the event carries the result as logged — after message_end handlers (a tool result's
-		// images are shrunk there, @yophon/tau-tools' createToolResultImages), as assistant_message does.
-		const shown = logged === toolResultMessage ? result : loggedToolResult(result, logged);
+		// P77a: the event carries the result as logged, as assistant_message does — its content and
+		// details are the committed message's, so they are frozen too.
+		const shown = loggedToolResult(result, logged);
 		return {
 			type: "tool_result",
 			toolCall,

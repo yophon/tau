@@ -52,6 +52,9 @@ test("P100: the package exports the default, compose and standard entries, publi
 		".": "./src/index.ts",
 		"./compose": "./src/compose.ts",
 		"./standard": "./src/standard.ts",
+		// P114: the lightweight loop and its fixed tools (p114-loop-entry.test.ts).
+		"./loop": "./src/loop.ts",
+		"./loop/tools": "./src/loop-tools.ts",
 		"./package.json": "./package.json",
 	});
 	const lib = await import(pathToFileURL(join(ROOT, "scripts", "release-lib.mjs")).href);
@@ -59,6 +62,8 @@ test("P100: the package exports the default, compose and standard entries, publi
 		".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
 		"./compose": { types: "./dist/compose.d.ts", default: "./dist/compose.js" },
 		"./standard": { types: "./dist/standard.d.ts", default: "./dist/standard.js" },
+		"./loop": { types: "./dist/loop.d.ts", default: "./dist/loop.js" },
+		"./loop/tools": { types: "./dist/loop-tools.d.ts", default: "./dist/loop-tools.js" },
 		"./package.json": "./package.json",
 	});
 });

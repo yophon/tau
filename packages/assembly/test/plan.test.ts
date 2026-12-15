@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServiceKey, ExtensionRegistry } from "@yophon/tau-kernel";
+import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 import { createTurnLoop } from "@yophon/tau-kernel/standard";
-import {
-	createAssembly,
-	type DriverCapabilities,
-	loadPlan,
-	type PlanEntry,
-	type PlanNeed,
-	planExtensions,
-} from "../src/index.ts";
+import { createAssembly, loadPlan, type PlanEntry, type PlanNeed, planExtensions } from "../src/index.ts";
 
 const entry = (id: string, depends: Partial<PlanEntry> = {}): PlanEntry => ({ id, extension: () => {}, ...depends });
 
@@ -346,7 +340,7 @@ test("P108: a cycle through needs is diagnosed with its keys before any setup ru
 });
 
 test("P108: driver capabilities fail required entries and skip optional ones, with the reason", async () => {
-	const driver: DriverCapabilities = { events: ["turn_end"], steering: false, tools: false };
+	const driver: LoopCapabilities = { events: ["turn_end"], steering: false, tools: false };
 	const seen: string[] = [];
 	const make = (id: string, more: Partial<PlanEntry> = {}) =>
 		entry(id, {

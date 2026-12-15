@@ -1,5 +1,7 @@
 // P112. Like pi's session-manager, append each message. Keep the storage and recovery
 // policy here in the host, outside the portable loop. One trusted file per conversation.
+// P114: against the public entry. Whether a message ends its run (the loop's info.final) is a column
+// of that message's row, written by the same statement, so no exit can separate the two.
 import { DatabaseSync } from "node:sqlite";
 import {
 	type AgentEvent,
@@ -7,7 +9,7 @@ import {
 	TauError,
 	type ToolResultMessage,
 } from "../../packages/kernel/src/index.ts";
-import { inspectHistory, type LoopOptions, runLoop } from "../p111/loop.ts";
+import { inspectHistory, type LoopOptions, runLoop } from "../../packages/kernel/src/loop.ts";
 
 export class LoopHost {
 	private readonly db: DatabaseSync;
@@ -16,7 +18,9 @@ export class LoopHost {
 	constructor(file: string) {
 		this.db = new DatabaseSync(file);
 		try {
-			this.db.exec("CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, body TEXT)");
+			this.db.exec(
+				"CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, body TEXT NOT NULL, final INTEGER NOT NULL)",
+			);
 		} catch (error) {
 			this.db.close();
 			throw error;
@@ -28,35 +32,35 @@ export class LoopHost {
 	}
 
 	read() {
-		const rows = this.db.prepare("SELECT seq, body FROM messages ORDER BY seq").all();
+		const rows = this.db.prepare("SELECT seq, body, final FROM messages ORDER BY seq").all();
 		const history: AgentMessage[] = [];
-		let marked = false;
-		for (const [index, { seq, body }] of rows.entries()) {
+		let ended = false;
+		for (const [index, { seq, body, final }] of rows.entries()) {
 			if (seq !== index + 1) throw new TauError("invalid_state", "Broken history");
-			if (body === null) {
-				marked = true;
-				continue;
-			}
 			if (typeof body !== "string") throw new TauError("invalid_state", "Broken message");
 			const message: AgentMessage = JSON.parse(body);
-			// A loadout declaration can land before the next prompt does.
-			if (message.role !== "system") marked = false;
+			// A loadout declaration can land before the next prompt does: the run before it stays ended.
+			if (message.role !== "system") ended = final === 1;
 			history.push(message);
 		}
 		const { last, pending } = inspectHistory(history);
-		const ended = !pending.length && (last?.role === "assistant" || marked);
 		return { history, version: rows.length, last, pending, ended };
 	}
 
 	// Compare and append in one statement, even if another connection advanced the file.
-	private append(version: number, message: AgentMessage | null) {
+	private append(version: number, message: AgentMessage, final: boolean) {
 		const { changes } = this.db
-			.prepare("INSERT INTO messages (seq, body) SELECT ?, ? WHERE (SELECT coalesce(max(seq), 0) FROM messages) = ?")
-			.run(version + 1, message === null ? null : JSON.stringify(message), version);
+			.prepare(
+				"INSERT INTO messages (seq, body, final) SELECT ?, ?, ? WHERE (SELECT coalesce(max(seq), 0) FROM messages) = ?",
+			)
+			.run(version + 1, JSON.stringify(message), final ? 1 : 0, version);
 		if (changes !== 1) throw new TauError("invalid_state", "Stale history");
 	}
 
-	/** Only after stopping the previous writer and obtaining independent evidence of the outcome. */
+	/**
+	 * Only after stopping the previous writer and obtaining independent evidence of the outcome.
+	 * Never final: what the tool asked for was lost with its result, so the model answers next.
+	 */
 	reconcile(version: number, result: ToolResultMessage) {
 		if (this.active) throw new TauError("invalid_state", "Run still active");
 		const state = this.read();
@@ -69,7 +73,7 @@ export class LoopHost {
 			next.name !== result.toolName
 		)
 			throw new TauError("invalid_state", "Expected the next missing result at the current version");
-		this.append(version, result);
+		this.append(version, result, false);
 	}
 
 	async *run(options: Omit<LoopOptions, "history" | "append">): AsyncGenerator<AgentEvent> {
@@ -82,17 +86,13 @@ export class LoopHost {
 		let cursor = version;
 		this.active = true;
 		try {
-			const append = (message: AgentMessage) => {
-				// Duplicate ids would make a receipt ambiguous. Reject them before dispatch.
-				if (message.role === "assistant") inspectHistory([message]);
-				this.append(cursor, message);
+			// The loop refuses a reply with a repeated call id before this is called, and what its events
+			// carry cannot be edited, so the host neither checks the reply again nor copies the events.
+			const append: LoopOptions["append"] = (message, { final }) => {
+				this.append(cursor, message, final);
 				cursor++;
 			};
-			for await (const event of runLoop({ ...options, history, append })) {
-				if (event.type === "agent_end" && event.messages.at(-1)?.role === "toolResult") this.append(cursor, null);
-				// The driver still needs the original call after yielding these events.
-				yield event.type === "assistant_message" || event.type === "tool_start" ? structuredClone(event) : event;
-			}
+			yield* runLoop({ ...options, history, append });
 		} finally {
 			this.active = false;
 		}

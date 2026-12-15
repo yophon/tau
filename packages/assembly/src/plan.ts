@@ -3,6 +3,8 @@
 // P108: an entry also names the services it consumes by provider and shared key (DSH's contract
 // keys), checked against who published them, and what it needs of the loop driver. Both are settled
 // before the entry's setup runs; a declaration does not replace running the combination.
+// P113: what a driver supports and what an entry needs of one are the kernel's LoopCapabilities
+// (@yophon/tau-kernel/compose) — the type a loop factory declares — not a copy of it here.
 import {
 	type Extension,
 	ExtensionRegistry,
@@ -10,6 +12,7 @@ import {
 	type InlineExtension,
 	type NoHostApi,
 } from "@yophon/tau-kernel";
+import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 
 /** A service an entry consumes (P108). */
 export interface PlanNeed {
@@ -17,25 +20,6 @@ export interface PlanNeed {
 	readonly provider: string;
 	/** The key object the provider and its consumers share (createServiceKey). */
 	readonly key: { readonly name: string };
-}
-
-/**
- * What a loop driver supports and, with the same members, what an entry needs of one (P108). Only
- * declared members count: an absent one promises and requires nothing, so a host that declares no
- * capabilities (the standard loop) loads every entry.
- */
-export interface DriverCapabilities {
-	/**
-	 * The events a run dispatches. Not the agent's own (session_start, session_shutdown, model_select,
-	 * session_info_changed): no driver lists those, so an entry does not ask a driver for them.
-	 */
-	readonly events?: readonly string[];
-	/** It consumes steering input queued during a run. */
-	readonly steering?: boolean;
-	/** It consumes follow-up input queued for after a run. */
-	readonly followUp?: boolean;
-	/** It declares tools to the model and runs their calls. */
-	readonly tools?: boolean;
 }
 
 export interface PlanEntry<H extends object = NoHostApi> {
@@ -49,8 +33,13 @@ export interface PlanEntry<H extends object = NoHostApi> {
 	 * service looked up only when it is used is not listed: it degrades when absent.
 	 */
 	readonly needs?: readonly PlanNeed[];
-	/** What this entry needs of the loop driver (P108), checked against the capabilities the host declares. */
-	readonly driver?: DriverCapabilities;
+	/**
+	 * What this entry needs of the loop driver (P108), checked against the capabilities the host declares
+	 * (a loop factory's `capabilities`). Only declared members count, on both sides: a member this entry
+	 * leaves out requires nothing, and one the host leaves out — or a host that declares nothing at all —
+	 * refuses nothing, so the entry loads.
+	 */
+	readonly driver?: LoopCapabilities;
 	/** Ordering only. A missing target can belong to an omitted optional group. */
 	readonly before?: readonly string[];
 	readonly after?: readonly string[];
@@ -63,8 +52,8 @@ export interface ExtensionPlan<H extends object = NoHostApi> {
 	readonly warnings: readonly string[];
 }
 
-/** What an entry wants of the driver that `driver` declares it lacks, if anything. */
-function lacking(wanted: DriverCapabilities | undefined, driver: DriverCapabilities | undefined): string | undefined {
+/** What an entry wants of the driver that `driver` declares it lacks, if anything (an undeclared member lacks nothing). */
+function lacking(wanted: LoopCapabilities | undefined, driver: LoopCapabilities | undefined): string | undefined {
 	if (!wanted || !driver) return undefined;
 	const events = driver.events && new Set(driver.events);
 	const lacks = (wanted.events ?? [])
@@ -82,7 +71,7 @@ function lacking(wanted: DriverCapabilities | undefined, driver: DriverCapabilit
  */
 export function planExtensions<H extends object = NoHostApi>(
 	input: readonly PlanEntry<H>[],
-	driver?: DriverCapabilities,
+	driver?: LoopCapabilities,
 ): ExtensionPlan<H> {
 	const nodes = new Map<string, PlanEntry<H>>();
 	const warnings: string[] = [];
@@ -185,7 +174,7 @@ export function planExtensions<H extends object = NoHostApi>(
 export async function loadPlan<H extends object = NoHostApi>(
 	entries: readonly PlanEntry<H>[],
 	host?: HostExtensionPoints<H>,
-	driver?: DriverCapabilities,
+	driver?: LoopCapabilities,
 ): Promise<ExtensionRegistry<H>> {
 	const plan = planExtensions(entries, driver);
 	const registry = host ? await ExtensionRegistry.load<H>([], { host }) : new ExtensionRegistry<H>();
@@ -196,7 +185,7 @@ export async function loadPlan<H extends object = NoHostApi>(
 async function installPlan<H extends object>(
 	registry: ExtensionRegistry<H>,
 	plan: ExtensionPlan<H>,
-	driver: DriverCapabilities | undefined,
+	driver: LoopCapabilities | undefined,
 ): Promise<ExtensionRegistry<H>> {
 	const failed = new Set<string>();
 	const blocked = (entry: PlanEntry<H>): string | undefined => {

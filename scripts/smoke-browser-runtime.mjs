@@ -3,7 +3,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { scenarioRoutes } from "../test-fixtures/scenarios/http-wire.ts";
+import { differences, nodeSummary } from "./scenario-matrix.mjs";
+
+// P115: after the OPFS run the page runs the scenario set every host environment runs, on
+// defaultPlatform(): the browser's own fetch, TextDecoder, AbortController and timers against the
+// scripted model this script serves under /scenario/. Its summary must equal Node's.
+const scenarios = fileURLToPath(new URL("../test-fixtures/scenarios/", import.meta.url));
 
 const browserCandidates = [
 	process.env.BROWSER_BIN,
@@ -39,7 +47,9 @@ try {
 	await writeFile(
 		entry,
 		`
-import { Agent, messageText } from "@yophon/tau-kernel";
+import { Agent, defaultPlatform, messageText } from "@yophon/tau-kernel";
+import { runScenarios } from ${JSON.stringify(join(scenarios, "scenarios.ts"))};
+import { httpWire, scenarioHost } from ${JSON.stringify(join(scenarios, "wire.ts"))};
 import { createOpenAICompatTransport } from "@yophon/tau-providers";
 import { createCodingTools } from "@yophon/tau-tools";
 import { OpfsFileSystem } from "@yophon/tau-host-browser";
@@ -133,7 +143,9 @@ try {
 	if (grepText !== "runtime.txt:1: opfs browser runtime") throw new Error("grep mismatch: " + grepText);
 	const findText = (await byName.get("find").execute({ pattern: "*.txt" })).content[0].text;
 	if (findText !== "runtime.txt") throw new Error("find mismatch: " + findText);
-	await report("PASS tau browser runtime OPFS");
+	const post = async (url, body) => (await fetch(url, { method: "POST", body })).text();
+	const summary = await runScenarios(scenarioHost(defaultPlatform(), httpWire(location.origin, post)));
+	await report("PASS tau browser runtime OPFS\\n" + JSON.stringify(summary));
 } catch (error) {
 	await report("FAIL " + (error instanceof Error ? error.stack : String(error)));
 }
@@ -163,7 +175,9 @@ void main();
 	/** When Chrome asked for the page (debt #36: a CI timeout said nothing about how far it got). */
 	let pageRequestedAt;
 	const startedAt = Date.now();
+	const scenarioRequest = scenarioRoutes();
 	server = createServer((req, res) => {
+		if (scenarioRequest(req, res)) return;
 		if (req.url === "/result") {
 			let body = "";
 			req.setEncoding("utf8");
@@ -230,10 +244,15 @@ void main();
 			}, 2_000);
 		});
 	});
-	if (!String(result).startsWith("PASS tau browser runtime OPFS")) {
+	const [verdict, summary] = String(result).split("\n");
+	if (verdict !== "PASS tau browser runtime OPFS" || !summary) {
 		throw new Error(`Browser runtime smoke failed:\n${result}`);
 	}
-	console.log("browser runtime smoke ok");
+	const failures = differences(await nodeSummary(), JSON.parse(summary));
+	if (failures.length > 0) throw new Error(`Browser scenarios differ from Node:\n${failures.join("\n")}`);
+	console.log(
+		"browser runtime smoke ok: OPFS tools, and the shared scenarios on defaultPlatform() match Node's summary",
+	);
 } finally {
 	if (server) {
 		await new Promise((resolve) => server.close(() => resolve()));

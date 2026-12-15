@@ -364,7 +364,10 @@ test("P86: a blocked tool call ends its span as a blocked error", async () => {
 	assert.deepEqual([blocked?.outcome, blocked?.attributes.blocked], ["error", true]);
 	// An unknown tool never reaches an extension point; turn_end still accounts for it.
 	const unknown = tools.find((span) => span.attributes.toolCallId === "c2");
-	assert.deepEqual([unknown?.outcome, unknown?.durationMs], ["error", 0]);
+	assert.equal(unknown?.outcome, "error");
+	// It starts and ends in one step, so 0 — or 1 when the millisecond clock ticks in between (seen under a loaded full run).
+	const duration = unknown?.durationMs;
+	assert.ok(duration === 0 || duration === 1, `durationMs ${duration}`);
 	assert.equal(ofKind(f.spans, "prompt")[0].outcome, "ok");
 });
 

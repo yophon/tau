@@ -103,7 +103,7 @@ console.log("pack smoke runtime ok");
 // (./compose, ./standard) — and the standard parts reproduce the default Agent's tool run.
 const COMPOSE_MJS = `
 import assert from "node:assert/strict";
-import { AgentCore, createSessionLog, NO_TOOLS_TEXT, noToolExecution, pullResponse } from "@yophon/tau-kernel/compose";
+import { AgentCore, createNestedCalls, createSessionLog, NO_TOOLS_TEXT, noToolExecution, pullResponse } from "@yophon/tau-kernel/compose";
 import { batchToolExecution, createTurnLoop } from "@yophon/tau-kernel/standard";
 import { emptyUsage } from "@yophon/tau-kernel";
 
@@ -184,7 +184,158 @@ const standard = new AgentCore({ model: { id: "m" }, transport: replies([{ text:
 	{ loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution });
 await drain(standard.prompt("go"));
 if (ran !== 1 || text(standard) !== "done") throw new Error("the standard parts did not run the tool");
+
+// P113: every part the host's own — a session log of the three required members (messages, record,
+// flushWrites), a loop, the model channel above and a tool execution — answers through one tool call.
+const stored = [];
+const ownLog = ({ seed }) => {
+	let messages = Object.freeze([...seed]);
+	return {
+		get messages() { return messages; },
+		async record(message) {
+			messages = Object.freeze([...messages, message]);
+			stored.push(message.role);
+			return String(messages.length);
+		},
+		async flushWrites() {},
+	};
+};
+const toolLoop = (ports) => ({
+	async *prompt(input, signal) {
+		const ctx = ports.hooks.context();
+		await ports.session.recoverInterruptedBatch();
+		await ports.commit.commitMessage({ role: "user", content: input, timestamp: Date.now() }, ctx);
+		ports.run.enterLoop();
+		try {
+			for (;;) {
+				const view = ports.tools.requestTools();
+				const partial = { role: "assistant", content: [], api: "fake", provider: "fake", model: ports.model.model, usage: emptyUsage(), stopReason: "pending", timestamp: Date.now() };
+				const stream = ports.model.transport({ messages: [...ports.session.messages], tools: ports.tools.computeLoadout().declared, signal, model: ports.model.model });
+				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+				const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
+				yield { type: "assistant_message", message };
+				const calls = message.content.filter((block) => block.type === "toolCall");
+				if (calls.length === 0) break;
+				yield* ports.tools.runSequential(calls, view, ctx, signal, { messages: [], entryIds: [], terminate: [] });
+			}
+			yield { type: "agent_end", messages: ports.session.messages };
+			return "completed";
+		} finally {
+			ports.run.exitLoop();
+		}
+	},
+	resume: async function* () { throw new Error("prompt only"); },
+});
+const ownTools = (host) => {
+	const runSequential = async function* (calls, tools, ctx, signal, batch) {
+		for (const toolCall of calls) {
+			yield { type: "tool_start", toolCall };
+			const outcome = await tools.get(toolCall.name).execute(toolCall.arguments, signal, undefined, host.toolContext(ctx, toolCall.id, signal));
+			yield await host.commit(toolCall, outcome, ctx, batch);
+		}
+	};
+	return { runsTools: true, createNestedCalls, runSequential, runParallel: runSequential, runNested: async () => { throw new Error("no nested calls"); } };
+};
+const own = new AgentCore({ model: { id: "m" }, transport: replies([{ text: "calling", calls: [call] }, { text: "all my own parts" }]), tools: [echo] },
+	{ loop: toolLoop, session: ownLog, tools: ownTools });
+ran = 0;
+const ownEvents = [];
+for await (const event of own.prompt("go")) ownEvents.push(event.type);
+assert.equal(ran, 1);
+assert.equal(text(own), "all my own parts");
+assert.deepEqual(stored, ["user", "assistant", "toolResult", "assistant"]);
+assert.deepEqual(own.messages.map((message) => message.role), stored);
+assert.deepEqual(ownEvents.filter((type) => type !== "text_delta"), ["assistant_message", "tool_start", "tool_result", "assistant_message", "agent_end", "agent_settled"]);
+// What the three members cannot back is refused, not dropped.
+assert.throws(() => own.sessionManager(), { code: "unsupported" });
+await assert.rejects(own.setSessionName("name"), { code: "unsupported" });
+assert.equal(stored.length, 4);
 console.log("pack smoke compose ok");
+`;
+
+// P114: the lightweight loop from the installed tarball (./loop, ./loop/tools) — a host that keeps its
+// own messages asks once, then runs one tool call and the answer after it, with no Agent.
+const LOOP_MJS = `
+import assert from "node:assert/strict";
+import { emptyUsage } from "@yophon/tau-kernel";
+import { inspectHistory, runLoop } from "@yophon/tau-kernel/loop";
+import { fixedTools } from "@yophon/tau-kernel/loop/tools";
+
+const replies = (list) => async function* (request) {
+	const reply = list.shift();
+	yield { type: "response_end", message: { role: "assistant", content: reply.calls ?? [{ type: "text", text: reply.text }],
+		api: "fake", provider: "fake", model: request.model, usage: emptyUsage(), stopReason: reply.calls ? "toolUse" : "stop", timestamp: Date.now() } };
+};
+// The host's own store: each message with whether the run ends on it.
+const store = [];
+const append = (message, info) => { store.push({ message, final: info.final }); };
+const history = () => store.map((row) => row.message);
+const rows = () => store.map((row) => [row.message.role, row.final]);
+
+for await (const _event of runLoop({ model: "m", input: "hi", transport: replies([{ text: "hello" }]), append })) {}
+assert.deepEqual(rows(), [["user", false], ["assistant", true]]);
+
+let echoed;
+const tools = fixedTools([{
+	name: "echo",
+	description: "echo",
+	parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+	execute: async (args) => { echoed = args.text; return { content: [{ type: "text", text: String(args.text) }] }; },
+}]);
+const call = { type: "toolCall", id: "c1", name: "echo", arguments: { text: "你好" } };
+let end;
+const types = [];
+for await (const event of runLoop({ model: "m", input: "echo", history: history(), tools, append, transport: replies([{ calls: [call] }, { text: "done" }]) })) {
+	types.push(event.type);
+	if (event.type === "agent_end") end = event.messages;
+}
+assert.equal(echoed, "你好");
+assert.deepEqual(rows().slice(2), [["system", false], ["user", false], ["assistant", false], ["toolResult", false], ["assistant", true]]);
+assert.deepEqual(types, ["assistant_message", "tool_start", "tool_result", "assistant_message", "agent_end", "agent_settled"]);
+assert.deepEqual(end.map((message) => message.role), history().map((message) => message.role));
+assert.deepEqual(inspectHistory(history()).pending, []);
+await assert.rejects(runLoop({ model: "m", history: history(), transport: replies([]) }).next(), { code: "invalid_state" });
+console.log("pack smoke loop ok");
+`;
+
+// P114: the loop entries' declarations resolve from dist; the tool set is opaque to the host.
+const LOOP_TS = `
+import type { AgentEvent, AgentMessage, ChatTransport, Tool } from "@yophon/tau-kernel";
+import { inspectHistory, type LoopOptions, type LoopTools, runLoop } from "@yophon/tau-kernel/loop";
+import { fixedTools } from "@yophon/tau-kernel/loop/tools";
+
+declare const transport: ChatTransport;
+const tool: Tool = {
+	name: "t",
+	description: "d",
+	parameters: { type: "object" },
+	execute: async () => ({ content: [{ type: "text" as const, text: "" }] }),
+};
+const tools: LoopTools = fixedTools([tool], { timeoutMs: 1000, sleep: async () => {} });
+const stored: { message: AgentMessage; final: boolean }[] = [];
+const options: LoopOptions = {
+	model: "m",
+	transport,
+	input: "hi",
+	history: stored.map((row) => row.message),
+	systemPrompt: "s",
+	thinkingLevel: "low",
+	maxTurns: 4,
+	tools,
+	append: (message, info) => {
+		stored.push({ message, final: info.final });
+	},
+};
+const events: AsyncGenerator<AgentEvent> = runLoop(options);
+const { last, pending } = inspectHistory(stored.map((row) => row.message));
+const role: AgentMessage["role"] | undefined = last?.role;
+const ids: string[] = pending.map((call) => call.id);
+// @ts-expect-error A tool list is not a LoopTools: only fixedTools() makes one.
+const wrong: LoopOptions = { model: "m", transport, tools: [tool] };
+void events;
+void role;
+void ids;
+void wrong;
 `;
 
 const CODEMODE_MJS = `
@@ -277,14 +428,16 @@ console.log("pack smoke tui ok");
 `;
 
 const CONSUMER_TS = `
-import { Agent, type AgentEvent, type Platform, type Tool } from "@yophon/tau-kernel";
+import { Agent, type AgentEvent, type AgentMessage, type Platform, type Tool } from "@yophon/tau-kernel";
 import {
 	AgentCore,
+	type AgentLog,
 	type AgentParts,
 	createSessionLog,
 	type LoopFactory,
 	noToolExecution,
 	type RequestTools,
+	type SessionFactory,
 } from "@yophon/tau-kernel/compose";
 import { batchToolExecution, createTurnLoop } from "@yophon/tau-kernel/standard";
 import { createOpenAICompatTransport } from "@yophon/tau-providers";
@@ -327,6 +480,25 @@ const composed: AgentCore = new AgentCore({ model: { id: "m" }, transport: agent
 const standardParts: AgentParts = { loop: createTurnLoop, session: createSessionLog, tools: batchToolExecution };
 const caps: import("@yophon/tau-kernel/compose").LoopCapabilities | undefined = createTurnLoop.capabilities;
 const writer: import("@yophon/tau-kernel").SessionWriter | undefined = composed.extensionContext().writer;
+// P113: a session log is the three required members; the standard one has every optional member too.
+const ownLog: SessionFactory = ({ seed }) => {
+	let messages: readonly AgentMessage[] = [...seed];
+	const log: AgentLog = {
+		get messages() {
+			return messages;
+		},
+		async record(message) {
+			messages = [...messages, message];
+			return String(messages.length);
+		},
+		async flushWrites() {},
+	};
+	return log;
+};
+const ownParts: AgentParts = { loop, session: ownLog };
+const fullLog: Required<AgentLog> = createSessionLog({ session: undefined, seed: [], platform, onBranchLoaded() {} });
+void ownParts;
+void fullLog;
 void caps;
 void writer;
 void composed;
@@ -363,8 +535,12 @@ try {
 	writeFileSync(join(consumerDir, "compose.mjs"), COMPOSE_MJS);
 	const compose = run("node", ["compose.mjs"], { cwd: consumerDir });
 	if (!compose.stdout.includes("pack smoke compose ok")) throw new Error(`compose smoke failed:\n${compose.stdout}`);
+	writeFileSync(join(consumerDir, "loop.mjs"), LOOP_MJS);
+	const loop = run("node", ["loop.mjs"], { cwd: consumerDir });
+	if (!loop.stdout.includes("pack smoke loop ok")) throw new Error(`loop smoke failed:\n${loop.stdout}`);
 
 	writeFileSync(join(consumerDir, "consumer.ts"), CONSUMER_TS);
+	writeFileSync(join(consumerDir, "loop.ts"), LOOP_TS);
 	run("npx", [
 		"tsc",
 		"--noEmit",
@@ -376,6 +552,7 @@ try {
 		"--moduleResolution",
 		"bundler",
 		join(consumerDir, "consumer.ts"),
+		join(consumerDir, "loop.ts"),
 	]);
 
 	// P24e: codemode from packed tarballs (kernel + ext-tool-search + ext-codemode; P70: + providers).

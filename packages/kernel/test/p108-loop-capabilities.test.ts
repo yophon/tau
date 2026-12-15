@@ -198,7 +198,9 @@ test("P108: a run that entered the loop leaves it and settles once when its driv
 		},
 	);
 	for await (const _event of endless.prompt("hi")) break;
-	assert.deepEqual(stoppedSettled, [false], "settled without the consumer that stopped");
+	// P114: dropping the generator cancels the run before its driver is closed, so it settles as aborted
+	// (until then only a consumer that left inside a tool batch did; here the value was false).
+	assert.deepEqual(stoppedSettled, [true], "settled without the consumer that stopped");
 	await endless.appendMessage({ role: "user", content: "after", timestamp: 1 });
 	assert.equal(endless.isIdle, true);
 
