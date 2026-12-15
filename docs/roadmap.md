@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-15。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。当前工作是 [P116 冻结与交付](specs/phase-116-freeze.md)，计划见「本轮收尾」。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-15。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -36,7 +36,7 @@ gopan 的同步排在 P116 之后（见下节），动态服务自动重启和�
 - ✅ [P113](specs/phase-113-contract.md) 收口公开契约（见下表）。
 - ✅ [P114](specs/phase-114-loop-entry.md) 轻量循环公开入口（见下表）。
 - ✅ [P115](specs/phase-115-host-matrix.md) 真实宿主贯通（见下表）。RN 和小程序只跑到适配器和打包产物，真机未验（技术债 #55）。
-- 🚧 [P116](specs/phase-116-freeze.md) 冻结与交付：给下游的[迁移说明](migration.md)、发布物验证、候选提交。
+- ✅ [P116](specs/phase-116-freeze.md) 冻结与交付：给下游的[迁移说明](migration.md)、发布物验证、候选提交（见下表）。
 
 P116 之后同步 gopan。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
 
@@ -163,6 +163,7 @@ P116 之后同步 gopan。tau-freehand 自 2026-12-15 起停止维护（用户�
 | [P113](specs/phase-113-contract.md) | 会话日志契约 `AgentLog` 收窄为 3 个必需成员加 11 个可选成员，可选成员缺席时明确报不支持；装配包改用内核的 `LoopCapabilities`。默认 Agent 体积比基线多 617 字节，已接受 | 2026-12-15 | D113 |
 | [P114](specs/phase-114-loop-entry.md) | 轻量循环转正为 `@yophon/tau-kernel/loop` 和 `/loop/tools`，`append` 带 `final`，结束状态随消息一次落盘 | 2026-12-15 | D114 |
 | [P115](specs/phase-115-host-matrix.md) | 四个场景（流式问答、工具调用、取消、续接）各用轻量循环和默认 Agent 跑，Node、两代 QuickJS、headless Chromium、小程序打包产物、RN 适配器的摘要逐项相等；Hub 补 `/fork` 后继续问答 | 2026-12-15 | — |
+| [P116](specs/phase-116-freeze.md) | 给嵌入方的迁移说明（含 gopan 对照清单），发布物从 tarball 验证三个入口和四种替换，本轮结束；不发版、不打 tag | 2026-12-15 | — |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
 

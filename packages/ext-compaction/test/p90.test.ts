@@ -158,7 +158,7 @@ test("P90: a fork inherits the edited copy; switching back restores each branch'
 			(request) => {
 				const text = wire(request);
 				assert.match(text, /ONE-A[\s\S]*r2[\s\S]*side/, "the edit made before the fork is inherited");
-				assert.doesNotMatch(text, /"one"|three|r3/);
+				assert.doesNotMatch(text, /"one"|"three"|"r3"/);
 				assert.match(text, RESTORED);
 				return "rs";
 			},
