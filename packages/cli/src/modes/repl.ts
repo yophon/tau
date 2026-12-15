@@ -11,6 +11,7 @@ import {
 	restoreSession,
 	SessionRecorder,
 	type SessionStore,
+	type TauAbortSignal,
 	TauError,
 	thinkingText,
 	toolResultText,
@@ -344,8 +345,14 @@ export async function runCommand(
 /**
  * The [y]/[a]/[N] approval question on the terminal: shared by the REPL and one-shot TTY runs
  * (the TUI replaces it with its approval panel). The answer arrives as the next line typed.
+ * P117: `signal` is the call's own. A call cancelled while its question is open (a script's
+ * deadline, a stopped subagent) takes the question back: the next line typed is not its answer.
  */
-export async function readlineApprovalPrompt(request: HostApprovalRequest): Promise<ApprovalChoice> {
+export async function readlineApprovalPrompt(
+	request: HostApprovalRequest,
+	signal?: TauAbortSignal,
+): Promise<ApprovalChoice> {
+	if (signal?.aborted) return "deny";
 	console.log(`${cyan(`Approval: ${request.toolName}`)} ${dim(`(${request.risk} risk${nestedNote(request)})`)}`);
 	if (request.reason) console.log(dim(request.reason));
 	console.log(dim(firstLine(JSON.stringify(request.args), 200)));
@@ -353,12 +360,25 @@ export async function readlineApprovalPrompt(request: HostApprovalRequest): Prom
 		request.always ? `\nAllow? [y]es once / [a] ${request.always.label} / [N]o ` : "\nAllow? [y]es once / [N]o ",
 	);
 	replStatus?.set("blocked", { kind: "permission", msg: `Approval: ${request.toolName}` });
+	let onAbort: (() => void) | undefined;
 	const choice = await new Promise<ApprovalChoice>((resolve) => {
 		// Tool preflight is serial, but resolving a stale gate defensively keeps
 		// an aborted/closed turn from blocking the next one forever.
 		cancelPendingApproval();
-		pendingApproval = { resolve };
+		const pending = { resolve };
+		pendingApproval = pending;
+		onAbort = () => {
+			if (pendingApproval !== pending) return;
+			pendingApproval = undefined;
+			// An interrupted turn says so itself ("Turn aborted."); only a call cancelled alone is announced.
+			if (!turnState.controller?.signal.aborted) {
+				process.stdout.write(`\n${dim("Approval withdrawn: the call was cancelled.")}\n`);
+			}
+			resolve("deny");
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
 	});
+	if (onAbort) signal?.removeEventListener("abort", onAbort);
 	if (turnState.controller) replStatus?.set("working", { msg: "Working" });
 	return choice;
 }

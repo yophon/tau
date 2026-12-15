@@ -14,11 +14,41 @@ import { TauError, toError } from "./errors.ts";
 import type { EventBus, EventChannel, EventName } from "./extension-events.ts";
 import type { Tool } from "./tools.ts";
 
-const STALE_EXTENSION_MESSAGE =
-	"This extension api/ctx is stale: its registry was replaced (reload, resume, fork, new session), the extension was unloaded or its setup failed. Do not keep using a captured api or ctx after that.";
+/**
+ * Why a captured api or ctx stopped working. P117: one sentence used to name every cause at once, and
+ * was also thrown after a handover, where no registry was replaced and nothing was unloaded. The code
+ * stays "stale_extension"; the message says which case it is and what to do about it. One function
+ * per case, so an entry bundles only the messages it can throw.
+ */
+function stale(why: string): TauError {
+	return new TauError("stale_extension", `This extension api/ctx is stale: ${why}`);
+}
 
-export function staleExtensionError(): TauError {
-	return new TauError("stale_extension", STALE_EXTENSION_MESSAGE);
+/** The registry was invalidated or disposed: the host replaced it (a reload) or closed it. */
+export function staleRegistryError(): TauError {
+	return stale(
+		"its registry was disposed (the host loaded a replacement, e.g. on reload, or shut down). A reloaded extension gets a new api from its setup; do not keep using one captured before.",
+	);
+}
+
+/** The registry is live, the extension is not: it was unloaded, or its setup (or its parent's) failed. */
+function staleScopeError(failed: boolean): TauError {
+	return stale(
+		failed
+			? "the extension's setup failed, so it was never loaded (registry.loadErrors has the reason) and nothing it registered took effect."
+			: "the extension was unloaded (registry.unload); what it registered is gone. Stop the work that still holds this api or ctx.",
+	);
+}
+
+/**
+ * Another agent holds the registry now (registry.handover). The registry was not replaced and its
+ * extensions stay loaded: only what was bound to the previous agent — an api's actions, that agent's
+ * ctx and its writer — stopped working.
+ */
+export function staleBindingError(): TauError {
+	return stale(
+		"it is bound to an agent that is no longer the registry's current one (registry.handover: the host started, resumed or forked a session). The registry and its extensions are still loaded. In a handler, use the ctx it receives (ctx.writer acts on the current agent), not an api or ctx captured earlier.",
+	);
 }
 
 /**
@@ -149,7 +179,17 @@ export class ExtensionScope {
 	}
 
 	assertLive(): void {
-		if (!this.alive()) throw staleExtensionError();
+		if (!this.alive()) throw this.staleError();
+	}
+
+	/** Which case a scope that is not live is in: the registry's end first, then this scope's or an ancestor's. */
+	private staleError(): TauError {
+		if (!this.options.registryActive()) return staleRegistryError();
+		let failed = false;
+		for (let scope: ExtensionScope | undefined = this; scope && !failed; scope = scope.parent) {
+			failed = scope.state === "failed";
+		}
+		return staleScopeError(failed);
 	}
 
 	/** Static registrations (event definitions, children) belong to the setup only (G2). */
@@ -319,7 +359,7 @@ export class ExtensionScope {
 		const disposer: Disposer = { cleanup, label };
 		if (!this.alive() || this.disposal) {
 			void this.release(disposer);
-			throw staleExtensionError();
+			throw this.staleError();
 		}
 		this.disposers.push(disposer);
 		return () => {

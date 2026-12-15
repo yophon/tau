@@ -13,7 +13,7 @@ import type {
 	TextContent,
 	ToolResultMessage,
 } from "@yophon/tau-kernel";
-import { type ApprovalRequest, type PermissionVoter, votePermission } from "@yophon/tau-permissions";
+import { type ApprovalHandler, type PermissionVoter, votePermission } from "@yophon/tau-permissions";
 import { noteApprovalSource } from "./audit.ts";
 import { approvalDecision, blockingReason, contextText, type HookRunner, permissionDecision } from "./hooks.ts";
 
@@ -416,14 +416,15 @@ export function createHooksExtension(
  * The approval step with PermissionRequest hooks (Claude Code): a hook may answer
  * before the user is asked. Also fires the Notification hooks for the prompt.
  * Without a host handler the wrapper exists only when PermissionRequest hooks do,
- * so a headless run still reports "no approval handler" otherwise.
+ * so a headless run still reports "no approval handler" otherwise. P117: the call's
+ * signal goes on to the host; a call cancelled while the hooks ran is not asked about.
  */
 export function withHookApprovals(
-	handler: ((request: ApprovalRequest) => Promise<boolean>) | undefined,
+	handler: ApprovalHandler | undefined,
 	runner: HookRunner,
-): ((request: ApprovalRequest) => Promise<boolean>) | undefined {
+): ApprovalHandler | undefined {
 	if (!handler && (runner.config.PermissionRequest ?? []).length === 0) return undefined;
-	return async (request) => {
+	return async (request, signal) => {
 		if (runner.has("PermissionRequest", request.toolName)) {
 			const outcomes = await runner.run(
 				"PermissionRequest",
@@ -437,8 +438,8 @@ export function withHookApprovals(
 				return decided;
 			}
 		}
-		if (!handler) return false;
+		if (!handler || signal?.aborted) return false;
 		runner.notify(`Tau needs your permission to use ${request.toolName}`, "permission_prompt");
-		return handler(request);
+		return handler(request, signal);
 	};
 }

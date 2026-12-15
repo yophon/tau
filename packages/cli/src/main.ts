@@ -9,9 +9,10 @@ import {
 	type SessionEntry,
 	SessionRecorder,
 	type SessionStore,
+	type TauAbortSignal,
 	type ThinkingLevel,
 } from "@yophon/tau-kernel";
-import type { ApprovalRequest, PermissionMode } from "@yophon/tau-permissions";
+import type { ApprovalHandler, PermissionMode } from "@yophon/tau-permissions";
 import {
 	envInt,
 	isPermissionMode,
@@ -359,24 +360,28 @@ async function main(): Promise<void> {
 	// createToolPermissions, installed by the workspace): the policy decides *when* to ask,
 	// the host owns *how*. REPL and TUI install their prompt into approvalPromptRef below;
 	// with no UI at all onApproval stays undefined and a call that would ask is denied.
-	const approvalPromptRef: { current?: (request: HostApprovalRequest) => Promise<ApprovalChoice> } = {};
-	const onApproval =
+	const approvalPromptRef: {
+		current?: (request: HostApprovalRequest, signal?: TauAbortSignal) => Promise<ApprovalChoice>;
+	} = {};
+	const onApproval: ApprovalHandler | undefined =
 		ui === undefined
 			? undefined
-			: async (request: ApprovalRequest): Promise<boolean> => {
+			: async (request, signal) => {
 					// What "always allow" means for this call (P37a): rules to save, or edits for the session.
 					const always = openAlwaysOptions.get(request.toolCallId);
 					const hostRequest: HostApprovalRequest = always
 						? { ...request, always: { label: always.label, kind: always.kind } }
 						: request;
 					const choice = approvalPromptRef.current
-						? await approvalPromptRef.current(hostRequest)
+						? await approvalPromptRef.current(hostRequest, signal)
 						: (await ui.confirm(
 									`Allow ${request.toolName}? (${request.risk} risk${nestedNote(request)})`,
 									request.reason,
 								))
 							? "once"
 							: "deny";
+					// P117: a call cancelled while it waited is not approved, and nothing is saved for it.
+					if (signal?.aborted) return false;
 					if (choice === "always") always?.apply();
 					return choice !== "deny";
 				};

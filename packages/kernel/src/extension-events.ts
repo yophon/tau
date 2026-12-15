@@ -249,9 +249,11 @@ export interface SessionInfoChangedEvent {
 }
 
 /**
- * Receives errors thrown by notification-style handlers (agent_start, turn_end,
- * session_start, …) once a host installs it; the remaining handlers still run.
- * Tool execution and committed rename notifications stay isolated even without a sink.
+ * Receives the errors of isolated handlers — notifications (agent_start, turn_start, agent_end,
+ * session_start, …) and the turn_end and agent_before_settle boundaries — and the failures the
+ * kernel reports on its own (a tool guard that threw, a cleanup that failed). P117: installing one
+ * only chooses where they go. Without one they are kept in registry.unhandledErrors, and a run does
+ * the same either way: the failing handler is skipped and the remaining ones still run.
  */
 export type ExtensionErrorSink = (failure: { event: string; error: Error }) => void;
 
@@ -453,8 +455,8 @@ export type ResultOf<K extends EventName> = ExtensionEventMap[K]["result"];
 export interface EventChannel<K extends EventName> {
 	/** A snapshot of the handlers, in subscription order. */
 	handlers(): readonly ExtensionHandler<EventOf<K>, ResultOf<K>>[];
-	/** Run one handler; with an error sink its failure is reported and counts as no result. */
+	/** Run one handler; its failure is reported (the error sink, else unhandledErrors) and counts as no result. */
 	guarded<R>(run: () => R | Promise<R>): Promise<R | undefined>;
-	/** A notification: every handler in order; with an error sink, one failing does not stop the rest. */
+	/** A notification: every handler in order; one failing is reported and does not stop the rest. */
 	notify(event: EventOf<K> & { type: string }, ctx: ExtensionContext): Promise<void>;
 }

@@ -11,6 +11,7 @@ import { HttpError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
 import { type AssistantMessage, emptyUsage, type StopReason } from "../src/messages.ts";
 import type { ChatStreamEvent, ChatTransport, TransportRequest } from "../src/transport.ts";
+import { pullResponse } from "../src/turn-stream.ts";
 import { fakePlatform } from "./helpers.ts";
 
 function reply(text: string, stopReason: StopReason = "stop"): AssistantMessage {
@@ -377,19 +378,43 @@ describe("P78a response_end is final; the transport is closed", () => {
 		assert.equal(agent.isIdle, true);
 	});
 
-	it("a message_update handler that throws closes the transport; its error, not the cleanup's, comes out", async () => {
+	it("a hook that throws while a response streams closes the transport; its error, not the cleanup's, comes out", async () => {
+		// P117: the registry isolates message_update handlers (next test), so what can still throw here
+		// is the hook port of a host's own composition (pullResponse is ./compose's).
 		const calls: string[] = [];
 		const transport = recordingStream([delta("a"), ...answer("a")], calls, {
 			onReturn: () => Promise.reject(new Error("cleanup broke")),
 		});
+		const host = {
+			extensions: {
+				notifyMessageUpdate: async () => {
+					throw new Error("hook broke");
+				},
+			},
+		};
+		const pull = pullResponse(host, transport({ messages: [] }), reply("", "pending"), { messages: [] }, Date.now());
+		await assert.rejects(drain(pull), /hook broke/);
+		assert.deepEqual(calls, ["next", "return"]);
+	});
+
+	it("a message_update handler that throws does not stop the stream: it is reported and the reply completes (P117)", async () => {
+		const calls: string[] = [];
+		const transport = recordingStream([delta("a"), ...answer("a")], calls);
 		const throwing: Extension = (api) => {
 			api.on("message_update", () => {
 				throw new Error("hook broke");
 			});
 		};
-		const agent = await agentWith(transport, [throwing]);
-		await assert.rejects(drain(agent.prompt("go")), /hook broke/);
-		assert.deepEqual(calls, ["next", "return"]);
+		const registry = await ExtensionRegistry.load([throwing]);
+		const agent = await agentWith(transport, [], { extensions: registry });
+		const events = await drain(agent.prompt("go"));
+		assert.deepEqual(calls, ["next", "next", "return"]);
+		assert.deepEqual(eventNames(events), ["text_delta", "assistant_message", "agent_end", "agent_settled:false"]);
+		assert.equal((agent.messages.at(-1) as AssistantMessage).stopReason, "stop");
+		assert.deepEqual(
+			registry.unhandledErrors.map(({ event, error }) => `${event}: ${error.message}`),
+			["message_update: hook broke"],
+		);
 		assert.equal(agent.isIdle, true);
 	});
 });

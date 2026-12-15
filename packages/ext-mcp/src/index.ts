@@ -78,7 +78,10 @@ export interface McpExtensionOptions {
 	resourceMentions?: boolean;
 	/** wait_for_mcp_servers while servers connect (default true; P46). */
 	waitTool?: boolean;
-	/** "auto" asks servers for MCP 2026-07-28 first (P47, Claude Code); "legacy" (default) only shakes hands. */
+	/**
+	 * "auto" (default since P117, as the CLI) asks servers for MCP 2026-07-28 first and falls back to the
+	 * initialize handshake (P47, Claude Code); "legacy" only shakes hands.
+	 */
 	protocolNegotiation?: McpProtocolNegotiation;
 }
 
@@ -104,7 +107,8 @@ export function createMcpExtension(options: McpExtensionOptions): Extension {
 		...(options.promptCommands === false ? { promptCommands: false } : {}),
 		...(options.resourceMentions === false ? { resourceMentions: false } : {}),
 		...(options.waitTool === false ? { waitTool: false } : {}),
-		...(options.protocolNegotiation ? { protocolNegotiation: options.protocolNegotiation } : {}),
+		// P117: this Node extension probes unless told not to; the pure-ES core below it keeps "legacy" as its default.
+		protocolNegotiation: options.protocolNegotiation ?? "auto",
 		// Without a UI (tau -p, pipes) an unavailable server still gets reported.
 		reportUnavailable: (message) => process.stderr.write(`${message}\n`),
 		createTransport: (config) => {

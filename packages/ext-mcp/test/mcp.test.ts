@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -15,7 +15,13 @@ import {
 } from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import { createMcpExtension, type McpServerConfig, type McpServerStatus, StdioTransport } from "../src/index.ts";
+import {
+	createMcpExtension,
+	type McpExtensionOptions,
+	type McpServerConfig,
+	type McpServerStatus,
+	StdioTransport,
+} from "../src/index.ts";
 
 const MOCK_SERVER = fileURLToPath(new URL("./mock-mcp-server.mjs", import.meta.url));
 const mock = (name = "mock", extra: Partial<McpServerConfig> = {}): McpServerConfig => ({
@@ -35,12 +41,21 @@ async function drain(events: AsyncGenerator<AgentEvent>): Promise<void> {
 async function session(
 	servers: McpServerConfig[],
 	responses: PlatformResponse[] = [],
-	options: { extensions?: Extension[]; startupWaitMs?: number } = {},
+	options: {
+		extensions?: Extension[];
+		startupWaitMs?: number;
+		protocolNegotiation?: McpExtensionOptions["protocolNegotiation"];
+	} = {},
 ) {
 	const statuses: McpServerStatus[] = [];
 	const requests: unknown[] = [];
 	const registry = await ExtensionRegistry.load([
-		createMcpExtension({ servers, onStatus: (status) => statuses.push(status), startupWaitMs: options.startupWaitMs }),
+		createMcpExtension({
+			servers,
+			onStatus: (status) => statuses.push(status),
+			startupWaitMs: options.startupWaitMs,
+			...(options.protocolNegotiation ? { protocolNegotiation: options.protocolNegotiation } : {}),
+		}),
 		...(options.extensions ?? []),
 	]);
 	const agent = new Agent(
@@ -408,4 +423,36 @@ test("tool_search is active for a deferred server before it finished connecting"
 		await s.end();
 	}
 	assert.ok(wireTools(s.requests[0]).includes("tool_search"));
+});
+
+test('P117: without protocolNegotiation the first request is server/discover; "legacy" only shakes hands', async () => {
+	const dir = mkdtempSync(join(tmpdir(), "tau-mcp-era-"));
+	const methods = (file: string) => readFileSync(file, "utf8").trim().split("\n");
+	const record = (name: string) => join(dir, `${name}.log`);
+	const server = (name: string, era?: string) =>
+		mock(name, { env: { MOCK_RECORD: record(name), ...(era ? { MOCK_ERA: era } : {}) } });
+
+	// The default: a 2026-07-28 server is spoken to in its revision, a 2025 one after the probe.
+	const probed = await session([server("modern", "modern"), server("old")]);
+	try {
+		await probed.settled();
+		assert.equal(probed.final("modern")?.state, "connected", probed.final("modern")?.error);
+		assert.equal(probed.final("modern")?.protocolVersion, "2026-07-28");
+		assert.equal(probed.final("old")?.state, "connected", probed.final("old")?.error);
+		assert.equal(probed.final("old")?.protocolVersion, "2025-11-25");
+	} finally {
+		await probed.end();
+	}
+	assert.equal(methods(record("modern"))[0], "server/discover");
+	assert.deepEqual(methods(record("old")).slice(0, 2), ["server/discover", "initialize"]);
+
+	const handshake = await session([server("plain")], [], { protocolNegotiation: "legacy" });
+	try {
+		await handshake.settled();
+		assert.equal(handshake.final("plain")?.state, "connected", handshake.final("plain")?.error);
+	} finally {
+		await handshake.end();
+	}
+	assert.equal(methods(record("plain"))[0], "initialize");
+	assert.ok(!methods(record("plain")).includes("server/discover"));
 });

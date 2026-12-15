@@ -60,7 +60,7 @@
 | `@yophon/tau-ext-subagents` | kernel、permissions | host-ext/commands、host-ext/ui |
 | `@yophon/tau-assembly` | kernel、providers、tools、sessions、permissions、ext-compaction、ext-retry、ext-subagents | kernel/compose |
 
-有两个包带子路径入口。`@yophon/tau-kernel` 有 `.`、`./compose`、`./standard`、`./loop`、`./loop/tools`。`@yophon/tau-host-ext` 有 `.`、`./ui`、`./commands`。用别名把包名指到编译产物的宿主，子路径要单独配。
+有两个包带子路径入口。`@yophon/tau-kernel` 有 `.`、`./compose`、`./standard`、`./loop`、`./loop/tools`、`./testing`。`@yophon/tau-host-ext` 有 `.`、`./ui`、`./commands`。用别名把包名指到编译产物的宿主，子路径要单独配。
 
 ## 2. 构造 Agent
 
@@ -154,9 +154,9 @@ const extensions = await ExtensionRegistry.load([
 ]);
 ```
 
-`hostExtensions` 是宿主自己的扩展，比如 MCP 和记忆。`policy` 是一个 `ToolPolicy`，`ask` 是 `(request: ApprovalRequest) => Promise<boolean>`，两个类型都在 `@yophon/tau-permissions`。拒绝时的文案没变，仍以 `Denied by policy:` 开头。整个工具被策略拒绝时，它不再从可用工具里消失，而是从发给模型的声明里去掉，被调到时返回 `Denied by policy: …` [P75]。
+`hostExtensions` 是宿主自己的扩展，比如 MCP 和记忆。`policy` 是一个 `ToolPolicy`，`ask` 是 `ApprovalHandler`，即 `(request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>`，类型都在 `@yophon/tau-permissions`。`signal` 是这次工具调用的取消信号，宿主用它收回还挂着的提示。结果文字仍以 `Denied by policy:` 开头，分四种：用户拒绝是 `approval declined (…)`；等待期间被取消是 `approval cancelled (…)`；没有人可问是 `approval required (…), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.`；`ask` 自己抛错是 `approval failed (…)`。整个工具被策略拒绝时，它不再从可用工具里消失，而是从发给模型的声明里去掉，被调到时返回 `Denied by policy: …` [P75]。
 
-不想自己排顺序，可以用 `@yophon/tau-assembly` 的 `createAssembly()`。它按 CLI 的顺序接好压缩、协议事件、树导航和重试，权限要宿主显式给 [P80]。它的 `permissions.policy` 要的是 `PermissionPolicy`（带档位的策略，`createDefaultPolicy()` 造的那种），不是普通的 `ToolPolicy`。
+不想自己排顺序，可以用 `@yophon/tau-assembly` 的 `createAssembly()`。它按 CLI 的顺序接好压缩、协议事件、树导航、审批和重试 [P80]。审批默认就装：不给 `permissions` 时策略是 `createDefaultPolicy({ mode: "supervised" })`，需要确认而没有人可问时拒绝；`permissions: false` 关闭。`permissions.policy` 可以不给（用上面的默认策略），给的话要的是 `PermissionPolicy`（带档位的策略，`createDefaultPolicy()` 造的那种），不是普通的 `ToolPolicy`。`Assembly.load(extensions, { strict: true })` 让普通扩展装配失败时直接抛错，不给时失败只记进 `loadErrors`。
 
 ## 4. 扩展作者要改的
 
@@ -167,7 +167,7 @@ const extensions = await ExtensionRegistry.load([
 - **setup 期间的登记先暂存。** 工具、处理器、事件订阅在 setup 和它的子项全部结束后一次发布。setup 失败就什么都不发布 [P95]。
 - **setup 期间不能调宿主动作。** `sendMessage`、`setActiveTools` 和各种 `get*` 在发布前调用会抛 `invalid_extension`。`defineEvent` 和 `plugin` 只能在 setup 期间调 [P95]。
 - **并发 `add()` 不排队。** 已有 `add` 或 `unload` 在跑时，新的 `add()` 立刻返回，每个条目一条 `TauError("busy")`。宿主自己串行调用。setup 里不要对自己的注册表 `await add()` [P95]。
-- **失效的 api 会抛错。** setup 失败、扩展被卸载或注册表失效后，之前拿到的 api、事件总线视图再用会抛 `stale_extension` [P93]。
+- **失效的 api 会抛错。** setup 失败、扩展被卸载或注册表失效后，之前拿到的 api、事件总线视图再用会抛 `stale_extension` [P93]。报错文字按原因分开：注册表被释放、扩展装配失败（见 `registry.loadErrors`）、扩展被 `registry.unload` 卸载、宿主把注册表交接给了另一个 Agent（这一种会提示在处理器里用 `ctx.writer`）。
 - **可以单独卸载。** `registry.unload(name)`、`registry.dispose()`、`registry.close()`。`close()` 先请求取消后台任务、等它们结束，再逆序释放，返回的报告里写明是 `closed` 还是 `degraded` [P95]、[P107]。
 - **`InlineExtension` 多了可选的 `requires`**，写依赖的扩展名，加载时检查 [P101]。
 - **订阅没人定义的事件不再让加载失败。** 名字列在 `registry.undefinedEvents()` 里 [P71]。
@@ -273,7 +273,7 @@ const next = await registry.handover(() => new Agent({ ...options, session: next
 - 处理器的返回值必须是 `undefined`、`null`，或字段类型正确的 `{ block?, reason?, terminate? }`，别的返回值会拒绝这次调用 [P98]。
 - `before_tool_execution` 的 `event.input`，以及 `tool_execution_*`、`tool_result` 看到的参数是冻结的。工具拿到的是一份副本 [P98]。
 - 父注册表里的 `before_tool_execution` 处理器也作用于子 Agent 的调用，事件带 `inherited: true` [P98]。
-- `tool_execution_*` 和 `session_info_changed` 处理器抛错只报告，不改变调用结果。`tool_result` 处理器抛错时，模型看到的是「工具已运行、输出已隐去」的错误结果，不是未处理的输出。没装错误接收器时，诊断记在 `registry.unhandledErrors` 里，保留最近 100 条 [P92]。
+- 只用来观察的事件（`agent_start`、`turn_start`、`message_start`、`message_update`、`turn_end`、`agent_before_settle`、`agent_end`、`agent_settled`、`tool_execution_*`、`session_start`、`session_shutdown`、`session_info_changed`，以及自定义事件的 `notify`、`guarded`）的处理器抛错只报告，不改变运行，装不装错误接收器都一样。以前没装接收器时其中十个会从调用方抛出；靠通知处理器抛错来中断 `prompt()` 的宿主和测试现在中断不了，要中断请用 `agent.abort()` 或在 `message_end` 这类要返回值的事件里抛。`RegistryTracer.agentStartFailed` 随之删除（不会再被调用）。`tool_result` 处理器抛错时，模型看到的是「工具已运行、输出已隐去」的错误结果，不是未处理的输出。没装错误接收器时，诊断记在 `registry.unhandledErrors` 里，保留最近 100 条 [P92]。
 
 ## 5. 事件和消息的变化
 

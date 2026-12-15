@@ -11,6 +11,7 @@ import {
 	type AgentEvent,
 	type Extension,
 	ExtensionRegistry,
+	type TauAbortSignal,
 	type Tool,
 	toolResultText,
 } from "@yophon/tau-kernel";
@@ -177,8 +178,9 @@ describe("P75 createToolPermissions", () => {
 		assert.deepEqual(titles, ['Allow t? (high risk) | because\n{"a":1}']);
 
 		const headless = await agentWith({ policy: asking }, [toolCallTurn("t", {}), textTurn("done")], [probe("t", [])]);
+		// P117: with nobody to ask, the denial names what the host can change.
 		assert.deepEqual(results(await drain(headless)), [
-			"Denied by policy: approval required (because), but no approval handler is available",
+			'Denied by policy: approval required (because), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.',
 		]);
 	});
 
@@ -253,7 +255,9 @@ describe("P75 createToolPermissions", () => {
 		const texts = results(await drain(agent, controller.signal));
 		assert.deepEqual(runs, []);
 		assert.equal(texts.length, 3, "every tool call still gets a result");
-		for (const text of texts) assert.match(text, /abort|declined/i);
+		// P117: the call that was asking is cancelled, the prepared ones aborted.
+		for (const text of texts) assert.match(text, /abort|cancelled/i);
+		assert.equal(texts[2], "Denied by policy: approval cancelled (high-risk tool call in autonomous mode)");
 
 		let asked = 0;
 		const later = new AbortController();
@@ -278,6 +282,89 @@ describe("P75 createToolPermissions", () => {
 			],
 		);
 		await drain(sequential, later.signal);
+		assert.equal(asked, 0);
+	});
+
+	it("P117: ask gets the call's abort signal; a call cancelled while it waits says cancelled, not declined", async () => {
+		const asking: ToolPolicy = { assess: () => ({ risk: "high", action: "ask", reason: "because" }) };
+		const runs: string[] = [];
+		const controller = new AbortController();
+		let seen: TauAbortSignal | undefined;
+		let withdrawn = false;
+		const agent = await agentWith(
+			{
+				policy: asking,
+				// A host prompt that stays open until it is answered, or withdrawn through the signal.
+				ask: (_request, signal) =>
+					new Promise<boolean>((resolve) => {
+						seen = signal;
+						signal?.addEventListener(
+							"abort",
+							() => {
+								withdrawn = true;
+								resolve(false);
+							},
+							{ once: true },
+						);
+						setTimeout(() => controller.abort(), 5);
+					}),
+			},
+			[toolCallTurn("t", {}), textTurn("done")],
+			[probe("t", runs)],
+		);
+		const texts = results(await drain(agent, controller.signal));
+		assert.equal(seen?.aborted, true, "the signal ask was given has fired");
+		assert.equal(withdrawn, true, "the host could take its prompt back");
+		assert.deepEqual(texts, ["Denied by policy: approval cancelled (because)"]);
+		assert.deepEqual(runs, []);
+
+		// A host that ignores the signal and answers "yes" after the abort still does not run the call.
+		const ignoring = new AbortController();
+		const late = await agentWith(
+			{
+				policy: asking,
+				ask: () =>
+					new Promise<boolean>((resolve) => {
+						setTimeout(() => ignoring.abort(), 5);
+						setTimeout(() => resolve(true), 20);
+					}),
+			},
+			[toolCallTurn("t", {}), textTurn("done")],
+			[probe("t", runs)],
+		);
+		assert.deepEqual(results(await drain(late, ignoring.signal)), ["Denied by policy: approval cancelled (because)"]);
+		assert.deepEqual(runs, []);
+
+		// An explicit "no" keeps its own wording.
+		const refused = await agentWith(
+			{ policy: asking, ask: async () => false },
+			[toolCallTurn("t", {}), textTurn("done")],
+			[probe("t", runs)],
+		);
+		assert.deepEqual(results(await drain(refused)), ["Denied by policy: approval declined (because)"]);
+	});
+
+	it("P117: a call whose signal is already aborted when the step reaches it is cancelled without asking", async () => {
+		// Straight through the handler: the kernel's own abort check never lets such a call reach the step.
+		let asked = 0;
+		const registry = await ExtensionRegistry.load([
+			createToolPermissions({
+				policy: { assess: () => ({ risk: "high", action: "ask", reason: "because" }) },
+				ask: async () => {
+					asked++;
+					return true;
+				},
+			}),
+		]);
+		const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
+		const controller = new AbortController();
+		controller.abort();
+		const call = { type: "tool_call" as const, toolName: "t", toolCallId: "call_1", input: {} };
+		const reason = await registry.runBeforeToolExecution(
+			{ ...call, type: "before_tool_execution", call, tool: probe("t", []), signal: controller.signal },
+			agent.extensionContext(),
+		);
+		assert.equal(reason, "Denied by policy: approval cancelled (because)");
 		assert.equal(asked, 0);
 	});
 

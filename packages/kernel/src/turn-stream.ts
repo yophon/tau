@@ -30,8 +30,9 @@ export async function* pullResponse(
 	ctx: ExtensionContext,
 	requestStart: number,
 ): AsyncGenerator<AgentEvent, StreamedResponse> {
-	// Pull manually so only stream failures are converted to error messages;
-	// exceptions thrown by extension hooks inside the loop still propagate as bugs.
+	// Pull manually so only stream failures are converted to error messages; what the host's hook
+	// throws inside the loop still propagates as a bug. (P117: the registry's notifyMessageUpdate
+	// isolates its message_update handlers, so only a composition's own hook port can throw here.)
 	const iterator = stream[Symbol.asyncIterator]();
 	// P78a (pi's for-await): the iterator is closed when this generator leaves it unfinished — at the
 	// final message, when the host stops iterating, when a hook throws — not after it failed or ran out.

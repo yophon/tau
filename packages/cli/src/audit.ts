@@ -9,7 +9,13 @@ import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage, Extension } from "@yophon/tau-kernel";
-import { createDefaultPolicy, type PolicyDecision, type RiskLevel, type ToolPolicyCall } from "@yophon/tau-permissions";
+import {
+	type ApprovalHandler,
+	createDefaultPolicy,
+	type PolicyDecision,
+	type RiskLevel,
+	type ToolPolicyCall,
+} from "@yophon/tau-permissions";
 import { maskSecrets } from "./secrets.ts";
 
 const AUDIT_KEEP_DAYS = 30;
@@ -29,6 +35,8 @@ export type DecisionSource =
 	| "user_once"
 	| "user_session"
 	| "user_reject"
+	/** P117: the call was cancelled while its approval waited (its turn interrupted, its subagent stopped): nobody refused it. */
+	| "cancelled"
 	| "chat_owner"
 	| "chat_reject"
 	| "timeout"
@@ -210,6 +218,7 @@ export function summarizeToolArgs(name: string, args: Record<string, unknown>, m
 /** How a call that never ran ended, from its result text (the kernel's wording, tool-batch.ts). */
 export function classifyRefusal(text: string): DecisionSource {
 	if (text.startsWith("Tool call blocked:")) return "hook";
+	if (text.startsWith("Denied by policy: approval cancelled (")) return "cancelled";
 	if (/\(deny rule(?: in [^)]*)?\)$/.test(text)) return "rule_deny";
 	if (text.includes("no approval handler is available")) return "no_approver";
 	return "policy_deny";
@@ -491,23 +500,27 @@ export function noteApprovalSource(toolCallId: string, source: DecisionSource): 
 /**
  * Wrap an approval handler so the ledger knows who decided: the user at a client (a handler that
  * throws counts as a refusal). The gateway's chat sources (chat_owner, timeout, …) stay readable in
- * old ledgers; nothing writes them since the gateway was archived (P62).
+ * old ledgers; nothing writes them since the gateway was archived (P62). P117: a call cancelled while
+ * it waits is recorded as the signal fires (before its result reaches the ledger), whatever the
+ * handler says afterwards.
  */
-export function auditedApproval(
-	handler: ((request: import("@yophon/tau-permissions").ApprovalRequest) => Promise<boolean>) | undefined,
-	log: ApprovalLog,
-): typeof handler {
+export function auditedApproval(handler: ApprovalHandler | undefined, log: ApprovalLog): typeof handler {
 	if (!handler) return undefined;
-	return async (request) => {
+	return async (request, signal) => {
+		const record = (source: DecisionSource): void => log.record(request.toolCallId, { source, risk: request.risk });
+		const onAbort = (): void => record("cancelled");
+		signal?.addEventListener("abort", onAbort, { once: true });
 		try {
-			const approved = await handler(request);
+			const approved = await handler(request, signal);
 			const hint = sourceHints.get(request.toolCallId);
 			sourceHints.delete(request.toolCallId);
-			log.record(request.toolCallId, { source: hint ?? (approved ? "user_once" : "user_reject"), risk: request.risk });
+			if (!signal?.aborted) record(hint ?? (approved ? "user_once" : "user_reject"));
 			return approved;
 		} catch (error) {
-			log.record(request.toolCallId, { source: "user_reject", risk: request.risk });
+			if (!signal?.aborted) record("user_reject");
 			throw error;
+		} finally {
+			signal?.removeEventListener("abort", onAbort);
 		}
 	};
 }

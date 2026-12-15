@@ -55,6 +55,8 @@ test("P100: the package exports the default, compose and standard entries, publi
 		// P114: the lightweight loop and its fixed tools (p114-loop-entry.test.ts).
 		"./loop": "./src/loop.ts",
 		"./loop/tools": "./src/loop-tools.ts",
+		// P117: the scripted model channel for tests (testing-transport.test.ts).
+		"./testing": "./src/testing.ts",
 		"./package.json": "./package.json",
 	});
 	const lib = await import(pathToFileURL(join(ROOT, "scripts", "release-lib.mjs")).href);
@@ -64,6 +66,7 @@ test("P100: the package exports the default, compose and standard entries, publi
 		"./standard": { types: "./dist/standard.d.ts", default: "./dist/standard.js" },
 		"./loop": { types: "./dist/loop.d.ts", default: "./dist/loop.js" },
 		"./loop/tools": { types: "./dist/loop-tools.d.ts", default: "./dist/loop-tools.js" },
+		"./testing": { types: "./dist/testing.d.ts", default: "./dist/testing.js" },
 		"./package.json": "./package.json",
 	});
 });

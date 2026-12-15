@@ -28,6 +28,7 @@ tau audit --json                           # 原始记录，每行一条 JSON
 | `chat_owner` / `chat_reject`、`timeout`、`non_owner` | 旧记录：网关里主人批准 / 拒绝、没人回超时拒绝、别人的对话直接拒绝 |
 | `rule_allow` / `rule_deny` | 权限规则放行 / 拒绝（带上命中的规则和它所在的文件，见 [permissions.md](permissions.md)） |
 | `policy_deny` | 档位或内置保护直接拒绝 |
+| `cancelled` | 等审批时这次调用被取消（整轮中断、停掉子任务、脚本超时），没有人作出决定 |
 | `hook` / `hook_allow` | 扩展或钩子拦下（包括读凭据文件被拦）/ 钩子批准（PreToolUse 的 `allow`、PermissionRequest 的允许） |
 | `no_approver` | 需要批准，但没有能批的地方（比如 `-p` 在非终端里跑） |
 

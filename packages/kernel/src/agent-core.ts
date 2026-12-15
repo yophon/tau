@@ -8,7 +8,7 @@ import type { AgentInternals } from "./agent-internals.ts";
 import { labelEntry, logWith, noteChange, recordConfirmed, usageEntry } from "./agent-log.ts";
 import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
 import { SessionError, TauError } from "./errors.ts";
-import { staleExtensionError } from "./extension-scope.ts";
+import { staleBindingError } from "./extension-scope.ts";
 import type {
 	ExtensionCapabilities,
 	ExtensionContext,
@@ -738,7 +738,7 @@ export class AgentCore {
 		if (!held.some((entry) => entry.triggerTurn)) return;
 		// P97: a stale agent finishes its own log, but never starts a run on the agent that replaced it.
 		if (this.binding && !this.binding.current) {
-			this.extensions?.reportError("sendMessage", staleExtensionError());
+			this.extensions?.reportError("sendMessage", staleBindingError());
 			return;
 		}
 		this.hostAction("resumeTurn")?.();

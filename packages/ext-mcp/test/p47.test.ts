@@ -87,6 +87,31 @@ describe("P47 over stdio", () => {
 	});
 });
 
+describe("P117 shutdown during the probe", () => {
+	it("a stdio server still being probed when the session shuts down is not started again", async () => {
+		let spawned = 0;
+		const handle = createMcpServers({
+			servers: [{ name: "silent", command: process.execPath, args: [MOCK_SERVER], env: { MOCK_ERA: "silent" } }],
+			platform: defaultPlatform(),
+			clientInfo: { name: "tau", version: "test" },
+			protocolNegotiation: "auto",
+			createTransport: (config) => {
+				spawned++;
+				return new StdioTransport({ command: config.command ?? "", args: config.args, env: config.env });
+			},
+		});
+		await ExtensionRegistry.load([handle.extension]);
+		const connecting = handle.connect();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		const started = Date.now();
+		await handle.close();
+		const [status] = await connecting;
+		assert.equal(status?.state, "offline");
+		assert.equal(spawned, 1, "closing the probe is not the server exiting on it");
+		assert.ok(Date.now() - started < 2000, "and nothing waits for a second handshake");
+	});
+});
+
 describe("P47c OAuth credentials keyed by issuer (SEP-2352)", () => {
 	const SERVER = "https://mcp.test/mcp";
 	const metadataFor = (issuer: string) => ({

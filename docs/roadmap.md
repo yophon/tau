@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-15。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-15。P117 完成（易用性测试暴露的接口问题），当前工作是 P118（整理）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -40,7 +40,22 @@ gopan 的同步排在 P116 之后（见下节），动态服务自动重启和�
 
 **候选提交是 [`8356e1a`](https://github.com/yophon/tau/commit/8356e1a)**（P116），[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿（Windows Node 22、Ubuntu Node 22 和 24、smoke、dialects）。下游对着这个提交同步。
 
-P116 之后同步 gopan。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
+P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户发话）。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
+
+## 文档与整理（P117–P120）
+
+2026-12-15 用户：「我感觉我们的项目经历了这么多次迭代，现在确实有点太乱了；然后我们大概也很缺文档，可以彻底完善下各类文档，顺便出个网站，直接githubpage就行」「中英都要有」。起因是同一天做的易用性测试：两个不带项目上下文的子代理只凭 README 嵌入 tau、写扩展，各被迫读了 14 个和 10 个源码文件，并测出一批悄悄出错的地方。
+
+- ✅ [P117](specs/phase-117-usability-fixes.md) 修掉测试暴露的接口问题（见下表）。
+- ⬜ [P118](specs/phase-118-tidy.md) 按“它是什么”整理：过程稿归档、测试文件按主题命名、脚本从工作区发现包、文档链接检查进门禁。
+- ⬜ [P119](specs/phase-119-docs.md) 按读者重写文档，中英双语；可运行的示例；各包 README。历史资料只留中文，API 参考只有英文（用户同意）。
+- ⬜ P120 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
+
+发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
+
+**待用户定的设计问题（P117 范围外）：换会话时的后台任务。** `session_start`、`session_shutdown` 只有 CLI 会发（宿主调 `registry.notifySessionStart/Shutdown`），文档没告诉嵌入方，而 8 个扩展包监听它们；旧会话的后台任务跑完时写入端已失效，结果丢失；扩展工厂闭包里的状态跨会话。2026-12-15 给了用户两个方案（Astra 的：加不抛错的 `writer.trySendMessage`、保证 `ctx.writer` 身份稳定、文档写清宿主义务；主代理的：在此之上由内核保证每个 Agent 第一次运行前 `session_start` 已发过），等用户选。
+
+**调研后记入的候选功能**（2026-12-15 对照 MCP、ACP、A2A、Agent Skills 等的实现程度，排在文档和网站之后）：结构化输出（做成内核外的扩展）；把内核追踪转成 OpenTelemetry GenAI 语义约定的适配包；MCP 的异步任务扩展和用网址当客户端身份的注册方式；A2A、AG-UI 作为独立包。不做：已并入 A2A 的 Agent Communication Protocol、已弃用的 MCP 采样、自建插件市场、把支付或操作系统沙箱放进内核。
 
 ## 已完成阶段
 
@@ -165,6 +180,7 @@ P116 之后同步 gopan。tau-freehand 自 2026-12-15 起停止维护（用户�
 | [P113](specs/phase-113-contract.md) | 会话日志契约 `AgentLog` 收窄为 3 个必需成员加 11 个可选成员，可选成员缺席时明确报不支持；装配包改用内核的 `LoopCapabilities`。默认 Agent 体积比基线多 617 字节，已接受 | 2026-12-15 | D113 |
 | [P114](specs/phase-114-loop-entry.md) | 轻量循环转正为 `@yophon/tau-kernel/loop` 和 `/loop/tools`，`append` 带 `final`，结束状态随消息一次落盘 | 2026-12-15 | D114 |
 | [P115](specs/phase-115-host-matrix.md) | 四个场景（流式问答、工具调用、取消、续接）各用轻量循环和默认 Agent 跑，Node、两代 QuickJS、headless Chromium、小程序打包产物、RN 适配器的摘要逐项相等；Hub 补 `/fork` 后继续问答 | 2026-12-15 | — |
+| [P117](specs/phase-117-usability-fixes.md) | 易用性测试暴露的接口问题：通知类处理器的异常一律隔离；`load` 可选失败即抛；`@yophon/tau-kernel/testing` 的 `scriptedTransport`；审批回调收到取消信号，CLI 的审批提示随之收回；`createAssembly()` 默认带审批；`tau-ext-mcp` 默认先探测新版协议；`stale_extension` 分四种文案；快速开始从 `agent_end` 读最终结果 | 2026-12-15 | D115 |
 | [P116](specs/phase-116-freeze.md) | 给嵌入方的迁移说明（含 gopan 对照清单），发布物从 tarball 验证三个入口和四种替换，本轮结束；不发版、不打 tag | 2026-12-15 | — |
 
 真机验收：只能在真终端、手机、编辑器里看的场景都在 [device-acceptance.md](device-acceptance.md)（P34–P60，P62 合成），用户找时间走一遍。
@@ -476,6 +492,11 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 53 | 运行收尾时，上游信号的解绑（`AbortHandle.unfollow`）如果抛错，`RunLifecycle.release()` 之后的结算被跳过，这次运行不发 `agent_settled`（P114 第三次复审实测；工具结果已记录，Agent 状态已复位）。原有释放路径就是这样，不是 P113、P114 引入的 | 只在宿主传入的上游信号对象 `removeEventListener` 抛错时出现；依赖 `agent_settled` 的扩展（压缩、调度）这一次不被通知 | 把解绑放进 `try`，结算放进 `finally`；先写复现测试 |
 | 54 | 取消监听器抛出的异常被 `AbortHandle.abort` 吞掉（P114：为保证其余监听器和收尾照常执行），没有上报出口 | 工具或扩展的 abort 监听器有 bug 时没有任何诊断信息 | 给 `AbortHandle` 接一个可选的错误出口（注册表的 error sink 或宿主回调）；内核没有全局日志，接法要按层定 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |
+| 56 | `createHttpMcpExtension`（`ext-mcp-http`，移动端和浏览器用）不能选协议探测，固定走旧握手（P117 只改了 Node 的 `createMcpExtension`） | 只支持 MCP 2026-07-28 的 HTTP 服务器在移动端和浏览器宿主上连不上 | 给它加 `protocolNegotiation` 选项，默认仍是旧握手（HTTP 下探测无回应不回退，弱网风险大） |
+| 57 | `Assembly.load()` 给每个收尾项加 `after: 所有中间项`，中间项因驱动不支持被跳过时，每个收尾项各出一条 `ignored after constraint on absent …` 警告；P117 起默认多一个收尾项（审批） | 自定义驱动加可选扩展时警告成倍出现 | 收尾项的顺序约束只对实际装上的中间项生成 |
+| 58 | CLI 的审计按工具调用 id 区分调用，父子代理共用一张表：id 相同时父轮的 `turn_end` 会把子代理还在等审批的调用记成 `policy_deny`；子代理被拒的调用只在父代理一轮结束时写账本（P117 修审批残留时发现，前一条实测约 6 次出现 1 次，后一条是读代码推断） | 真实模型的调用 id 一般不重复，影响面未评估 | 审计的键加上发起调用的 Agent |
+| 59 | `ctx.ui.confirm` 不收取消信号：没给 `ask`、靠 `ctx.ui` 审批的宿主，调用被取消后对话框收不回；PermissionRequest 钩子进程同样收不到 | 只影响自己实现 `ctx.ui` 而不给 `ask` 的宿主 | `host-ext` 的 `UiCapability.confirm` 加可选的信号参数 |
+| 60 | `extension-tasks.ts` 登记任务被拒时的 `stale_extension` 文案、交接失败时候选 Agent 收到的文案仍是通用说法（P117 只分了四种主要情况） | 少见路径上的报错不够准 | 遇到实际困惑再细分 |
 
 （P114 还清：#51。轻量循环的 `append` 带 `final`，宿主把它和消息写进同一事务；要求结束的工具的结果落盘后退出，重启后模型请求数为 0。回执身份与幂等归宿主，见 D114。）
 

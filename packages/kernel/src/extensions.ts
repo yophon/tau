@@ -28,7 +28,7 @@ import type {
 	TurnEndEvent,
 	TurnStartEvent,
 } from "./extension-events.ts";
-import { createEventBus, ExtensionScope, staleExtensionError } from "./extension-scope.ts";
+import { createEventBus, ExtensionScope, staleRegistryError } from "./extension-scope.ts";
 import { ExtensionTasks, type ExtensionTasksCloseOptions } from "./extension-tasks.ts";
 import type {
 	Extension,
@@ -168,22 +168,39 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * members join every extension's api, its events are defined before any extension loads.
 	 * Extensions written for a host's points (Extension<H>) need that host's points: without
 	 * them they do not type-check.
+	 *
+	 * An extension that fails to load is recorded in `loadErrors` and the others still load (add()).
+	 * `strict` (P117) makes that a failed load instead: once every extension was tried, the ones that
+	 * loaded are released (dispose()) and load() throws TauError("invalid_extension") naming each
+	 * failed extension and why, with the first failure as its cause. An optional api.plugin child
+	 * that failed does not count: its parent loaded, and the failure stays in `loadErrors`.
 	 */
 	static async load(
 		extensions: (Extension | InlineExtension)[],
-		options?: { host?: undefined },
+		options?: { host?: undefined; strict?: boolean },
 	): Promise<ExtensionRegistry>;
 	static async load<H extends object>(
 		extensions: (Extension<H> | InlineExtension<H>)[],
-		options: { host: HostExtensionPoints<H> },
+		options: { host: HostExtensionPoints<H>; strict?: boolean },
 	): Promise<ExtensionRegistry<H>>;
 	static async load<H extends object = NoHostApi>(
 		extensions: (Extension<H> | InlineExtension<H>)[],
-		options: { host?: HostExtensionPoints<H> } = {},
+		options: { host?: HostExtensionPoints<H>; strict?: boolean } = {},
 	): Promise<ExtensionRegistry<H>> {
 		const registry = new ExtensionRegistry<H>();
 		if (options.host) registry.useHost(options.host);
-		await registry.add(extensions);
+		const failed: ExtensionLoadError[] = [];
+		await registry.write(() => registry.addNow(extensions, failed));
+		if (options.strict && failed.length > 0) {
+			await registry.dispose();
+			throw new TauError(
+				"invalid_extension",
+				`${failed.length} extension${failed.length === 1 ? "" : "s"} failed to load: ${failed
+					.map((failure) => `${failure.extension}: ${failure.error.message}`)
+					.join("; ")}`,
+				failed[0].error,
+			);
+		}
 		return registry;
 	}
 
@@ -240,8 +257,10 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		}
 	}
 
+	/** `failed` collects the extensions of this call that did not load (not their optional children). */
 	private async addNow(
 		extensions: (Extension<H> | InlineExtension<H>)[],
+		failed?: ExtensionLoadError[],
 	): Promise<{ errors: ExtensionLoadError[]; warnings: string[] }> {
 		const errors: ExtensionLoadError[] = [];
 		const warnings: string[] = [];
@@ -269,7 +288,9 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				scope.flush((error) => this.reportError("events", error));
 			} catch (cause) {
 				await this.discard(scope);
-				errors.push({ extension: name, error: toError(cause) });
+				const failure = { extension: name, error: toError(cause) };
+				errors.push(failure);
+				failed?.push(failure);
 			} finally {
 				this.pending.delete(scope);
 			}
@@ -355,7 +376,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * name or an invalidated registry. Cleanup failures are reported (extension_dispose), not thrown.
 	 */
 	unload(name: string): Promise<void> {
-		if (this.invalidated) return Promise.reject(staleExtensionError());
+		if (this.invalidated) return Promise.reject(staleRegistryError());
 		if (this.writing) return Promise.reject(busyError("unload"));
 		const dependent = this.records.find((scope) => this.requirements.get(scope)?.includes(name));
 		if (dependent)
@@ -419,7 +440,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	/** Throw when this registry was invalidated; the Agent checks it before acting on a ctx call. */
 	assertActive(): void {
-		if (this.invalidated) throw staleExtensionError();
+		if (this.invalidated) throw staleRegistryError();
 	}
 
 	/** Claim a tool name for `scope` (P95): published with it; a name another extension provides is a warning. */
@@ -804,23 +825,24 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return result;
 	}
 
-	/** Host-side: isolate notification handlers — their errors go to `sink` instead of the caller (HF-12). */
+	/**
+	 * Host-side: where isolated handler errors go (HF-12). P117: it only chooses the destination —
+	 * without one they are kept in `unhandledErrors`; what a run does is the same either way.
+	 */
 	setErrorSink(sink: ExtensionErrorSink | undefined): void {
 		this.errorSink = sink;
 	}
 
-	/** Tool execution notifications are observational even without a host error sink. */
+	/**
+	 * A notification (P117, pi ExtensionRunner.emit): every handler runs; one that throws is reported
+	 * (reportError: the sink, else unhandledErrors) and changes nothing for the caller or the others.
+	 */
 	private async dispatch<E extends { type: string }>(
 		handlers: readonly ExtensionHandler<E>[],
 		event: E,
 		ctx: ExtensionContext,
-		isolate = false,
 	): Promise<void> {
 		for (const handler of [...handlers]) {
-			if (!isolate && !this.errorSink) {
-				await handler(event, ctx);
-				continue;
-			}
 			try {
 				await handler(event, ctx);
 			} catch (error) {
@@ -955,21 +977,24 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return { model: current.selectedModel };
 	}
 
+	/** The model was switched: a notification, so a handler that throws is reported and the switch stands. */
 	async notifyModelSelected(
 		event: { previousModel: string; requestedModel: string; selectedModel: string },
 		ctx: ExtensionContext,
 	): Promise<void> {
+		const after: ModelSelectEvent = {
+			type: "model_select",
+			phase: "after",
+			currentModel: event.previousModel,
+			requestedModel: event.requestedModel,
+			selectedModel: event.selectedModel,
+		};
 		for (const handler of [...this.handlers.model_select]) {
-			await handler(
-				{
-					type: "model_select",
-					phase: "after",
-					currentModel: event.previousModel,
-					requestedModel: event.requestedModel,
-					selectedModel: event.selectedModel,
-				},
-				ctx,
-			);
+			try {
+				await handler(after, ctx);
+			} catch (error) {
+				this.reportError(after.type, error);
+			}
 		}
 	}
 
@@ -1077,16 +1102,16 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifyToolExecutionStart(event: Omit<ToolExecutionStartEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.tool_execution_start, { type: "tool_execution_start", ...event }, ctx, true);
+		await this.dispatch(this.handlers.tool_execution_start, { type: "tool_execution_start", ...event }, ctx);
 	}
 
 	async notifyToolExecutionUpdate(event: Omit<ToolExecutionUpdateEvent, "type">, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.tool_execution_update, { type: "tool_execution_update", ...event }, ctx, true);
+		await this.dispatch(this.handlers.tool_execution_update, { type: "tool_execution_update", ...event }, ctx);
 	}
 
 	async notifyToolExecutionEnd(event: Omit<ToolExecutionEndEvent, "type">, ctx: ExtensionContext): Promise<void> {
 		this.trace((tracer) => tracer.toolExecuted(event.toolCallId, event.durationMs));
-		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx, true);
+		await this.dispatch(this.handlers.tool_execution_end, { type: "tool_execution_end", ...event }, ctx);
 	}
 
 	async notifySessionStart(reason: SessionStartEvent["reason"], ctx: ExtensionContext): Promise<void> {
@@ -1102,17 +1127,12 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	async notifySessionInfoChanged(name: string | undefined, ctx: ExtensionContext): Promise<void> {
-		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx, true);
+		await this.dispatch(this.handlers.session_info_changed, { type: "session_info_changed", name }, ctx);
 	}
 
 	async notifyAgentStart(ctx: ExtensionContext): Promise<void> {
 		this.trace((tracer) => tracer.agentStart());
-		try {
-			await this.dispatch(this.handlers.agent_start, { type: "agent_start" }, ctx);
-		} catch (error) {
-			this.trace((tracer) => tracer.agentStartFailed(error));
-			throw error;
-		}
+		await this.dispatch(this.handlers.agent_start, { type: "agent_start" }, ctx);
 	}
 
 	async notifyAgentEnd(messages: readonly AgentMessage[], ctx: ExtensionContext): Promise<void> {
@@ -1156,7 +1176,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	/**
 	 * Run an actionable boundary (pi emitBoundary): each handler sees the drafts
 	 * so far; a result's `entries` replaces them, its `continue` overrides the
-	 * request. Handler errors follow the notification rules (sink or throw).
+	 * request. A handler that throws is reported like a notification's (P117) and counts as no result.
 	 */
 	private async runBoundary<E extends BoundaryState & { type: string }>(
 		handlers: readonly ExtensionHandler<E, BoundaryResult>[],
@@ -1168,15 +1188,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		for (const handler of [...handlers]) {
 			const current: E = { ...event, entries: [...entries], continue: shouldContinue };
 			let result: BoundaryResult;
-			if (this.errorSink) {
-				try {
-					result = (await handler(current, ctx)) ?? undefined;
-				} catch (error) {
-					this.reportError(event.type, error);
-					continue;
-				}
-			} else {
+			try {
 				result = (await handler(current, ctx)) ?? undefined;
+			} catch (error) {
+				this.reportError(event.type, error);
+				continue;
 			}
 			if (!result) continue;
 			if (result.entries !== undefined) entries = [...result.entries];
@@ -1220,9 +1236,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		}
 	}
 
-	/** Run one handler; with an error sink its failure is reported and counts as no result. */
+	/** Run one handler; its failure is reported (P117: with or without a sink) and counts as no result. */
 	private async guarded<R>(event: string, run: () => R | Promise<R>): Promise<R | undefined> {
-		if (!this.errorSink) return await run();
 		try {
 			return await run();
 		} catch (error) {

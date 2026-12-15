@@ -227,6 +227,7 @@ export interface McpServersOptions {
 	/**
 	 * "auto" asks each server for MCP 2026-07-28 first and falls back to the initialize
 	 * handshake (P47, Claude Code); "legacy" (default, as the official SDK) only shakes hands.
+	 * The host's extension decides: @yophon/tau-ext-mcp passes "auto" unless told otherwise (P117).
 	 */
 	protocolNegotiation?: McpProtocolNegotiation;
 	/**
@@ -422,8 +423,11 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 		for (let attempt = 0; ; attempt++) {
 			try {
 				return await openOnce(state, list).catch((error) => {
-					// The probe knocked a stdio server over: a fresh process on the legacy handshake.
-					if (error instanceof McpProbeExitedError) return openOnce(state, list, "legacy");
+					// The probe knocked a stdio server over: a fresh process on the legacy handshake. Not after
+					// a shutdown (P117): closing a probe in flight looks the same and must not start the server again.
+					if (error instanceof McpProbeExitedError && startedIn === generation) {
+						return openOnce(state, list, "legacy");
+					}
 					throw error;
 				});
 			} catch (error) {

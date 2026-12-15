@@ -143,6 +143,8 @@ describe("audit ledger", () => {
 			"no_approver",
 		);
 		assert.equal(classifyRefusal("Denied by policy: rm -rf is dangerous"), "policy_deny");
+		assert.equal(classifyRefusal("Denied by policy: approval declined (medium-risk tool call)"), "policy_deny");
+		assert.equal(classifyRefusal("Denied by policy: approval cancelled (medium-risk tool call)"), "cancelled");
 		registerSecret("sk-secret-1234567890", "OPENAI_API_KEY");
 		assert.equal(
 			summarizeToolArgs("bash", { command: "curl -H 'k: sk-secret-1234567890'  x" }),
@@ -171,5 +173,33 @@ describe("approval sources", () => {
 		assert.equal(log.take("t3")?.source, "user_session");
 		assert.equal(log.take("t1"), undefined, "read once");
 		assert.equal(auditedApproval(undefined, log), undefined);
+	});
+
+	it("a call cancelled while it waits is cancelled, not refused, whatever the handler answers later", async () => {
+		const log = new ApprovalLog();
+		const answers: ((approved: boolean) => void)[] = [];
+		const handler = auditedApproval((_req, signal) => {
+			assert.ok(signal, "the handler gets the call's signal");
+			return new Promise<boolean>((resolve) => answers.push(resolve));
+		}, log);
+		for (const [id, lateAnswer] of [
+			["t1", false],
+			["t2", true],
+		] as const) {
+			const controller = new AbortController();
+			const asked = handler?.(request(id), controller.signal);
+			controller.abort();
+			assert.deepEqual(log.take(id), { source: "cancelled", risk: "medium" }, "recorded as the signal fires");
+			answers.shift()?.(lateAnswer);
+			assert.equal(await asked, lateAnswer);
+			assert.equal(log.take(id), undefined, "the late answer is not recorded");
+		}
+		// A call that was answered first keeps its answer when its signal fires afterwards.
+		const controller = new AbortController();
+		const asked = handler?.(request("t3"), controller.signal);
+		answers.shift()?.(true);
+		await asked;
+		controller.abort();
+		assert.deepEqual(log.take("t3"), { source: "user_once", risk: "medium" });
 	});
 });

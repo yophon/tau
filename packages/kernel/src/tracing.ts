@@ -57,8 +57,6 @@ export interface TracerOptions {
  */
 export interface RegistryTracer {
 	agentStart(): void;
-	/** agent_start dispatch threw: a prompt's first run never enters the loop, so nothing settles it. */
-	agentStartFailed(error: unknown): void;
 	/** `aborted`: the run's signal had fired, so the run is cancelled whatever its turns did. */
 	agentEnd(aborted?: boolean): void;
 	beforeSettle(outcome: ActivityOutcome): void;
@@ -292,13 +290,6 @@ class SpanTracer implements Tracer {
 		const index = this.runs++;
 		this.run = this.start("run", "run", this.prompt, { index, continuation: index > 0 });
 		this.runOutcome = undefined;
-	}
-
-	agentStartFailed(error: unknown): void {
-		const code = errorCode(error);
-		this.end(this.run, failureOutcome(error), code);
-		// A continuation's failure unwinds through the loop, which settles; a first run's does not.
-		if (this.runs === 1) this.end(this.prompt, failureOutcome(error), code);
 	}
 
 	agentEnd(aborted = false): void {

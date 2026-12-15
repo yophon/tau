@@ -263,7 +263,7 @@ test("default approval handler is ui.confirm; title carries the tool and risk", 
 	assert.match(confirms[0].title, /Allow bash\?.*medium/);
 });
 
-test("abort while waiting for approval counts as a rejection and ends the run", async () => {
+test("abort while waiting for approval cancels the call (not the user's refusal) and ends the run", async () => {
 	const { tool, executions } = probeTool("bash");
 	const controller = new TestAbortController();
 	const agent = new Agent(
@@ -282,7 +282,7 @@ test("abort while waiting for approval counts as a rejection and ends the run", 
 	);
 	const events = await drain(agent, "go", controller.signal);
 	assert.equal(executions.length, 0);
-	assert.match(toolResultOutputs(events)[0], /^Denied by policy: approval declined/);
+	assert.match(toolResultOutputs(events)[0], /^Denied by policy: approval cancelled/);
 	assert.equal(events.at(-2)?.type, "agent_end");
 });
 

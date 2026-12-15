@@ -28,7 +28,7 @@ import {
 	textResult,
 } from "@yophon/tau-kernel";
 import {
-	type ApprovalRequest,
+	type ApprovalHandler,
 	createDefaultPolicy,
 	createPermissionVoter,
 	type PermissionMode,
@@ -125,7 +125,7 @@ export interface WorkspaceContext {
 export type WorkspaceSpec = {
 	cwd: string;
 	ui: UiCapability | undefined;
-	onApproval: ((request: ApprovalRequest) => Promise<boolean>) | undefined;
+	onApproval: ApprovalHandler | undefined;
 	/** A mode for this workspace's agents instead of the host's (a hub session's own, P56). */
 	permissionMode?: PermissionMode;
 	/** P32b: load ~/.tau/mcp.json servers (default true; the hub's catalog workspace does not). */
@@ -153,6 +153,9 @@ export interface ReloadCandidate {
 	/** Throw the candidate away: the workspace is as before prepareReload, its registry disposed. */
 	discard(): Promise<void>;
 }
+
+/** None of the standard extensions (P80), the approval step included (P117: it is on unless turned off). */
+const BARE = { compaction: false, retry: false, providerEvents: false, navigation: false, permissions: false } as const;
 
 /** P80: one load's assembly, and who listens to its compaction and retries (the modes, through the agent). */
 interface Assembled {
@@ -423,14 +426,14 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			home: userHome(),
 			onDecision: auditDecision(approvals),
 		});
-	// The host's prompt learns what "always allow" would save for each open approval.
-	const withAlwaysOption = (handler: ((request: ApprovalRequest) => Promise<boolean>) | undefined): typeof handler =>
+	// The host's prompt learns what "always allow" would save for each open approval (P117: and the call's signal).
+	const withAlwaysOption = (handler: ApprovalHandler | undefined): typeof handler =>
 		handler
-			? async (request) => {
+			? async (request, signal) => {
 					const option = permissions.alwaysOption(request);
 					if (option) openAlwaysOptions.set(request.toolCallId, option);
 					try {
-						return await handler(request);
+						return await handler(request, signal);
 					} finally {
 						openAlwaysOptions.delete(request.toolCallId);
 					}
@@ -700,13 +703,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			compaction,
 			retry: hostRetry,
 		} = assembled.get(agentExtensions) ?? {
-			assembly: createAssembly({
-				compaction: false,
-				retry: false,
-				providerEvents: false,
-				navigation: false,
-				images: imageProcessor,
-			}),
+			assembly: createAssembly({ ...BARE, images: imageProcessor }),
 		};
 		// P49, P74: read's allow_large reads up to the room compaction leaves in the context (the assembly's).
 		const codingTools = assembly.codingTools(

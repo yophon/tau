@@ -189,7 +189,9 @@ describe("P81 continuation runs", () => {
 		);
 	});
 
-	for (const interruption of ["stop reading", "abort", "throw in turn_start"] as const) {
+	// P117: turn_start is a notification and no longer interrupts a run; a message_end handler (a
+	// transform, whose failure still leaves prompt()) that throws for the first queued message does.
+	for (const interruption of ["stop reading", "abort", "throw in message_end"] as const) {
 		it(`restores only undelivered messages to the original queue on ${interruption}`, async () => {
 			const { agent, requests } = await scenario(
 				async (a, n) => {
@@ -201,8 +203,9 @@ describe("P81 continuation runs", () => {
 				},
 				[
 					(api) => {
-						api.on("turn_start", ({ turnIndex }) => {
-							if (turnIndex === 1 && interruption === "throw in turn_start") throw new Error("hook failed");
+						api.on("message_end", ({ message }) => {
+							if (interruption !== "throw in message_end") return;
+							if (message.role === "user" && message.content === "B") throw new Error("hook failed");
 						});
 					},
 				],
@@ -215,7 +218,7 @@ describe("P81 continuation runs", () => {
 					agent.abort();
 				}
 			};
-			const threw = interruption === "throw in turn_start";
+			const threw = interruption === "throw in message_end";
 			if (threw) await assert.rejects(consume(), /hook failed/);
 			else await consume();
 			const queued = agent.clearQueue();

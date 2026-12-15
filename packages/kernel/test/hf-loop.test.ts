@@ -119,7 +119,7 @@ test("sendUserMessage between prompt() start and the loop throws busy instead of
 	assert.equal(submitted, false);
 });
 
-test("with an error sink, a failing notification handler is reported and the others still run (HF-12)", async () => {
+test("a failing notification handler is reported and the others still run, with or without an error sink (HF-12, P117)", async () => {
 	const seen: string[] = [];
 	const registry = await ExtensionRegistry.load([
 		(api) => {
@@ -132,7 +132,13 @@ test("with an error sink, a failing notification handler is reported and the oth
 		},
 	]);
 	const agent = new Agent(withCompat({ config, platform: fakePlatform([]), extensions: registry }));
-	await assert.rejects(registry.notifySessionStart("startup", agent.extensionContext()), /mcp server unreachable/);
+	// P117: without a sink the notification is isolated all the same; the error waits in unhandledErrors.
+	await registry.notifySessionStart("startup", agent.extensionContext());
+	assert.deepEqual(seen, ["second handler ran"]);
+	assert.deepEqual(
+		registry.unhandledErrors.map(({ event, error }) => `${event}: ${error.message}`),
+		["session_start: mcp server unreachable"],
+	);
 
 	seen.length = 0;
 	const errors: string[] = [];
@@ -140,6 +146,7 @@ test("with an error sink, a failing notification handler is reported and the oth
 	await registry.notifySessionStart("startup", agent.extensionContext());
 	assert.deepEqual(errors, ["session_start: mcp server unreachable"]);
 	assert.deepEqual(seen, ["second handler ran"]);
+	assert.equal(registry.unhandledErrors.length, 1);
 });
 
 test("a fresh JSONL session writes no file until its first message; list sorts by last activity (HF-16)", async () => {

@@ -15,6 +15,7 @@
 		"./standard": "./src/standard.ts",
 		"./loop": "./src/loop.ts",
 		"./loop/tools": "./src/loop-tools.ts",
+		"./testing": "./src/testing.ts",
 		"./package.json": "./package.json"
 	},
 	"files": [

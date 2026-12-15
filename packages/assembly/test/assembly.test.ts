@@ -17,7 +17,9 @@ import {
 	type Platform,
 	PreflightLock,
 	SessionRecorder,
+	type Tool,
 	type TransportRequest,
+	toolResultText,
 } from "@yophon/tau-kernel";
 import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
 import { unwrapProviderEvents } from "@yophon/tau-providers";
@@ -84,7 +86,14 @@ it("P96: preflight shares the parent's lock with children and isolates other age
 		seen.push(this);
 		return enter.call(this, work);
 	});
-	const assembly = createAssembly({ compaction: false, retry: false, providerEvents: false, navigation: false });
+	// P117: no approval step here — the probe runs in the children as it does in the parents.
+	const assembly = createAssembly({
+		compaction: false,
+		retry: false,
+		providerEvents: false,
+		navigation: false,
+		permissions: false,
+	});
 	let issue = true;
 	const base = transport("tools", () => {
 		issue = !issue;
@@ -134,7 +143,13 @@ it("P96: preflight shares the parent's lock with children and isolates other age
 
 describe("P80 createAssembly: stripped down", () => {
 	it("registers nothing, keeps the transport, gives each agent a lock its children share", async () => {
-		const assembly = createAssembly({ compaction: false, retry: false, providerEvents: false, navigation: false });
+		const assembly = createAssembly({
+			compaction: false,
+			retry: false,
+			providerEvents: false,
+			navigation: false,
+			permissions: false,
+		});
 		assert.deepEqual(assembly.first(), []);
 		assert.deepEqual(assembly.last(), []);
 		assert.equal(assembly.compaction, undefined);
@@ -180,7 +195,8 @@ describe("P80 createAssembly: full", () => {
 		assert.equal(last.length, 4, "approval step, images, tail, retries");
 		assert.equal(last[2], tail, "the host's event stream after the images");
 		assert.equal(last[3], assembly.retry?.extension, "retries last");
-		assert.equal(createAssembly({ images }).last().length, 2, "no approval step without permissions");
+		assert.equal(createAssembly({ images }).last().length, 3, "P117: the approval step is there by default");
+		assert.equal(createAssembly({ images, permissions: false }).last().length, 2, "and gone when turned off");
 		assert.notEqual(assembly.contextUsage, undefined, "read's budget from the compaction");
 		const names = assembly.codingTools({ fs: {} as FileSystem }).map((tool) => tool.name);
 		assert.ok(names.includes("read") && names.includes("write"));
@@ -390,4 +406,150 @@ it("P98: inherited preflight uses the spawning parent's policy and fails closed 
 	assert.match(result ?? "", /parent policy/);
 	assert.equal(count, 1);
 	await assert.rejects(async () => assembly.createChildAgent({}, other.extensionContext()), /missing guard/);
+});
+
+describe("P117 createAssembly: the approval step is there unless turned off", () => {
+	const ADVICE =
+		'Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.';
+	const runs: string[] = [];
+	const tool = (name: string, risk?: "low"): Tool => ({
+		name,
+		description: name,
+		parameters: { type: "object", properties: {} },
+		...(risk ? { risk } : {}),
+		execute: async () => {
+			runs.push(name);
+			return { content: [{ type: "text", text: `${name} ran` }] };
+		},
+	});
+	/** One reply calling `plain` (no declared risk) and `safe` (risk: "low"), then a closing text. */
+	const calling = (): ChatTransport => {
+		let step = 0;
+		return transport("tools", () => {
+			if (step++ % 2 === 1) return reply("done");
+			const message: AssistantMessage = {
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "c1", name: "plain", arguments: {} },
+					{ type: "toolCall", id: "c2", name: "safe", arguments: {} },
+				],
+				api: "fake",
+				provider: "fake",
+				model: "m",
+				usage: emptyUsage(),
+				stopReason: "toolUse",
+				timestamp: Date.now(),
+			};
+			return [{ type: "response_end", message }];
+		});
+	};
+	const outputs = async (agent: Agent): Promise<string[]> => {
+		runs.length = 0;
+		const texts: string[] = [];
+		for await (const event of agent.prompt("go")) {
+			if (event.type === "tool_result") texts.push(toolResultText(event.result));
+		}
+		return texts;
+	};
+	const quiet = { compaction: false, retry: false, providerEvents: false, navigation: false } as const;
+	const build = async (assembly: ReturnType<typeof createAssembly>): Promise<Agent> =>
+		assembly.createAgent({
+			model,
+			platform,
+			transport: calling(),
+			tools: [tool("plain"), tool("safe", "low")],
+			extensions: await assembly.load([]),
+		});
+
+	it("no permissions given: supervised, nobody to ask — an undeclared tool is denied and told how, risk: low runs", async () => {
+		const texts = await outputs(await build(createAssembly(quiet)));
+		assert.deepEqual(texts, [
+			`Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. ${ADVICE}`,
+			"safe ran",
+		]);
+		assert.deepEqual(runs, ["safe"]);
+	});
+
+	it("permissions: false — no approval step, every call runs", async () => {
+		const assembly = createAssembly({ ...quiet, permissions: false });
+		assert.deepEqual(assembly.last(), []);
+		assert.deepEqual(await outputs(await build(assembly)), ["plain ran", "safe ran"]);
+		const read = createAssembly({ ...quiet, permissions: () => false });
+		assert.deepEqual(read.last(), []);
+		assert.deepEqual(await outputs(await build(read)), ["plain ran", "safe ran"]);
+	});
+
+	it("only ask given: the supervised default policy asks it, with the call's abort signal", async () => {
+		const asked: string[] = [];
+		let signalled = false;
+		const assembly = createAssembly({
+			...quiet,
+			permissions: {
+				ask: async (request, signal) => {
+					asked.push(`${request.toolName}:${request.risk}`);
+					signalled = signal !== undefined;
+					return true;
+				},
+			},
+		});
+		const agent = await build(assembly);
+		const controller = new AbortController();
+		runs.length = 0;
+		for await (const _event of agent.prompt("go", controller.signal)) {
+			// drain
+		}
+		assert.deepEqual(asked, ["plain:medium"]);
+		assert.equal(signalled, true);
+		assert.deepEqual(runs, ["plain", "safe"]);
+	});
+
+	it("a function that returns nothing reads as not given: the default applies", async () => {
+		const assembly = createAssembly({ ...quiet, permissions: () => undefined });
+		assert.equal(assembly.last().length, 1);
+		assert.equal((await outputs(await build(assembly))).at(-1), "safe ran");
+		assert.deepEqual(runs, ["safe"]);
+	});
+
+	it("children inherit it: a child of a default assembly is supervised too; permissions: false frees it", async () => {
+		const child = async (assembly: ReturnType<typeof createAssembly>): Promise<Agent> => {
+			const parent = await build(assembly);
+			return assembly.createChildAgent({ label: "helper" }, parent.extensionContext());
+		};
+		const guarded = await outputs(await child(createAssembly(quiet)));
+		assert.match(guarded[0] ?? "", /^Denied by policy: approval required \(medium-risk tool call in supervised mode\)/);
+		assert.equal(guarded[1], "safe ran");
+		assert.deepEqual(await outputs(await child(createAssembly({ ...quiet, permissions: false }))), [
+			"plain ran",
+			"safe ran",
+		]);
+	});
+});
+
+describe("P117 Assembly.load: strict", () => {
+	const broken: Extension = () => {
+		throw new Error("no config");
+	};
+
+	it("by default a failing extension is reported and the rest load", async () => {
+		const registry = await createAssembly().load([broken]);
+		assert.deepEqual(
+			registry.loadErrors.map((item) => item.error.message),
+			["no config"],
+		);
+		await registry.dispose();
+	});
+
+	it("strict: the first failure releases what was loaded and rejects", async () => {
+		let released = 0;
+		const first: Extension = (api) => {
+			api.onDispose(() => {
+				released++;
+			});
+		};
+		await assert.rejects(
+			createAssembly().load([first, broken], { strict: true }),
+			/Required extension extension #2 failed: no config/,
+		);
+		assert.equal(released, 1);
+	});
 });

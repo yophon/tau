@@ -2,7 +2,8 @@
 // @yophon/tau-kernel and @yophon/tau-providers (P70: the OpenAI-compatible client
 // left the kernel), installs the tarballs into a bare temp project, then (1)
 // runs a two-turn scripted agent loop through the built JS — P100: and replaces the loop and
-// the tool execution through ./compose and ./standard — and (2) typechecks a
+// the tool execution through ./compose and ./standard, P117: and drives an agent and the loop with
+// ./testing's scripted transport — and (2) typechecks a
 // consumer TS file against the shipped d.ts, the composition entries' included. (3) P24e: packs ext-tool-search and
 // ext-codemode too and runs a codemode script from the installed layout, so the
 // pi-codemode worker and wasm resolve as they will after `npm i` (needs the
@@ -338,6 +339,67 @@ void ids;
 void wrong;
 `;
 
+// P117: the scripted model channel for tests from the installed tarball (./testing), driving the
+// default Agent and the lightweight loop.
+const TESTING_MJS = `
+import assert from "node:assert/strict";
+import { Agent } from "@yophon/tau-kernel";
+import { runLoop } from "@yophon/tau-kernel/loop";
+import { assistantMessage, scriptedTransport } from "@yophon/tau-kernel/testing";
+
+let echoed;
+const echo = {
+	name: "echo",
+	description: "echo",
+	parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+	execute: async (args) => { echoed = args.text; return { content: [{ type: "text", text: String(args.text) }] }; },
+};
+const transport = scriptedTransport([{ toolCalls: [{ name: "echo", arguments: { text: "你好" } }] }, "回声：你好 ☀️"], { chunkSize: 2 });
+const agent = new Agent({ model: { id: "m" }, transport, tools: [echo] });
+let text = "";
+for await (const event of agent.prompt("说你好")) {
+	if (event.type === "text_delta") text += event.delta;
+}
+assert.equal(echoed, "你好");
+assert.equal(text, "回声：你好 ☀️");
+assert.equal(transport.requests.length, 2);
+assert.equal(transport.remaining, 0);
+
+const stored = [];
+for await (const _event of runLoop({ model: "m", input: "hi", transport: scriptedTransport([{ error: "HTTP 503" }]), append: (message) => void stored.push(message) })) {}
+assert.equal(stored.at(-1).stopReason, "error");
+assert.equal(stored.at(-1).errorMessage, "HTTP 503");
+assert.equal(assistantMessage("hello").content[0].text, "hello");
+await assert.rejects((async () => { for await (const _event of runLoop({ model: "m", input: "hi", transport: scriptedTransport([]) })) {} })(), /request 1 has no scripted reply/);
+console.log("pack smoke testing ok");
+`;
+
+// P117: the testing entry's declarations resolve from dist.
+const TESTING_TS = `
+import type { AssistantMessage, ChatTransport } from "@yophon/tau-kernel";
+import {
+	assistantMessage,
+	type ScriptedMessage,
+	type ScriptedReply,
+	type ScriptedTransport,
+	scriptedTransport,
+} from "@yophon/tau-kernel/testing";
+
+const written: ScriptedMessage = { text: "t", toolCalls: [{ name: "echo", arguments: { text: "x" }, id: "c1" }] };
+const replies: ScriptedReply[] = ["text", written, { error: "boom" }, async (request) => \`\${request.messages.length}\`];
+const transport: ScriptedTransport = scriptedTransport(replies, { chunkSize: 4 });
+const channel: ChatTransport = transport;
+const left: number = transport.remaining;
+const seen: number = transport.requests.length;
+const message: AssistantMessage = assistantMessage(written);
+// @ts-expect-error A reply function is not a written-out reply.
+assistantMessage(() => "late");
+void channel;
+void left;
+void seen;
+void message;
+`;
+
 const CODEMODE_MJS = `
 import { Agent, createIncrementalUtf8Decoder } from "@yophon/tau-kernel";
 import { createNodeCodemodeExtension } from "@yophon/tau-ext-codemode/node";
@@ -538,9 +600,13 @@ try {
 	writeFileSync(join(consumerDir, "loop.mjs"), LOOP_MJS);
 	const loop = run("node", ["loop.mjs"], { cwd: consumerDir });
 	if (!loop.stdout.includes("pack smoke loop ok")) throw new Error(`loop smoke failed:\n${loop.stdout}`);
+	writeFileSync(join(consumerDir, "testing.mjs"), TESTING_MJS);
+	const testing = run("node", ["testing.mjs"], { cwd: consumerDir });
+	if (!testing.stdout.includes("pack smoke testing ok")) throw new Error(`testing smoke failed:\n${testing.stdout}`);
 
 	writeFileSync(join(consumerDir, "consumer.ts"), CONSUMER_TS);
 	writeFileSync(join(consumerDir, "loop.ts"), LOOP_TS);
+	writeFileSync(join(consumerDir, "testing.ts"), TESTING_TS);
 	run("npx", [
 		"tsc",
 		"--noEmit",
@@ -553,6 +619,7 @@ try {
 		"bundler",
 		join(consumerDir, "consumer.ts"),
 		join(consumerDir, "loop.ts"),
+		join(consumerDir, "testing.ts"),
 	]);
 
 	// P24e: codemode from packed tarballs (kernel + ext-tool-search + ext-codemode; P70: + providers).

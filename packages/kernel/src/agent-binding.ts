@@ -1,7 +1,7 @@
 // P107: a registry may be handed over while idle. Retained actions belong to
 // their original binding, including a plugin loaded before the first agent.
 import { TauError } from "./errors.ts";
-import { staleExtensionError } from "./extension-scope.ts";
+import { staleBindingError } from "./extension-scope.ts";
 import type { ExtensionHostActions, SessionWriter } from "./extension-types.ts";
 
 type Owner = { readonly isIdle: boolean; flush(): Promise<void> };
@@ -30,7 +30,8 @@ export class AgentBindings {
 		const token = this.token;
 		return () => {
 			this.assertActive();
-			if (token !== this.token || this.switching) throw staleExtensionError();
+			// The registry is live (assertActive passed): another agent holds it, or is taking it over.
+			if (token !== this.token || this.switching) throw staleBindingError();
 		};
 	}
 

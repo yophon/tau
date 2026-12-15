@@ -263,6 +263,22 @@ D31 定下的 Ink 界面跑在主屏幕上：写完的内容交给终端的滚�
 - **退出时把整段对话写回主屏幕**（pi 的缺省）：全屏的内容不在滚动记录里，退出后应该还看得到；异常退出和收到信号也要恢复终端。
 - **搜索不在这一步**：先把画面和滚动做扎实。
 
+## D115：照直觉写不该悄悄出错（2026-12-15，P117）
+
+2026-12-15 的易用性测试让两个不带项目上下文的子代理只凭 README 嵌入 tau、写扩展。两边都做完了，但碰到一批“能编译、能跑、行为不是作者以为的那样”的地方。P117 按下面几条原则改，P119 的文档以改后的行为为准。
+
+**运行的走向不取决于诊断配置。** 通知类处理器的异常一律隔离，装了错误接收器交给它，没装记进 `registry.unhandledErrors`。此前没装接收器时十个通知事件会从调用方抛出，文档写的却是“逐个隔离”。pi 的 `ExtensionRunner` 也是一律捕获。`turn_end`、`agent_before_settle` 两个边界和自定义事件的 `notify`、`guarded` 同样处理；切换之后的 `model_select` 也改成只报告（此前抛错会让 `setModel()` 报失败，而模型已经换了）。要返回值才能往下走的事件不变。`RegistryTracer.agentStartFailed` 因此不会再被调用，删除。
+
+**内核只给机制，标准组合给安全的默认值。** 裸 `Agent` 仍然没有审批，工具上的 `risk` 只有权限扩展读。`createAssembly()` 是“标准组合”，改成默认带 supervised 审批：需要确认而没有人可问时拒绝，结果文字告诉第一次碰到的人三种改法。`permissions: false` 显式关闭。
+
+**失败要么响亮，要么能选成响亮。** `ExtensionRegistry.load` 与 `Assembly.load` 增加 `strict`；默认的宽容加载留给 CLI 这类要容忍用户扩展出错的宿主。测试用的 `scriptedTransport` 剧本用完时从调用本身抛错，不记成一条失败的回复。
+
+**取消要传到宿主手里。** 审批回调多收一个取消信号，取消和拒绝的结果文字分开。
+
+**宿主从 `agent_end` 读最终结果。** 失败的请求先作为出错的回复到达，装了重试扩展时随后会被重发；快速开始原来“见到出错的回复就抛”会让重试一次都不发生。没有给事件加“将被重试”的标记：`agent_end` 的最后一条消息在有无重试、有无工具时都是最终回复（实测四种情况），宿主只需要一种写法。
+
+不做：给 `risk` 改名；让 `ext-mcp-http` 的 `createHttpMcpExtension` 默认探测新版协议（HTTP 下探测无回应不回退，移动端弱网风险更大）。见 [P117](specs/phase-117-usability-fixes.md)。
+
 ## D114：轻量循环转正，结束状态随消息落盘，幂等归宿主（2026-12-15，P114）
 
 接续 D111、D112。P111、P112 已验证同一套标准循环可以不带 AgentCore、会话日志和扩展注册表运行，逐条落盘后能跨进程续接。已有消息存储的宿主需要这个入口，所以把测试夹具转正为 `@yophon/tau-kernel/loop`（`runLoop`、`inspectHistory`）和 `@yophon/tau-kernel/loop/tools`（`fixedTools`）。之后 tau 对外是两种主要用法（轻量循环、默认 `Agent`）加一个高级入口（compose、standard 自选部件）。轻量循环只做装配，轮次控制、流读取、提交和调度与默认 Agent 是同一份实现，由对照测试守住。
@@ -801,7 +817,7 @@ span 形状参照 pi telemetry 的 StoredSpan。不做 `startSpan(callback)` 式
 
 ## D50：MCP 2026-07-28 与旧握手并存，照 Claude Code 与官方 SDK 2.x（2026-10-22，P47，用户确认）
 
-- **连接时探测，不支持就照旧握手**：照 Claude Code（v2 运行时问 HTTP 和 stdio 服务器），CLI 缺省 `auto`，`TAU_MCP_PROTOCOL_NEGOTIATION=legacy` 关掉。纯 ES 包缺省 `legacy`，同官方 SDK 的 `versionNegotiation`。网关（搁置中）保持旧握手。
+- **连接时探测，不支持就照旧握手**：照 Claude Code（v2 运行时问 HTTP 和 stdio 服务器），CLI 缺省 `auto`，`TAU_MCP_PROTOCOL_NEGOTIATION=legacy` 关掉。纯 ES 包缺省 `legacy`，同官方 SDK 的 `versionNegotiation`（P117 补注：`@yophon/tau-ext-mcp` 的 `createMcpExtension` 改为缺省 `auto`，和 CLI 一致；`ext-mcp-http` 的 `McpClient`、`createMcpServers` 仍缺省 `legacy`）。网关（搁置中）保持旧握手。
 - **判定照规范和官方 SDK**：回 DiscoverResult 是新协议；新协议的错误码（`-32020` 到 `-32022`）说明是新服务器，不回退；其余都算旧服务器。stdio 上不回应也算旧服务器，HTTP 上不回应、401/403、5xx 不算证据。`-32022` 列出的版本里有 2026-07-28 就重试一次。
 - **stdio 在真正的进程上探测**：官方 SDK 另起一个一次性进程专门探测，每个服务器每次连接都要启动两遍。tau 在原进程上探测，服务器在探测时退出就重启一次再握手（`McpProbeExitedError`）。
 - **探测结果只记在本次运行里**：重连不再探测，连不上或被拒绝时清掉；不写盘。

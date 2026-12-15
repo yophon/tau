@@ -26,15 +26,20 @@ const platform = defaultPlatform();
 const transport = createOpenAICompatTransport({ baseUrl, apiKey, model }, platform);
 const agent = new Agent({ platform, model: { id: model }, transport });
 
+let failure: string | undefined;
 for await (const event of agent.prompt("What does git diff --stat show?")) {
   if (event.type === "text_delta") process.stdout.write(event.delta);
-  if (event.type === "assistant_message" && event.message.stopReason === "error") {
-    throw new Error(event.message.errorMessage ?? "Model request failed");
+  if (event.type === "agent_end") {
+    const last = event.messages.at(-1);
+    if (last?.role === "assistant" && last.stopReason === "error") failure = last.errorMessage ?? "Model request failed";
   }
 }
+if (failure) throw new Error(failure);
 ```
 
-要复用标准的扩展顺序和父子 Agent 配置，可以使用 [`createAssembly()`](../packages/assembly/src/index.ts)。[装配示例](../packages/assembly/test/assembly.test.ts) 包含精简和完整两种配置。开放写文件或执行命令的工具前，宿主需要显式配置[权限策略](permissions.md)。
+一次提问成没成，看 `agent_end` 里的最后一条消息。失败的请求会先作为一条 `stopReason` 为 `error` 的 `assistant_message` 到达宿主；装了[重试扩展](../packages/ext-retry/)时它随后会被重发，所以在收到它的那一刻就 `throw` 会让重试一次都不发生。
+
+要复用标准的扩展顺序和父子 Agent 配置，可以使用 [`createAssembly()`](../packages/assembly/src/index.ts)。[装配示例](../packages/assembly/test/assembly.test.ts) 包含精简和完整两种配置。`createAssembly()` 默认带审批：需要确认的工具调用会先问宿主提供的 `ask`，没有人可问时拒绝。直接 `new Agent` 则没有审批，开放写文件或执行命令的工具前要自己装[权限扩展](permissions.md)。
 
 ## 宿主示例
 

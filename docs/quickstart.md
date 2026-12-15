@@ -26,15 +26,20 @@ const platform = defaultPlatform();
 const transport = createOpenAICompatTransport({ baseUrl, apiKey, model }, platform);
 const agent = new Agent({ platform, model: { id: model }, transport });
 
+let failure: string | undefined;
 for await (const event of agent.prompt("What does git diff --stat show?")) {
   if (event.type === "text_delta") process.stdout.write(event.delta);
-  if (event.type === "assistant_message" && event.message.stopReason === "error") {
-    throw new Error(event.message.errorMessage ?? "Model request failed");
+  if (event.type === "agent_end") {
+    const last = event.messages.at(-1);
+    if (last?.role === "assistant" && last.stopReason === "error") failure = last.errorMessage ?? "Model request failed";
   }
 }
+if (failure) throw new Error(failure);
 ```
 
-Use [`createAssembly()`](../packages/assembly/src/index.ts) for standard extension ordering and parent/child agent setup. The [assembly examples](../packages/assembly/test/assembly.test.ts) cover minimal and full configurations. Configure an [approval policy](permissions.md) before exposing file writes or shell commands.
+Read the outcome of a prompt from the last message of `agent_end`. A failed request first reaches the host as an `assistant_message` whose `stopReason` is `error`; with the [retry extension](../packages/ext-retry/) installed it is then sent again, so throwing the moment it arrives ends the run before anything is retried.
+
+Use [`createAssembly()`](../packages/assembly/src/index.ts) for standard extension ordering and parent/child agent setup. The [assembly examples](../packages/assembly/test/assembly.test.ts) cover minimal and full configurations. `createAssembly()` comes with an approval step: a tool call that needs confirmation goes to the host's `ask`, and is denied when there is nobody to ask. A bare `new Agent` has none, so install the [permissions extension](permissions.md) yourself before exposing file writes or shell commands.
 
 ## Example hosts
 

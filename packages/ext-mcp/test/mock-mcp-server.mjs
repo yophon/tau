@@ -1,4 +1,5 @@
 // Minimal stdio MCP server for tests: newline-delimited JSON-RPC, no SDK.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const tools = [
@@ -88,6 +89,8 @@ function modern(message) {
 createInterface({ input: process.stdin }).on("line", (line) => {
 	if (!line.trim()) return;
 	const message = JSON.parse(line);
+	// MOCK_RECORD=<file>: every method received, one per line, in order.
+	if (process.env.MOCK_RECORD) appendFileSync(process.env.MOCK_RECORD, `${message.method}\n`);
 	if (message.id === undefined) return; // notifications
 	if (era === "modern") {
 		modern(message);

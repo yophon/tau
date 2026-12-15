@@ -209,7 +209,7 @@ export class HubThread {
 		const workspace = await host.openWorkspace({
 			cwd: options.cwd ?? host.cwd,
 			ui,
-			onApproval: async (request) => (route.thread ? route.thread.requests.approve(request) : false),
+			onApproval: async (request, signal) => (route.thread ? route.thread.requests.approve(request, signal) : false),
 			// Without a client opening it, nobody can answer: an untrusted project's resources stay off (P56).
 			trustPrompt: options.opener !== undefined,
 			...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),

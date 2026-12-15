@@ -27,7 +27,8 @@ import {
 } from "@yophon/tau-kernel";
 import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 import {
-	type ApprovalRequest,
+	type ApprovalHandler,
+	createDefaultPolicy,
 	createToolPermissions,
 	type PermissionPolicy,
 	type PermissionVoter,
@@ -54,12 +55,19 @@ export {
 
 /** The approval step (P75): the policy and who asks. */
 export interface AssemblyPermissions {
-	/** The policy of an agent built without one (and before any agent is built). */
-	policy: () => PermissionPolicy;
+	/**
+	 * The policy of an agent built without one (and before any agent is built). Default (P117): one
+	 * createDefaultPolicy({ mode: "supervised" }) for the assembly — low-risk calls run (the read
+	 * tools, a tool declaring risk: "low"), everything else asks.
+	 */
+	policy?: () => PermissionPolicy;
 	/** Only this host's voter can relax a risk-based approval. */
 	allowVotesFrom?: PermissionVoter;
-	/** The host's approval UI; absent: ctx.ui.confirm, and with neither a call that needs approval is denied. */
-	ask?: (request: ApprovalRequest) => Promise<boolean>;
+	/**
+	 * The host's approval UI; absent: ctx.ui.confirm, and with neither a call that needs approval is denied.
+	 * P117: the second argument is the call's abort signal — close the prompt when it fires.
+	 */
+	ask?: ApprovalHandler;
 }
 
 /** What a registry loads. */
@@ -80,8 +88,13 @@ export interface AssemblyOptions {
 	 * session_before_switch (treeNavigationOf finds them by registry). Default true; false: none of the four.
 	 */
 	navigation?: boolean;
-	/** P75. A function is read by last() and when each child is built. Default: no approval step. */
-	permissions?: AssemblyPermissions | (() => AssemblyPermissions | undefined);
+	/**
+	 * P75. A function is read by last() and when each child is built. P117: the approval step is part
+	 * of the standard combination — not given (or a function returning nothing), it is installed with
+	 * the supervised default policy and nobody to ask but ctx.ui, so a call that needs approval is
+	 * denied where there is no UI. false (also from the function): no approval step, every call runs.
+	 */
+	permissions?: false | AssemblyPermissions | (() => AssemblyPermissions | false | undefined);
 	/** P77a: shrink the images tool results carry. Default: not registered. */
 	images?: ImageProcessor;
 	/** Register createSubagentsExtension (last in first()), its createAgent this assembly's. Default: the host registers its own. */
@@ -122,10 +135,13 @@ export interface Assembly {
 	/**
 	 * A registry of first(), `extensions`, then last(tail). `driver` (P108): what the loop driver of the
 	 * agents built over it supports; an entry that needs more fails the load, or is skipped when optional.
+	 * A plain extension in `extensions` is optional: when its setup fails the rest still load and the
+	 * failure is in the registry's `loadErrors`. `strict` (P117): it is required instead, so the first
+	 * failure releases what was loaded and rejects.
 	 */
 	load(
 		extensions: readonly (AnyExtension | PlanEntry)[],
-		options?: { tail?: readonly AnyExtension[]; driver?: LoopCapabilities },
+		options?: { tail?: readonly AnyExtension[]; driver?: LoopCapabilities; strict?: boolean },
 	): Promise<ExtensionRegistry>;
 	/** An agent's channel: its provider events around the priced `base` (wrap(withPricing(base))). */
 	transport(base: ChatTransport, context: () => ExtensionContext, pricing?: AssemblyPricing): ChatTransport;
@@ -138,8 +154,8 @@ export interface Assembly {
 	 * An Agent over the registry this assembly was loaded into: `transport` wrapped as transport() does, a
 	 * preflight lock of its own (unless given) that its children share, and this assembly's subagents
 	 * attached to it — a child's requests skip the provider events (its prices stay), and it runs its own
-	 * compaction (reporting nothing), approval step narrowed to its mode, images and retries (never
-	 * switching models), in the parent's order.
+	 * compaction (reporting nothing), approval step narrowed to its mode (unless `permissions` is false),
+	 * images and retries (never switching models), in the parent's order.
 	 */
 	createAgent(options: AssembledAgentOptions): Agent;
 }
@@ -158,8 +174,18 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 	const children = childAgents();
 	const readCompaction = reader(options.compaction);
 	const readRetry = reader(options.retry);
-	const readPermissions = (): AssemblyPermissions | undefined =>
-		typeof options.permissions === "function" ? options.permissions() : options.permissions;
+	// P117: what an assembly given no policy decides with; one per assembly, as a host's own would be.
+	let standardPolicy: PermissionPolicy | undefined;
+	const defaultPolicy = (): PermissionPolicy => {
+		standardPolicy ??= createDefaultPolicy({ mode: "supervised" });
+		return standardPolicy;
+	};
+	/** The approval step's settings now; undefined only when the host turned it off (P117). */
+	const readPermissions = (): (AssemblyPermissions & { policy: () => PermissionPolicy }) | undefined => {
+		const given = typeof options.permissions === "function" ? options.permissions() : options.permissions;
+		if (given === false) return undefined;
+		return { ...given, policy: given?.policy ?? defaultPolicy };
+	};
 	/** A summary or fallback model's channel, used for the agent `ctx` belongs to: in that agent's provider events. */
 	const forAgent = (transport: ChatTransport, ctx: ExtensionContext | undefined): ChatTransport =>
 		events && ctx ? events.wrap(transport, () => ctx) : transport;
@@ -227,7 +253,6 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 		(policy: PermissionPolicy | undefined, extra: AssembledAgentOptions["childExtensions"]) =>
 		(request: ChildAgentRequest): Extension[] => {
 			const permissions = readPermissions();
-			const parentPolicy = policy ?? permissions?.policy();
 			const retrySettings = readRetry?.().retry;
 			return [
 				// The parent's options without its event listener, its summary model outside the provider events.
@@ -239,10 +264,10 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 							}).extension,
 						]
 					: []),
-				...(permissions && parentPolicy
+				...(permissions
 					? [
 							createToolPermissions({
-								policy: parentPolicy.forChild(request.mode),
+								policy: (policy ?? permissions.policy()).forChild(request.mode),
 								ask: permissions.ask,
 								allowVotesFrom: permissions.allowVotesFrom,
 								marks: {
@@ -274,7 +299,11 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 		async load(extensions, loadOptions = {}) {
 			const middle: PlanEntry[] = extensions.map((item, i) => {
 				if (typeof item !== "function" && "extension" in item) return item;
-				return { id: typeof item === "function" ? `extension #${i + 1}` : item.name, extension: item, optional: true };
+				return {
+					id: typeof item === "function" ? `extension #${i + 1}` : item.name,
+					extension: item,
+					optional: loadOptions.strict !== true,
+				};
 			});
 			const lastEntries = last(loadOptions.tail);
 			// Keep the host's front and back boundaries even when a user supplies order constraints.

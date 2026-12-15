@@ -405,7 +405,14 @@ test("P108: tools registered under a driver that runs none are reported, and ass
 	assert.equal(silent.tools.has("probe"), true);
 	assert.deepEqual((await loadPlan([tooled], undefined, { events: [] })).warnings, []);
 
-	const assembly = createAssembly({ compaction: false, navigation: false, providerEvents: false, retry: false });
+	// Nothing standard registered (P117: the approval step is on unless turned off), so the warnings are the plan's own.
+	const assembly = createAssembly({
+		compaction: false,
+		navigation: false,
+		providerEvents: false,
+		retry: false,
+		permissions: false,
+	});
 	const steer = entry("steer", { driver: { steering: true } });
 	await assert.rejects(
 		assembly.load([steer], { driver: { steering: false } }),

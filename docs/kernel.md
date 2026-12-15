@@ -82,7 +82,9 @@ sequenceDiagram
 
 本轮使用请求发出前的工具快照。执行期间新注册的工具，从下一次请求开始生效。如果输出上限截断了带工具调用的回复，内核会为这些调用记录错误结果，避免执行可能不完整的参数。
 
-扩展的失败不改变工具做过的事（P92）。`tool_execution_*` 处理器和进度回调抛错只报告，调用结果照旧。`tool_result` 处理器抛错时，模型看到的是“工具已运行、输出处理失败已隐去、不必为看输出重复调用”的错误结果，不会看到未经处理的输出或异常文字，也不会重跑工具。没装 error sink 时，这些诊断记在 `registry.unhandledErrors`（最近 100 条）。
+扩展的失败不改变工具做过的事（P92）。`tool_execution_*` 处理器和进度回调抛错只报告，调用结果照旧。`tool_result` 处理器抛错时，模型看到的是“工具已运行、输出处理失败已隐去、不必为看输出重复调用”的错误结果，不会看到未经处理的输出或异常文字，也不会重跑工具。
+
+其他只用来观察的事件同理：`agent_start`、`turn_start`、`turn_end`、`agent_end`、`agent_settled` 等处理器抛错只报告，运行照常。宿主用 `registry.setErrorSink(sink)` 接收这些诊断；没装时记在 `registry.unhandledErrors`（最近 100 条）。装不装接收器不改变运行的走向。要处理器的返回值才能往下走的事件（`input`、`before_agent_start`、`context`、`prepare_request`、`message_end`）抛错时从 `prompt()` 抛出。完整的分类见[架构参考](architecture.md)的“错误隔离”。
 
 宿主可以通过 `AgentOptions.toolScheduling` 设置限制。默认保持原有并行行为。
 
@@ -135,6 +137,7 @@ A 用户提问
 | --- | --- |
 | `@yophon/tau-kernel` | 默认 Agent，包含标准循环、日志和工具执行 |
 | `@yophon/tau-kernel/loop`、`/loop/tools` | 轻量循环。宿主自己保存消息，`runLoop` 跑一次问答或一段工具循环，`fixedTools` 提供一组固定工具。产物里没有 AgentCore、会话日志和扩展注册表 |
+| `@yophon/tau-kernel/testing` | 测试用。`scriptedTransport` 是按剧本回复的模型通道，不需要密钥就能驱动 `Agent` 和 `runLoop` |
 | `@yophon/tau-kernel/compose` | `new AgentCore(options, { loop })` 默认用标准会话日志并禁用工具。`session`、`tools` 可分别指定 |
 | `@yophon/tau-kernel/standard` | 单独选用标准循环或批量工具执行器 |
 | `@yophon/tau-assembly` | 排列扩展依赖，接入权限、压缩、重试和子任务 |

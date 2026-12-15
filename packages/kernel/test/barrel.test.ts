@@ -32,7 +32,8 @@ const INTERNAL = new Set([
 	"extension-scope.ts:ScopeState",
 	"extension-scope.ts:ScopeOptions",
 	"extension-scope.ts:createEventBus",
-	"extension-scope.ts:staleExtensionError",
+	"extension-scope.ts:staleRegistryError",
+	"extension-scope.ts:staleBindingError",
 	// P101: one registry's service table; extensions use api.provide / api.service.
 	"services.ts:ServiceTable",
 	"agent-binding.ts:AgentBindings",
@@ -147,8 +148,9 @@ test("the kernel barrel re-exports every public module export", () => {
 	for (const file of readdirSync(SRC)) {
 		// P100: the package's entries re-export; compose.ts and standard.ts are checked by p100-kernel-surface.test.ts.
 		// P114: loop.ts and loop-tools.ts are entries of their own (p114-loop-entry.test.ts).
-		if (!file.endsWith(".ts") || ["index.ts", "compose.ts", "standard.ts", "loop.ts", "loop-tools.ts"].includes(file))
-			continue;
+		// P117: so is testing.ts (testing-transport.test.ts).
+		const entries = ["index.ts", "compose.ts", "standard.ts", "loop.ts", "loop-tools.ts", "testing.ts"];
+		if (!file.endsWith(".ts") || entries.includes(file)) continue;
 		for (const name of exportedNames(readFileSync(join(SRC, file), "utf8"))) {
 			if (!barrelNames.has(name) && !INTERNAL.has(`${file}:${name}`)) missing.push(`${file}:${name}`);
 		}

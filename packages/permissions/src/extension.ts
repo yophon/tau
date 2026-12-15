@@ -8,6 +8,10 @@
  * denial text is the kernel's, so the model reads the same tool results. A `context_with_system`
  * handler takes whole-tool-denied tools off each request's declarations.
  *
+ * P117: `ask` also gets the call's abort signal, so a host can take back a prompt nobody will
+ * answer; a call cancelled while it waits reads "approval cancelled", apart from the user's "no"
+ * ("approval declined"). Where nobody can be asked the denial says what the host can change.
+ *
  * P98 (docs/microkernel.md §5): guards only restrict and the host names the one source that may
  * loosen (`allowVotesFrom`, createPermissionVoter). Run by an ancestor for a descendant's call
  * (`event.inherited`), the step denies what its policy denies and hands what it would ask to the
@@ -111,14 +115,28 @@ export function inheritedApprovalGate(): Extension {
 	};
 }
 
+/**
+ * The host's approval UI. `signal` is the call's abort signal (P117): once it fires the call is
+ * already settled as cancelled and the answer is ignored, so the host closes its prompt.
+ */
+export type ApprovalHandler = (request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>;
+
+/**
+ * Ends the denial where a call needs approval and nobody can be asked (P117). The model reads it
+ * and so does the developer whose embedding has no approval UI yet: it names the three ways out.
+ */
+const NO_HANDLER_ADVICE =
+	'Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.';
+
 export interface ToolPermissionsOptions {
 	/** The policy; a function is read on every call (a host that swaps policies, e.g. per session). */
 	policy: ToolPolicy | ((ctx: ExtensionContext) => ToolPolicy);
 	/**
 	 * Asks the user (the host's approval UI). Absent: ctx.ui.confirm with the wording the
 	 * kernel used; with neither, a call that needs approval is denied — never silently allowed.
+	 * P117: the second argument is the call's abort signal, to close a prompt left open.
 	 */
-	ask?: (request: ApprovalRequest) => Promise<boolean>;
+	ask?: ApprovalHandler;
 	/** Put on every request this agent makes (a subagent's label; a child that outlives the parent's run). */
 	marks?: { subagent?: string; detached?: boolean };
 	/**
@@ -156,7 +174,7 @@ async function decide(
 	policy: ToolPolicy,
 	event: BeforeToolExecutionEvent,
 	ctx: ExtensionContext,
-	ask: ((request: ApprovalRequest) => Promise<boolean>) | undefined,
+	ask: ApprovalHandler | undefined,
 	marks: { subagent?: string; detached?: boolean },
 	allowVotesFrom: PermissionVoter | undefined,
 ): Promise<string | undefined> {
@@ -193,7 +211,9 @@ async function decide(
 	const refusal = policy.deniesAsks?.();
 	if (refusal !== undefined) return `Denied by policy: approval required (${riskText}), and ${refusal}`;
 	const handler = ask ?? uiApprovalHandler(ctx);
-	if (!handler) return `Denied by policy: approval required (${riskText}), but no approval handler is available`;
+	if (!handler) {
+		return `Denied by policy: approval required (${riskText}), but no approval handler is available. ${NO_HANDLER_ADVICE}`;
+	}
 	const request: ApprovalRequest = {
 		toolCallId: event.toolCallId,
 		toolName: event.toolName,
@@ -205,17 +225,21 @@ async function decide(
 		...(event.parentToolCallId !== undefined ? { parentToolCallId: event.parentToolCallId } : {}),
 		...marks,
 	};
-	let approved: boolean;
+	let answer: ApprovalAnswer;
 	try {
-		approved = await awaitApproval(handler, request, event.signal);
+		answer = await awaitApproval(handler, request, event.signal);
 	} catch (cause) {
 		return `Denied by policy: approval failed (${cause instanceof Error ? cause.message : String(cause)})`;
 	}
-	return approved ? undefined : `Denied by policy: approval declined (${riskText})`;
+	if (answer === "approved") return undefined;
+	// P117: nobody said no to a cancelled call — it was aborted before an answer came.
+	return answer === "cancelled"
+		? `Denied by policy: approval cancelled (${riskText})`
+		: `Denied by policy: approval declined (${riskText})`;
 }
 
-/** The approval prompt over ctx.ui; no UI means no handler (an ask is denied). */
-function uiApprovalHandler(ctx: ExtensionContext): ((request: ApprovalRequest) => Promise<boolean>) | undefined {
+/** The approval prompt over ctx.ui; no UI means no handler (an ask is denied). ctx.ui.confirm takes no signal. */
+function uiApprovalHandler(ctx: ExtensionContext): ApprovalHandler | undefined {
 	const ui = ctx.ui;
 	if (!ui) return undefined;
 	return (request) => {
@@ -228,29 +252,37 @@ function uiApprovalHandler(ctx: ExtensionContext): ((request: ApprovalRequest) =
 	};
 }
 
-/** Wait for an approval decision; an abort while waiting counts as a rejection. */
+/** How an approval ended: the user's yes or no, or the call's abort before either (P117). */
+type ApprovalAnswer = "approved" | "declined" | "cancelled";
+
+/**
+ * Wait for an approval decision. An abort — before asking, while the handler runs or while it
+ * waits — cancels: the handler has the signal to close its prompt, and whatever it answers
+ * afterwards is ignored.
+ */
 function awaitApproval(
-	handler: (request: ApprovalRequest) => Promise<boolean>,
+	handler: ApprovalHandler,
 	request: ApprovalRequest,
 	signal: TauAbortSignal | undefined,
-): Promise<boolean> {
-	if (signal?.aborted) return Promise.resolve(false);
-	const decision = handler(request);
-	if (!signal) return decision;
-	return new Promise<boolean>((resolve, reject) => {
+): Promise<ApprovalAnswer> {
+	const answered = (approved: boolean): ApprovalAnswer => (approved ? "approved" : "declined");
+	if (signal?.aborted) return Promise.resolve("cancelled");
+	const decision = handler(request, signal);
+	if (!signal) return decision.then(answered);
+	return new Promise<ApprovalAnswer>((resolve, reject) => {
 		let settled = false;
 		const onAbort = (): void => {
 			if (settled) return;
 			settled = true;
-			resolve(false);
+			resolve("cancelled");
 		};
-		signal.addEventListener("abort", onAbort, { once: true });
+		// Subscribed either way: a handler that failed because of the abort has its rejection taken here.
 		decision.then(
 			(value) => {
 				if (settled) return;
 				settled = true;
 				signal.removeEventListener("abort", onAbort);
-				resolve(value);
+				resolve(answered(value));
 			},
 			(cause) => {
 				if (settled) return;
@@ -259,6 +291,9 @@ function awaitApproval(
 				reject(cause);
 			},
 		);
+		// Aborted inside the handler's own call: no event will follow.
+		if (signal.aborted) onAbort();
+		else signal.addEventListener("abort", onAbort, { once: true });
 	});
 }
 

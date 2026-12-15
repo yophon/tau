@@ -207,8 +207,19 @@ describe("P71: non-kernel events", () => {
 		assert.equal(registry.eventOwner("p71_host_event"), "host");
 		const channel = registry.channel("p71_host_event");
 		assert.ok(channel);
-		// Without a sink a notification's error propagates (as the kernel's own notifications do).
-		await assert.rejects(channel.notify({ type: "p71_host_event" }, ctx), /bad handler/);
+		// P117: without a sink the channel isolates a handler as with one (as the kernel's own
+		// notifications do); the errors are kept in unhandledErrors.
+		await channel.notify({ type: "p71_host_event" }, ctx);
+		assert.deepEqual(seen, ["second"]);
+		const unguarded = await channel.guarded(() => {
+			throw new Error("guarded failure");
+		});
+		assert.equal(unguarded, undefined);
+		assert.deepEqual(
+			registry.unhandledErrors.map(({ event, error }) => `${event}: ${error.message}`),
+			["p71_host_event: bad handler", "p71_host_event: guarded failure"],
+		);
+		seen.length = 0;
 		const errors: string[] = [];
 		registry.setErrorSink(({ event, error }) => errors.push(`${event}: ${error.message}`));
 		await channel.notify({ type: "p71_host_event" }, ctx);

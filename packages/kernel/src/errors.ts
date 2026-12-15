@@ -20,7 +20,11 @@ export type TauErrorCode =
 	| "invalid_options"
 	/** An extension registered something malformed (a command without handler, a flag default of the wrong type). */
 	| "invalid_extension"
-	/** A captured extension api/ctx was used after its registry was replaced or its setup failed. */
+	/**
+	 * A captured extension api/ctx was used after it stopped working: its registry was disposed, the
+	 * extension was unloaded or its setup failed, or the registry was handed over to another agent
+	 * (the message says which, P117).
+	 */
 	| "stale_extension"
 	/** Kernel invariant broken (e.g. the request diverged from the session log, P22): a bug, not a runtime condition. */
 	| "invalid_state";

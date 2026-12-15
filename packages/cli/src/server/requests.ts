@@ -3,6 +3,7 @@
 // are withdrawn and told (Codex's serverRequest/resolved). P57: a signal or a timeout closes one
 // with its fallback.
 
+import type { TauAbortSignal } from "@yophon/tau-kernel";
 import type { ApprovalRequest } from "@yophon/tau-permissions";
 import type { JsonRpcId, ServerRequestMethod, ServerRequests } from "@yophon/tau-protocol";
 import { openAlwaysOptions } from "../permissions.ts";
@@ -77,7 +78,7 @@ export class ThreadRequests {
 		method: M,
 		params: Omit<ServerRequests[M]["params"], "threadId" | "requestId">,
 		fallback: ServerRequests[M]["result"],
-		options: { signal?: AbortSignal; timeoutMs?: number } = {},
+		options: { signal?: TauAbortSignal; timeoutMs?: number } = {},
 	): Promise<ServerRequests[M]["result"]> {
 		if (this.host.stopped || options.signal?.aborted) return Promise.resolve(fallback);
 		const requestId = `r${++this.count}`;
@@ -109,8 +110,12 @@ export class ThreadRequests {
 		});
 	}
 
-	/** A tool call's approval: "always" also saves what the host offered to always allow (P37a). */
-	async approve(request: ApprovalRequest): Promise<boolean> {
+	/**
+	 * A tool call's approval: "always" also saves what the host offered to always allow (P37a).
+	 * P117: `signal` is the call's own. Once it fires the request is withdrawn from every client and
+	 * whatever was answered counts for nothing: no rule is saved for a call that was cancelled.
+	 */
+	async approve(request: ApprovalRequest, signal?: TauAbortSignal): Promise<boolean> {
 		const always = openAlwaysOptions.get(request.toolCallId);
 		const result = await this.ask(
 			"item/tool/requestApproval",
@@ -128,7 +133,9 @@ export class ThreadRequests {
 				...(request.detached ? { detached: true } : {}),
 			},
 			{ decision: "deny" },
+			signal ? { signal } : {},
 		);
+		if (signal?.aborted) return false;
 		const decision = (result as { decision?: unknown }).decision;
 		if (decision === "always") always?.apply();
 		return decision === "once" || decision === "always";
