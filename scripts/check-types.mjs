@@ -30,6 +30,14 @@ if (process.argv.includes("--list")) {
 }
 
 const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
+// The playground imports a module its bundle script generates (the scenario sources it shows).
+if (projects.includes("site/playground/tsconfig.json")) {
+	const generated = spawnSync(process.execPath, [join(root, "scripts", "site-playground.mjs"), "--sources-only"], {
+		cwd: root,
+		stdio: "inherit",
+	});
+	if (generated.status !== 0) process.exit(generated.status ?? 1);
+}
 for (const project of projects) {
 	const result = spawnSync(process.execPath, [tsc, "-p", project], { cwd: root, stdio: "inherit" });
 	if (result.status !== 0) {

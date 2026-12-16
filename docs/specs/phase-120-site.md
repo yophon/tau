@@ -108,8 +108,8 @@ P119 迁移时，CLI 帮助文字和注释里的文档路径被机械改成了 `
 - [x] 网站上没有断链：站内链接由 VitePress 构建检查，指向 GitHub 的链接抽查
 - [x] API 参考覆盖 25 个库包的全部公开入口
 - [x] 实验台五个场景在 Chromium 里跑通，两栏的事件和预期一致；断网也能跑
-- [ ] `https://yophon.github.io/tau/` 能打开，英文在根路径、中文在 `/zh/`，搜索可用，页脚显示提交号
-- [ ] `tau --help` 等帮助文字里的文档地址指向网站且能打开
+- [x] `https://yophon.github.io/tau/` 能打开，英文在根路径、中文在 `/zh/`，搜索可用，页脚显示提交号
+- [x] `tau --help` 等帮助文字里的文档地址指向网站且能打开
 - [x] 复测完成，对比表写进实施记录；三项指标达到目标，或如实写出差在哪（步数没有减半，见实施记录）
 - [ ] DoD 通用项（见 development.md）
 
@@ -209,4 +209,8 @@ B2 指出它的任务就是文档的贯穿示例（`build-watch`），测不到�
 - `npm run site:build`：164 个页面，VitePress 构建时没有断链；用 `scripts/site-serve.mjs` 按 GitHub Pages 的规则起服务，首页、实验台、API 参考、图片、404 都核对过，并截图看了首页（中文）、实验台和 API 参考页。指向 GitHub 的 202 个链接抽查 12 个，都能打开。
 - 全程没有向真实模型发请求。
 
-线上部署的核对见下一节。
+### 部署
+
+- GitHub Pages 用“由工作流构建”的方式开通（2026-12-16，用仓库所有者的账号，只在那一条命令里用了它的凭据）。
+- 第一次发布（提交 `359135e`，工作流 `pages` 运行 49696734529）构建和部署都成功。线上核对：首页、`/zh/`、两种语言的实验台、快速开始、API 参考首页和 `@yophon/tau-kernel/loop`、CLI 帮助文字里指向的五个页面（`cli/daemon`、`cli/permissions`、`cli/hooks`、`cli/connectors`、`cli/install`）、图片和实验台的包都返回 200，不存在的页面返回 404；页脚和导航栏显示 `359135e`；本地搜索在；无头浏览器打开中文实验台，加载正常。
+- 同一次推送的门禁 `ci` 三个 gate 任务失败：实验台引用一个构建时才生成的模块（`site/playground/.generated/sources.ts`），本机因为构建过而存在，干净检出里没有，`check:types` 找不到它。改为 `scripts/check-types.mjs` 检查这个工程前先运行 `scripts/site-playground.mjs --sources-only`；本机删掉生成目录复现了失败，修后通过。smoke 任务（含实验台冒烟）这一次已经通过。
