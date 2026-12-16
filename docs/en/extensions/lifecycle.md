@@ -143,7 +143,7 @@ api.onDispose(() => {
 
 ## Closing the registry
 
-When the host finishes, it calls `registry.close()`. The example does it like this:
+When the host finishes, it calls `registry.close()`. The Agent itself has no close method; what you close is the registry. The example does it like this:
 
 <!-- snippet: examples/extension/main.ts#close -->
 ```ts
@@ -222,6 +222,10 @@ await agent.flush();
 await registry.notifySessionStart("startup", agent.extensionContext());
 ```
 
+The argument of `handover` must be a synchronous function that calls `new Agent(...)` and returns the result. The registry accepts the new Agent only while it calls this function, so finish any work you need to `await` (opening a recorder, reading the existing messages) before you call `handover`, as the snippet does with `optionsB`. If you pass an `async` function, it returns a Promise instead of an Agent, and `handover` throws `TauError("invalid_state")`: `Handover must build one agent on this registry`. The registry then still belongs to the old Agent.
+
+**After the switch, `await agent.flush()` before you read the session id.** The new Agent loads the session store's content in the background and has not finished when `handover` returns. Until then, the host's `agent.sessionManager().getSessionId()` and an extension's `ctx.sessionManager` both return an empty string. That is why the snippet calls `flush()`, and why it comes before `notifySessionStart`.
+
 `agentOn` in the snippet is a helper in the example that prepares the Agent options for a session. A new session and a return to an old one use the same code:
 
 <!-- snippet: examples/extension/main.ts#agent-on -->
@@ -244,7 +248,21 @@ const agentOn = async (session: InMemorySessionStore, script: readonly ScriptedR
 };
 ```
 
-`session` is a recorder on this session's store, and `initialMessages` are the messages already in the store. A new session's store is empty, so the two are a brand-new recorder and an empty array. A return to an old session passes the same store, so the session id stays the same and the earlier conversation is all there. For how to use session stores, see [Saving, resuming, and branching sessions](../embed/sessions.md).
+`session` is a recorder on this session's store, and `initialMessages` are the messages already in the store. A new session's store is empty, so the two are a brand-new recorder and an empty array. A return to an old session passes the same store, so the session id stays the same and the earlier conversation is all there.
+
+`InMemorySessionStore` is the kernel's in-memory session store. Import it from `@yophon/tau-kernel`. The example creates one like this:
+
+<!-- snippet: examples/extension/main.ts#create-session -->
+```ts
+/** A session the host can come back to. The fixed id and timestamp keep the output the same on every run. */
+const createSession = (id: string): InMemorySessionStore =>
+	// Both arguments are required: the session's metadata, and the platform's random source for entry ids.
+	new InMemorySessionStore({ id, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" }, platform.randomBytes);
+```
+
+The first argument needs all three fields, `id`, `cwd`, and `timestamp`; `id` is what `getSessionId()` returns later. The example uses fixed ids so that every run prints the same output; in practice you can generate one with the kernel's `uuidv7(platform.randomBytes)`. Without type checking, leaving the arguments out does not fail at construction. The error comes only when the Agent first loads the session (`agent.flush()` or the first `prompt()`): `TypeError: Cannot read properties of undefined (reading 'name')`. For session stores that save to disk, see [Saving, resuming, and branching sessions](../embed/sessions.md).
+
+An Agent without a `session` option still has a session of its own: the kernel creates a private in-memory session for it, with a newly generated UUID as its id, different for every Agent. That session belongs to that Agent alone, and once the host switches away there is no way back to it. To be able to return to a session, the host holds the store, as above. The session id of such an Agent becomes readable only after the first write to its session: before the first prompt writes the user message, `getSessionId()` returns an empty string, and `await agent.flush()` does not change that. If you pass `initialMessages`, the id is readable once they are written (after `await agent.flush()`).
 
 `handover` requires the old Agent to be idle; while it is running, it throws `TauError("busy")`.
 

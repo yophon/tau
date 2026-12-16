@@ -8,7 +8,9 @@ import {
 	type AssistantMessage,
 	type ChatTransport,
 	defaultPlatform,
+	type Extension,
 	ExtensionRegistry,
+	messageText,
 	TauError,
 	type Tool,
 	textResult,
@@ -117,6 +119,7 @@ async function scene(title: string, run: () => Promise<Outcome>, showTrace = tru
 	console.log(`  => ${outcome.status}${detail}`);
 }
 
+// #region breaks-off
 /** A model whose first reply breaks off in the middle of the text. */
 function breaksOffOnce(then: ScriptedReply): ChatTransport {
 	const rest = scriptedTransport([then]);
@@ -130,6 +133,7 @@ function breaksOffOnce(then: ScriptedReply): ChatTransport {
 		})();
 	};
 }
+// #endregion
 
 const rateLimited = { error: "HTTP 429: rate limit exceeded" };
 const alwaysRateLimited = () => scriptedTransport(Array.from({ length: 4 }, () => rateLimited));
@@ -186,3 +190,67 @@ await scene("The second turn of a run fails once: the first turn's text is kept"
 	const agent = new Agent({ model: { id: "main" }, transport, tools: [lookUp], extensions: registry });
 	return ask(agent, "What is the capital of France?");
 });
+
+// #region no-switch
+// The fallback model is asked only while nothing of this run has come from any model. Here the
+// first request (a tool call) succeeds and every later one fails: the retries run out, and the
+// run fails without a single request to the fallback model.
+const unavailable = { error: "HTTP 503: service unavailable" };
+const backup = scriptedTransport(["It is Paris, says the backup model."]);
+const withFallback = () =>
+	createRetry({
+		retry: { baseDelayMs: 10 },
+		fallback: { routes: [{ transport: backup, model: "backup", label: "backup/backup" }] },
+		onEvent,
+	});
+// #endregion
+const failsAfterTool = () => scriptedTransport([{ toolCalls: [{ name: "look_up" }] }, ...Array(4).fill(unavailable)]);
+
+await scene("A later turn fails: the fallback model is not asked", async () => {
+	const registry = await ExtensionRegistry.load([withFallback().extension], { strict: true });
+	const agent = new Agent({
+		model: { id: "main" },
+		transport: failsAfterTool(),
+		tools: [lookUp],
+		extensions: registry,
+	});
+	return ask(agent, "What is the capital of France?");
+});
+console.log(`  requests to the fallback model: ${backup.requests.length}`);
+
+await scene("Continuing the failed run on another model", async () => {
+	// #region continue-elsewhere
+	// Where the next requests go, while the host wants them somewhere else.
+	let reroute: { transport: ChatTransport; model: string } | undefined;
+	// A prepare_request handler may send one request to another transport and model. The agent's own
+	// model and transport stay as they are. Register it before the retry extension.
+	const routing: Extension = (api) => {
+		api.on("prepare_request", () => reroute);
+	};
+	const registry = await ExtensionRegistry.load([routing, withFallback().extension], { strict: true });
+	const agent = new Agent({
+		model: { id: "main" },
+		transport: failsAfterTool(),
+		tools: [lookUp],
+		extensions: registry,
+	});
+
+	const outcome = await ask(agent, "What is the capital of France?");
+	if (outcome.status !== "failed") return outcome;
+	// The run failed after its tool call. resume() runs the loop again on the conversation as it
+	// stands, without a new user message; while `reroute` is set its requests go to the backup model.
+	reroute = { transport: backup, model: "backup" };
+	try {
+		for await (const event of agent.resume()) trace.push(describe(event));
+	} finally {
+		reroute = undefined;
+	}
+	// #endregion
+	// Print only what resume() brought: the failed run is the one above.
+	trace = ["(the first run fails as above)", ...trace.slice(trace.indexOf("agent_settled aborted=false") + 1)];
+	const last = agent.messages.at(-1);
+	return last?.role === "assistant" && last.stopReason !== "error"
+		? { status: "answered", text: messageText(last) }
+		: { status: "failed", error: "still failing" };
+});
+console.log(`  the backup model was asked for: ${backup.requests.at(-1)?.model}`);

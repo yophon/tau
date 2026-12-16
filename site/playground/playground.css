@@ -1,0 +1,423 @@
+/* The tau playground. Every selector starts at .tp-root, every class has the tp- prefix. Colors are
+   VitePress variables with a fallback, so the page follows the site's light and dark themes and
+   still reads when it is opened on its own. */
+.tp-root {
+	--tp-bg: var(--vp-c-bg, #ffffff);
+	--tp-bg-soft: var(--vp-c-bg-soft, #f6f6f7);
+	--tp-text: var(--vp-c-text-1, #3c3c43);
+	--tp-text-2: var(--vp-c-text-2, #67676c);
+	--tp-divider: var(--vp-c-divider, #e2e2e3);
+	--tp-brand: var(--vp-c-brand-1, #3451b2);
+	--tp-danger: var(--vp-c-danger-1, #b8272c);
+	--tp-warning: var(--vp-c-warning-1, #915930);
+	--tp-success: var(--vp-c-success-1, #18794e);
+	--tp-mono: var(--vp-font-family-mono, ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace);
+	--tp-sans: var(--vp-font-family-base, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
+	margin: 0;
+	color: var(--tp-text);
+	font-family: var(--tp-sans);
+	font-size: 14px;
+	line-height: 1.6;
+	text-align: left;
+}
+
+@media (prefers-color-scheme: dark) {
+	.tp-root {
+		--tp-bg: var(--vp-c-bg, #1b1b1f);
+		--tp-bg-soft: var(--vp-c-bg-soft, #202127);
+		--tp-text: var(--vp-c-text-1, #dfdfd6);
+		--tp-text-2: var(--vp-c-text-2, #98989f);
+		--tp-divider: var(--vp-c-divider, #2e2e32);
+		--tp-brand: var(--vp-c-brand-1, #a8b1ff);
+		--tp-danger: var(--vp-c-danger-1, #f66f81);
+		--tp-warning: var(--vp-c-warning-1, #f9b44e);
+		--tp-success: var(--vp-c-success-1, #3dd68c);
+	}
+}
+
+.tp-root *,
+.tp-root *::before,
+.tp-root *::after {
+	box-sizing: border-box;
+}
+
+/* Inline code. */
+.tp-root .tp-code {
+	margin: 0;
+	padding: 1px 5px;
+	border: 0;
+	border-radius: 4px;
+	background: var(--tp-bg-soft);
+	color: var(--tp-text);
+	font-family: var(--tp-mono);
+	font-size: 0.92em;
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-label {
+	margin: 0;
+	color: var(--tp-text-2);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+/* Toolbar. */
+.tp-root .tp-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px 16px;
+	margin: 0 0 14px;
+}
+
+.tp-root .tp-tabs,
+.tp-root .tp-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+}
+
+.tp-root .tp-tab,
+.tp-root .tp-button {
+	margin: 0;
+	padding: 5px 12px;
+	border: 1px solid var(--tp-divider);
+	border-radius: 6px;
+	background: var(--tp-bg);
+	color: var(--tp-text);
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.5;
+	cursor: pointer;
+}
+
+.tp-root .tp-tab:hover,
+.tp-root .tp-button:hover:not(:disabled) {
+	border-color: var(--tp-brand);
+}
+
+.tp-root .tp-tab:focus-visible,
+.tp-root .tp-button:focus-visible {
+	outline: 2px solid var(--tp-brand);
+	outline-offset: 2px;
+}
+
+.tp-root .tp-tab[aria-pressed="true"] {
+	border-color: var(--tp-brand);
+	color: var(--tp-brand);
+	background: var(--tp-bg-soft);
+}
+
+.tp-root .tp-button-primary {
+	border-color: var(--tp-brand);
+	color: var(--tp-brand);
+}
+
+.tp-root .tp-button:disabled {
+	border-color: var(--tp-divider);
+	color: var(--tp-text-2);
+	cursor: default;
+	opacity: 0.6;
+}
+
+/* The scenario: what it shows and what the user asks. */
+.tp-root .tp-summary {
+	margin: 0 0 8px;
+	color: var(--tp-text);
+}
+
+.tp-root .tp-prompt {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	margin: 0 0 14px;
+	padding: 8px 12px;
+	border: 1px solid var(--tp-divider);
+	border-radius: 6px;
+	background: var(--tp-bg-soft);
+}
+
+.tp-root .tp-prompt-text {
+	min-width: 0;
+	font-family: var(--tp-mono);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+/* The two columns. */
+.tp-root .tp-columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 14px;
+	margin: 0 0 14px;
+}
+
+.tp-root .tp-column {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	margin: 0;
+	padding: 12px;
+	border: 1px solid var(--tp-divider);
+	border-radius: 8px;
+	background: var(--tp-bg);
+}
+
+.tp-root .tp-column-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+}
+
+.tp-root .tp-column-title {
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+
+.tp-root .tp-note {
+	min-height: 4.8em;
+	margin: 0;
+	color: var(--tp-text-2);
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.tp-root .tp-answer {
+	min-height: 4.4em;
+	margin: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--tp-divider);
+	border-radius: 6px;
+	background: var(--tp-bg-soft);
+	color: var(--tp-text);
+	font-size: 14px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-answer-empty {
+	color: var(--tp-text-2);
+}
+
+/* The event list scrolls inside its own box. */
+.tp-root .tp-events {
+	height: 264px;
+	margin: 0;
+	padding: 4px 0;
+	overflow-x: hidden;
+	overflow-y: auto;
+	border: 1px solid var(--tp-divider);
+	border-radius: 6px;
+	background: var(--tp-bg);
+	list-style: none;
+	counter-reset: tp-event;
+}
+
+.tp-root .tp-events-empty {
+	margin: 0;
+	padding: 6px 10px;
+	color: var(--tp-text-2);
+	font-size: 13px;
+	line-height: 1.6;
+	list-style: none;
+}
+
+.tp-root .tp-event {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 8px;
+	margin: 0;
+	padding: 2px 10px 2px 38px;
+	position: relative;
+	font-family: var(--tp-mono);
+	font-size: 12px;
+	line-height: 1.7;
+	list-style: none;
+	counter-increment: tp-event;
+}
+
+.tp-root .tp-event::before {
+	content: counter(tp-event);
+	position: absolute;
+	left: 0;
+	width: 30px;
+	color: var(--tp-text-2);
+	text-align: right;
+}
+
+.tp-root .tp-event-type {
+	color: var(--tp-brand);
+	font-weight: 600;
+}
+
+.tp-root .tp-event-detail {
+	min-width: 0;
+	color: var(--tp-text);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-event-tag {
+	padding: 0 5px;
+	border: 1px solid var(--tp-warning);
+	border-radius: 4px;
+	color: var(--tp-warning);
+	font-family: var(--tp-sans);
+	font-size: 11px;
+	line-height: 1.5;
+}
+
+.tp-root .tp-event[data-tp-source="callback"] .tp-event-type {
+	color: var(--tp-warning);
+}
+
+.tp-root .tp-event[data-tp-event="agent_end"],
+.tp-root .tp-event[data-tp-event="agent_settled"] {
+	color: var(--tp-text-2);
+}
+
+/* The approval question: only in the Agent column, only while it is open. */
+.tp-root .tp-approval {
+	display: none;
+}
+
+.tp-root .tp-approval.tp-approval-open {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	margin: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--tp-warning);
+	border-radius: 6px;
+	background: var(--tp-bg-soft);
+}
+
+.tp-root .tp-approval-question {
+	font-weight: 600;
+}
+
+.tp-root .tp-approval-risk {
+	color: var(--tp-warning);
+	font-size: 12px;
+}
+
+.tp-root .tp-approval-buttons {
+	display: flex;
+	gap: 6px;
+	margin-left: auto;
+}
+
+/* How the run ended. */
+.tp-root .tp-result {
+	margin: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--tp-divider);
+	border-left-width: 3px;
+	border-radius: 6px;
+	background: var(--tp-bg-soft);
+	min-height: 4.6em;
+}
+
+.tp-root .tp-result-verdict {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-result-label {
+	margin-right: 8px;
+	color: var(--tp-text-2);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.tp-root .tp-result-detail {
+	color: var(--tp-text-2);
+	font-family: var(--tp-mono);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-result[data-tp-outcome="idle"] .tp-result-verdict,
+.tp-root .tp-result[data-tp-outcome="running"] .tp-result-verdict {
+	color: var(--tp-text-2);
+	font-weight: 400;
+}
+
+.tp-root .tp-result[data-tp-outcome="answered"] {
+	border-left-color: var(--tp-success);
+}
+
+.tp-root .tp-result[data-tp-outcome="cancelled"] {
+	border-left-color: var(--tp-warning);
+}
+
+.tp-root .tp-result[data-tp-outcome="failed"],
+.tp-root .tp-result[data-tp-outcome="threw"] {
+	border-left-color: var(--tp-danger);
+}
+
+.tp-root .tp-result[data-tp-outcome="failed"] .tp-result-verdict,
+.tp-root .tp-result[data-tp-outcome="threw"] .tp-result-verdict {
+	color: var(--tp-danger);
+}
+
+/* The scenario's source, as written. Long lines wrap: nothing scrolls sideways. */
+.tp-root .tp-source {
+	margin: 0 0 12px;
+}
+
+.tp-root .tp-source-code {
+	max-height: 560px;
+	margin: 6px 0 0;
+	padding: 12px 14px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	border: 1px solid var(--tp-divider);
+	border-radius: 8px;
+	background: var(--tp-bg-soft);
+	color: var(--tp-text);
+	font-family: var(--tp-mono);
+	font-size: 12.5px;
+	line-height: 1.65;
+	tab-size: 2;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.tp-root .tp-offline {
+	margin: 0;
+	color: var(--tp-text-2);
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+/* Narrow screens: one column above the other. */
+@media (max-width: 719px) {
+	.tp-root .tp-columns {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.tp-root .tp-note {
+		min-height: 0;
+	}
+
+	.tp-root .tp-events {
+		height: 220px;
+	}
+}

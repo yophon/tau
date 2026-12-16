@@ -3,3 +3,7 @@ dist/
 *.log
 .DS_Store
 examples/weapp/miniprogram/lib/
+site/.content/
+site/.vitepress/cache/
+site/.vitepress/dist/
+site/playground/.generated/

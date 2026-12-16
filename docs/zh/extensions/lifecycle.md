@@ -143,7 +143,7 @@ api.onDispose(() => {
 
 ## 关闭注册表
 
-宿主结束时调用 `registry.close()`。示例的写法：
+宿主结束时调用 `registry.close()`。Agent 本身没有关闭方法，要关闭的是注册表。示例的写法：
 
 <!-- snippet: examples/extension/main.ts#close -->
 ```ts
@@ -222,6 +222,10 @@ await agent.flush();
 await registry.notifySessionStart("startup", agent.extensionContext());
 ```
 
+`handover` 的参数必须是同步函数：在函数里直接 `new Agent(...)` 并返回它。注册表只在调用这个函数的那一刻接受新的 Agent，所以要 `await` 的准备工作（打开记录器、读取已有消息）要在调用 `handover` 之前做完，片段里的 `optionsB` 就是这样准备的。传入 `async` 函数时，它返回的是 Promise 而不是 Agent，`handover` 抛 `TauError("invalid_state")`：`Handover must build one agent on this registry`，注册表仍然属于旧 Agent。
+
+**换完之后先 `await agent.flush()`，再读会话 id。** 新 Agent 在后台从会话存储装入内容，`handover` 返回时还没有装完，这时宿主的 `agent.sessionManager().getSessionId()` 和扩展从 `ctx.sessionManager` 读到的都是空字符串。片段里的 `flush()` 就是为此，它要放在 `notifySessionStart` 之前。
+
 片段里的 `agentOn` 是示例的帮助函数，它为一个会话准备好 Agent 的选项。新会话和回到旧会话用的是同一段代码：
 
 <!-- snippet: examples/extension/main.ts#agent-on -->
@@ -244,7 +248,21 @@ const agentOn = async (session: InMemorySessionStore, script: readonly ScriptedR
 };
 ```
 
-`session` 是这个会话的存储上的记录器，`initialMessages` 是存储里已有的消息；新会话的存储是空的，所以两者分别是一个全新的记录器和一个空数组。回到旧会话时传的是同一份存储，所以会话 id 不变，之前的对话也都在。会话存储的用法见[会话存盘、续接、分支](../embed/sessions.md)。
+`session` 是这个会话的存储上的记录器，`initialMessages` 是存储里已有的消息；新会话的存储是空的，所以两者分别是一个全新的记录器和一个空数组。回到旧会话时传的是同一份存储，所以会话 id 不变，之前的对话也都在。
+
+`InMemorySessionStore` 是内核自带的内存会话存储，从 `@yophon/tau-kernel` 导入。示例这样创建它：
+
+<!-- snippet: examples/extension/main.ts#create-session -->
+```ts
+/** A session the host can come back to. The fixed id and timestamp keep the output the same on every run. */
+const createSession = (id: string): InMemorySessionStore =>
+	// Both arguments are required: the session's metadata, and the platform's random source for entry ids.
+	new InMemorySessionStore({ id, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" }, platform.randomBytes);
+```
+
+第一个参数里的 `id`、`cwd`、`timestamp` 都必填，`id` 就是之后 `getSessionId()` 返回的值。示例用固定的 id，让每次运行的输出相同；实际可以用内核导出的 `uuidv7(platform.randomBytes)` 生成。不做类型检查时漏掉参数，构造时不报错，要到 Agent 第一次装入会话（`agent.flush()` 或第一次 `prompt()`）时才抛 `TypeError: Cannot read properties of undefined (reading 'name')`。存到磁盘的会话存储见[会话存盘、续接、分支](../embed/sessions.md)。
+
+不传 `session` 的 Agent 也有自己的会话：内核为它建一份私有的内存会话，id 是新生成的 UUID，每个 Agent 各不相同。这份会话只属于这个 Agent，换走之后无法再回到它；要能回到旧会话，就像上面那样由宿主持有存储。这种 Agent 的会话 id 要等第一次写入会话之后才读得到：第一次提问写入用户消息之前，`getSessionId()` 是空字符串，`await agent.flush()` 也不会改变这一点；传了 `initialMessages` 的话，它们写入之后（`await agent.flush()` 之后）就能读到。
 
 `handover` 要求旧 Agent 空闲，正在运行时抛 `TauError("busy")`。
 

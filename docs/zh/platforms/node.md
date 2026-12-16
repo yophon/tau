@@ -52,6 +52,7 @@ assert.deepEqual([...byName.keys()].sort(), ["apply_patch", "bash", "edit", "fin
 - `NodeShell` 在 Linux 和 macOS 上用 `/bin/bash`（没有时用 `sh`）。在 Windows 上先找 Git 自带的 bash，找不到时用 `cmd.exe`；看起来是 Windows 原生写法的命令直接交给 `cmd.exe`。
 - 命令默认继承当前进程的全部环境变量。不想让命令读到密钥时，用 `options.env` 传一份筛过的环境。
 - 这些能力只是实现，不带审批。把工具直接交给 `Agent` 而没有加载审批扩展时，模型发起的调用都会执行。
+- 程序结束时，`await registry.close()` 之后关掉自己打开的输入，让事件循环自然结束，需要退出码就设 `process.exitCode`。不要在 `close()` 之后紧接着调用 `process.exit()`：在 Windows 上的 Node 24 里这样做曾让进程以 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` 崩溃。见[标准组合](../embed/standard-assembly.md#关闭)。
 
 把会话存成文件用 `@yophon/tau-sessions` 的 `JsonlSessionRepo`，它通过 `NodeFileSystem` 读写，见[会话](../embed/sessions.md)。
 

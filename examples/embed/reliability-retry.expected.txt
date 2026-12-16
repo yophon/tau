@@ -68,3 +68,29 @@ The second turn of a run fails once: the first turn's text is kept
   agent_end, last message: assistant
   agent_settled aborted=false
   => answered: "Let me look that up. It is Paris."
+
+A later turn fails: the fallback model is not asked
+  assistant_message stopReason=toolUse
+  tool_start look_up
+  tool_result look_up
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 1/3 in 10 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 2/3 in 20 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 3/3 in 40 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry end: gave up (HTTP 503: service unavailable)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 503: service unavailable
+  requests to the fallback model: 0
+
+Continuing the failed run on another model
+  (the first run fails as above)
+  text_delta "It is Paris, says the backup model."
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "It is Paris, says the backup model."
+  the backup model was asked for: backup

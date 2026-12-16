@@ -184,6 +184,8 @@ CLI 从文件加载扩展。文件必须把初始化函数作为默认导出（�
 
 给的是目录时，目录下的每个 `.ts`、`.js`、`.mjs` 文件都被当作一个扩展（`.d.ts` 声明文件除外），不递归进子目录。几个扩展共用的模块（比如只导出类型和常量的文件）没有默认导出的初始化函数，放在这样的目录里会被报告为加载失败，所以要放进子目录或别的位置。CLI 加载用户扩展时不用 `strict`：一个扩展失败，其余照常加载。
 
+仓库里的 [`examples/extensions/guard.ts`](../../../examples/extensions/guard.ts) 是一个按 CLI 写的小扩展，可以用 `tau -e examples/extensions/guard.ts` 加载。它演示两样只有带界面的宿主才提供的东西：`tool_call` 处理器拦下 `bash` 工具里 `git reset --hard` 这类项目禁止的命令，宿主提供了对话框 `ctx.ui` 时先用 `ctx.ui.confirm()` 问用户，没有时直接拦下；另外用可选调用注册命令 `/guard`，列出这些规则。它只检查 `bash` 工具，不检查 `powershell` 工具。
+
 ## 自己项目的最小配置
 
 Node.js 22.19 或更高版本可以直接运行 `.ts` 文件，不需要构建。新建一个项目，声明 `"type": "module"`，并安装 `@yophon/tau-kernel`。npm 上现有的 `@yophon/tau-*` 包落后于仓库，所以目前从克隆下来的仓库按本地路径安装，下面假设仓库在你的项目旁边的 `../tau`，并且已经在其中运行过 `npm ci --ignore-scripts`（原因和注意事项见[快速开始](../guide/quickstart.md#在自己的项目里使用)）：

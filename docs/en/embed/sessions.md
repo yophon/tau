@@ -207,7 +207,7 @@ One more kind of message stays in the session but is not seen by the model: repl
 
 ## When entries are written
 
-Each message is appended to the store as it is produced, not written all at once when the run ends. When a `for await` loop ends normally, every write of that run has completed, and you can exit the process right away.
+Each message is appended to the store as it is produced, not written all at once when the run ends. When a `for await` loop ends normally, every write of that run has completed, and no data is still waiting to reach the disk. To end the program, still follow [the standard assembly](standard-assembly.md#closing): close the registry, then let the event loop end on its own instead of calling `process.exit()` right after.
 
 `agent.setSessionName(name)` names the session; the name appears in the results of `list()`. `agent.sessionManager()` returns a read-only view of the session, from which you can read the session id (`getSessionId()`), the file path (`getSessionFile()`), the entries of the current branch (`getBranch()`) and all entries (`getEntries()`).
 
@@ -271,7 +271,7 @@ console.log(`branch: ${conversation()}`);
 await print(agent.prompt("Is that everything I asked?"));
 ```
 
-The output of the whole example:
+The output up to this point:
 
 ```text
 Paris.
@@ -295,6 +295,57 @@ Three things to know:
 - With the [standard assembly](standard-assembly.md), the navigation object is already built and lives on `assembly.navigation`, and extensions can subscribe to events before and after navigation.
 
 To leave the original session untouched and continue in a separate one, use the repository's `fork()`.
+
+### Undoing the last prompt
+
+To undo the last prompt, the conversation has to go back to the point before that prompt. Do not find the prompt as "the last user message of the conversation": steering messages (`steer()`) and follow-up messages (`followUp()`) also enter the conversation as messages with `role` `"user"`. In the conversation below, the user added a remark while the tool of the second prompt ran, and that remark is the last user message:
+
+<!-- snippet: examples/embed/sessions-branch.ts#undo-wrong -->
+```ts
+// Wrong: the last user message is not always the last prompt. A steering message (and a follow-up
+// message) enters the conversation as a user message too.
+const lastUserMessage = other.messages.filter((message) => message.role === "user").at(-1);
+const wrongTarget = lastUserMessage && other.entryIdOf(lastUserMessage);
+if (wrongTarget) await navigation.navigate(other, wrongTarget, { summarize: false });
+console.log(`back before the last user message: ${otherBranch()}`);
+```
+
+Navigating to it moves the leaf to just before the remark. The second prompt is still there, a tool result is left at the end of the branch, and nothing reports an error:
+
+```text
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
+back before the last user message: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million
+```
+
+The reliable way is for the host to note the leaf itself before each prompt, and to go back there with `moveLeaf()` to undo:
+
+<!-- snippet: examples/embed/sessions-branch.ts#undo -->
+```ts
+/** Where the conversation stood before each prompt, the latest last. Undo goes back there. */
+const undoPoints: (string | null)[] = [];
+
+async function send(input: string): Promise<void> {
+	// The session view is empty until the agent has loaded the session; flush() waits for that.
+	await other.flush();
+	undoPoints.push(other.sessionManager().getLeafId());
+	for await (const event of other.prompt(input)) {
+		// The user adds a remark while the tool runs.
+		if (event.type === "tool_update") await other.steer("Count the suburbs too.");
+	}
+}
+
+async function undo(): Promise<void> {
+	const point = undoPoints.pop();
+	// null: the prompt was the first of the session; the conversation goes back to empty.
+	if (point !== undefined) await other.moveLeaf(() => ({ leafId: point }));
+}
+```
+
+```text
+after undo(): user: What is the capital of France? / assistant: Paris.
+```
+
+Read `getLeafId()` only after the session has loaded, so `await agent.flush()` first. While the session is still empty it returns `null`, and moving back to `null` returns to an empty conversation. The host keeps the text of the undone prompt itself: unlike `navigate()`, `moveLeaf()` does not hand back an `editorText`. These notes live only in memory and are gone when the program restarts.
 
 ## After the process exits in the middle of a tool call
 

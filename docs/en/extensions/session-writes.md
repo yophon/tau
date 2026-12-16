@@ -167,6 +167,19 @@ const mine = ctx.sessionManager
 
 Use it for extension state that must survive a restart: after a session is resumed, read your entries from the log and rebuild the state. `data` must be serialisable to JSON.
 
+When you call `appendEntry` during a run, the entry goes into the same queue as every other write and is written to the log in call order, without waiting for the turn to end, so it lands at the end of the log as it stands at the moment of the call. Called in a `tool_call` handler or in a tool's execute function, the entry lands between the model reply that made the tool call and the tool result. Called in a `message_end` handler, it lands before that message, because `message_end` fires before the message is written. For what happens when the write fails, see [Writes are queued](#writes-are-queued) above.
+
+The `entries` that `turn_end` and `agent_before_settle` handlers return can write the same kind of entry (`{ type: "custom", customType, data }`). How the two ways differ:
+
+| | `ctx.writer.appendEntry` | `entries` returned from `turn_end` or `agent_before_settle` |
+| --- | --- | --- |
+| Where in the log | At the end, at the moment of the call | `turn_end`: after the turn's tool results, before the next request; `agent_before_settle`: after the run ends |
+| Where you can use it | Any handler, a tool's execute function, background work, also while the Agent is idle | Only in handlers of these two events |
+| Can it write messages the model sees | No; use `sendMessage` for that | Yes (`custom_message`), and it can ask to continue at the same time |
+| Other handlers | Independent of each other | A later handler's `entries` replace the earlier one's entirely |
+
+To record something that happened at a given moment (for example, a tool call that was blocked), call `appendEntry` in that handler. To summarise a turn, or to combine the entries with `continue`, use the return value of `turn_end`.
+
 ## Affecting a single request
 
 Some content has to go with every request but should not stay in the session, for example a status line that keeps changing. Writing it to the session would pile up a string of outdated statuses in the history. For this, subscribe to the `context` event:

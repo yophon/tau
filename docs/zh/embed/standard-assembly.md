@@ -62,7 +62,7 @@ const agent = assembly.createAgent({
 |---|---|---|
 | `compaction` | `false`，或压缩扩展的选项 | 选项见[重试与压缩](reliability.md#压缩扩展的选项) |
 | `retry` | `false`，或重试扩展的选项 | 选项见[重试与压缩](reliability.md#重试扩展的选项)。退避参数在里面一层：`retry: { retry: { maxRetries: 5 } }` |
-| `permissions` | `false`，或 `{ policy?, ask?, allowVotesFrom? }` | `ask` 是问用户的函数。`policy` 是一个返回策略的函数，不给时用 `supervised` 档位的默认策略。`false` 表示不装审批，所有调用都直接执行 |
+| `permissions` | `false`，或 `{ policy?, ask?, allowVotesFrom? }` | `ask` 是问用户的函数。`policy` 是一个返回 `PermissionPolicy` 的函数（`createDefaultPolicy()` 返回的就是这种策略），不给时用 `supervised` 档位的默认策略。只实现了 `assess` 的自己的策略不能放在这里，装法见[审批](approvals.md#自己写策略)。`false` 表示不装审批，所有调用都直接执行 |
 | `providerEvents` | `false` | 关掉协议事件 |
 | `navigation` | `false` | 关掉会话导航 |
 | `images` | 一个图片处理器 | Node.js 上用 `@yophon/tau-host-node` 的 `NodeImageProcessor` |
@@ -178,7 +178,7 @@ await registry.close();
 | 选项 | 含义 |
 |---|---|
 | `pricing` | 模型的价格。给了之后，回复里的用量会带上费用 |
-| `policy` | 这个 Agent 单独使用的权限策略，优先于 `createAssembly()` 里的 |
+| `policy` | 这个 Agent 单独使用的权限策略，优先于 `createAssembly()` 里的。类型同样是 `PermissionPolicy` |
 | `childExtensions` | 给这个 Agent 的子代理额外加扩展。它是一个函数 `(request) => Extension[]`，每创建一个子代理调用一次，`request` 里有这个子代理的定义名（`label`）、权限档位（`mode`）等 |
 
 **用哪个注册表。** 不传 `extensions` 时，`createAgent()` 使用这个标准组合最近一次 `load()` 返回的注册表。也可以显式传 `extensions: registry`，两种写法效果相同；显式传主要用于注册表是用别的方式建出来的情况（下文的 `first()` 和 `last()`）。
@@ -275,6 +275,8 @@ const close = async (): Promise<void> => {
 | `errors` | 过程中出现的错误 |
 
 默认会一直等到所有任务结束。要设时限时传 `close({ drainDeadline, disposeDeadline })`，两项各是一个由宿主决定何时完成的 Promise。后台任务怎样登记见[后台任务](../extensions/background-tasks.md)。
+
+**关闭之后让进程自然结束。** 在 Node 里，`close()` 之后关掉自己打开的输入（例如 readline 接口），要设退出码就写 `process.exitCode`，然后让事件循环自然结束，不要紧接着调用 `process.exit()`。在 Windows 上的 Node 24 里，`registry.close()` 之后立刻 `process.exit(0)` 曾让进程以 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` 崩溃，退出码是 3221226505；改成让事件循环自然结束后不再出现。便签助手示例（`examples/embed/main.ts`）就是在 `close()` 之后直接返回的。
 
 ### 其他
 

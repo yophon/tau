@@ -1,0 +1,42 @@
+<!doctype html>
+<!--
+	The playground on its own, without the site. It loads the bundle scripts/site-playground.mjs writes
+	to site/.content/public/playground-app/. A module script does not load from file://, so serve it:
+	  node scripts/smoke-site-playground.mjs --serve
+	builds the bundle and prints the address to open. Add ?lang=zh for Chinese.
+-->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
+		<!-- No favicon request: the page loads this file and the bundle, nothing else. -->
+		<link rel="icon" href="data:," />
+		<title>tau playground</title>
+		<style>
+			html {
+				background: #ffffff;
+			}
+			@media (prefers-color-scheme: dark) {
+				html {
+					background: #1b1b1f;
+				}
+			}
+			body {
+				max-width: 1100px;
+				margin: 0 auto;
+				padding: 24px 16px;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="playground"></div>
+		<script type="module">
+			import { mount } from "../.content/public/playground-app/playground.js";
+			const lang = new URLSearchParams(location.search).get("lang") === "zh" ? "zh" : "en";
+			document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+			// For the console and the smoke test: unmount() removes the playground again.
+			window.unmountPlayground = mount(document.getElementById("playground"), { lang });
+		</script>
+	</body>
+</html>

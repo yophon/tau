@@ -73,6 +73,15 @@ function idsOf(file) {
 	return ids;
 }
 
+/**
+ * The hand-written pages of the site (site/pages/<lang>/…) sit next to docs/<lang>/… once the site is
+ * built, and their links are written that way: resolve them from there.
+ */
+function siteLocation(absolute) {
+	const match = /^site[\\/]pages[\\/](en|zh)[\\/](.*)$/.exec(relative(root, absolute));
+	return match ? join(root, "docs", match[1], match[2]) : absolute;
+}
+
 const problems = [];
 let checked = 0;
 for (const file of tracked) {
@@ -95,7 +104,13 @@ for (const file of tracked) {
 				problems.push(`${file}:${index + 1}: malformed link ${target}`);
 				continue;
 			}
-			const destination = path === "" ? absolute : normalize(join(dirname(absolute), path));
+			// From a hand-written site page: the docs tree first, then the other hand-written pages.
+			const destination =
+				path === ""
+					? absolute
+					: ([siteLocation(absolute), absolute]
+							.map((from) => normalize(join(dirname(from), path)))
+							.find((candidate) => existsSync(candidate)) ?? normalize(join(dirname(absolute), path)));
 			if (!existsSync(destination)) {
 				problems.push(`${file}:${index + 1}: ${target} -> no such file`);
 				continue;

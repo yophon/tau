@@ -252,7 +252,7 @@ test("a failed request ends the run with an error reply", async () => {
 });
 ```
 
-Two things matter when you test retries. First, a failure produced by the script is only a piece of text, and the retry extension decides from that text whether the failure is worth retrying, so make the text look real, for example `HTTP 429: rate limit exceeded`. Second, **the wait before a retry is real**: the extension calls `platform.sleep`, and by default waits 2 seconds the first time and doubles the wait each time after that. In tests, set `baseDelayMs` to 1.
+Two things matter when you test retries. First, a failure produced by the script is only a piece of text, and the retry extension decides from that text whether the failure is worth retrying, so make the text look real, for example `HTTP 429: rate limit exceeded`; the table below lists which texts count. Second, **the wait before a retry is real**: the extension calls `platform.sleep`, and by default waits 2 seconds the first time and doubles the wait each time after that. In tests, set `baseDelayMs` to 1.
 
 The next three snippets come from another test file, [`examples/embed/assistant.test.ts`](../../../examples/embed/assistant.test.ts). The code under test is a complete notes assistant that installs approvals and retries through [the standard assembly](standard-assembly.md). This file has its own `start`, a different function from the one above: it builds the assistant by calling the example's `createAssistant`, uses `scriptedTerminal` in place of a real terminal (`keys` are the keys the user presses, in order), and `retryDelayMs` ends up as the retry extension's `baseDelayMs`.
 
@@ -302,6 +302,26 @@ test("a rate-limited request is retried and the question is answered", async (t)
 ```
 
 For the retry options and events, and what a failed attempt looks like in the events, see [Retries and compaction](reliability.md).
+
+### Which error texts are retried
+
+The retry extension matches the text of a script's `{ error }` without regard to case. Where a form below has a space, the text may also have an underscore, a hyphen or nothing: `rate limit`, `rate_limit` and `ratelimit` all count. The checks run in this order, and the first match decides:
+
+| Order | The text contains | Result |
+| --- | --- | --- |
+| 1 | A form that means the context window was exceeded, for example `prompt is too long`, `exceeds the context window`, `maximum context length is 8192 tokens`, `context_length_exceeded`, `too many tokens`, or the text starts with `HTTP 413` | Not retried; the compaction extension handles it. Texts with `rate limit` or `too many requests` are not in this group |
+| 2 | Quota and billing: `GoUsageLimitError`, `FreeUsageLimitError`, `Monthly usage limit reached`, `available balance`, `insufficient_quota`, `out of budget`, `quota exceeded`, `billing`, `subscription_sharing_usage_limit_exceeded`, `subscription_sharing_workplace_individual_usage_limit_exceeded` | Not retried, even when the text also contains one of the forms below (for example `HTTP 429: insufficient_quota`) |
+| 3 | A status code as a separate number: `429`, `500`, `502`, `503`, `504`, `520`, `524`. For example `HTTP 500: upstream down` or `HTTP 502: bad gateway` | Retried |
+| 3 | Rate limits and overload: `rate limit`, `too many requests`, `overloaded`, `server_busy`, `servers are currently busy`, `currently experiencing high demand`, `model is at capacity`, `ResourceExhausted`, `subscription_sharing_usage_unavailable`, `subscription_sharing_user_unavailable` | Retried |
+| 3 | Server failures: `service unavailable` (also `service is temporarily unavailable`), `server error`, `internal error`, `provider returned an error`, `unable to forward upstream`, `upstream request failed`, `upstream_stream_read_error`, `upstream connect`, `exceeded request buffer limit while retrying upstream` | Retried |
+| 3 | Network: `network error`, `connection error`, `connection refused`, `connection lost`, `other side closed`, `fetch failed`, `network request failed`, `getaddrinfo`, `ENOTFOUND`, `EAI_AGAIN`, `reset before headers`, `socket hang up`, `socket connection was closed`, `request to <address> failed, reason:` | Retried |
+| 3 | Timeouts and broken streams: `timeout`, `timed out`, `terminated`, `stream was interrupted`, `stream read failed`, `ended without`, `stream ended before message_stop`, `stream ended before a terminal response event`, `stream disconnected before completion`, `pending stream has been canceled`, `http2 stream failed`, `http/2 stream failed`, `http2 request did not get a response`, `websocket closed`, `websocket error` | Retried |
+| 3 | The service asks for a retry: `retry delay`, `you can retry your request`, `try your request again`, `please retry your request` | Retried |
+| 4 | None of these, for example `HTTP 400: bad request`, `HTTP 401: invalid API key`, `HTTP 404: not found`, `HTTP 501: not implemented`, or only `ECONNRESET` | Not retried |
+
+"A separate number" means no letter or digit directly before or after it: `HTTP 500: …` counts, `request id a500b` does not. The full list of group 1 is `OVERFLOW_PATTERNS` in [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts).
+
+With a fallback model configured, whether to switch depends on the reason for the failure, a separate set of rules; see [Fallback models](reliability.md#fallback-models). A scripted failure is only text, so the reason comes from the text: `401`, `403`, `unauthorized`, `forbidden`, `invalid api key` and `authentication` mean `"auth"`; `402`, `billing`, `payment required`, `insufficient balance` (likewise `quota`, `credit`, `funds`) and `quota exceeded` mean `"billing"`; `429`, `rate limit` and `too many requests` mean `"rate_limit"`; `503`, `529`, `overloaded` and `unavailable` mean `"overloaded"`; `network`, `ECONNREFUSED`, `ECONNRESET`, `ENOTFOUND`, `fetch failed`, `timeout` and `timed out` mean `"network"`. A failure with no recognized reason never switches, and that includes the texts `HTTP 500: …` and `HTTP 502: …`. For a real HTTP response the reason comes from the status code: 502 and 504 count as `"network"`, while 500 still has no reason.
 
 ## Testing approvals
 
@@ -419,6 +439,185 @@ test("an assertion inside a reply function does not fail the test", async () => 
 - **It skips the wire format.** How the request body is built, how the stream is parsed, and what each service's errors look like are not tested.
 
 To test the wire format layer, use a real transport from `@yophon/tau-providers` and point it at a fake HTTP server started on your machine, or give it a `Platform` whose `fetch` is replaced. Neither needs a real key; where `apiKey` is a required field in the transport configuration, fill in any string.
+
+### A fake HTTP server on your machine
+
+The fake server below speaks the OpenAI-compatible Chat Completions streaming format and listens only on `127.0.0.1`. The n-th request gets the n-th item of `answers`: a list of stream chunks, or an HTTP error. `breakAfter` makes it drop the connection after sending a given chunk. It comes from [`examples/embed/testing-http.test.ts`](../../../examples/embed/testing-http.test.ts):
+
+<!-- snippet: examples/embed/testing-http.test.ts#server -->
+```ts
+/** One answer of the fake model: stream chunks (optionally cut off), or an HTTP error. */
+type FakeAnswer = { chunks: unknown[]; breakAfter?: number } | { status: number; body: string };
+
+/** An OpenAI-compatible model server on 127.0.0.1. The n-th request gets the n-th answer. */
+async function startFakeModel(answers: FakeAnswer[]) {
+	const requests: { path: string | undefined; body: Record<string, unknown> }[] = [];
+	const server = createServer((req, res) => {
+		let body = "";
+		req.on("data", (chunk) => {
+			body += chunk;
+		});
+		req.on("end", () => {
+			requests.push({ path: req.url, body: JSON.parse(body) });
+			const answer = answers[requests.length - 1] ?? { status: 500, body: "no answer prepared" };
+			if ("status" in answer) {
+				// Any status other than 2xx fails the request with "HTTP <status>: <body>".
+				res.writeHead(answer.status, { "content-type": "application/json" });
+				res.end(answer.body);
+				return;
+			}
+			// Server-sent events: one `data:` line per chunk, a blank line after each.
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			for (const [index, chunk] of answer.chunks.entries()) {
+				// Drop the connection in the middle of the stream, once this chunk has been sent.
+				if (index === answer.breakAfter) {
+					res.write(`data: ${JSON.stringify(chunk)}\n\n`, () => setTimeout(() => res.destroy(), 20));
+					return;
+				}
+				res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+			}
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return {
+		// The transport appends /chat/completions to the base URL itself.
+		baseUrl: `http://127.0.0.1:${port}/v1`,
+		requests,
+		close: () =>
+			new Promise<void>((resolve) => {
+				server.closeAllConnections();
+				server.close(() => resolve());
+			}),
+	};
+}
+```
+
+Each chunk of the stream is one `data: <JSON>` line followed by a blank line. These three functions build the three kinds of chunk:
+
+<!-- snippet: examples/embed/testing-http.test.ts#chunks -->
+```ts
+// The chunks of a Chat Completions stream. A reply must end with a chunk that has a finish_reason:
+// "stop" after text, "tool_calls" after tool calls.
+const text = (content: string) => ({ choices: [{ index: 0, delta: { content } }] });
+const toolCall = (id: string, name: string, args: Record<string, unknown>) => ({
+	choices: [
+		{
+			index: 0,
+			delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] },
+		},
+	],
+});
+const finish = (reason: "stop" | "tool_calls") => ({ choices: [{ index: 0, delta: {}, finish_reason: reason }] });
+```
+
+What the transport expects of a response:
+
+- A status other than 2xx fails the request, and `errorMessage` is `HTTP <status>: <body>`.
+- Text goes in `choices[0].delta.content`. You can split it into as many chunks as you like, and each chunk becomes one `text_delta`.
+- Tool calls go in `choices[0].delta.tool_calls`. Chunks with the same `index` belong to the same call, and their `arguments` texts are joined in order.
+- The last chunk must carry a `finish_reason`: `"stop"`, `"tool_calls"` or `"length"`. If the stream ends and no chunk had a `finish_reason`, the request fails with `Stream ended without finish_reason`. Any other value fails as well, with the text `Provider finish_reason: <value>`.
+- The closing `data: [DONE]` is optional.
+
+Point `createOpenAICompatTransport` from `@yophon/tau-providers` at it. Write `baseUrl` up to the version segment; the transport appends `/chat/completions` itself. `apiKey` can be left out:
+
+<!-- snippet: examples/embed/testing-http.test.ts#agent -->
+```ts
+/** An agent whose transport is the real OpenAI-compatible one, sending to the fake server. */
+function agentFor(baseUrl: string): Agent {
+	const platform = defaultPlatform();
+	// No API key is needed: the fake server does not check one.
+	const transport = createOpenAICompatTransport({ baseUrl, model: "fake-model" }, platform);
+	return new Agent({ platform, model: { id: "fake-model" }, transport, tools: [lookupOrder] });
+}
+```
+
+A tool call, then an answer split into two chunks:
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-stream -->
+```ts
+test("a streamed answer and a tool call go through the wire format", async (t) => {
+	const model = await startFakeModel([
+		{ chunks: [toolCall("call_1", "lookup_order", { id: "1001" }), finish("tool_calls")] },
+		{ chunks: [text("Order 1001 "), text("has shipped."), finish("stop")] },
+	]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	const events = await ask(agent, "Where is order 1001?");
+
+	assert.deepEqual(deltas(events), ["Order 1001 ", "has shipped."]);
+	assert.equal(model.requests[0].path, "/v1/chat/completions");
+	// The second request body carries the tool's result in the wire format.
+	const sent = model.requests[1].body.messages as { role: string; content: unknown }[];
+	assert.deepEqual(sent.at(-1), { role: "tool", content: "shipped", tool_call_id: "call_1" });
+});
+```
+
+A response other than 2xx:
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-http-error -->
+```ts
+test("a response other than 2xx ends the run with an error reply", async (t) => {
+	const model = await startFakeModel([{ status: 500, body: '{"error":"upstream down"}' }]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	await ask(agent, "Where is order 1001?");
+
+	const last = agent.messages.at(-1);
+	assert.ok(last?.role === "assistant" && last.stopReason === "error");
+	assert.equal(last.errorMessage, 'HTTP 500: {"error":"upstream down"}');
+});
+```
+
+Close the server in `t.after()` when the test is done. `closeAllConnections()` drops the connections that are still open first; otherwise `close()` waits for them to end on their own.
+
+### A stream that breaks off midway
+
+A script cannot express "the reply stream breaks off halfway": `{ error }` fails the request before anything has streamed. There are two ways to reproduce this case.
+
+The first is to write a transport yourself that yields some text and then throws. The transport below does this on the first request and hands later requests to a script. It comes from `examples/embed/reliability-retry.ts`. Whether a failure is retried depends on its error text, and `stream was interrupted` is one of the retryable forms:
+
+<!-- snippet: examples/embed/reliability-retry.ts#breaks-off -->
+```ts
+/** A model whose first reply breaks off in the middle of the text. */
+function breaksOffOnce(then: ScriptedReply): ChatTransport {
+	const rest = scriptedTransport([then]);
+	let first = true;
+	return (request) => {
+		if (!first) return rest(request);
+		first = false;
+		return (async function* () {
+			yield { type: "text_delta" as const, delta: "The capital of Fr" };
+			throw new TauError("stream_error", "stream was interrupted");
+		})();
+	};
+}
+```
+
+The second is to let the fake server above drop the connection midway. This also tests how the real transport handles it: the text that already streamed stays in the error reply, and `errorMessage` starts with `Stream read failed: ` (on Node it is `Stream read failed: terminated (other side closed)`), a retryable failure:
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-break -->
+```ts
+test("a stream that breaks off keeps what had arrived", async (t) => {
+	const model = await startFakeModel([{ chunks: [text("Order 1001 "), text("has")], breakAfter: 1 }]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	const events = await ask(agent, "Where is order 1001?");
+
+	assert.deepEqual(deltas(events), ["Order 1001 ", "has"]);
+	const last = agent.messages.at(-1);
+	assert.ok(last?.role === "assistant" && last.stopReason === "error");
+	assert.equal(messageText(last), "Order 1001 has");
+	// The text the retry extension matches: a dropped connection is a failure worth retrying.
+	assert.match(last.errorMessage ?? "", /^Stream read failed: /);
+});
+```
+
+Drop the connection only after the chunk has actually been sent: the example waits a moment in the callback of `res.write()` before `res.destroy()`. Otherwise the client may receive no chunk at all.
 
 ## Related
 

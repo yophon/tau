@@ -52,6 +52,7 @@ Behavior to be aware of:
 - `NodeShell` uses `/bin/bash` on Linux and macOS (or `sh` when bash is missing). On Windows it looks for the bash that ships with Git first, and falls back to `cmd.exe` if it cannot find one; commands that look like native Windows syntax go straight to `cmd.exe`.
 - Commands inherit all environment variables of the current process by default. To keep commands from reading secrets, pass a filtered environment in `options.env`.
 - These capabilities are only implementations and include no approval. If you give the tools directly to an `Agent` without loading an approval extension, every call the model makes runs.
+- When the program ends, after `await registry.close()`, close the input you opened yourself and let the event loop end on its own; set `process.exitCode` if you need an exit code. Do not call `process.exit()` right after `close()`: on Windows with Node 24 this has crashed the process with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`. See [the standard assembly](../embed/standard-assembly.md#closing).
 
 To store sessions as files, use `JsonlSessionRepo` from `@yophon/tau-sessions`, which reads and writes through `NodeFileSystem`. See [Sessions](../embed/sessions.md).
 

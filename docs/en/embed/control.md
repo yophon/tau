@@ -415,6 +415,110 @@ answer: The docs have 3 pages.
 
 `agent.resume()` submits no new user message and requests the model again on the existing conversation, with the turn count starting from zero. It suits a conversation that ends in a state waiting for the model to answer: a tool result cut off by the limit, as above, or retrying after a failed request. The kernel does not check what the conversation ends with; if you call it on a conversation that has already been answered, the model receives a request with nothing new.
 
+## Ctrl+C in a command-line program
+
+In a Node command-line program, Ctrl+C usually means one of two things: during a run, cancel this answer; while idle, quit the program. The notes assistant example handles it in two places. The terminal (`examples/embed/terminal.ts`) passes the key press to the host:
+
+<!-- snippet: examples/embed/terminal.ts#sigint -->
+```ts
+// Ctrl+C reaches the process as SIGINT because this readline interface has no `output` and so
+// is not in terminal mode. With `output: process.stdout` on a terminal, readline reads the keys
+// itself: Ctrl+C then fires the interface's own "SIGINT" event (listen with input.on("SIGINT")),
+// and without a listener there readline closes the input.
+onInterrupt: (handler) => {
+	process.on("SIGINT", handler);
+},
+```
+
+The host (`examples/embed/assistant.ts`) decides what to do:
+
+<!-- snippet: examples/embed/assistant.ts#cancel -->
+```ts
+terminal.onInterrupt(() => {
+	// abort() cancels the run in progress: the model request, the running tools and an open approval
+	// question all receive the signal. The run then ends normally (agent_settled says `aborted`),
+	// and the agent is ready for the next question.
+	if (!agent.isIdle) agent.abort();
+	else terminal.close();
+});
+```
+
+Some notes:
+
+- Once the process has a `SIGINT` listener, Node no longer exits on Ctrl+C by itself, so the host must end the program while idle. The example closes the readline input; the waiting `readLine()` then gets `undefined`, the main loop ends, and the program closes the registry and ends on its own. See [the standard assembly](standard-assembly.md#closing).
+- **readline may intercept Ctrl+C.** The example creates its readline interface with only `input`, so the interface is not in terminal mode, and the operating system turns Ctrl+C into a `SIGINT` for the process. If you pass `output: process.stdout` and it is a terminal, or set `terminal: true`, readline enters terminal mode and reads the keys itself: Ctrl+C no longer reaches `process.on("SIGINT")`. Instead it fires the interface's own `"SIGINT"` event, and when the interface has no listener for that event, readline closes the input. In that setup use `rl.on("SIGINT", handler)` instead.
+- If Ctrl+C comes while an approval question is open, `abort()` sends the abort signal to the question function, which should take the prompt back; see [Approvals](approvals.md).
+
+## Where a line of input goes in a command-line host
+
+A command-line host reads one line at a time, and the same line means different things at different moments. While an approval question is open, it is the answer. While a run is in progress, it is a steering message. Otherwise it is a new prompt. The following comes from `examples/embed/control-cli.ts`, where the user is a script that "types" at chosen moments:
+
+<!-- snippet: examples/embed/control-cli.ts#route -->
+```ts
+/** Set while an approval question waits for its answer. */
+let answerApproval: ((line: string) => void) | undefined;
+/** The prompt being shown, until its event loop has ended. */
+let running: Promise<void> | undefined;
+
+const ask: ApprovalHandler = (request, signal) =>
+	new Promise((resolve) => {
+		process.stdout.write(`[approval] Allow ${request.toolName}(${JSON.stringify(request.args)})? (y/n) `);
+		answerApproval = (line) => {
+			answerApproval = undefined;
+			resolve(line.trim().toLowerCase() === "y");
+		};
+		// Cancelled while the question is open: take it back, so the next line is not read as an answer.
+		signal?.addEventListener("abort", () => {
+			answerApproval = undefined;
+			resolve(false);
+		});
+		userTypes("approval");
+	});
+
+/** Called with every line the user enters. */
+function onLine(line: string): void {
+	// An open approval question takes the line as its answer.
+	if (answerApproval) answerApproval(line);
+	// During a run the line steers it: the model reads it before its next request.
+	else if (running) void agent.steer(line);
+	// Otherwise it is a new prompt. Do not await the run here: lines keep coming while it runs.
+	else running = show(agent.prompt(line)).finally(() => (running = undefined));
+}
+```
+
+Two things to note:
+
+- To tell whether a run is in progress, use the host's own `running`, which is cleared only after the event loop has been read to the end. `agent.isIdle` is already `true` before the last event, `agent_settled`, is emitted. If you check that instead, a line that arrives before the event loop has been read to the end is taken as a new prompt and interleaves with the prompt that is still finishing.
+- Do not `await` the new prompt inside `onLine`. The loop that reads input has to keep going, so that what the user types during a run can become steering messages.
+
+When a run ends, the queue may still hold steering and follow-up messages that were never sent: when the run was cancelled, they do not enter the conversation (see "The queues after cancelling" above). After the event loop of each prompt has been read to the end, the example takes them out and shows them to the user, who decides whether to type them again:
+
+<!-- snippet: examples/embed/control-cli.ts#leftover -->
+```ts
+// The run is over. A cancelled run leaves undelivered messages in the queue, and the
+// next prompt would send them. Take them out and show them, so the user can type them again.
+const { steering, followUp } = agent.clearQueue();
+for (const message of [...steering, ...followUp]) console.log(`[not sent] ${messageText(message)}`);
+```
+
+In the output, the user adds a remark while the first prompt runs; the model reads it before its next request, and the deletion that follows asks the user first. While the second prompt runs, the user adds a remark and then presses Ctrl+C. That remark is never sent, and it is shown after the run ends:
+
+```text
+> Clean up the build folder.
+[tool] listing build
+(typed) Keep the log files.
+[steering delivered] Keep the log files.
+Noted: "Keep the log files."
+[approval] Allow delete_files({"paths":["build/app.js"]})? (y/n) y
+Deleted build/app.js and kept the log.
+> Now the cache folder.
+[tool] listing cache
+(typed) Skip hidden files.
+^C
+[cancelled]
+[not sent] Skip hidden files.
+```
+
 ## Related
 
 - [When things fail](errors.md): how the host determines the outcome of a prompt after a request fails, is cut off or is cancelled

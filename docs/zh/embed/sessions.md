@@ -207,7 +207,7 @@ after delete: 1 session
 
 ## 什么时候写入
 
-每条消息在产生时就追加到存储，不是等运行结束再一起写。`for await` 循环正常结束时，这次运行的写入都已经完成，可以直接退出进程。
+每条消息在产生时就追加到存储，不是等运行结束再一起写。`for await` 循环正常结束时，这次运行的写入都已经完成，不需要再等什么数据才落盘。结束程序时仍按[标准组合](standard-assembly.md#关闭)里的写法：关闭注册表，然后让事件循环自然结束，不要紧接着调用 `process.exit()`。
 
 `agent.setSessionName(name)` 给会话起名，名字会出现在 `list()` 的结果里。`agent.sessionManager()` 返回会话的只读视图，可以读会话 id（`getSessionId()`）、文件路径（`getSessionFile()`）、当前分支的条目（`getBranch()`）和全部条目（`getEntries()`）。
 
@@ -271,7 +271,7 @@ console.log(`branch: ${conversation()}`);
 await print(agent.prompt("Is that everything I asked?"));
 ```
 
-整个例子的输出：
+到这里为止的输出：
 
 ```text
 Paris.
@@ -295,6 +295,57 @@ Yes: two questions.
 - 用[标准组合](standard-assembly.md)时，导航对象已经建好，在 `assembly.navigation` 上，扩展还能订阅导航前后的事件。
 
 想保留原会话不动、另起一个会话继续时，用仓库的 `fork()`。
+
+### 撤销上一次提问
+
+“撤销上一次提问”要回到那次提问之前。不要用“对话里最后一条用户消息”去找那次提问：插话（`steer()`）和后续消息（`followUp()`）进入对话后也是 `role` 为 `"user"` 的消息。下面的对话里，用户在第二次提问的工具执行期间插了一句话，最后一条用户消息就是这句插话：
+
+<!-- snippet: examples/embed/sessions-branch.ts#undo-wrong -->
+```ts
+// Wrong: the last user message is not always the last prompt. A steering message (and a follow-up
+// message) enters the conversation as a user message too.
+const lastUserMessage = other.messages.filter((message) => message.role === "user").at(-1);
+const wrongTarget = lastUserMessage && other.entryIdOf(lastUserMessage);
+if (wrongTarget) await navigation.navigate(other, wrongTarget, { summarize: false });
+console.log(`back before the last user message: ${otherBranch()}`);
+```
+
+导航到它，当前节点退到插话之前：第二次提问还在，分支末尾留着一条工具结果，而且不报错：
+
+```text
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
+back before the last user message: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million
+```
+
+可靠的做法是宿主在每次提问之前自己记下当前节点，撤销时用 `moveLeaf()` 回到那里：
+
+<!-- snippet: examples/embed/sessions-branch.ts#undo -->
+```ts
+/** Where the conversation stood before each prompt, the latest last. Undo goes back there. */
+const undoPoints: (string | null)[] = [];
+
+async function send(input: string): Promise<void> {
+	// The session view is empty until the agent has loaded the session; flush() waits for that.
+	await other.flush();
+	undoPoints.push(other.sessionManager().getLeafId());
+	for await (const event of other.prompt(input)) {
+		// The user adds a remark while the tool runs.
+		if (event.type === "tool_update") await other.steer("Count the suburbs too.");
+	}
+}
+
+async function undo(): Promise<void> {
+	const point = undoPoints.pop();
+	// null: the prompt was the first of the session; the conversation goes back to empty.
+	if (point !== undefined) await other.moveLeaf(() => ({ leafId: point }));
+}
+```
+
+```text
+after undo(): user: What is the capital of France? / assistant: Paris.
+```
+
+`getLeafId()` 要在会话装入之后读，所以先 `await agent.flush()`；会话还是空的时它返回 `null`，回到 `null` 就是回到空对话。被撤销的提问的文字由宿主自己保存，`moveLeaf()` 不像 `navigate()` 那样交还 `editorText`。这份记录只在内存里，程序重启后就没有了。
 
 ## 进程在工具执行中途退出之后
 

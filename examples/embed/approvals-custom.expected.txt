@@ -1,0 +1,3 @@
+  ask: send_email({"to":"someone@elsewhere.example"}), medium risk
+  sent to ada@example.com
+  Denied by policy: approval declined (medium-risk tool call)

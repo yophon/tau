@@ -415,6 +415,110 @@ answer: The docs have 3 pages.
 
 `agent.resume()` 不提交新的用户消息，直接在现有对话上继续请求模型，轮次从零重新计数。它适合对话末尾已经是“等模型回答”的状态：上面这种被上限截住的工具结果，或者一次失败的请求之后重试。内核不检查对话末尾是什么，在一段已经回答完的对话上调用它，模型会收到一次没有新内容的请求。
 
+## 在命令行里接 Ctrl+C
+
+Node 命令行程序里，Ctrl+C 通常是两个意思：运行中按，取消这次回答；空闲时按，退出程序。便签助手示例分两处写。终端（`examples/embed/terminal.ts`）把按键交给宿主：
+
+<!-- snippet: examples/embed/terminal.ts#sigint -->
+```ts
+// Ctrl+C reaches the process as SIGINT because this readline interface has no `output` and so
+// is not in terminal mode. With `output: process.stdout` on a terminal, readline reads the keys
+// itself: Ctrl+C then fires the interface's own "SIGINT" event (listen with input.on("SIGINT")),
+// and without a listener there readline closes the input.
+onInterrupt: (handler) => {
+	process.on("SIGINT", handler);
+},
+```
+
+宿主（`examples/embed/assistant.ts`）决定做什么：
+
+<!-- snippet: examples/embed/assistant.ts#cancel -->
+```ts
+terminal.onInterrupt(() => {
+	// abort() cancels the run in progress: the model request, the running tools and an open approval
+	// question all receive the signal. The run then ends normally (agent_settled says `aborted`),
+	// and the agent is ready for the next question.
+	if (!agent.isIdle) agent.abort();
+	else terminal.close();
+});
+```
+
+几点说明：
+
+- 进程装了 `SIGINT` 监听器之后，Node 不再在 Ctrl+C 时自己退出，所以空闲时要由宿主结束程序。示例关掉 readline 的输入，等待输入的 `readLine()` 得到 `undefined`，主循环结束，程序关闭注册表后自然退出，见[标准组合](standard-assembly.md#关闭)。
+- **readline 可能拦下 Ctrl+C。** 示例创建 readline 接口时只给了 `input`，接口不在终端模式，Ctrl+C 由操作系统转成进程的 `SIGINT`。如果创建时给了 `output: process.stdout` 而它是终端，或者写了 `terminal: true`，readline 进入终端模式，自己读按键：Ctrl+C 不再到达 `process.on("SIGINT")`，而是触发接口自己的 `"SIGINT"` 事件；接口上没有这个事件的监听器时，readline 直接关闭输入。这种写法要改成 `rl.on("SIGINT", handler)`。
+- 审批提问开着时按 Ctrl+C，`abort()` 让提问函数收到取消信号，提示要收回，见[审批](approvals.md)。
+
+## 命令行里一行输入的去向
+
+命令行宿主一次读一行，同一行字在不同时刻意思不同：有审批提问开着时，它是对提问的回答；有运行在进行时，它是插话；都没有时，它是新的提问。下面取自 `examples/embed/control-cli.ts`，其中的用户是剧本，在选定的时刻“打字”：
+
+<!-- snippet: examples/embed/control-cli.ts#route -->
+```ts
+/** Set while an approval question waits for its answer. */
+let answerApproval: ((line: string) => void) | undefined;
+/** The prompt being shown, until its event loop has ended. */
+let running: Promise<void> | undefined;
+
+const ask: ApprovalHandler = (request, signal) =>
+	new Promise((resolve) => {
+		process.stdout.write(`[approval] Allow ${request.toolName}(${JSON.stringify(request.args)})? (y/n) `);
+		answerApproval = (line) => {
+			answerApproval = undefined;
+			resolve(line.trim().toLowerCase() === "y");
+		};
+		// Cancelled while the question is open: take it back, so the next line is not read as an answer.
+		signal?.addEventListener("abort", () => {
+			answerApproval = undefined;
+			resolve(false);
+		});
+		userTypes("approval");
+	});
+
+/** Called with every line the user enters. */
+function onLine(line: string): void {
+	// An open approval question takes the line as its answer.
+	if (answerApproval) answerApproval(line);
+	// During a run the line steers it: the model reads it before its next request.
+	else if (running) void agent.steer(line);
+	// Otherwise it is a new prompt. Do not await the run here: lines keep coming while it runs.
+	else running = show(agent.prompt(line)).finally(() => (running = undefined));
+}
+```
+
+两点要注意：
+
+- 判断“有运行在进行”用宿主自己的 `running`，它在事件循环读完之后才清掉。`agent.isIdle` 在最后一个事件 `agent_settled` 发出之前就已经是 `true`，用它判断，事件循环还没读完时到达的一行会被当作新的提问，和正在收尾的那次提问交错。
+- 新的提问不要在 `onLine` 里 `await`。读输入的循环要一直转，运行期间用户打的字才能变成插话。
+
+运行结束时，队列里可能还留着没送出去的插话和后续消息：运行被取消时，它们不会进入对话（见上文“取消之后的队列”）。示例在每次提问的事件循环读完之后把它们取出来，显示给用户，由用户决定要不要重新输入：
+
+<!-- snippet: examples/embed/control-cli.ts#leftover -->
+```ts
+// The run is over. A cancelled run leaves undelivered messages in the queue, and the
+// next prompt would send them. Take them out and show them, so the user can type them again.
+const { steering, followUp } = agent.clearQueue();
+for (const message of [...steering, ...followUp]) console.log(`[not sent] ${messageText(message)}`);
+```
+
+输出里，第一个提问运行时用户插了一句话，模型在下一次请求前读到了它，随后的删除操作先问了用户；第二个提问运行时用户插话之后又按了 Ctrl+C，那句插话没有送出，运行结束后被显示出来：
+
+```text
+> Clean up the build folder.
+[tool] listing build
+(typed) Keep the log files.
+[steering delivered] Keep the log files.
+Noted: "Keep the log files."
+[approval] Allow delete_files({"paths":["build/app.js"]})? (y/n) y
+Deleted build/app.js and kept the log.
+> Now the cache folder.
+[tool] listing cache
+(typed) Skip hidden files.
+^C
+[cancelled]
+[not sent] Skip hidden files.
+```
+
 ## 相关
 
 - [出错时](errors.md)：请求失败、被截断、被取消之后宿主怎么判断这次提问的结果

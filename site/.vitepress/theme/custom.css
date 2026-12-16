@@ -1,0 +1,17 @@
+/* Wide tables (event, option and API references) scroll inside the page instead of widening it,
+   and identifiers in them are not broken in the middle. */
+.vp-doc table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.vp-doc td code,
+.vp-doc th code {
+	white-space: nowrap;
+}
+
+/* The playground page uses the full content width. */
+.tau-playground-host {
+	margin-top: 24px;
+}

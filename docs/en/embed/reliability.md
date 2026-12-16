@@ -189,9 +189,9 @@ The second turn of a run fails once: the first turn's text is kept
 | `retry.maxRetries` | `3` | The most retries for one failure. This counts retries, not including the first request |
 | `retry.baseDelayMs` | `2000` | Milliseconds to wait before the first retry. Each later wait doubles: 2 s, 4 s, 8 s |
 | `retry.maxAgentDelayMs` | `60000` | The cap on a single wait |
-| `fallback.routes` | None | The list of fallback models, each `{ transport, model, label }`; see below |
-| `fallback.on` | All five | Which failure reasons switch to a fallback model: `"rate_limit"`, `"overloaded"`, `"network"`, `"auth"`, `"billing"` |
-| `fallback.onSwitch(event)` | None | Called on a switch; `event` is `{ from, to, reason, message }` |
+| `fallback.routes` | None | The list of fallback models, each `{ transport, model, label }`; see below. A switch happens only while this run has received no stream event from any model: once the model has answered one turn (by calling a tool, for example), a later failure never sends a single request to a fallback model |
+| `fallback.on` | All five | Which failure reasons switch to a fallback model: `"rate_limit"`, `"overloaded"`, `"network"`, `"auth"`, `"billing"`. A failure whose reason is not recognized never switches; HTTP 500 is one |
+| `fallback.onSwitch(event)` | None | Called on a switch; `event` is `{ from, to, reason, message }`. `from` is `<provider>/<model>`, for example `openai-compat/main-model`; `to` is the `label` of the fallback route |
 | `onEvent(event)` | None | Receives retry events; see below |
 
 `options` can also be a function, called each time the options are needed. This suits hosts whose settings change between runs.
@@ -222,6 +222,29 @@ With the standard assembly, this callback goes in `createAssembly({ retry: { ret
 
 `fallback.routes` lists the models to try, in order, after the main model. A switch happens when the retries on the current model are used up (or the failure is not retried in the first place), the failure reason is in `fallback.on`, and no stream event has been received from any model during this run yet. The last condition keeps two models from taking over each other's tool calls within one run. It counts "the transport delivered an event", not "text appeared in the UI": if the model streams only reasoning content or an empty text chunk and then breaks off, that counts as output, and no switch happens after that.
 
+That last condition rules out the most common kind of failure midway: the model first calls a tool in one turn, and only the later requests start to fail (a series of 503s, say). By then the first turn's reply has streamed from the main model, so once the retries are used up the run fails, and the fallback model is never asked even once:
+
+```text
+A later turn fails: the fallback model is not asked
+  assistant_message stopReason=toolUse
+  tool_start look_up
+  tool_result look_up
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 1/3 in 10 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 2/3 in 20 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 3/3 in 40 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry end: gave up (HTTP 503: service unavailable)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 503: service unavailable
+  requests to the fallback model: 0
+```
+
+The reason for the failure must also be recognized. The transport may attach it; otherwise it comes from the HTTP status code and the error text: 401 and 403 are `"auth"`, 402 and wording about billing are `"billing"`, 429 is `"rate_limit"`, 503 and 529 are `"overloaded"`, and 502, 504, failed connections and timeouts are `"network"`. HTTP 500 has no recognized reason, so a 500 does not switch to a fallback model even at the start of a run.
+
 ```text
 The same, with a fallback model
   assistant_message stopReason=error (HTTP 429: rate limit exceeded)
@@ -241,6 +264,54 @@ The same, with a fallback model
 ```
 
 Each run starts again from the main model; a switch does not carry over to the next prompt. Because the default switch reasons include `"auth"` and `"billing"`, once a fallback model is configured, an invalid key on the main model also causes a switch.
+
+### Continuing on another model after a failure midway
+
+To let another model carry on after a run fails midway, the host does it itself: an extension changes where a single request goes in the `prepare_request` event, and then the host calls `agent.resume()`. `prepare_request` fires before each model request. When a handler returns `{ transport?, model? }`, this one request goes to the given transport and model name; when it returns `undefined`, nothing changes. The agent's own model and transport stay as they are, and the next request starts from them again. The following comes from `examples/embed/reliability-retry.ts`; `ask()` is the function from earlier on this page that reads the outcome, and `withFallback()` returns the retry extension with a fallback model shown above, `failsAfterTool()` is a script that calls a tool once and then answers every request with a 503, and `trace` and `describe()` record the events. The snippet sits inside a function of the example, hence the `return`:
+
+<!-- snippet: examples/embed/reliability-retry.ts#continue-elsewhere -->
+```ts
+// Where the next requests go, while the host wants them somewhere else.
+let reroute: { transport: ChatTransport; model: string } | undefined;
+// A prepare_request handler may send one request to another transport and model. The agent's own
+// model and transport stay as they are. Register it before the retry extension.
+const routing: Extension = (api) => {
+	api.on("prepare_request", () => reroute);
+};
+const registry = await ExtensionRegistry.load([routing, withFallback().extension], { strict: true });
+const agent = new Agent({
+	model: { id: "main" },
+	transport: failsAfterTool(),
+	tools: [lookUp],
+	extensions: registry,
+});
+
+const outcome = await ask(agent, "What is the capital of France?");
+if (outcome.status !== "failed") return outcome;
+// The run failed after its tool call. resume() runs the loop again on the conversation as it
+// stands, without a new user message; while `reroute` is set its requests go to the backup model.
+reroute = { transport: backup, model: "backup" };
+try {
+	for await (const event of agent.resume()) trace.push(describe(event));
+} finally {
+	reroute = undefined;
+}
+```
+
+`resume()` submits no new user message and continues requesting the model on the existing conversation. The failed reply at the end of the conversation stays in the record, and the transports of `@yophon/tau-providers` skip it when they send a request. With the standard assembly, put this extension in `assembly.load([routing])`; it is then placed before the retry extension. The example first fails as in the previous section, and then the backup model carries on:
+
+```text
+Continuing the failed run on another model
+  (the first run fails as above)
+  text_delta "It is Paris, says the backup model."
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "It is Paris, says the backup model."
+  the backup model was asked for: backup
+```
+
+To use another model from now on rather than only for this continuation, call `agent.setModel(model, { transport })`.
 
 ## Context compaction
 

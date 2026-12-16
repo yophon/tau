@@ -215,7 +215,8 @@ const redact: Extension = (api) => {
 /** After the first answer, appends a hidden message and asks the model for one more request. */
 const secondLook: Extension = (api) => {
 	let asked = false;
-	api.on("agent_start", () => {
+	// Once per prompt. agent_start would also reset it at each further run of the same prompt.
+	api.on("before_agent_start", () => {
 		asked = false;
 	});
 	api.on("turn_end", (event) => {
@@ -245,15 +246,22 @@ Each item in `entries` has one of these two shapes:
 - A cancelled turn (`outcome` is `"aborted"`) does not continue.
 - A turn that ended normally continues only when the model has something new to respond to: the last message of the conversation is not a model reply (for example, because this handler appended a `custom_message`), or messages are queued. Otherwise the request is refused and reported to the host as a `turn_end` error.
 - A failed turn (`outcome` is `"error"`) reruns only when the last message of the conversation is no longer the failed reply; otherwise the request is refused and reported. The usual approach is to remove the failed reply from the model's context first, which is what the [retry extension](built-in.md#yophontau-ext-retry) does.
+- The host gave the Agent a `finishTurn` that returned `{ action: "end" }` for this turn: the run ends after `turn_end`, and `continue: true` is dropped without any report (nothing in `registry.unhandledErrors`, nothing sent to the error sink). The `entries` the handlers returned are still written.
 
 To remove it, call `await ctx.appendContextEdit(event.messageEntryId, null)`. Every message in the session log has an entry id, and `event.messageEntryId` is the id of this turn's reply. `appendContextEdit(id, null)` appends a record to the log so that the context sent to the model no longer includes that message. The original message is still in the log; it is not deleted.
 
 Appending a `custom_message` also makes a failed turn rerun, but then the failed reply stays in the context and goes to the model with the next request.
 
+Both `turn_end` and `agent_before_settle` can ask to continue, for different purposes:
+
+- `turn_end` fires after every turn and suits work on that turn's reply, like `secondLook` above. In a turn with tool results (unless every result asked to `terminate`), the kernel makes the next request with those results anyway, so `continue` has no effect there.
+- To make sure the model responds once more before the run ends, use `agent_before_settle`. It fires when the run would end and no messages are queued. It still fires, and `continue: true` still takes effect, when the host's `finishTurn` ended the run. The continuation it asks for is a new run in the same prompt, which fires `agent_start` again.
+
 ## Common pitfalls
 
 - **Sending a message unconditionally in `agent_end` keeps the agent running forever.** A message sent from an `agent_end` handler starts another run, and the end of that run fires `agent_end` again. Guard the send with a condition that holds only once.
-- **State in closures outlives prompts and sessions.** The "asking to continue" example above resets `asked` in `agent_start`; without that, it works only for the first prompt. Variables in an extension factory's closure belong to the registry and are not reset when the session changes; see [Lifecycle](lifecycle.md).
+- **State in closures outlives prompts and sessions.** The "asking to continue" example above resets `asked` in `before_agent_start` (which fires once per prompt); without that, it works only for the first prompt. Variables in an extension factory's closure belong to the registry and are not reset when the session changes; see [Lifecycle](lifecycle.md).
+- **Do not reset a "once per prompt" flag in `agent_start`.** When `agent_before_settle` asks to continue, a new run starts and fires `agent_start` again: the flag is reset, the handler asks to continue again, and the prompt never ends (the Agent's turn limit, `maxTurnsPerPrompt`, is unlimited by default). Reset it in `before_agent_start`.
 - **`context` fires on every request.** Its changes are not saved, so you add them again for the next request. Besides the requests the loop sends, `ctx.nextRequest()` also runs `context` handlers while it prepares the request content (unless you pass `{ context: false }`).
 - **`message_end` fires for more than model replies.** To handle only model replies, check `event.message.role === "assistant"` first.
 - **Write to the session from a handler with `ctx.writer`, not with the `api` you kept from setup.** After the session changes, actions on the old `api` throw `stale_extension`; see [When a handler throws](handler-errors.md#the-four-cases-of-stale_extension).

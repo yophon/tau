@@ -215,7 +215,8 @@ const redact: Extension = (api) => {
 /** After the first answer, appends a hidden message and asks the model for one more request. */
 const secondLook: Extension = (api) => {
 	let asked = false;
-	api.on("agent_start", () => {
+	// Once per prompt. agent_start would also reset it at each further run of the same prompt.
+	api.on("before_agent_start", () => {
 		asked = false;
 	});
 	api.on("turn_end", (event) => {
@@ -245,15 +246,22 @@ const secondLook: Extension = (api) => {
 - 取消的那一轮（`outcome` 是 `"aborted"`）不继续。
 - 正常结束的一轮：只有模型有新内容可回应时才继续，也就是对话的最后一条不是模型回复（比如这次追加了一条 `custom_message`），或者有排队的消息。否则请求被拒绝，并作为一条 `turn_end` 错误报告给宿主。
 - 失败的一轮（`outcome` 是 `"error"`）：只有对话的最后一条不再是那条失败的回复时才会重跑，否则请求被拒绝并报告。通常的做法是先把失败的回复从模型上下文里拿掉，[重试扩展](built-in.md#yophontau-ext-retry)就是这样做的。
+- 宿主给 Agent 配了 `finishTurn`，并且它对这一轮返回了 `{ action: "end" }`：运行在 `turn_end` 之后结束，`continue: true` 被丢弃，而且不报告（`registry.unhandledErrors` 里没有记录，错误接收器也收不到）。处理器返回的 `entries` 照常写入。
 
 “拿掉”的写法是 `await ctx.appendContextEdit(event.messageEntryId, null)`。会话日志里的每条消息有一个条目编号，`event.messageEntryId` 是这一轮回复的编号。`appendContextEdit(编号, null)` 往日志里追加一条记录，从此发给模型的上下文不再包含那条消息；日志里的原消息还在，没有被删除。
 
 追加一条 `custom_message` 也能让失败的一轮重跑，但这时失败的回复仍留在上下文里，会随下一次请求一起发给模型。
 
+`turn_end` 和 `agent_before_settle` 都能要求继续，用途不同：
+
+- `turn_end` 在每一轮之后触发，适合针对这一轮的回复做事，像上面的 `secondLook`。这一轮有工具结果时（结果没有全部要求 `terminate`），内核本来就会带着结果再请求一次，`continue` 在这里不起作用。
+- 要保证运行结束之前模型再回应一次，用 `agent_before_settle`。它在运行本来要结束、也没有排队的消息时触发；宿主的 `finishTurn` 结束了运行时它照样触发，`continue: true` 照样生效。它要求的继续是同一次提问里的一次新运行，会再触发 `agent_start`。
+
 ## 容易踩的坑
 
 - **在 `agent_end` 里无条件发消息会无限续跑。** 从 `agent_end` 处理器发出的消息会开始下一次运行，下一次运行结束又触发 `agent_end`。发消息前要有一个只成立一次的条件。
-- **闭包里的状态跨提问、跨会话。** 上面“要求继续”的例子在 `agent_start` 里把 `asked` 复位，否则它只对第一次提问有效。扩展工厂闭包里的变量属于注册表，换会话也不会重置，见[生命周期](lifecycle.md)。
+- **闭包里的状态跨提问、跨会话。** 上面“要求继续”的例子在 `before_agent_start` 里把 `asked` 复位（每次提问只触发一次），否则它只对第一次提问有效。扩展工厂闭包里的变量属于注册表，换会话也不会重置，见[生命周期](lifecycle.md)。
+- **“每次提问只做一次”的标记不要在 `agent_start` 里复位。** `agent_before_settle` 要求继续时会开始一次新运行，再触发 `agent_start`：标记被复位，处理器又要求继续，提问就一直不结束（Agent 的轮数上限 `maxTurnsPerPrompt` 默认不限）。在 `before_agent_start` 里复位。
 - **`context` 每次请求都触发。** 它的修改不落盘，下一次请求要重新加。除了循环发出的请求，`ctx.nextRequest()` 在准备请求内容时也会运行 `context` 处理器（传 `{ context: false }` 时不会）。
 - **`message_end` 不只对模型回复触发。** 只想处理模型回复时先判断 `event.message.role === "assistant"`。
 - **处理器里写会话用 `ctx.writer`，不要用初始化时留下的 `api`。** 换会话之后旧的 `api` 动作会抛 `stale_extension`，见[处理器抛错时会怎样](handler-errors.md#stale_extension-的四种情况)。

@@ -123,7 +123,7 @@ Usage:
 
 Format (pi's mcp.json): { "mcpServers": { "<name>": { "url": "…", "headers": { "Authorization": "Bearer \${cred:<name>}" } },
                                           "<name>": { "command": "…", "args": […], "env": { … } } } }
-Per server: exposure, toolExposure, toolRisk (user file only), enabled, description, timeoutMs. See docs/zh/cli/connectors.md.`;
+Per server: exposure, toolExposure, toolRisk (user file only), enabled, description, timeoutMs. See https://yophon.github.io/tau/cli/connectors.`;
 
 /** Whether ~/.tau/trust.json records the directory as trusted (the CLI's trust gate, without the digest check). */
 function trustedProject(home: string, cwd: string): boolean {

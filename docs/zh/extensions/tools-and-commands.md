@@ -252,7 +252,14 @@ commandsOf(api).registerCommand?.("builds", {
 
 ### 在自己的宿主里支持命令
 
-想让自己的宿主也支持扩展注册的命令，用 `createUiHost()` 创建一组扩展点，加载扩展时通过 `host` 选项传给注册表，之后用 `ui.runCommand` 执行命令：
+想让自己的宿主也支持扩展注册的命令，用 `createUiHost()` 创建一组扩展点，加载扩展时通过 `host` 选项传给注册表，之后用 `ui.runCommand` 执行命令。`createUiHost` 来自 `@yophon/tau-host-ext`，`Agent` 和 `ExtensionRegistry` 来自 `@yophon/tau-kernel`：
+
+<!-- excerpt: examples/extension/main.ts -->
+```ts
+import { createUiHost } from "@yophon/tau-host-ext";
+```
+
+扩展一侧只导入这个包的类型，宿主一侧在运行时调用它的 `createUiHost()`，所以宿主的项目要安装它（`npm install ../tau/packages/host-ext`，安装方式见[自己项目的最小配置](first-extension.md#自己项目的最小配置)）。
 
 <!-- snippet: examples/extension/main.ts#commands -->
 ```ts

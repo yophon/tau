@@ -1,6 +1,6 @@
 # tau
 
-**English** · [简体中文](README.zh-CN.md)　|　[Quickstart](docs/en/guide/quickstart.md) · [Documentation](docs/en/guide/index.md) · [Examples](examples/)
+**English** · [简体中文](README.zh-CN.md)　|　[Quickstart](docs/en/guide/quickstart.md) · [Documentation](docs/en/guide/index.md) · [Examples](examples/) · [Website](https://yophon.github.io/tau/) · [Playground](https://yophon.github.io/tau/playground)
 
 **tau is an agent kernel made to be embedded.** Plain ECMAScript with zero runtime dependencies: the same loop runs in Node.js, browsers, mobile apps and a QuickJS engine with no built-in APIs. The repository also holds a coding agent for the terminal that is built on it.
 

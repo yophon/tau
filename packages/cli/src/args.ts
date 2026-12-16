@@ -11,7 +11,7 @@ export const USAGE = `tau - minimal OpenAI-compatible coding agent
 Usage: tau [options] [@files...] [messages...]
        tau [options] -p "prompt" [@files...]
        tau serve [--listen stdio|unix://[PATH]] [options]   Serve sessions to clients over tau's
-                                         protocol (docs/zh/cli/daemon.md)
+                                         protocol (https://yophon.github.io/tau/cli/daemon)
        tau serve start|stop|restart|status [options]   The resident server the TUI connects to
        tau serve remote on [--listen ws://HOST:PORT] | off   Phones and other devices (web client)
        tau serve pair [--name <name>] | devices | revoke <name>   Pair a device, list, forget
@@ -73,7 +73,7 @@ Options:
                          "Bash(npm test *),WebFetch(domain:github.com)"
       --disallowed-tools <rules>  Deny rules for this run; a bare name ("Bash")
                          takes the tool away. Saved rules: permissions in
-                         settings.json, /permissions (docs/zh/cli/permissions.md)
+                         settings.json, /permissions (https://yophon.github.io/tau/cli/permissions)
       --add-dir <dir>    Another working directory for this run (repeatable):
                          accept-edits allows edits there too; see /add-dir
       --tool-execution <mode>  sequential | parallel
@@ -126,8 +126,9 @@ Chat Completions dialect knobs: TAU_MAX_TOKENS_FIELD=max_completion_tokens (Open
 reasoning models; summary requests), TAU_SUPPORTS_FINISH_REASON=0 (endpoints that
 omit finish_reason), TAU_INPUT=text (text-only models: images become placeholders).
 Models: describe providers and models once in ~/.tau/models.json (pi's format;
-see the README). With a usable model there, the endpoint env vars above are
-not used; -b/-k/--provider still run an ad-hoc endpoint. web_search needs
+see https://yophon.github.io/tau/cli/install). With a usable model there, the
+endpoint env vars above are not used; -b/-k/--provider still run an ad-hoc
+endpoint. web_search needs
 "webSearch" in ~/.tau/settings.json, or BRAVE_API_KEY / TAVILY_API_KEY /
 EXA_API_KEY.
 Without -p, tau starts the TUI on a terminal (--repl for the line-based REPL).

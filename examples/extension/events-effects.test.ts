@@ -285,7 +285,8 @@ test("tool_result: overrides chain, each handler seeing the previous one's resul
 /** After the first answer, appends a hidden message and asks the model for one more request. */
 const secondLook: Extension = (api) => {
 	let asked = false;
-	api.on("agent_start", () => {
+	// Once per prompt. agent_start would also reset it at each further run of the same prompt.
+	api.on("before_agent_start", () => {
 		asked = false;
 	});
 	api.on("turn_end", (event) => {
@@ -310,6 +311,75 @@ test("turn_end: drafts are appended to the session and continue asks for one mor
 	assert.deepEqual(roles(agent.messages), ["system", "user", "assistant", "custom", "assistant"]);
 	// The host is told about the appended message as a user_message event.
 	assert.equal(events.filter((event) => event.type === "user_message").length, 1);
+});
+
+test("turn_end: when the host's finishTurn ends the run, continue is dropped and nothing is reported", async () => {
+	const registry = await ExtensionRegistry.load([secondLook], { strict: true });
+	const transport = scriptedTransport(["4"]);
+	const agent = new Agent({
+		model: { id: "scripted" },
+		transport,
+		extensions: registry,
+		finishTurn: () => ({ action: "end" }),
+	});
+	for await (const _event of agent.prompt("hello")) {
+		// drain
+	}
+	assert.equal(transport.requests.length, 1);
+	// The entries were still written.
+	assert.deepEqual(roles(agent.messages), ["user", "assistant", "custom"]);
+	assert.deepEqual(reported(registry), []);
+});
+
+test("turn_end: in a turn with tool results, continue changes nothing: the next request is made anyway", async () => {
+	const again: Extension = (api) => {
+		api.on("turn_end", (event) => (event.toolResults.length > 0 ? { continue: true } : undefined));
+	};
+	const { transport, registry } = await run(
+		[again],
+		[{ toolCalls: [{ name: "echo", arguments: { text: "a" } }] }, "done"],
+	);
+	assert.equal(transport.requests.length, 2);
+	assert.deepEqual(reported(registry), []);
+});
+
+test("agent_before_settle: one more run per prompt, also when finishTurn ends the run", async () => {
+	const oneMoreRun: Extension = (api) => {
+		let asked = false;
+		// Not agent_start: the run this handler asks for fires agent_start again, and it would ask forever.
+		api.on("before_agent_start", () => {
+			asked = false;
+		});
+		api.on("agent_before_settle", () => {
+			if (asked) return undefined;
+			asked = true;
+			return { entries: [{ type: "custom_message", customType: "nudge", content: "Anything else?" }], continue: true };
+		});
+	};
+	const registry = await ExtensionRegistry.load([oneMoreRun], { strict: true });
+	const transport = scriptedTransport(["first", "second", "third", "fourth"]);
+	const agent = new Agent({
+		model: { id: "scripted" },
+		transport,
+		extensions: registry,
+		finishTurn: () => ({ action: "end" }),
+	});
+	for (const prompt of ["one", "two"]) {
+		for await (const _event of agent.prompt(prompt)) {
+			// drain
+		}
+	}
+	assert.equal(transport.requests.length, 4);
+	assert.deepEqual(roles(agent.messages), [
+		"user",
+		"assistant",
+		"custom",
+		"assistant",
+		"user",
+		"assistant",
+		"custom",
+		"assistant",
+	]);
 });
 test("turn_end: continue without anything new for the model to answer is refused and reported", async () => {
 	const again: Extension = (api) => {
@@ -459,6 +529,30 @@ test("turn_end: a later handler's entries replace the earlier one's unless it st
 	assert.deepEqual(custom, ["second:1"]);
 	// The last handler that set `continue` decides.
 	assert.equal(transport.requests.length, 1);
+});
+
+test("ctx.writer.appendEntry during a run lands at once, where the log is; turn_end entries after the turn", async () => {
+	const audit: Extension = (api) => {
+		api.on("tool_call", (event, ctx) => {
+			ctx.writer?.appendEntry("seen-call", { toolName: event.toolName });
+		});
+		api.on("turn_end", (event) =>
+			event.toolResults.length > 0 ? { entries: [{ type: "custom", customType: "turn-summary" }] } : undefined,
+		);
+	};
+	const { agent } = await run([audit], [{ toolCalls: [{ name: "echo", arguments: { text: "a" } }] }, "done"]);
+	const log = agent
+		.sessionManager()
+		.getEntries()
+		.map((entry) => (entry.type === "custom" ? entry.customType : entry.type === "message" ? entry.message.role : ""));
+	assert.deepEqual(log.slice(log.indexOf("user")), [
+		"user",
+		"assistant",
+		"seen-call",
+		"toolResult",
+		"turn-summary",
+		"assistant",
+	]);
 });
 
 test("agent_before_settle: fires after agent_end; continue starts another run inside the same prompt", async () => {

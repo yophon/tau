@@ -109,6 +109,7 @@ tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行�
 |---|---|---|
 | 只跑一次问答 | `tau-kernel`、`tau-providers` | 用 `runLoop()` 或 `new Agent()`。Node 和浏览器里 `defaultPlatform()` 就够，不需要适配器包 |
 | 带工具的 Agent | 上面两个，加 `tau-permissions`（审批）、`tau-sessions` 和 `tau-host-node`（把会话存成文件）、`tau-ext-retry`（失败重试） | 自定义工具不需要额外的包。后三项按需要取 |
+| 自定义工具加标准组合 | `tau-kernel`、`tau-providers`、`tau-assembly`；把会话存成文件再加 `tau-sessions` 和 `tau-host-node` | 自定义工具只用 `tau-kernel`。`tau-assembly` 依赖审批、重试、压缩等包，装它时它们会一起装上；但它不重新导出这些包的内容。代码里直接从某个包导入的，比如 `tau-permissions` 的 `ApprovalHandler`、`createToolPermissions`，`tau-ext-retry` 的 `RetryEvent`，要把那个包也写进自己的 `dependencies` |
 | 完整的编码 Agent | `tau-kernel`、`tau-providers`、`tau-tools`、`tau-host-node`、`tau-sessions`、`tau-assembly` | `tau-assembly` 默认带上审批、压缩、重试；子代理要给 `subagents` 选项。再按需要加 `tau-ext-mcp`、`tau-ext-resources`、`tau-ext-web`、`tau-ext-memory` 等。不想自己组装就直接用 `tau-cli` |
 | 浏览器里 | `tau-kernel`、`tau-providers`；要文件系统或存会话加 `tau-host-browser`，要文件工具再加 `tau-tools`，要连 MCP 服务加 `tau-ext-mcp-http` | 只做问答时 `defaultPlatform()` 就够。见[浏览器](../platforms/browser.md)，要先解决跨域 |
 | 微信小程序里 | `tau-kernel`、`tau-providers`、`tau-host-weapp`；扩展包只能用纯 ES 的 | 扩展要静态引入。见[微信小程序](../platforms/weapp.md) |

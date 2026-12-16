@@ -45,6 +45,8 @@ Calls that need confirmation go to the `ask` function the host provides. Its typ
 export type ApprovalHandler = (request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>;
 ```
 
+The two types come from two packages: `ApprovalHandler` (and `ApprovalRequest`, described below) from `@yophon/tau-permissions`, and `TauAbortSignal` from `@yophon/tau-kernel`. Both are types only, so `import type` is enough.
+
 The notes assistant asks with a line of text in the terminal:
 
 <!-- snippet: examples/embed/approval.ts#ask -->
@@ -284,7 +286,9 @@ For your own tools, rules come in two forms:
 | `tool_name` | Every call to this tool | All three kinds |
 | `tool_name(argument:pattern)` | Calls whose top-level argument value matches the pattern; `*` matches any text | Only `deny` and `ask` |
 
-Matching by argument has two limits. The argument value must be a string, number or boolean; if it is an object, array or `null`, the rule does not match. The argument name cannot be `command`, `path`, `file_path`, `notebook_path` or `url`: these five are reserved for the dedicated forms of the built-in tools, and `parsePermissionRule` rejects `my_tool(path:…)` as malformed.
+Rules that match by argument work only in `deny` and `ask`. Written as an `allow` rule, `parsePermissionRule` returns the error `"<rule>": parameter rules work in deny and ask only`. So "run without asking when an argument meets a condition" cannot be written as a rule; [write your own policy](#writing-your-own-policy) instead.
+
+Matching by argument has two more limits. The argument value must be a string, number or boolean; if it is an object, array or `null`, the rule does not match. The argument name cannot be `command`, `path`, `file_path`, `notebook_path` or `url`: these five are reserved for the dedicated forms of the built-in tools, and `parsePermissionRule` rejects `my_tool(path:…)` as malformed.
 
 How rules behave under each permission mode: `deny` denies in every mode; `ask` asks in every mode (and becomes deny in `ci`); `allow` has no effect in `read-only` and cannot allow writes to protected paths. A `deny` rule for a whole tool also removes the tool from the tool declarations sent to the model, so the model no longer sees it.
 
@@ -304,6 +308,39 @@ const policy: ToolPolicy = {
 ```
 
 `assess` receives `{ toolName, args, declaredRisk?, cwd?, toolCallId? }` and returns `{ risk, action, reason?, riskText? }`, where `action` is `"allow"`, `"ask"` or `"deny"`. `reason` and `riskText` appear in the question and denial texts; see [The text the model sees](#the-text-the-model-sees). The package also exports `ALLOW_ALL_POLICY`, which allows everything.
+
+**In the standard assembly.** You can pass a policy like the one above to `createToolPermissions()` directly, but not to `createAssembly({ permissions: { policy } })`: there `policy` is a function that returns a `PermissionPolicy`. `PermissionPolicy` is the type `createDefaultPolicy()` returns. Besides `assess` it must have `mode()`, `setMode()`, `deniesAsks()` and `forChild()`, so an object with only `assess` fails `tsc`. Without type checking it runs, but the standard assembly calls `forChild()` when it creates a subagent, and that fails when the method is missing. So install your own policy this way: turn off the standard assembly's approval step and put your own approval extension in the list you give `load()`. The following comes from `examples/embed/approvals-custom.ts`. Email to the company's domain runs directly; any other address asks first:
+
+<!-- snippet: examples/embed/approvals-custom.ts#policy -->
+```ts
+// Email to the company's own domain runs; any other address asks first.
+const policy: ToolPolicy = {
+	assess: (call) => {
+		const internal = call.toolName === "send_email" && String(call.args.to).endsWith("@example.com");
+		return { risk: call.declaredRisk ?? "medium", action: internal ? "allow" : "ask" };
+	},
+};
+```
+
+<!-- snippet: examples/embed/approvals-custom.ts#install -->
+```ts
+// `permissions.policy` of createAssembly() wants a PermissionPolicy (the default policy's type, with
+// modes), not a plain ToolPolicy. Turn the standard approval step off and load your own instead.
+const assembly = createAssembly({ permissions: false });
+// Last in the list: it then decides after your other extensions have rewritten or blocked the call,
+// where the standard approval step would sit.
+const registry = await assembly.load([createToolPermissions({ policy, ask })], { strict: true });
+```
+
+`load()` places the extensions of the list after the standard ones such as compaction, and before image processing and retries. An approval extension at the end of the list therefore sits where the standard assembly's own approval step would. The model emails `ada@example.com` and then another address, and the scripted user declines the second:
+
+```text
+  ask: send_email({"to":"someone@elsewhere.example"}), medium risk
+  sent to ada@example.com
+  Denied by policy: approval declined (medium-risk tool call)
+```
+
+If you use the `subagents` option, note this: with `permissions: false` the standard assembly no longer installs an approval step in subagents. A subagent's calls still pass through the parent's approval extension, and what the policy denies is still denied. But a call that needs approval is denied rather than asked, because the subagent has no approval step of its own.
 
 ### Votes from extensions
 

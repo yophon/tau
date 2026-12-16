@@ -1,6 +1,6 @@
 # tau
 
-[English](README.md) · **简体中文**　|　[快速开始](docs/zh/guide/quickstart.md) · [文档](docs/zh/guide/index.md) · [示例](examples/)
+[English](README.md) · **简体中文**　|　[快速开始](docs/zh/guide/quickstart.md) · [文档](docs/zh/guide/index.md) · [示例](examples/) · [网站](https://yophon.github.io/tau/zh/) · [实验台](https://yophon.github.io/tau/zh/playground)
 
 **tau 是一个用来嵌入的 Agent 内核。** 纯 ECMAScript，零运行时依赖，同一套循环可以跑在 Node.js、浏览器、移动应用和没有任何内置接口的 QuickJS 引擎里。仓库里还有一个建在它上面的终端编程 Agent。
 

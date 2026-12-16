@@ -27,6 +27,10 @@
 			"examples/**/*.ts",
 			"test-fixtures/**/*.ts",
 			"scripts/**/*.mjs",
+			"site/*.mjs",
+			"site/.vitepress/**/*.ts",
+			"site/playground/**/*.ts",
+			"!site/playground/.generated/**/*",
 			"!**/node_modules/**/*"
 		]
 	}

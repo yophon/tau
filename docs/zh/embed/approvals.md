@@ -45,6 +45,8 @@ Done, the dentist note is gone.
 export type ApprovalHandler = (request: ApprovalRequest, signal?: TauAbortSignal) => Promise<boolean>;
 ```
 
+两个类型分别从两个包导入：`ApprovalHandler`（以及下文的 `ApprovalRequest`）来自 `@yophon/tau-permissions`，`TauAbortSignal` 来自 `@yophon/tau-kernel`。它们都只是类型，用 `import type` 导入即可。
+
 便签助手在终端里问一行文字：
 
 <!-- snippet: examples/embed/approval.ts#ask -->
@@ -284,7 +286,9 @@ supervised with rules
 | `工具名` | 这个工具的所有调用 | 三类都可以 |
 | `工具名(参数:模式)` | 顶层参数的值匹配模式的调用，`*` 匹配任意文字 | 只有 `deny` 和 `ask` |
 
-按参数匹配有两个限制。参数的值必须是字符串、数字或布尔值，值是对象、数组或 `null` 时规则不会命中。参数名不能是 `command`、`path`、`file_path`、`notebook_path`、`url` 这五个：它们留给内置工具的专用写法，写成 `my_tool(path:…)` 会被 `parsePermissionRule` 当作格式错误拒绝。
+按参数匹配的规则只能写在 `deny` 和 `ask` 里。写成 `allow` 时，`parsePermissionRule` 返回错误 `"<规则>": parameter rules work in deny and ask only`。所以“参数满足某个条件就直接放行”用规则写不出来，要[自己写策略](#自己写策略)。
+
+按参数匹配还有两个限制。参数的值必须是字符串、数字或布尔值，值是对象、数组或 `null` 时规则不会命中。参数名不能是 `command`、`path`、`file_path`、`notebook_path`、`url` 这五个：它们留给内置工具的专用写法，写成 `my_tool(path:…)` 会被 `parsePermissionRule` 当作格式错误拒绝。
 
 规则在各档位下的效果：`deny` 在所有档位都拒绝；`ask` 在所有档位都询问（`ci` 里变成拒绝）；`allow` 在 `read-only` 里不起作用，并且不能放行对受保护路径的写入。写成整个工具的 `deny` 规则还会把这个工具从发给模型的工具声明里去掉，模型不会再看到它。
 
@@ -304,6 +308,39 @@ const policy: ToolPolicy = {
 ```
 
 `assess` 收到 `{ toolName, args, declaredRisk?, cwd?, toolCallId? }`，返回 `{ risk, action, reason?, riskText? }`，`action` 是 `"allow"`、`"ask"` 或 `"deny"`。`reason` 和 `riskText` 会出现在询问和拒绝的文字里，见[模型看到的文字](#模型看到的文字)。包里导出的 `ALLOW_ALL_POLICY` 放行一切。
+
+**用在标准组合里。** 上面这样的策略可以直接交给 `createToolPermissions()`，但不能交给 `createAssembly({ permissions: { policy } })`：那里的 `policy` 是一个返回 `PermissionPolicy` 的函数。`PermissionPolicy` 是 `createDefaultPolicy()` 返回的类型，除了 `assess` 还必须有 `mode()`、`setMode()`、`deniesAsks()` 和 `forChild()`，只有 `assess` 的对象过不了 `tsc`。不做类型检查时它能运行，但标准组合在创建子代理时会调用 `forChild()`，缺了它就会出错。所以自己写的策略这样装：关掉标准组合的审批，把自己的审批扩展放进 `load()` 的列表。下面取自 `examples/embed/approvals-custom.ts`，发给公司域名的邮件直接执行，其他地址先问：
+
+<!-- snippet: examples/embed/approvals-custom.ts#policy -->
+```ts
+// Email to the company's own domain runs; any other address asks first.
+const policy: ToolPolicy = {
+	assess: (call) => {
+		const internal = call.toolName === "send_email" && String(call.args.to).endsWith("@example.com");
+		return { risk: call.declaredRisk ?? "medium", action: internal ? "allow" : "ask" };
+	},
+};
+```
+
+<!-- snippet: examples/embed/approvals-custom.ts#install -->
+```ts
+// `permissions.policy` of createAssembly() wants a PermissionPolicy (the default policy's type, with
+// modes), not a plain ToolPolicy. Turn the standard approval step off and load your own instead.
+const assembly = createAssembly({ permissions: false });
+// Last in the list: it then decides after your other extensions have rewritten or blocked the call,
+// where the standard approval step would sit.
+const registry = await assembly.load([createToolPermissions({ policy, ask })], { strict: true });
+```
+
+`load()` 把列表里的扩展排在压缩等标准扩展之后、图片处理和重试之前，所以放在列表最后的审批扩展和标准组合自己装的审批处在同一个位置。模型先后发给 `ada@example.com` 和另一个地址，剧本里的用户拒绝了第二封：
+
+```text
+  ask: send_email({"to":"someone@elsewhere.example"}), medium risk
+  sent to ada@example.com
+  Denied by policy: approval declined (medium-risk tool call)
+```
+
+用了 `subagents` 选项时注意：`permissions: false` 之后，标准组合不再给子代理装审批。子代理的调用仍会经过父 Agent 的这个审批扩展，策略拒绝的照样拒绝，但需要询问的调用因为子代理那边没有审批步骤而被拒绝，不会去问用户。
 
 ### 扩展的投票
 

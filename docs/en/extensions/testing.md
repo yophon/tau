@@ -307,6 +307,111 @@ test("session_start empties the list (the host fires it, so the test does)", asy
 });
 ```
 
+## Testing session switches and resuming
+
+When an extension's state must be kept per session, or must carry on after the process restarts, test the two cases where the host switches to another session and resumes one. In tests, use the kernel's in-memory session store `InMemorySessionStore`, which writes no files. The code below comes from [`examples/extension/testing-sessions.test.ts`](../../../examples/extension/testing-sessions.test.ts) and still tests the to-do extension above:
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#sessions-setup -->
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+	Agent,
+	type AgentMessage,
+	defaultPlatform,
+	ExtensionRegistry,
+	InMemorySessionStore,
+	messageText,
+	SessionRecorder,
+} from "@yophon/tau-kernel";
+import { type ScriptedReply, scriptedTransport } from "@yophon/tau-kernel/testing";
+import { createTodoExtension } from "./testing-extension.ts";
+
+const platform = defaultPlatform();
+
+/** An empty session kept in memory. The metadata and the random source are both required. */
+const createSession = (id: string) =>
+	new InMemorySessionStore({ id, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" }, platform.randomBytes);
+
+/** What an agent on `store` needs; the awaiting happens here, before registry.handover(). */
+async function optionsOn(registry: ExtensionRegistry, store: InMemorySessionStore, replies: ScriptedReply[]) {
+	const transport = scriptedTransport(replies);
+	const session = await SessionRecorder.open(store);
+	return { transport, options: { platform, model: { id: "scripted" }, transport, extensions: registry, session } };
+}
+
+async function ask(agent: Agent, prompt: string): Promise<void> {
+	for await (const _event of agent.prompt(prompt)) {
+		// drain
+	}
+}
+
+const addTodo = (item: string) => ({ toolCalls: [{ name: "todo_add", arguments: { item } }] });
+const lastText = (messages: readonly AgentMessage[]) => messageText(messages.at(-1) as AgentMessage);
+/** The messages a request carried, the system message left out. */
+const conversation = (messages: readonly AgentMessage[]) => messages.filter((message) => message.role !== "system");
+```
+
+Both constructor arguments of `InMemorySessionStore` are required: the session's metadata (`id`, `cwd`, `timestamp`) and the platform's random source. `SessionRecorder.open(store)` opens a recorder on the store, which you pass as the Agent's `session` option. This extension registers a tool, so each request starts with a system message that holds the tool declarations; `conversation` removes it before the assertions.
+
+Switching sessions: the host switches to another Agent on the same registry with `registry.handover`. The function you pass must build the Agent synchronously; finish the preparation you need to await before the call:
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#test-handover -->
+```ts
+test("handover: the next session gets a new agent on the same registry", async () => {
+	const registry = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	const first = await optionsOn(registry, createSession("session-a"), [addTodo("buy milk"), "Noted."]);
+	let agent = new Agent(first.options);
+	await ask(agent, "Remind me to buy milk.");
+
+	const second = await optionsOn(registry, createSession("session-b"), ["Nothing."]);
+	// The function must build the agent synchronously: an async one makes handover() reject.
+	agent = await registry.handover(() => new Agent(second.options));
+	// The session's id is read once the agent has loaded the session: flush() first.
+	await agent.flush();
+	assert.equal(agent.sessionManager().getSessionId(), "session-b");
+	// The kernel does not fire session_start; the host (here, the test) does.
+	await registry.notifySessionStart("startup", agent.extensionContext());
+
+	await ask(agent, "What is on my list?");
+	// The extension emptied its list in session_start, and session-a's conversation is not sent.
+	assert.deepEqual(conversation(second.transport.requests[0].messages).map(messageText), ["What is on my list?"]);
+	assert.deepEqual(registry.unhandledErrors, []);
+	await registry.close();
+});
+```
+
+Simulating a process restart: close the old registry, then create a new registry and a new Agent on the same store. The session's id and conversation come back from the store, but the variables in the extension's setup function start fresh:
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#test-restart -->
+```ts
+test("restart: a new registry and agent on the same store resume the session", async () => {
+	const store = createSession("session-a");
+	const before = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	await ask(new Agent((await optionsOn(before, store, [addTodo("buy milk"), "Noted."])).options), "Remind me.");
+	// The process ends: close the registry. The store keeps the session.
+	await before.close();
+
+	// The process starts again: a new registry, a new agent, the same store.
+	const after = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	const resumed = await optionsOn(after, store, ["You asked me to remember to buy milk."]);
+	const agent = new Agent(resumed.options);
+	await agent.flush();
+	assert.equal(agent.sessionManager().getSessionId(), "session-a");
+	await after.notifySessionStart("resume", agent.extensionContext());
+
+	await ask(agent, "What did I ask?");
+	const sent = conversation(resumed.transport.requests[0].messages);
+	// The earlier conversation comes back from the store...
+	assert.equal(messageText(sent[0]), "Remind me.");
+	// ...but the extension's list lived in its setup closure and did not survive: no "Open to-dos" line.
+	assert.equal(lastText(sent), "What did I ask?");
+	await after.close();
+});
+```
+
+For an extension's state to survive a restart, the extension writes it to the session log and reads it back on resume; see [Writing to the session](session-writes.md#storing-the-extensions-own-data). Test such an extension the same way and assert, after the restart, that the state was read back. For the full description of switching and resuming sessions, see [Lifecycle](lifecycle.md#the-host-switching-sessions).
+
 ## Testing cleanup
 
 When the host shuts down, it calls `await registry.close()`. This cancels and awaits the background tasks extensions registered, then runs the cleanup functions each extension registered with `api.onDispose`, and finally returns a report. Neither a task that did not stop nor a cleanup function that threw makes `close()` throw; how the cleanup went is all in the report:

@@ -176,9 +176,12 @@ const lifecycleProbe: Extension = (api) => {
 };
 // #endregion
 
+// #region create-session
 /** A session the host can come back to. The fixed id and timestamp keep the output the same on every run. */
 const createSession = (id: string): InMemorySessionStore =>
+	// Both arguments are required: the session's metadata, and the platform's random source for entry ids.
 	new InMemorySessionStore({ id, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" }, platform.randomBytes);
+// #endregion
 
 /** How many messages of one custom type a conversation holds. */
 const countCustom = (messages: readonly AgentMessage[], customType: string): number =>

@@ -63,7 +63,7 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 | `user_message` | `message: UserMessage \| CustomMessage` | 运行中途有一条消息进入了对话：插话（`steer`）、后续消息（`followUp`）、扩展在运行中用 `sendMessage()` 排队送达的自定义消息、`turn_end` 和 `agent_before_settle` 处理器追加的自定义消息。不产出这个事件的有：`prompt()` 自己的输入、`before_agent_start` 处理器注入的消息、用 `deliverAs: "nextTurn"` 或 `triggerTurn: false` 暂存后直接写入的自定义消息 |
 | `tool_start` | `toolCall: ToolCall` | 一个工具调用开始处理。此时扩展还没有看到它，被拦下的调用也有这个事件 |
 | `tool_update` | `toolCall: ToolCall`、`partialOutput: string`、`stream?: "stdout" \| "stderr"` | 工具执行中途报告的一段输出 |
-| `tool_result` | `toolCall: ToolCall`、`result: ToolResult`、`durationMs?: number` | 一个工具调用的结果已经存进会话。被拦截、参数不合法、执行出错的调用也有结果，`result.isError` 为 `true` |
+| `tool_result` | `toolCall: ToolCall`、`result: ToolResult`、`durationMs?: number` | 一个工具调用的结果已经存进会话。被拦截、参数不合法、执行出错的调用也有结果，`result.isError` 为 `true`。`durationMs` 是工具 `execute` 本身用的毫秒数，不含之前的扩展拦截、参数校验和等用户回答审批的时间；执行过的调用（包括执行出错的）才有这个字段，没有执行的调用（被拦下、被拒绝、参数不合法、取消时还没开始）没有 |
 | `agent_end` | `messages: readonly AgentMessage[]` | 一次运行结束，`messages` 是此刻的完整对话。一次提问有几次运行就有几个 |
 | `agent_settled` | `aborted: boolean` | 这次提问彻底结束，Agent 回到空闲。每次提问最多一次，出现时是最后一个事件 |
 
@@ -72,7 +72,7 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 - **判断一次提问的最终结果**：在循环里记下最后一个 `assistant_message`，事件流读完之后看它的 `stopReason`；是否被取消看 `agent_settled.aborted`。上面的 `show` 就是这样做的。不要在收到出错的 `assistant_message` 时就下结论：装了重试扩展时，一次可重试的失败会先作为出错的回复到达宿主，随后这一轮被重新执行，后面的回复会取代它。也不要看 `agent_end.messages` 的最后一条：它可能是工具结果或自定义消息，一次提问也可能有多个 `agent_end`。见[失败时怎么办](../embed/errors.md)。
 - **提问抛出异常时**（比如超过轮次上限的 `max_turns`），异常从 `for await` 抛出，抛出的那次运行没有 `agent_end`，这次提问也没有 `agent_settled`。同一次提问里在它之前已经结束的运行，它们的 `agent_end` 宿主已经收到了。
 - **新的提问被扩展接管时**（`input` 处理器对 `prompt()` 的输入返回 `{ action: "handled" }`），不会请求模型，宿主只收到一个 `agent_end`，没有 `agent_settled`。所以不要把 `agent_settled` 当作每次提问必到的信号，`for await` 正常结束才是。运行中的插话和后续消息被接管时只是那条消息不进队列，正在进行的运行不受影响。
-- **`tool_start` 不代表工具已经在执行**：它之后调用还要经过扩展的拦截、参数校验和审批。
+- **`tool_start` 不代表工具已经在执行**：它之后调用还要经过扩展的拦截、参数校验和审批。所以也不要用 `tool_start` 到 `tool_result` 的间隔给工具计时，这段时间包括等用户回答审批的时间；工具本身的耗时读 `tool_result` 的 `durationMs`。
 
 ### 轻量循环的事件
 

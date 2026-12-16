@@ -252,7 +252,7 @@ test("a failed request ends the run with an error reply", async () => {
 });
 ```
 
-测重试要注意两点。第一，剧本制造的失败只有一段文字，重试扩展这时按文字判断这次失败值不值得重试，所以文字要像真的，比如 `HTTP 429: rate limit exceeded`。第二，**重试之前的等待是真实的**：扩展调用 `platform.sleep`，默认第一次等 2 秒，之后每次加倍。测试里把 `baseDelayMs` 调到 1。
+测重试要注意两点。第一，剧本制造的失败只有一段文字，重试扩展这时按文字判断这次失败值不值得重试，所以文字要像真的，比如 `HTTP 429: rate limit exceeded`，哪些文字算数见下表。第二，**重试之前的等待是真实的**：扩展调用 `platform.sleep`，默认第一次等 2 秒，之后每次加倍。测试里把 `baseDelayMs` 调到 1。
 
 下面三段取自另一个测试文件 [`examples/embed/assistant.test.ts`](../../../examples/embed/assistant.test.ts)，被测的是一个完整的便签助手，它用[标准组合](standard-assembly.md)装了审批和重试。这个文件有自己的 `start`，和上面那个不是同一个函数：它调用示例里的 `createAssistant` 构造助手，用 `scriptedTerminal` 代替真实终端（`keys` 是用户依次按下的键），`retryDelayMs` 最终传给重试扩展的 `baseDelayMs`。
 
@@ -302,6 +302,26 @@ test("a rate-limited request is retried and the question is answered", async (t)
 ```
 
 重试的选项和事件、失败的尝试在事件里长什么样，见[重试与压缩](reliability.md)。
+
+### 哪些错误文字会被重试
+
+重试扩展对剧本里 `{ error }` 的文字做不区分大小写的匹配。写法里的空格位置也可以是下划线、连字符或者什么都没有，例如 `rate limit`、`rate_limit`、`ratelimit` 都算。按下面的顺序判断，先命中的决定结果：
+
+| 顺序 | 文字里含有 | 结果 |
+| --- | --- | --- |
+| 1 | 超出上下文窗口的写法，例如 `prompt is too long`、`exceeds the context window`、`maximum context length is 8192 tokens`、`context_length_exceeded`、`too many tokens`，或者以 `HTTP 413` 开头 | 不重试，交给压缩扩展处理。含 `rate limit`、`too many requests` 的不算这一类 |
+| 2 | 额度和账单：`GoUsageLimitError`、`FreeUsageLimitError`、`Monthly usage limit reached`、`available balance`、`insufficient_quota`、`out of budget`、`quota exceeded`、`billing`、`subscription_sharing_usage_limit_exceeded`、`subscription_sharing_workplace_individual_usage_limit_exceeded` | 不重试，即使同时含有下面的写法（例如 `HTTP 429: insufficient_quota`） |
+| 3 | 状态码，作为独立的数字出现：`429`、`500`、`502`、`503`、`504`、`520`、`524`。例如 `HTTP 500: upstream down`、`HTTP 502: bad gateway` | 重试 |
+| 3 | 限流和过载：`rate limit`、`too many requests`、`overloaded`、`server_busy`、`servers are currently busy`、`currently experiencing high demand`、`model is at capacity`、`ResourceExhausted`、`subscription_sharing_usage_unavailable`、`subscription_sharing_user_unavailable` | 重试 |
+| 3 | 服务端出错：`service unavailable`（也包括 `service is temporarily unavailable`）、`server error`、`internal error`、`provider returned an error`、`unable to forward upstream`、`upstream request failed`、`upstream_stream_read_error`、`upstream connect`、`exceeded request buffer limit while retrying upstream` | 重试 |
+| 3 | 网络：`network error`、`connection error`、`connection refused`、`connection lost`、`other side closed`、`fetch failed`、`network request failed`、`getaddrinfo`、`ENOTFOUND`、`EAI_AGAIN`、`reset before headers`、`socket hang up`、`socket connection was closed`、`request to <地址> failed, reason:` | 重试 |
+| 3 | 超时和流中断：`timeout`、`timed out`、`terminated`、`stream was interrupted`、`stream read failed`、`ended without`、`stream ended before message_stop`、`stream ended before a terminal response event`、`stream disconnected before completion`、`pending stream has been canceled`、`http2 stream failed`、`http/2 stream failed`、`http2 request did not get a response`、`websocket closed`、`websocket error` | 重试 |
+| 3 | 服务要求重试：`retry delay`、`you can retry your request`、`try your request again`、`please retry your request` | 重试 |
+| 4 | 都不含，例如 `HTTP 400: bad request`、`HTTP 401: invalid API key`、`HTTP 404: not found`、`HTTP 501: not implemented`、只写着 `ECONNRESET` | 不重试 |
+
+“独立的数字”指前后不紧挨着字母或数字：`HTTP 500: …` 算，`request id a500b` 不算。第 1 类的完整写法见 [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts) 里的 `OVERFLOW_PATTERNS`。
+
+配了备用模型时，切不切换按另一套规则看失败的原因，见[备用模型](reliability.md#备用模型)。剧本的失败只有文字，原因从文字里认：`401`、`403`、`unauthorized`、`forbidden`、`invalid api key`、`authentication` 是 `"auth"`；`402`、`billing`、`payment required`、`insufficient balance`（`quota`、`credit`、`funds` 同样）、`quota exceeded` 是 `"billing"`；`429`、`rate limit`、`too many requests` 是 `"rate_limit"`；`503`、`529`、`overloaded`、`unavailable` 是 `"overloaded"`；`network`、`ECONNREFUSED`、`ECONNRESET`、`ENOTFOUND`、`fetch failed`、`timeout`、`timed out` 是 `"network"`。认不出原因的失败不会切换，`HTTP 500: …` 和 `HTTP 502: …` 这两种文字都是这样。真实的 HTTP 响应按状态码认，502 和 504 算 `"network"`，500 仍然认不出。
 
 ## 测审批
 
@@ -419,6 +439,185 @@ test("an assertion inside a reply function does not fail the test", async () => 
 - **它不经过线上格式。** 请求体怎么拼、流怎么解析、各家服务的错误长什么样，都没有被测到。
 
 要测线上格式这一层，用 `@yophon/tau-providers` 的真实通道，把它指向本机启动的一个假 HTTP 服务，或者给它一个 `fetch` 被替换掉的 `Platform`。这两种做法都不需要真实的密钥；通道配置里的 `apiKey` 是必填字段时，随便填一个字符串。
+
+### 用本机的假 HTTP 服务
+
+下面这个假服务说 OpenAI 兼容的 Chat Completions 流式格式，只监听 `127.0.0.1`。第 n 次请求得到 `answers` 的第 n 项：一串流分片，或者一个 HTTP 错误；`breakAfter` 让它发完某个分片后直接断开连接。取自 [`examples/embed/testing-http.test.ts`](../../../examples/embed/testing-http.test.ts)：
+
+<!-- snippet: examples/embed/testing-http.test.ts#server -->
+```ts
+/** One answer of the fake model: stream chunks (optionally cut off), or an HTTP error. */
+type FakeAnswer = { chunks: unknown[]; breakAfter?: number } | { status: number; body: string };
+
+/** An OpenAI-compatible model server on 127.0.0.1. The n-th request gets the n-th answer. */
+async function startFakeModel(answers: FakeAnswer[]) {
+	const requests: { path: string | undefined; body: Record<string, unknown> }[] = [];
+	const server = createServer((req, res) => {
+		let body = "";
+		req.on("data", (chunk) => {
+			body += chunk;
+		});
+		req.on("end", () => {
+			requests.push({ path: req.url, body: JSON.parse(body) });
+			const answer = answers[requests.length - 1] ?? { status: 500, body: "no answer prepared" };
+			if ("status" in answer) {
+				// Any status other than 2xx fails the request with "HTTP <status>: <body>".
+				res.writeHead(answer.status, { "content-type": "application/json" });
+				res.end(answer.body);
+				return;
+			}
+			// Server-sent events: one `data:` line per chunk, a blank line after each.
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			for (const [index, chunk] of answer.chunks.entries()) {
+				// Drop the connection in the middle of the stream, once this chunk has been sent.
+				if (index === answer.breakAfter) {
+					res.write(`data: ${JSON.stringify(chunk)}\n\n`, () => setTimeout(() => res.destroy(), 20));
+					return;
+				}
+				res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+			}
+			res.end("data: [DONE]\n\n");
+		});
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const { port } = server.address() as AddressInfo;
+	return {
+		// The transport appends /chat/completions to the base URL itself.
+		baseUrl: `http://127.0.0.1:${port}/v1`,
+		requests,
+		close: () =>
+			new Promise<void>((resolve) => {
+				server.closeAllConnections();
+				server.close(() => resolve());
+			}),
+	};
+}
+```
+
+流里的每个分片是一行 `data: <JSON>`，后面跟一个空行。下面三个函数构造三种分片：
+
+<!-- snippet: examples/embed/testing-http.test.ts#chunks -->
+```ts
+// The chunks of a Chat Completions stream. A reply must end with a chunk that has a finish_reason:
+// "stop" after text, "tool_calls" after tool calls.
+const text = (content: string) => ({ choices: [{ index: 0, delta: { content } }] });
+const toolCall = (id: string, name: string, args: Record<string, unknown>) => ({
+	choices: [
+		{
+			index: 0,
+			delta: { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] },
+		},
+	],
+});
+const finish = (reason: "stop" | "tool_calls") => ({ choices: [{ index: 0, delta: {}, finish_reason: reason }] });
+```
+
+通道对响应的要求：
+
+- 状态码不是 2xx 时，这次请求失败，`errorMessage` 是 `HTTP <状态码>: <响应体>`。
+- 文字放在 `choices[0].delta.content` 里，可以分成任意多个分片，每个分片是一个 `text_delta`。
+- 工具调用放在 `choices[0].delta.tool_calls` 里，`index` 相同的分片属于同一个调用，`arguments` 的文字按顺序拼起来。
+- 最后必须有一个分片带 `finish_reason`：`"stop"`、`"tool_calls"` 或 `"length"`。流结束时一直没有 `finish_reason`，请求以 `Stream ended without finish_reason` 失败；其他值也算失败，文字是 `Provider finish_reason: <值>`。
+- 结尾的 `data: [DONE]` 可有可无。
+
+让 `@yophon/tau-providers` 的 `createOpenAICompatTransport` 指向它。`baseUrl` 写到版本那一段为止，通道自己在后面接 `/chat/completions`；`apiKey` 可以不给：
+
+<!-- snippet: examples/embed/testing-http.test.ts#agent -->
+```ts
+/** An agent whose transport is the real OpenAI-compatible one, sending to the fake server. */
+function agentFor(baseUrl: string): Agent {
+	const platform = defaultPlatform();
+	// No API key is needed: the fake server does not check one.
+	const transport = createOpenAICompatTransport({ baseUrl, model: "fake-model" }, platform);
+	return new Agent({ platform, model: { id: "fake-model" }, transport, tools: [lookupOrder] });
+}
+```
+
+一次工具调用加一段分成两片的回答：
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-stream -->
+```ts
+test("a streamed answer and a tool call go through the wire format", async (t) => {
+	const model = await startFakeModel([
+		{ chunks: [toolCall("call_1", "lookup_order", { id: "1001" }), finish("tool_calls")] },
+		{ chunks: [text("Order 1001 "), text("has shipped."), finish("stop")] },
+	]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	const events = await ask(agent, "Where is order 1001?");
+
+	assert.deepEqual(deltas(events), ["Order 1001 ", "has shipped."]);
+	assert.equal(model.requests[0].path, "/v1/chat/completions");
+	// The second request body carries the tool's result in the wire format.
+	const sent = model.requests[1].body.messages as { role: string; content: unknown }[];
+	assert.deepEqual(sent.at(-1), { role: "tool", content: "shipped", tool_call_id: "call_1" });
+});
+```
+
+非 2xx 的响应：
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-http-error -->
+```ts
+test("a response other than 2xx ends the run with an error reply", async (t) => {
+	const model = await startFakeModel([{ status: 500, body: '{"error":"upstream down"}' }]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	await ask(agent, "Where is order 1001?");
+
+	const last = agent.messages.at(-1);
+	assert.ok(last?.role === "assistant" && last.stopReason === "error");
+	assert.equal(last.errorMessage, 'HTTP 500: {"error":"upstream down"}');
+});
+```
+
+测完在 `t.after()` 里关掉服务。`closeAllConnections()` 先断开还开着的连接，否则 `close()` 要等它们自己结束。
+
+### 流到一半断开
+
+剧本表达不了“回复流到一半断开”：`{ error }` 让请求在流出任何内容之前就失败。要复现这种情况有两种做法。
+
+一是自己写一个通道，先产出几段文字再抛出错误。下面的通道第一次请求时这样做，之后交给剧本，取自 `examples/embed/reliability-retry.ts`。“哪些失败会重试”按错误文字判断，这里的 `stream was interrupted` 在可重试的写法里：
+
+<!-- snippet: examples/embed/reliability-retry.ts#breaks-off -->
+```ts
+/** A model whose first reply breaks off in the middle of the text. */
+function breaksOffOnce(then: ScriptedReply): ChatTransport {
+	const rest = scriptedTransport([then]);
+	let first = true;
+	return (request) => {
+		if (!first) return rest(request);
+		first = false;
+		return (async function* () {
+			yield { type: "text_delta" as const, delta: "The capital of Fr" };
+			throw new TauError("stream_error", "stream was interrupted");
+		})();
+	};
+}
+```
+
+二是让上面的假服务中途断开连接。这同时测到了真实通道的处理：已经流出的文字留在出错的回复里，`errorMessage` 以 `Stream read failed: ` 开头（在 Node 上是 `Stream read failed: terminated (other side closed)`），属于可重试的失败：
+
+<!-- snippet: examples/embed/testing-http.test.ts#test-break -->
+```ts
+test("a stream that breaks off keeps what had arrived", async (t) => {
+	const model = await startFakeModel([{ chunks: [text("Order 1001 "), text("has")], breakAfter: 1 }]);
+	t.after(model.close);
+	const agent = agentFor(model.baseUrl);
+
+	const events = await ask(agent, "Where is order 1001?");
+
+	assert.deepEqual(deltas(events), ["Order 1001 ", "has"]);
+	const last = agent.messages.at(-1);
+	assert.ok(last?.role === "assistant" && last.stopReason === "error");
+	assert.equal(messageText(last), "Order 1001 has");
+	// The text the retry extension matches: a dropped connection is a failure worth retrying.
+	assert.match(last.errorMessage ?? "", /^Stream read failed: /);
+});
+```
+
+断开要在分片真正发出之后：示例在 `res.write()` 的回调里等一小会儿再 `res.destroy()`，否则客户端可能一个分片都收不到。
 
 ## 相关
 

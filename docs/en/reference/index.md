@@ -11,7 +11,7 @@ The pages in this section are for looking things up: events, error codes, packag
 
 ## API reference
 
-The full signatures of the types, functions and classes each package exports will be generated from comments in the source code, in English only. **This part has not been generated yet.** Until it exists, to check the exact signature of an interface, read the definitions exported from the package's `src/index.ts` and the comments on them. Where the four pages above disagree with the source code, the source code is correct.
+The full signatures of the types, functions and classes each package exports are generated from the types and comments in the source code, on the site: [API reference](https://yophon.github.io/tau/reference/api/). It covers every entry point of the 25 library packages (the CLI and the web client are programs and are not included). When reading the repository directly, the definitions exported from the package's `src/index.ts` and the comments on them say the same. Where the four pages above disagree with the source code, the source code is correct.
 
 ## Related
 

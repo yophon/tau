@@ -8,3 +8,7 @@ branch: user: What is the capital of France? / assistant: Paris. / user: Which r
 entries in the session: 7
 branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant: About two million.
 Yes: two questions.
+
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
+back before the last user message: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million
+after undo(): user: What is the capital of France? / assistant: Paris.

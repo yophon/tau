@@ -1,7 +1,7 @@
 // The session hub (P56): holds sessions and the clients connected to them, over any transport. Each
 // client speaks tau/1 (packages/protocol); a session it starts or resumes sends it every
 // notification, and the requests it waits on. Sessions nothing holds are unloaded after a while.
-// P57: everything the TUI does with a session, so the TUI can be a client too (docs/zh/cli/daemon.md).
+// P57: everything the TUI does with a session, so the TUI can be a client too (docs/en/cli/daemon.md).
 
 import { resolve } from "node:path";
 import type { SessionStore, ThinkingLevel, UserContent } from "@yophon/tau-kernel";

@@ -4,6 +4,15 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P120: the documentation site)
+- https://yophon.github.io/tau/ : the documentation in English (root) and Chinese (`/zh/`), with local search, built from `docs/` at each push to `main` (`.github/workflows/pages.yml`). Links to source files point to GitHub at the commit the site was built from; the footer names that commit.
+- An API reference generated from the types and comments of every entry point of the 25 library packages (`site/api.mjs`, TypeDoc).
+- A playground page that runs the kernel in the browser with the scripted model: five scenarios, each run side by side with `runLoop` and the default `Agent`, no network and no key. `npm run smoke:site-playground` checks it in a headless browser, in CI.
+- `npm run site:build`, `npm run site:dev`; `scripts/site-serve.mjs` serves a build the way GitHub Pages does.
+
+### Changed (P120)
+- CLI help texts point to the site instead of `docs/` paths in the repository.
+
 ### Added (P119: documentation by reader, in English and Chinese)
 - `docs/en/` and `docs/zh/` hold the same 60 pages: guide, embedding, extensions, platforms, CLI, reference, internals. Every statement about the code went through a fact check against the source; the code in the pages is taken from runnable examples and checked by script.
 - `examples/embed/`, `examples/extension/` and `examples/loop/`: 25 runnable entries with expected output (`npm run smoke:examples`) and four test files (part of `npm test`). They use a scripted model; a real endpoint is only used with `--live`.

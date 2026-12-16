@@ -1,0 +1,13 @@
+> Clean up the build folder.
+[tool] listing build
+(typed) Keep the log files.
+[steering delivered] Keep the log files.
+Noted: "Keep the log files."
+[approval] Allow delete_files({"paths":["build/app.js"]})? (y/n) y
+Deleted build/app.js and kept the log.
+> Now the cache folder.
+[tool] listing cache
+(typed) Skip hidden files.
+^C
+[cancelled]
+[not sent] Skip hidden files.

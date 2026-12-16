@@ -252,7 +252,14 @@ When two extensions register commands with the same name, both commands get a nu
 
 ### Supporting commands in your own host
 
-To support commands registered by extensions in your own host, create a set of extension points with `createUiHost()`, pass it to the registry through the `host` option when loading extensions, and then run commands with `ui.runCommand`:
+To support commands registered by extensions in your own host, create a set of extension points with `createUiHost()`, pass it to the registry through the `host` option when loading extensions, and then run commands with `ui.runCommand`. `createUiHost` comes from `@yophon/tau-host-ext`; `Agent` and `ExtensionRegistry` come from `@yophon/tau-kernel`:
+
+<!-- excerpt: examples/extension/main.ts -->
+```ts
+import { createUiHost } from "@yophon/tau-host-ext";
+```
+
+The extension side imports only types from this package, but the host side calls its `createUiHost()` at run time, so the host's project must install it (`npm install ../tau/packages/host-ext`; for how to install, see [Minimal setup for your own project](first-extension.md#minimal-setup-for-your-own-project)).
 
 <!-- snippet: examples/extension/main.ts#commands -->
 ```ts

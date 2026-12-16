@@ -189,9 +189,9 @@ The second turn of a run fails once: the first turn's text is kept
 | `retry.maxRetries` | `3` | 一次失败最多重试几次。这是重试的次数，不含第一次请求 |
 | `retry.baseDelayMs` | `2000` | 第一次重试前等待的毫秒数。之后每次翻倍：2 秒、4 秒、8 秒 |
 | `retry.maxAgentDelayMs` | `60000` | 单次等待的上限 |
-| `fallback.routes` | 无 | 备用模型的列表，每项是 `{ transport, model, label }`，见下文 |
-| `fallback.on` | 全部五种 | 哪些原因的失败会切到备用模型：`"rate_limit"`、`"overloaded"`、`"network"`、`"auth"`、`"billing"` |
-| `fallback.onSwitch(event)` | 无 | 切换时调用，`event` 是 `{ from, to, reason, message }` |
+| `fallback.routes` | 无 | 备用模型的列表，每项是 `{ transport, model, label }`，见下文。只在这次运行还没有从任何模型收到过流事件时切换：模型已经回复过一轮（例如调用过工具）之后的失败，一次也不会请求备用模型 |
+| `fallback.on` | 全部五种 | 哪些原因的失败会切到备用模型：`"rate_limit"`、`"overloaded"`、`"network"`、`"auth"`、`"billing"`。认不出原因的失败不切换，HTTP 500 就是这样 |
+| `fallback.onSwitch(event)` | 无 | 切换时调用，`event` 是 `{ from, to, reason, message }`。`from` 是 `<provider>/<模型名>`，例如 `openai-compat/main-model`；`to` 是那条备用路线的 `label` |
 | `onEvent(event)` | 无 | 接收重试事件，见下文 |
 
 `options` 也可以是一个函数，每次用到时调用，适合设置会在运行之间变化的宿主。
@@ -222,6 +222,29 @@ The second turn of a run fails once: the first turn's text is kept
 
 `fallback.routes` 列出主模型之后依次尝试的模型。切换的条件是：当前模型上的重试已经用完（或者这次失败本来就不重试），失败的原因在 `fallback.on` 之内，并且这次运行里还没有从任何模型收到过流事件。最后一条是为了避免两个模型在同一次运行里互相接手对方的工具调用。它按“通道交出过事件”来算，不按“界面上出现过文字”来算：模型只流出了推理内容或者一个空的文字片段就断开，也算已经输出过，之后不会再切换。
 
+最后一条排除了最常见的一种中途失败：模型先调用了一轮工具，之后的请求才开始出错（比如一连串 503）。这时第一轮的回复已经从主模型流出，重试用完之后运行以失败告终，备用模型一次都不会被请求：
+
+```text
+A later turn fails: the fallback model is not asked
+  assistant_message stopReason=toolUse
+  tool_start look_up
+  tool_result look_up
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 1/3 in 10 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 2/3 in 20 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry 3/3 in 40 ms: HTTP 503: service unavailable
+  assistant_message stopReason=error (HTTP 503: service unavailable)
+  retry end: gave up (HTTP 503: service unavailable)
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => failed: HTTP 503: service unavailable
+  requests to the fallback model: 0
+```
+
+失败的原因还要能认出来。原因由模型通道附带，或者按 HTTP 状态码和错误文字判断：401、403 是 `"auth"`，402 和欠费的说法是 `"billing"`，429 是 `"rate_limit"`，503、529 是 `"overloaded"`，502、504 和连接失败、超时是 `"network"`。HTTP 500 认不出原因，所以即使在运行开头，500 也不会切到备用模型。
+
 ```text
 The same, with a fallback model
   assistant_message stopReason=error (HTTP 429: rate limit exceeded)
@@ -241,6 +264,54 @@ The same, with a fallback model
 ```
 
 每次运行都从主模型重新开始，切换不会延续到下一次提问。因为默认的切换原因包含 `"auth"` 和 `"billing"`，配了备用模型之后，主模型的密钥失效也会切过去。
+
+### 运行中途失败后换模型续答
+
+要在运行中途失败之后让另一个模型接着回答，宿主自己来做：用一个扩展在 `prepare_request` 事件里改掉单次请求的去向，再调用 `agent.resume()`。`prepare_request` 在每次请求模型之前触发，处理器返回 `{ transport?, model? }` 时，这一次请求改发给给出的通道和模型名；返回 `undefined` 时不改。Agent 自己的模型和通道不变，下一次请求重新从它们出发。下面取自 `examples/embed/reliability-retry.ts`，`ask()` 是上文判断结果的函数，`withFallback()` 返回上面那个配了备用模型的重试扩展，`failsAfterTool()` 是先调用一次工具、之后一直回复 503 的剧本，`trace` 和 `describe()` 记下发生的事件。片段在示例的一个函数里，所以有 `return`：
+
+<!-- snippet: examples/embed/reliability-retry.ts#continue-elsewhere -->
+```ts
+// Where the next requests go, while the host wants them somewhere else.
+let reroute: { transport: ChatTransport; model: string } | undefined;
+// A prepare_request handler may send one request to another transport and model. The agent's own
+// model and transport stay as they are. Register it before the retry extension.
+const routing: Extension = (api) => {
+	api.on("prepare_request", () => reroute);
+};
+const registry = await ExtensionRegistry.load([routing, withFallback().extension], { strict: true });
+const agent = new Agent({
+	model: { id: "main" },
+	transport: failsAfterTool(),
+	tools: [lookUp],
+	extensions: registry,
+});
+
+const outcome = await ask(agent, "What is the capital of France?");
+if (outcome.status !== "failed") return outcome;
+// The run failed after its tool call. resume() runs the loop again on the conversation as it
+// stands, without a new user message; while `reroute` is set its requests go to the backup model.
+reroute = { transport: backup, model: "backup" };
+try {
+	for await (const event of agent.resume()) trace.push(describe(event));
+} finally {
+	reroute = undefined;
+}
+```
+
+`resume()` 不提交新的用户消息，在现有对话上接着请求模型；对话末尾那条出错的回复留在记录里，`@yophon/tau-providers` 的通道发请求时会略过它。用标准组合时，把这个扩展放进 `assembly.load([routing])`，它会排在重试扩展之前。上面的例子先像前一段那样失败，然后由备用模型续答：
+
+```text
+Continuing the failed run on another model
+  (the first run fails as above)
+  text_delta "It is Paris, says the backup model."
+  assistant_message stopReason=stop
+  agent_end, last message: assistant
+  agent_settled aborted=false
+  => answered: "It is Paris, says the backup model."
+  the backup model was asked for: backup
+```
+
+要从此一直用另一个模型，而不只是续答这一次，调用 `agent.setModel(模型名, { transport })`。
 
 ## 上下文压缩
 

@@ -45,6 +45,8 @@ async function chat(baseUrl: string, model: string, apiKey: string | undefined):
 	}
 	await assistant.close();
 	terminal.close();
+	// Return and let the event loop end. Calling process.exit() right after closing has crashed Node
+	// on Windows; set process.exitCode instead when the exit code matters.
 }
 // #endregion
 

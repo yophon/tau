@@ -2,7 +2,26 @@
 
 有些工作不该让模型等着：一次构建、一次长时间的下载、一个定时检查。工具可以立刻返回“已开始”，让工作在后台继续，结束后再把结果写进会话。这样的工作要用 `ctx.tasks.register` 登记成后台任务，宿主关闭时才能取消它并等它停下。这一页讲登记到结束的完整过程、结果怎么送回会话、送不回去时怎么办。
 
-示例里的 `build-watch` 扩展注册了工具 `start_build`。它登记任务、启动构建、不等构建结束就返回：
+这一页的代码取自示例里的 `build-watch` 扩展。片段里用到的内核类型和函数都从 `@yophon/tau-kernel` 的包入口导入，示例文件开头是：
+
+<!-- excerpt: examples/extension/build-watch.ts -->
+```ts
+import {
+	type CustomMessage,
+	type CustomMessageInput,
+	type Extension,
+	type ExtensionContext,
+	type ExtensionTaskHandle,
+	errorResult,
+	requireString,
+	type SessionWriter,
+	textResult,
+} from "@yophon/tau-kernel";
+// Types only: this import adds the optional `risk` field to Tool. The approval step reads it.
+import type {} from "@yophon/tau-permissions";
+```
+
+`build-watch` 注册了工具 `start_build`。它登记任务、启动构建、不等构建结束就返回：
 
 <!-- snippet: examples/extension/build-watch.ts#tool -->
 ```ts

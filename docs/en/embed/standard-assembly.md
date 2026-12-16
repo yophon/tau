@@ -62,7 +62,7 @@ Compared with constructing `Agent` directly, the thing to watch most is approval
 |---|---|---|
 | `compaction` | `false`, or compaction extension options | For the options, see [Retries and compaction](reliability.md#compaction-extension-options) |
 | `retry` | `false`, or retry extension options | For the options, see [Retries and compaction](reliability.md#retry-extension-options). The backoff parameters sit one level down: `retry: { retry: { maxRetries: 5 } }` |
-| `permissions` | `false`, or `{ policy?, ask?, allowVotesFrom? }` | `ask` is the function that asks the user. `policy` is a function that returns a policy; without it, the default policy of the `supervised` mode is used. `false` means no approval step is installed, and every call runs directly |
+| `permissions` | `false`, or `{ policy?, ask?, allowVotesFrom? }` | `ask` is the function that asks the user. `policy` is a function that returns a `PermissionPolicy` (the kind of policy `createDefaultPolicy()` returns); without it, the default policy of the `supervised` mode is used. A policy of your own that implements only `assess` cannot go here; see [Approvals](approvals.md#writing-your-own-policy) for how to install it. `false` means no approval step is installed, and every call runs directly |
 | `providerEvents` | `false` | Turns off provider events |
 | `navigation` | `false` | Turns off session navigation |
 | `images` | An image processor | On Node.js, use `NodeImageProcessor` from `@yophon/tau-host-node` |
@@ -178,7 +178,7 @@ The options of `createAgent(options)` are `AgentOptions` (`model`, `transport`, 
 | Option | Meaning |
 |---|---|
 | `pricing` | The model's prices. With it, the usage in replies includes cost |
-| `policy` | A permission policy for this agent alone; it takes precedence over the one in `createAssembly()` |
+| `policy` | A permission policy for this agent alone; it takes precedence over the one in `createAssembly()`. Its type is also `PermissionPolicy` |
 | `childExtensions` | Extra extensions for this agent's subagents. It is a function `(request) => Extension[]`, called once for each subagent created; `request` holds that subagent's definition name (`label`), permission mode (`mode`) and more |
 
 **Which registry it uses.** Without `extensions`, `createAgent()` uses the registry returned by this assembly's most recent `load()`. You can also pass `extensions: registry` explicitly; both have the same effect. Passing it explicitly is mainly for a registry built another way (with `first()` and `last()`, described below).
@@ -275,6 +275,8 @@ Not sending these two events raises no error, but extensions that depend on them
 | `errors` | Errors that occurred along the way |
 
 By default it waits until every task has finished. To set time limits, pass `close({ drainDeadline, disposeDeadline })`; each is a Promise whose settling time the host decides. For how background tasks are registered, see [Background tasks](../extensions/background-tasks.md).
+
+**After closing, let the process end on its own.** In Node, after `close()`, close the input you opened yourself (a readline interface, for example), set `process.exitCode` if you need an exit code, and let the event loop run out. Do not call `process.exit()` right after. On Windows with Node 24, `process.exit(0)` immediately after `registry.close()` has crashed the process with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` and exit code 3221226505; letting the event loop end on its own made it go away. The notes assistant example (`examples/embed/main.ts`) returns right after `close()`.
 
 ### Other
 

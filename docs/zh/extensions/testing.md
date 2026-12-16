@@ -307,6 +307,111 @@ test("session_start empties the list (the host fires it, so the test does)", asy
 });
 ```
 
+## 测换会话和恢复
+
+扩展的状态要按会话隔离、要在进程重启后接着用时，就要测宿主换会话和恢复会话这两种情况。测试里用内核自带的内存会话存储 `InMemorySessionStore`，不写文件。下面的代码取自 [`examples/extension/testing-sessions.test.ts`](../../../examples/extension/testing-sessions.test.ts)，测的还是上面的待办扩展：
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#sessions-setup -->
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+	Agent,
+	type AgentMessage,
+	defaultPlatform,
+	ExtensionRegistry,
+	InMemorySessionStore,
+	messageText,
+	SessionRecorder,
+} from "@yophon/tau-kernel";
+import { type ScriptedReply, scriptedTransport } from "@yophon/tau-kernel/testing";
+import { createTodoExtension } from "./testing-extension.ts";
+
+const platform = defaultPlatform();
+
+/** An empty session kept in memory. The metadata and the random source are both required. */
+const createSession = (id: string) =>
+	new InMemorySessionStore({ id, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" }, platform.randomBytes);
+
+/** What an agent on `store` needs; the awaiting happens here, before registry.handover(). */
+async function optionsOn(registry: ExtensionRegistry, store: InMemorySessionStore, replies: ScriptedReply[]) {
+	const transport = scriptedTransport(replies);
+	const session = await SessionRecorder.open(store);
+	return { transport, options: { platform, model: { id: "scripted" }, transport, extensions: registry, session } };
+}
+
+async function ask(agent: Agent, prompt: string): Promise<void> {
+	for await (const _event of agent.prompt(prompt)) {
+		// drain
+	}
+}
+
+const addTodo = (item: string) => ({ toolCalls: [{ name: "todo_add", arguments: { item } }] });
+const lastText = (messages: readonly AgentMessage[]) => messageText(messages.at(-1) as AgentMessage);
+/** The messages a request carried, the system message left out. */
+const conversation = (messages: readonly AgentMessage[]) => messages.filter((message) => message.role !== "system");
+```
+
+`InMemorySessionStore` 的两个构造参数都必须给：会话的元数据（`id`、`cwd`、`timestamp`）和平台的随机数函数。`SessionRecorder.open(store)` 在存储上打开一个记录器，作为 Agent 的 `session` 选项。这个扩展注册了工具，请求开头有一条装着工具声明的系统消息，所以断言前用 `conversation` 把它去掉。
+
+换会话：宿主在同一个注册表上用 `registry.handover` 换一个 Agent。传给它的函数必须同步构造 Agent，要等待的准备工作在调用之前做完：
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#test-handover -->
+```ts
+test("handover: the next session gets a new agent on the same registry", async () => {
+	const registry = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	const first = await optionsOn(registry, createSession("session-a"), [addTodo("buy milk"), "Noted."]);
+	let agent = new Agent(first.options);
+	await ask(agent, "Remind me to buy milk.");
+
+	const second = await optionsOn(registry, createSession("session-b"), ["Nothing."]);
+	// The function must build the agent synchronously: an async one makes handover() reject.
+	agent = await registry.handover(() => new Agent(second.options));
+	// The session's id is read once the agent has loaded the session: flush() first.
+	await agent.flush();
+	assert.equal(agent.sessionManager().getSessionId(), "session-b");
+	// The kernel does not fire session_start; the host (here, the test) does.
+	await registry.notifySessionStart("startup", agent.extensionContext());
+
+	await ask(agent, "What is on my list?");
+	// The extension emptied its list in session_start, and session-a's conversation is not sent.
+	assert.deepEqual(conversation(second.transport.requests[0].messages).map(messageText), ["What is on my list?"]);
+	assert.deepEqual(registry.unhandledErrors, []);
+	await registry.close();
+});
+```
+
+模拟进程重启：关闭旧的注册表，再用同一份存储加一个新的注册表、一个新的 Agent。会话的 id 和对话都从存储里回来，扩展初始化函数里的变量却是新的：
+
+<!-- snippet: examples/extension/testing-sessions.test.ts#test-restart -->
+```ts
+test("restart: a new registry and agent on the same store resume the session", async () => {
+	const store = createSession("session-a");
+	const before = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	await ask(new Agent((await optionsOn(before, store, [addTodo("buy milk"), "Noted."])).options), "Remind me.");
+	// The process ends: close the registry. The store keeps the session.
+	await before.close();
+
+	// The process starts again: a new registry, a new agent, the same store.
+	const after = await ExtensionRegistry.load([{ name: "todo", factory: createTodoExtension() }], { strict: true });
+	const resumed = await optionsOn(after, store, ["You asked me to remember to buy milk."]);
+	const agent = new Agent(resumed.options);
+	await agent.flush();
+	assert.equal(agent.sessionManager().getSessionId(), "session-a");
+	await after.notifySessionStart("resume", agent.extensionContext());
+
+	await ask(agent, "What did I ask?");
+	const sent = conversation(resumed.transport.requests[0].messages);
+	// The earlier conversation comes back from the store...
+	assert.equal(messageText(sent[0]), "Remind me.");
+	// ...but the extension's list lived in its setup closure and did not survive: no "Open to-dos" line.
+	assert.equal(lastText(sent), "What did I ask?");
+	await after.close();
+});
+```
+
+要让扩展的状态在重启后还在，扩展要把它写进会话日志，恢复时读回来，见[写会话](session-writes.md#保存扩展自己的数据)。这种扩展的测试照上面的写法，在重启之后断言状态被读回来了。换会话、恢复的完整说明见[生命周期](lifecycle.md#宿主换会话)。
+
 ## 测清理
 
 宿主关闭时调用 `await registry.close()`。它取消并等待扩展登记的后台任务，然后运行各个扩展用 `api.onDispose` 登记的清理函数，最后返回一份报告。任务没停下、清理函数抛错都不会让 `close()` 抛出，清理得怎么样全在报告里：

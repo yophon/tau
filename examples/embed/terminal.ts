@@ -85,9 +85,15 @@ export function nodeTerminal(): Terminal {
 			output.entered();
 			return result.done ? undefined : result.value;
 		},
+		// #region sigint
+		// Ctrl+C reaches the process as SIGINT because this readline interface has no `output` and so
+		// is not in terminal mode. With `output: process.stdout` on a terminal, readline reads the keys
+		// itself: Ctrl+C then fires the interface's own "SIGINT" event (listen with input.on("SIGINT")),
+		// and without a listener there readline closes the input.
 		onInterrupt: (handler) => {
 			process.on("SIGINT", handler);
 		},
+		// #endregion
 		close: () => input.close(),
 	};
 }

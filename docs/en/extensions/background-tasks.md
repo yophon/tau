@@ -2,7 +2,26 @@
 
 Some work should not keep the model waiting: a build, a long download, a periodic check. A tool can return "started" right away, let the work continue in the background, and write the result to the session when it is done. Register such work as a background task with `ctx.tasks.register`; only then can the host cancel it and wait for it to stop when shutting down. This page covers the whole path from registering to finishing, how the result gets back to the session, and what to do when it cannot.
 
-The `build-watch` extension in the example registers the tool `start_build`. It registers a task, starts the build and returns without waiting for the build to end:
+The code on this page comes from the `build-watch` extension in the example. The kernel types and functions in the snippets are all imported from the package entry point of `@yophon/tau-kernel`. The example file starts with:
+
+<!-- excerpt: examples/extension/build-watch.ts -->
+```ts
+import {
+	type CustomMessage,
+	type CustomMessageInput,
+	type Extension,
+	type ExtensionContext,
+	type ExtensionTaskHandle,
+	errorResult,
+	requireString,
+	type SessionWriter,
+	textResult,
+} from "@yophon/tau-kernel";
+// Types only: this import adds the optional `risk` field to Tool. The approval step reads it.
+import type {} from "@yophon/tau-permissions";
+```
+
+`build-watch` registers the tool `start_build`. It registers a task, starts the build and returns without waiting for the build to end:
 
 <!-- snippet: examples/extension/build-watch.ts#tool -->
 ```ts
