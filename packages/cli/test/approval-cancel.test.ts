@@ -561,10 +561,15 @@ describe("the REPL and an approval whose call was cancelled", () => {
 			assert.ok(output.includes("↳ steered: look at this instead"), output);
 			assert.match(output, /Approval withdrawn: the call was cancelled\./);
 			assert.equal(existsSync(join(cwd, "made.txt")), false, "the file was not written");
+			// The ledger is written asynchronously: wait for the record rather than read it at once.
+			const writes = () => auditedTools(home).filter((record) => record.name === "write");
+			await until(
+				() => writes().length > 0,
+				() => `the audit record of the write in:\n${output}`,
+				15_000,
+			);
 			assert.deepEqual(
-				auditedTools(home)
-					.filter((record) => record.name === "write")
-					.map((record) => [record.decision.source, record.ok]),
+				writes().map((record) => [record.decision.source, record.ok]),
 				[["cancelled", false]],
 			);
 			await idle();

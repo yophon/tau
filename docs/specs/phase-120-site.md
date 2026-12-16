@@ -214,3 +214,4 @@ B2 指出它的任务就是文档的贯穿示例（`build-watch`），测不到�
 - GitHub Pages 用“由工作流构建”的方式开通（2026-12-16，用仓库所有者的账号，只在那一条命令里用了它的凭据）。
 - 第一次发布（提交 `359135e`，工作流 `pages` 运行 49696734529）构建和部署都成功。线上核对：首页、`/zh/`、两种语言的实验台、快速开始、API 参考首页和 `@yophon/tau-kernel/loop`、CLI 帮助文字里指向的五个页面（`cli/daemon`、`cli/permissions`、`cli/hooks`、`cli/connectors`、`cli/install`）、图片和实验台的包都返回 200，不存在的页面返回 404；页脚和导航栏显示 `359135e`；本地搜索在；无头浏览器打开中文实验台，加载正常。
 - 同一次推送的门禁 `ci` 三个 gate 任务失败：实验台引用一个构建时才生成的模块（`site/playground/.generated/sources.ts`），本机因为构建过而存在，干净检出里没有，`check:types` 找不到它。改为 `scripts/check-types.mjs` 检查这个工程前先运行 `scripts/site-playground.mjs --sources-only`；本机删掉生成目录复现了失败，修后通过。smoke 任务（含实验台冒烟）这一次已经通过。
+- 修复后的第二次推送（`a17c450`）：Ubuntu Node 22、Windows Node 22 的 gate 和 smoke 通过，Ubuntu Node 24 的 gate 有一条 CLI 测试失败（`approval-cancel.test.ts`“the next line typed steers the turn”）。原因是测试看到第三条回复后立刻读审计账本，而账本是异步写入的，慢的机器上读到空的；这是 P117 写这条测试时留下的竞态，和 P120 的改动无关。改为等到记录出现再断言，和同文件里另一条测试的写法一致。
