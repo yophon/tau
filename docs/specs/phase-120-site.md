@@ -1,6 +1,6 @@
 # Phase 120：文档网站、API 参考、在线实验台与复测 规格书
 
-> 状态：已确认（2026-12-15，用户：「顺便出个网站，直接githubpage就行」「可以，到时候你直接开，去做吧」；GitHub Pages 到部署时直接开通）
+> 状态：已完成（2026-12-16）。确认于 2026-12-15（用户：「顺便出个网站，直接githubpage就行」「可以，到时候你直接开，去做吧」；GitHub Pages 到部署时直接开通）
 > 对应 roadmap 阶段：Phase 120
 
 ## 目标
@@ -111,7 +111,7 @@ P119 迁移时，CLI 帮助文字和注释里的文档路径被机械改成了 `
 - [x] `https://yophon.github.io/tau/` 能打开，英文在根路径、中文在 `/zh/`，搜索可用，页脚显示提交号
 - [x] `tau --help` 等帮助文字里的文档地址指向网站且能打开
 - [x] 复测完成，对比表写进实施记录；三项指标达到目标，或如实写出差在哪（步数没有减半，见实施记录）
-- [ ] DoD 通用项（见 development.md）
+- [x] DoD 通用项（见 development.md）
 
 ## 风险与开放问题
 
@@ -214,4 +214,4 @@ B2 指出它的任务就是文档的贯穿示例（`build-watch`），测不到�
 - GitHub Pages 用“由工作流构建”的方式开通（2026-12-16，用仓库所有者的账号，只在那一条命令里用了它的凭据）。
 - 第一次发布（提交 `359135e`，工作流 `pages` 运行 49696734529）构建和部署都成功。线上核对：首页、`/zh/`、两种语言的实验台、快速开始、API 参考首页和 `@yophon/tau-kernel/loop`、CLI 帮助文字里指向的五个页面（`cli/daemon`、`cli/permissions`、`cli/hooks`、`cli/connectors`、`cli/install`）、图片和实验台的包都返回 200，不存在的页面返回 404；页脚和导航栏显示 `359135e`；本地搜索在；无头浏览器打开中文实验台，加载正常。
 - 同一次推送的门禁 `ci` 三个 gate 任务失败：实验台引用一个构建时才生成的模块（`site/playground/.generated/sources.ts`），本机因为构建过而存在，干净检出里没有，`check:types` 找不到它。改为 `scripts/check-types.mjs` 检查这个工程前先运行 `scripts/site-playground.mjs --sources-only`；本机删掉生成目录复现了失败，修后通过。smoke 任务（含实验台冒烟）这一次已经通过。
-- 修复后的第二次推送（`a17c450`）：Ubuntu Node 22、Windows Node 22 的 gate 和 smoke 通过，Ubuntu Node 24 的 gate 有一条 CLI 测试失败（`approval-cancel.test.ts`“the next line typed steers the turn”）。原因是测试看到第三条回复后立刻读审计账本，而账本是异步写入的，慢的机器上读到空的；这是 P117 写这条测试时留下的竞态，和 P120 的改动无关。改为等到记录出现再断言，和同文件里另一条测试的写法一致。
+- 修复后的第二次推送（`a17c450`）：Ubuntu Node 22、Windows Node 22 的 gate 和 smoke 通过，Ubuntu Node 24 的 gate 有一条 CLI 测试失败（`approval-cancel.test.ts`“the next line typed steers the turn”）。原因是测试看到第三条回复后立刻读审计账本，而账本是异步写入的，慢的机器上读到空的；这是 P117 写这条测试时留下的竞态，和 P120 的改动无关。改为等到记录出现再断言，和同文件里另一条测试的写法一致。修后（`8498863`，运行 49699273092）门禁五个任务全部通过。
