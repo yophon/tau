@@ -254,7 +254,7 @@ async function backgroundBuilds(): Promise<void> {
 
 	print("== 5. The build ends while the agent is idle; its result enters the session ==");
 	await builds.finishAll({ ok: true, summary: "0 errors" });
-	// An idle sendMessage is written in the background: flush() waits until it is in agent.messages.
+	// A message sent while the agent is idle is written in the background: flush() waits until it is in agent.messages.
 	await agent.flush();
 	print(`session-a now ends with: ${describe(agent.messages.at(-1))}`);
 	await ask(agent, "How did the build go?");
@@ -386,8 +386,8 @@ async function commandsAndUnload(): Promise<void> {
 	await ask(agent, "Build the app.");
 	await runCommand("builds");
 	// #region unload
-	// Unload one extension: its tools, handlers and services leave at once, then its onDispose
-	// cleanups run. The other extensions stay loaded.
+	// Unload one extension: its tools, handlers and services leave at once, the tasks it registered
+	// are asked to cancel and awaited, then its onDispose cleanups run. The others stay loaded.
 	await registry.unload("build-watch");
 	print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 	// #endregion

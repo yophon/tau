@@ -55,7 +55,10 @@ export function createSecretGuard(options: {
 
 	/** The protected location this path is or (for grep, which reads contents) contains, if any. */
 	const touches = (path: string, ctx: ExtensionContext | undefined, searchesBelow: boolean): string | undefined => {
-		const base = ctx?.sessionManager?.getCwd() ?? process.cwd();
+		// P121: where the session works now, as the file tools resolve paths — the host's paths follow a move
+		// into a worktree at once (ctx.cwd is read when the run starts, the session log's cwd never moves); in
+		// a shared process the process's own directory is some other place.
+		const base = ctx?.capabilities?.paths?.cwd || ctx?.cwd || ctx?.sessionManager?.getCwd() || process.cwd();
 		const target = norm(resolve(base, path));
 		for (const file of files) {
 			if (target === norm(file) || (searchesBelow && inside(norm(file), target))) return file;

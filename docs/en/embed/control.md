@@ -337,9 +337,11 @@ queued: false
 | Method | Behavior |
 | --- | --- |
 | `agent.hasQueuedMessages()` | Whether either queue still has messages |
-| `agent.clearQueue()` | Empties both queues and returns `{ steering, followUp }`, each an array of messages |
+| `agent.clearQueue(take?)` | Empties both queues and returns `{ steering, followUp }`, each an array of messages. Given `take` (a predicate), it takes out only the messages `take` accepts; the rest stay queued in their original order |
 | `agent.clearSteeringQueue()` | Empties only the steering queue, returning nothing |
 | `agent.clearFollowUpQueue()` | Empties only the follow-up queue, returning nothing |
+
+Besides the user's steering and follow-up messages, the queues may hold custom messages an extension queued (`role: "custom"`), such as the result of a background task that ended during the run. The user did not type them, so do not put them back in the input box, and do not drop them either: first take out only the user's with `agent.clearQueue((message) => message.role === "user")`; once the run has ended, take out the rest with `agent.clearQueue()` and write each one into the session as it is with `await agent.appendMessage(message)`, so the model sees them in the next run. While a run is still going, leave them queued for that run. When the host takes out a message an extension queued with `trySendMessage` and does not write it back before the next prompt, the extension gets `TauError("cancelled")`; the same happens to one cleared with the last two methods.
 
 ## Only one run at a time
 

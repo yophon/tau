@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { type Assembly, createAssembly } from "@yophon/tau-assembly";
 import type { CompactionEvent, CompactionOptions, SummaryModel } from "@yophon/tau-ext-compaction";
-import type { FallbackRoute, RetryEvent, RetryOptions } from "@yophon/tau-ext-retry";
+import type { RetryEvent, RetryOptions } from "@yophon/tau-ext-retry";
 import { SUBAGENT_STOP } from "@yophon/tau-ext-subagents";
 import { hostUiContext, type UiCapability, uiHostOf } from "@yophon/tau-host-ext";
 import {
@@ -53,7 +53,6 @@ import type { CliBuiltins } from "./builtins.ts";
 import { closeExtensions } from "./close-extensions.ts";
 import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
 import { loadProjectContextFiles, renderProjectContext } from "./context-files.ts";
-import { CredentialStore, credentialsPath } from "./credentials.ts";
 import { type ActiveEndpoint, endpointModelInfo } from "./endpoint.ts";
 import {
 	appendExtensions,
@@ -75,7 +74,6 @@ import { saveProjectTrust } from "./project-trust.ts";
 import { attachProviderEvents } from "./provider-host.ts";
 import { createPushNotificationExtension } from "./push-notification.ts";
 import { attachRetry, type HostRetry } from "./retry-host.ts";
-import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
 import {
 	agentOptionsFromSettings,
 	compactorOptionsFromSettings,
@@ -87,18 +85,27 @@ import {
 import { createStatusLineExtension } from "./statusline.ts";
 import { uiOf } from "./ui-host.ts";
 import { dim, firstLine, userHome } from "./util.ts";
+import {
+	fallbackOption,
+	modelEnvironment,
+	selectActiveTools,
+	sessionEnvironment,
+	summaryModelOption,
+	toolSelection,
+} from "./workspace-agents.ts";
 import { followMainTrust, openWorktree, removeWorktree, type WorktreeSession, worktreeState } from "./worktree.ts";
 import { type CurrentWorktree, createWorktreeToolsExtension, type WorktreeHost } from "./worktree-tools.ts";
 
-/** What main() and the workspaces share and change during the run (P50). */
+/**
+ * What main() gives every workspace of the run (P50). P121: the mode and the worktree are where a
+ * workspace starts; each keeps its own from then on (a resident server's sessions share the process).
+ */
 export interface RunState {
-	/** The host's mode: flag, env, settings, then supervised (P15); /mode changes it. */
-	permissionMode: PermissionMode;
+	/** --permission-mode or TAU_PERMISSION_MODE, else supervised (P15); settings' defaultMode comes after the flag. */
+	readonly permissionMode: PermissionMode;
 	thinkingLevel: ThinkingLevel | undefined;
-	/** P37d: the --worktree session, or the one enter_worktree moved into (P46). */
-	worktreeSession: WorktreeSession | undefined;
-	/** P46: where the session was before enter_worktree. */
-	worktreeOriginal: string | undefined;
+	/** P37d: the --worktree session; a workspace opened in it starts there (enter_worktree moves the workspace's own). */
+	readonly worktreeSession: WorktreeSession | undefined;
 }
 
 /** What every workspace of the run is opened with: the run's options, endpoint and shared state. */
@@ -119,6 +126,11 @@ export interface WorkspaceContext {
 	defaultTrigger: AuditTrigger;
 	/** A models.json model (provider/id) as a transport and model, as /model resolves it without switching: compaction.model (P53c), fallback models (P54c). */
 	resolveModel?: (ref: string) => (SummaryModel & { label: string }) | { error: string };
+	/**
+	 * P121: the process holds sessions of several clients (`tau serve`, `--mode acp`'s own hub): a
+	 * session moving into a worktree never changes the process's working directory.
+	 */
+	sharedProcess: boolean;
 }
 
 /** One workspace's directory, UI and host-specific choices. */
@@ -126,7 +138,7 @@ export type WorkspaceSpec = {
 	cwd: string;
 	ui: UiCapability | undefined;
 	onApproval: ApprovalHandler | undefined;
-	/** A mode for this workspace's agents instead of the host's (a hub session's own, P56). */
+	/** The mode the opener chose for this workspace's session (P56); P121: it wins over --permission-mode and settings. */
 	permissionMode?: PermissionMode;
 	/** P32b: load ~/.tau/mcp.json servers (default true; the hub's catalog workspace does not). */
 	mcp?: boolean;
@@ -185,7 +197,16 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		defaultTrigger,
 	} = context;
 	let cwd = spec.cwd;
-	let workspaceMode = spec.permissionMode;
+	/**
+	 * P121: this workspace's mode — the opener's, else the flag's (settings' defaultMode is applied
+	 * once the trust decision is known, below). Only this workspace's /mode changes it.
+	 */
+	let workspaceMode: PermissionMode = spec.permissionMode ?? run.permissionMode;
+	/** P46, P121: the worktree this workspace works in; one opened in the --worktree starts there. */
+	let worktree: CurrentWorktree | undefined =
+		run.worktreeSession && cwd === resolve(run.worktreeSession.path)
+			? { session: run.worktreeSession, original: run.worktreeSession.mainRoot }
+			: undefined;
 	/** Whether read may send images: the session's model when the hub says which (P61), else the process's. */
 	const supportsImages = () => modelTakesImages(spec.sessionModel?.());
 	// The audit ledger (P32c): who decided each approval, and a record per run and tool call.
@@ -205,7 +226,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	const workspaceHost = auditHost;
 	const hookRunner = new HookRunner({
 		cwd,
-		permissionMode: () => workspaceMode ?? run.permissionMode ?? "supervised",
+		permissionMode: () => workspaceMode,
 		log: (level, text) => process.stderr.write(`${level === "warning" ? "warning: " : ""}${text}\n`),
 		// Notification hooks are for a person at this machine.
 		notifications: spec.ui !== undefined,
@@ -252,28 +273,24 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 					projectTrusted: () => projectTrusted,
 				})
 			: undefined;
-	/** P46: what enter_worktree and exit_worktree move; the worktree itself is tracked for the whole process. */
+	/** P46: what enter_worktree and exit_worktree move; P121: the worktree is this workspace's own. */
 	const worktreeHost: WorktreeHost = {
 		cwd: () => cwd,
-		current: (): CurrentWorktree | undefined =>
-			run.worktreeSession
-				? { session: run.worktreeSession, original: run.worktreeOriginal ?? run.worktreeSession.mainRoot }
-				: undefined,
-		move: async (target, worktree) => {
-			if (worktree) await followMainTrust(worktree.session.path, worktree.session.mainRoot);
-			run.worktreeSession = worktree?.session;
-			run.worktreeOriginal = worktree?.original;
+		current: () => worktree,
+		move: async (target, next) => {
+			if (next) await followMainTrust(next.session.path, next.session.mainRoot);
+			worktree = next;
 			await moveTo(target);
 		},
 		settings: () => userSettings.worktree ?? {},
-		permissionMode: () => workspaceMode ?? run.permissionMode ?? "supervised",
+		permissionMode: () => workspaceMode,
 	};
 	const hostExtensions = [
 		...(askUser ? [askUser] : []),
 		createBackgroundExtension(background, {
 			...(scheduling ? { scheduler: scheduling.scheduler } : {}),
 			// Like bash, which read-only mode leaves out (createCodingTools).
-			...((workspaceMode ?? run.permissionMode) !== "read-only"
+			...(workspaceMode !== "read-only"
 				? {
 						monitor: {
 							maxTimeoutMs:
@@ -288,7 +305,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			workspaceHost === "repl" ||
 			workspaceHost === "print" ||
 			workspaceHost === "json") &&
-		(workspaceMode ?? run.permissionMode) !== "read-only"
+		workspaceMode !== "read-only"
 			? [createWorktreeToolsExtension(worktreeHost)]
 			: []),
 		// P46 (Claude Code's PushNotification): where a terminal can show it.
@@ -334,7 +351,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			retry: () => ({ ...retryOptions(), onEvent: retryEvents.emit }),
 			// Before any agent: the mode the next one gets.
 			permissions: () => ({
-				policy: () => policyFor(workspaceMode ?? run.permissionMode),
+				policy: () => policyFor(workspaceMode),
 				ask: onWorkspaceApproval,
 				allowVotesFrom: hookVoter,
 			}),
@@ -385,9 +402,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		home: userHome(),
 		cwd,
 		// P37d: in a tau worktree, local rules live in the main checkout (Claude Code).
-		...(run.worktreeSession && cwd === resolve(run.worktreeSession.path)
-			? { localRoot: run.worktreeSession.mainRoot }
-			: {}),
+		...(worktree ? { localRoot: worktree.session.mainRoot } : {}),
 		projectTrusted: () => projectTrusted,
 		allowedTools: options.allowedTools ?? [],
 		disallowedTools: options.disallowedTools ?? [],
@@ -396,16 +411,17 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		acceptEdits: () => {
 			if (currentAgent) setAgentPermissionMode(currentAgent, "accept-edits");
 		},
-		mode: () =>
-			(currentAgent ? agentPermissionMode(currentAgent) : undefined) ??
-			workspaceMode ??
-			run.permissionMode ??
-			"supervised",
+		mode: () => (currentAgent ? agentPermissionMode(currentAgent) : undefined) ?? workspaceMode,
 		onProjectFileWritten: () => {
 			if (projectTrusted) void saveProjectTrust(cwd, true);
 		},
 	});
 	for (const diagnostic of permissions.diagnostics()) console.error(dim(`permissions: ${diagnostic}`));
+	// P37a, P121: settings' permissions.defaultMode (local, then a trusted project's, then the user's) when
+	// neither the opener nor the flag chose; as when it was the host's, the extensions above were picked with the mode before it.
+	const settingsMode =
+		spec.permissionMode === undefined && !explicitMode ? permissions.defaultMode() : { warnings: [] };
+	if (settingsMode.mode) workspaceMode = settingsMode.mode;
 	// P99: the workspace's own extensions are required (the permission commands, the status line, and below
 	// the approval step and the session tap): without one the workspace does not open.
 	requireLoaded(
@@ -596,7 +612,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				images: imageProcessor,
 				...(childPowershell ? { powershell: { shell: childPowershell } } : {}),
 			},
-			{ readOnly: (workspaceMode ?? run.permissionMode) === "read-only", supportsImages },
+			{ readOnly: workspaceMode === "read-only", supportsImages },
 		);
 		return {
 			cwd: session.path,
@@ -621,11 +637,12 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	let reloadPending = false;
 	/**
 	 * P46 (Claude Code's EnterWorktree): the session's working directory moves now — files,
-	 * commands, background tasks, permissions, hooks, language servers.
+	 * commands, background tasks, permissions, hooks, language servers, each given the directory. P121:
+	 * the process follows only when it holds this one session (a shared process's other sessions stay put).
 	 */
 	const moveTo = async (target: string): Promise<void> => {
 		cwd = resolve(target);
-		process.chdir(cwd);
+		if (!context.sharedProcess) process.chdir(cwd);
 		if (fs instanceof NodeFileSystem) fs.moveTo(cwd);
 		toolShell.moveTo(cwd);
 		powershellShell?.moveTo(cwd);
@@ -695,7 +712,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		session: SessionRecorder | undefined,
 		agentExtensions = extensions,
 	): Agent => {
-		const mode = workspaceMode ?? run.permissionMode;
+		const mode = workspaceMode;
 		const policy = policyFor(mode);
 		// A registry the workspace did not load gets none of the standard extensions (P80).
 		const {
@@ -858,140 +875,17 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		images: imageProcessor,
 		/** P37a: this workspace's permission rules. */
 		permissions,
-		/** P37a: settings' permissions.defaultMode, unless --permission-mode or the env chose (ACP applies it per session). */
-		defaultMode: (): PermissionMode | undefined => (explicitMode ? undefined : permissions.defaultMode().mode),
+		/** P121: what settings' permissions.defaultMode said that could not be used, when the workspace read it. */
+		modeWarnings: settingsMode.warnings,
 		isProjectTrusted: () => projectTrusted,
-		/** Agents built later (session switches) use this mode; only for a workspace opened with one. */
+		/** P121: the mode agents built later (session switches) start in; this workspace's alone. */
+		permissionMode: (): PermissionMode => workspaceMode,
 		setPermissionMode: (next: PermissionMode) => {
-			if (workspaceMode !== undefined) workspaceMode = next;
-			else run.permissionMode = next;
+			workspaceMode = next;
 		},
+		/** P121: the worktree this workspace works in (the --worktree, or one enter_worktree moved it into). */
+		worktree: (): WorktreeSession | undefined => worktree?.session,
 	};
 }
 
 export type Workspace = Awaited<ReturnType<typeof openWorkspaceIn>>;
-
-/**
- * The tool list from settings' defaultTools and --tools (P40c, pi): a --tools list of only
- * +name/-name changes the settings' list; one with a plain name replaces it.
- */
-function toolSelection(
-	settings: readonly string[] | undefined,
-	flag: readonly string[] | undefined,
-): string[] | undefined {
-	if (flag === undefined || flag.length === 0) return settings ? [...settings] : undefined;
-	if (settings === undefined) return [...flag];
-	const modifiers = flag.every((entry) => entry.startsWith("+") || entry.startsWith("-"));
-	return modifiers ? [...settings, ...flag] : [...flag];
-}
-
-/**
- * The active tool names for --tools/--no-tools (pi 0.84.2 semantics): plain names
- * (or "*") pick the built-in tools; "+name" adds and "-name" removes a tool.
- * Choosing built-ins never drops active extension tools implicitly — only "-name"
- * or --no-tools does. Inactive ones (tool_search, codemode) need "+name" (P24e).
- */
-function selectActiveTools(
-	all: readonly { name: string; source: "builtin" | "extension" }[],
-	active: readonly string[],
-	spec: readonly string[] | undefined,
-	noTools: boolean,
-): string[] | undefined {
-	if (noTools) return [];
-	if (!spec || spec.length === 0) return undefined;
-	const plain = spec.filter((entry) => !entry.startsWith("+") && !entry.startsWith("-"));
-	const builtinsKept =
-		plain.length === 0 || plain.includes("*")
-			? new Set(all.filter((tool) => tool.source === "builtin").map((tool) => tool.name))
-			: new Set(plain);
-	const wasActive = new Set(active);
-	const selected = new Set(
-		all
-			.filter((tool) => (tool.source === "extension" ? wasActive.has(tool.name) : builtinsKept.has(tool.name)))
-			.map((tool) => tool.name),
-	);
-	for (const entry of spec) {
-		if (entry.startsWith("+")) selected.add(entry.slice(1));
-		else if (entry.startsWith("-")) selected.delete(entry.slice(1));
-	}
-	return [...selected];
-}
-
-/**
- * The session a shell tool's command runs in (P43): pi's PI_SESSION_ID, PI_SESSION_FILE,
- * PI_PROVIDER, PI_MODEL and PI_REASONING_LEVEL, named TAU_SESSION_* because TAU_PROVIDER and
- * TAU_MODEL already configure tau. Worked out when each command starts; an unset value
- * removes an inherited one (pi), as for a session that is not saved (no file).
- */
-function sessionEnvironment(agent: Agent | undefined): Record<string, string | undefined> {
-	const session = agent?.extensionContext().sessionManager;
-	const level = agent?.thinkingLevel;
-	return {
-		TAU_SESSION_ID: session?.getSessionId() || undefined,
-		TAU_SESSION_FILE: session?.getSessionFile(),
-		TAU_SESSION_PROVIDER: agent?.provider,
-		TAU_SESSION_MODEL: agent?.model,
-		// pi's word for no thinking.
-		TAU_SESSION_REASONING_LEVEL: level === "none" ? "off" : level,
-	};
-}
-
-/**
- * The environment for processes the model drives (P32b): secrets registered for masking
- * (secret-looking variables, the credential store), then scrubbed out.
- */
-function modelEnvironment(): Record<string, string> {
-	registerEnvSecrets(process.env);
-	try {
-		new CredentialStore(credentialsPath(userHome())).registerAll();
-	} catch {
-		// A broken store is reported by tau credentials; the guard still masks what it knows.
-	}
-	return scrubEnv(process.env, readSettings(join(userHome(), ".tau", "settings.json")).shellEnvAllow);
-}
-
-/** compaction.model resolved to a summary model; a model that cannot be resolved is reported once and skipped. */
-const reportedSummaryModels = new Set<string>();
-function summaryModelOption(context: WorkspaceContext, ref: string | undefined): { summaryModel?: SummaryModel } {
-	if (ref === undefined || !context.resolveModel) return {};
-	const resolved = context.resolveModel(ref);
-	if ("error" in resolved) {
-		if (!reportedSummaryModels.has(ref)) {
-			reportedSummaryModels.add(ref);
-			console.error(dim(`settings: compaction.model "${ref}": ${resolved.error}; summaries use the current model.`));
-		}
-		return {};
-	}
-	const { label: _label, ...summaryModel } = resolved;
-	return { summaryModel };
-}
-
-/** --fallback-model (wins) or settings' fallbackModels, with fallback.on and fallback.enabled (P54c). */
-const reportedFallbackModels = new Set<string>();
-function fallbackOption(context: WorkspaceContext, settings: TauSettings): Pick<RetryOptions, "fallback"> {
-	if (settings.fallback?.enabled === false || !context.resolveModel) return {};
-	const refs = context.options.fallbackModels ?? settings.fallbackModels ?? [];
-	const routes: FallbackRoute[] = [];
-	for (const ref of refs) {
-		const resolved = context.resolveModel(ref);
-		if ("error" in resolved) {
-			if (!reportedFallbackModels.has(ref)) {
-				reportedFallbackModels.add(ref);
-				console.error(dim(`fallback model "${ref}": ${resolved.error}; skipped.`));
-			}
-			continue;
-		}
-		routes.push({ transport: resolved.transport, model: resolved.model, label: resolved.label });
-	}
-	if (routes.length === 0) return {};
-	return {
-		fallback: {
-			routes,
-			...(settings.fallback?.on ? { on: settings.fallback.on } : {}),
-			onSwitch: (event) =>
-				console.error(
-					dim(`Model fallback: ${event.from} → ${event.to} (${event.reason}): ${firstLine(event.message, 120)}`),
-				),
-		},
-	};
-}

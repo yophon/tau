@@ -128,6 +128,79 @@ function uniqueStrings(values: string[]): string[] {
 	return [...new Set(values)];
 }
 
+/** Where an ad-hoc endpoint's URL or key came from. */
+type CredentialSource =
+	| "--base-url"
+	| "--api-key"
+	| "TAU_BASE_URL"
+	| "TAU_API_KEY"
+	| "OPENAI_BASE_URL"
+	| "OPENAI_API_KEY"
+	| "ANTHROPIC_BASE_URL"
+	| "ANTHROPIC_API_KEY"
+	| "GEMINI_API_KEY";
+
+/**
+ * The URL and key of an endpoint given by flags and environment variables. Each variable is scoped
+ * to one wire protocol (OPENAI_* feed openai and openai-responses, ANTHROPIC_* anthropic,
+ * GEMINI_API_KEY google, TAU_* the protocol TAU_PROVIDER names), and a key only goes to the URL
+ * configured in the same place: --base-url takes --api-key, or TAU_API_KEY when TAU_BASE_URL is
+ * unset or the same URL; TAU_BASE_URL takes TAU_API_KEY; a vendor URL its vendor's key; the vendor
+ * default URL its vendor's key or TAU_API_KEY (TAU_PROVIDER named this protocol and gave no URL).
+ * --api-key goes anywhere. `notice` says which key was held back and what to set instead.
+ */
+export function adHocCredentials(input: {
+	provider: ProviderKind;
+	/** TAU_PROVIDER (openai when unset) names this protocol. */
+	tauEnvApplies: boolean;
+	flags: { baseUrl: string | undefined; apiKey: string | undefined };
+	env: Record<string, string | undefined>;
+}): { baseUrl: string | undefined; apiKey: string | undefined; notice?: string } {
+	const { provider, tauEnvApplies, flags, env } = input;
+	const read = (name: string): string | undefined => env[name] || undefined;
+	type Found = { value: string; source: CredentialSource } | undefined;
+	const from = (value: string | undefined, source: CredentialSource): Found =>
+		value !== undefined ? { value, source } : undefined;
+	const vendorKeyName: CredentialSource =
+		provider === "anthropic" ? "ANTHROPIC_API_KEY" : provider === "google" ? "GEMINI_API_KEY" : "OPENAI_API_KEY";
+	const vendorUrlName: CredentialSource | undefined =
+		provider === "anthropic" ? "ANTHROPIC_BASE_URL" : provider === "google" ? undefined : "OPENAI_BASE_URL";
+	const flagKey = from(flags.apiKey, "--api-key");
+	const tauUrl = tauEnvApplies ? from(read("TAU_BASE_URL"), "TAU_BASE_URL") : undefined;
+	const tauKey = tauEnvApplies ? from(read("TAU_API_KEY"), "TAU_API_KEY") : undefined;
+	const vendorUrl = vendorUrlName ? from(read(vendorUrlName), vendorUrlName) : undefined;
+	const vendorKey = from(read(vendorKeyName), vendorKeyName);
+	const url = from(flags.baseUrl, "--base-url") ?? tauUrl ?? vendorUrl;
+	const sameUrl = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+	const key: Found =
+		flagKey ??
+		(url?.source === "--base-url"
+			? tauUrl === undefined || sameUrl(tauUrl.value, url.value)
+				? tauKey
+				: undefined
+			: url?.source === "TAU_BASE_URL"
+				? tauKey
+				: url !== undefined
+					? vendorKey
+					: (tauKey ?? vendorKey));
+	// What the protocol-scoped chain alone would have sent; a different key means one was held back.
+	const unscoped = flagKey ?? tauKey ?? vendorKey;
+	let notice: string | undefined;
+	if (unscoped && unscoped.source !== key?.source) {
+		const target = url ? `the ${url.source} endpoint` : `the default ${provider} endpoint`;
+		const instead =
+			key !== undefined
+				? `using ${key.source} instead`
+				: url?.source === "--base-url"
+					? "pass --api-key"
+					: url?.source === "TAU_BASE_URL"
+						? "set TAU_API_KEY or pass --api-key"
+						: `set ${vendorKeyName} or pass --api-key`;
+		notice = `Not sending ${unscoped.source} to ${target}: a key only goes to the URL configured with it; ${instead}.`;
+	}
+	return { baseUrl: url?.value, apiKey: key?.value, ...(notice !== undefined ? { notice } : {}) };
+}
+
 /**
  * The model and endpoint at startup: a models.json entry (flags, settings' default), else the
  * ad-hoc endpoint from flags and environment variables. Exits with the usage text when there
@@ -168,23 +241,17 @@ export function resolveStartupEndpoint(input: {
 	const provider: ProviderKind = activeModel
 		? providerKindOf(activeModel.api)
 		: (options.provider ?? envProvider ?? "openai");
-	// Endpoint and credential env vars are scoped to one wire protocol, so a key
-	// configured for one vendor is never sent to another vendor's host: OPENAI_* only
-	// feed openai and openai-responses, ANTHROPIC_* only feed anthropic, GEMINI_API_KEY only google, and TAU_BASE_URL/TAU_API_KEY only
-	// the protocol TAU_PROVIDER names (openai when unset). Explicit flags always win.
-	const tauEnvApplies = (envProvider ?? "openai") === provider;
-	const vendorEnv =
-		provider === "anthropic"
-			? { baseUrl: process.env.ANTHROPIC_BASE_URL, apiKey: process.env.ANTHROPIC_API_KEY }
-			: provider === "google"
-				? { baseUrl: undefined, apiKey: process.env.GEMINI_API_KEY }
-				: { baseUrl: process.env.OPENAI_BASE_URL, apiKey: process.env.OPENAI_API_KEY };
-	const baseUrl = activeModel
-		? activeModel.baseUrl
-		: (options.baseUrl ?? (tauEnvApplies ? process.env.TAU_BASE_URL : undefined) ?? (vendorEnv.baseUrl || undefined));
-	const apiKey = activeModel
-		? resolveConfigValue(activeModel.apiKey, valueResolver)
-		: (options.apiKey ?? (tauEnvApplies ? process.env.TAU_API_KEY : undefined) ?? (vendorEnv.apiKey || undefined));
+	const adHoc = activeModel
+		? undefined
+		: adHocCredentials({
+				provider,
+				tauEnvApplies: (envProvider ?? "openai") === provider,
+				flags: { baseUrl: options.baseUrl, apiKey: options.apiKey },
+				env: process.env,
+			});
+	if (adHoc?.notice) console.error(adHoc.notice);
+	const baseUrl = activeModel ? activeModel.baseUrl : adHoc?.baseUrl;
+	const apiKey = activeModel ? resolveConfigValue(activeModel.apiKey, valueResolver) : adHoc?.apiKey;
 	// The vendor protocols have well-known default endpoints; the OpenAI-compatible world does not.
 	if (!model || (provider === "openai" && !baseUrl)) {
 		if (modelsConfig.present) {

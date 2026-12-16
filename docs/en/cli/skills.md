@@ -182,15 +182,16 @@ At startup, if the working directory contains any of the following and there is 
 | `.tau/prompts/`, `.pi/prompts/` | The project's prompt templates |
 | `.tau/SYSTEM.md`, `.tau/APPEND_SYSTEM.md` | The project's system prompt |
 
-If you answer no, or nobody can answer (for example, standard input is not a terminal), these resources are not loaded, and tau prints what it ignored, for example `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`. Everything else works as usual.
+If you answer no, or nobody can answer (for example, standard input is not a terminal), these resources are not loaded, and tau prints what it ignored, for example `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`. Everything else works as usual. This no holds until tau exits; it is not written to the trust records, and the next start asks again.
 
 There is one exception: `permissions.deny` and `permissions.ask` rules in the project settings file still apply in an untrusted project. They can only make tau deny or ask more, never loosen permissions; `permissions.allow` and additional directories wait until the project is trusted. So when you see unexpected denials or questions in an untrusted project, check the rules in the project file with `/permissions` first.
 
 Things to know:
 
 - **Instruction files are not subject to trust.** `AGENTS.md` and `CLAUDE.md` are read in untrusted projects too. To skip them, use `-nc`.
-- **Decisions are recorded per directory** in `~/.tau/trust.json`, keyed by the working directory tau was started in. Starting in a subdirectory of the project is a separate record.
-- **Changed content asks again.** The trust record stores a digest of these resources' contents at the time. If any of them changes later, tau prints `Project resources changed since they were last trusted — confirming again.` and asks again. Directories you previously answered no for are not asked again.
+- **Decisions are recorded per directory** in `~/.tau/trust.json`, keyed by the working directory tau was started in. Starting in a subdirectory of the project is a separate record. The startup question records only "trust"; "do not trust" chosen with `/trust` is recorded too.
+- **Changed content asks again.** The trust record stores a digest of these resources' contents at the time. If any of them changes later, tau prints `Project resources changed since they were last trusted — confirming again.` and asks again. Directories recorded as not trusted with `/trust` are not asked again. The digest follows symbolic links: a link in these directories counts by the content of the file it points to, including one that points outside the directory.
+- **The digest covers only these resources.** When an extension imports a module outside the extensions directory by a relative path (such as `import "../../lib/util.ts"`), changes to those files are not detected and do not ask again. Keep the code a project extension uses inside the extensions directory, or link it in with a symbolic link.
 - **Changing the decision**: run `/trust` in the terminal UI to choose again, then run `/reload` for it to take effect immediately.
 
 ## Troubleshooting

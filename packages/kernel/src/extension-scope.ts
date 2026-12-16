@@ -12,6 +12,7 @@
  */
 import { TauError, toError } from "./errors.ts";
 import type { EventBus, EventChannel, EventName } from "./extension-events.ts";
+import type { ExtensionTasks } from "./extension-tasks.ts";
 import type { Tool } from "./tools.ts";
 
 /**
@@ -441,4 +442,35 @@ export class ExtensionScope {
 			},
 		};
 	}
+}
+
+/** Whether `owner` (a task's owner) is `scope` or one of its api.plugin descendants (P121). */
+export function ownedBy(owner: object, scope: ExtensionScope): boolean {
+	for (let at: ExtensionScope | undefined = owner as ExtensionScope; at; at = at.parent) if (at === scope) return true;
+	return false;
+}
+
+const ownedContexts = new WeakMap<object, Map<ExtensionScope, object>>();
+
+/**
+ * P121: `ctx` as code of `scope` gets it (its handlers, its tools): the same members, except that
+ * ctx.tasks.register() records the task as this extension's, so registry.unload() cancels it, and is
+ * refused once the extension went. A ctx without tasks is returned as it is; copies are kept per ctx.
+ */
+export function ownedContext<C extends object>(ctx: C, scope: ExtensionScope, tasks: ExtensionTasks): C {
+	const base = (ctx as { tasks?: Pick<ExtensionTasks, "register"> }).tasks;
+	if (typeof base?.register !== "function") return ctx;
+	const byScope = ownedContexts.get(ctx) ?? new Map<ExtensionScope, object>();
+	ownedContexts.set(ctx, byScope);
+	let owned = byScope.get(scope);
+	if (!owned) {
+		owned = Object.create(Object.getPrototypeOf(ctx), Object.getOwnPropertyDescriptors(ctx)) as object;
+		const register: ExtensionTasks["register"] = (label, cancel) => {
+			scope.assertLive();
+			return tasks.owned(scope, () => base.register(label, cancel));
+		};
+		Object.defineProperty(owned, "tasks", { value: Object.freeze({ register }), enumerable: true, configurable: true });
+		byScope.set(scope, owned);
+	}
+	return owned as C;
 }

@@ -3,7 +3,7 @@
 // -ne), --system-prompt / --append-system-prompt and SYSTEM.md, and the default system prompt.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type Assembly, createAssembly, loadPlan } from "@yophon/tau-assembly";
 import type { UiCapability, UiHostApi } from "@yophon/tau-host-ext";
 import { importExtensionFiles, listExtensionFiles, loadExtensionsFromDir } from "@yophon/tau-host-node";
@@ -286,10 +286,14 @@ async function loadRest(
 		// P60: an editor's servers (stdio ones from the environment without secrets, as ACP did, P32b).
 		const brought = extraMcp.map((server) => (server.command ? stdioServer(server) : server));
 		const names = new Set(brought.map((server) => server.name));
+		// P121: a stdio server starts in the workspace's directory unless it names its own (a relative one is
+		// under it): the process's, which it inherited before, is some other place in a shared process.
+		const inWorkspace = <T extends { command?: string; cwd?: string }>(server: T): T =>
+			server.command ? { ...server, cwd: server.cwd === undefined ? cwd : resolve(cwd, server.cwd) } : server;
 		const servers = [
 			...brought,
 			...withOAuth(loadedMcp.servers, userHome()).filter((server) => !names.has(server.name)),
-		];
+		].map(inWorkspace);
 		if (servers.length > 0) {
 			const { createMcpExtension } = await import("@yophon/tau-ext-mcp");
 			const { createElicitHandler } = await import("./mcp-elicit.ts");

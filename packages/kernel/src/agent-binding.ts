@@ -8,6 +8,8 @@ type Owner = { readonly isIdle: boolean; flush(): Promise<void> };
 
 export class AgentBindings {
 	private owner?: Owner;
+	/** P121: the current owner's, called once a handover replaced it. */
+	private onReplaced?: () => void;
 	private token: object = {};
 	private switching = false;
 	private accepting = false;
@@ -16,6 +18,16 @@ export class AgentBindings {
 	private readonly assertActive: () => void;
 	constructor(assertActive: () => void) {
 		this.assertActive = assertActive;
+	}
+
+	/** Whether the registry is still live (assertActive passes). */
+	private active(): boolean {
+		try {
+			this.assertActive();
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	attach(actions: ExtensionHostActions): void {
@@ -35,7 +47,7 @@ export class AgentBindings {
 		};
 	}
 
-	bind(actions: ExtensionHostActions, owner: Owner) {
+	bind(actions: ExtensionHostActions, owner: Owner, onReplaced?: () => void) {
 		this.assertActive();
 		if (this.owner && !this.accepting)
 			throw new TauError(
@@ -45,6 +57,7 @@ export class AgentBindings {
 		this.accepting = false;
 		if (this.owner) this.token = {};
 		this.owner = owner;
+		this.onReplaced = onReplaced;
 		this.attach(actions);
 		const token = this.token;
 		const bindings = this;
@@ -55,6 +68,12 @@ export class AgentBindings {
 		};
 		const writer: SessionWriter = {
 			sendMessage: (...args) => hostAction("sendMessage")!(...args),
+			// P121: says, instead of throwing, that this writer was handed over or is being handed over.
+			trySendMessage: (...args) => {
+				if (!this.active() || token !== this.token) return { status: "stale" };
+				if (this.switching) return { status: "switching" };
+				return this.lookup("trySendMessage")!(...args);
+			},
 			sendUserMessage: (...args) => hostAction("sendUserMessage")!(...args),
 			appendEntry: (...args) => hostAction("appendEntry")!(...args),
 			setSessionName: (...args) => hostAction("setSessionName")!(...args),
@@ -79,19 +98,20 @@ export class AgentBindings {
 		this.assertActive();
 		const old = this.owner;
 		if (!old?.isIdle || this.switching) throw new TauError("busy", "Handover requires an idle binding");
-		const { token, actions } = this;
+		const { token, actions, onReplaced } = this;
 		this.switching = true;
+		let next: T;
 		try {
 			await old.flush();
 			this.assertActive();
 			if (!old.isIdle) throw new TauError("busy", "Agent started during handover");
 			this.accepting = true;
-			const next = build();
+			next = build();
 			if (this.owner !== next || next === old)
 				throw new TauError("invalid_state", "Handover must build one agent on this registry");
-			return next;
 		} catch (error) {
 			this.owner = old;
+			this.onReplaced = onReplaced;
 			this.actions = actions;
 			this.token = token;
 			throw error;
@@ -99,5 +119,7 @@ export class AgentBindings {
 			this.switching = false;
 			this.accepting = false;
 		}
+		onReplaced?.();
+		return next;
 	}
 }

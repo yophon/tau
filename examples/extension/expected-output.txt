@@ -116,7 +116,7 @@ user: Build the app.
   model: The build has started.
 /builds -> 1 build running
   the build of app was asked to cancel
+  the build of app has stopped
 tools after the unload: build_status, build_all
 /builds -> build-watch is not loaded
-  the build of app has stopped
 close() returned: state=closed

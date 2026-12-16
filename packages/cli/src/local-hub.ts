@@ -17,6 +17,7 @@ import { autoTitleOn, findSession } from "./session-title.ts";
 import { savedSessions, TuiSession } from "./tui/session-client.ts";
 import { CLI_VERSION } from "./util.ts";
 import type { Workspace, WorkspaceSpec } from "./workspace.ts";
+import type { WorktreeSession } from "./worktree.ts";
 
 /** What the CLI gives its hub (the same host `tau serve` builds). */
 export interface LocalHubContext {
@@ -48,6 +49,11 @@ export interface LocalHub {
 	messages(extras: string[]): string[];
 	/** The workspace's background commands (a --worktree's exit asks about running ones). */
 	background(): Workspace["background"];
+	/**
+	 * P121: the worktree the shown session's workspace works in (the status line, a --worktree's exit);
+	 * after the session closed, that of the last workspace shown.
+	 */
+	worktree(): WorktreeSession | undefined;
 }
 
 /** What a hub in this process is given (the host `tau serve` builds; P60: `--mode acp` builds the same). */
@@ -81,16 +87,17 @@ export async function startLocalHub(context: LocalHubContext, client: LocalHubCl
 			restoreSessionModel: !options.model,
 			autoTitle: (workspace) => autoTitleOn(workspace.settings().autoTitle),
 			checkpoints: checkpointBackend,
-			applyDefaultMode: !context.explicitMode,
 			...(options.noSession ? { noSession: true } : {}),
 		},
 		client,
 	);
 	const session = new TuiSession(tauClient, { cwd: context.cwd });
 	tauClient.handle("ui/request", client.startupUi);
+	let shown: Workspace | undefined;
 	const thread = (): HubThread => {
 		const held = hub.loadedThreads.find((candidate) => candidate.id === session.id);
 		if (!held) throw new Error("The session closed as it opened.");
+		shown = held.workspace;
 		return held;
 	};
 	return {
@@ -99,6 +106,10 @@ export async function startLocalHub(context: LocalHubContext, client: LocalHubCl
 		thread,
 		messages: (extras) => resolveExtensionFlags(thread().session.extensions, extras).messages,
 		background: () => thread().workspace.background,
+		worktree: () => {
+			if (hub.loadedThreads.some((candidate) => candidate.id === session.id)) thread();
+			return shown?.worktree();
+		},
 	};
 }
 

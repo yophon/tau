@@ -385,7 +385,7 @@ tau --mode rpc --no-session
 
 - **工具审批**通过 `session/request_permission` 发给编辑器，选项是允许一次（`optionId` 为 `allow_once`）、总是允许（`allow_always`，这次调用适用时才有，选项的名字说明它具体保存什么）、拒绝（`reject_once`）。编辑器回答别的内容或取消都算拒绝。同一个请求也会发给接着这个会话的终端和手机，谁先回答算谁的；别的客户端先回答了，编辑器的请求会以 `$/cancel_request` 撤回。“总是允许”的效果与终端里相同，见 [权限](permissions.md)。
 - **对话框**（扩展的确认、选择、多选、输入、表单，项目信任问题，MCP 服务器要求填写的表单）：编辑器声明了 `elicitation.form` 能力时，转成 `elicitation/create` 表单（`mode` 为 `form`）；没有声明时，确认和单选借用 `session/request_permission`，其余按取消处理。
-- **项目信任问题**是在会话打开途中问的，这时只有 `elicitation/create` 可用。编辑器没有声明 `elicitation.form` 时，这个问题按“不信任”回答并记录下来，项目级的扩展、设置、技能和 MCP 服务器不加载。遇到这种情况，先在终端里用 TUI 打开这个目录并回答信任问题（或者用 `/trust` 命令改）。
+- **项目信任问题**是在会话打开途中问的，这时只有 `elicitation/create` 可用。编辑器没有声明 `elicitation.form` 时，这个问题按“不信任”处理，项目级的扩展、设置、技能和 MCP 服务器不加载。这个回答不记录下来，下次启动还会再问。遇到这种情况，先在终端里用 TUI 打开这个目录并回答信任问题（或者用 `/trust` 命令记下）。
 - **MCP 服务器要求登录**时，编辑器收到一个“在浏览器里打开或拒绝”的选择，网页在会话所在的机器上打开。
 
 ### 文件、终端和 MCP 服务器

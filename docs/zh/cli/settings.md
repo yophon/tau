@@ -181,7 +181,7 @@
 4. 项目设置所在的项目是否受信任。没有人可以问的运行方式（标准输入不是终端的 `-p`、`--mode json`）不会询问信任，之前没有同意过的项目按不受信任处理。不受信任时项目设置里只有 `permissions.deny` 和 `permissions.ask` 生效。
 5. 这个键什么时候读（见上文“改了之后什么时候生效”）。“进程启动”的键在会话运行于常驻服务时要执行 `tau serve restart`；“开会话”的键要新开一个会话；“界面启动”的键要退出后重新运行 `tau`。
 
-**设置文件里原有的内容不见了。** 文件不是合法 JSON 时，上一节的前四项操作会把它当成空文件，写回后只剩新写的键。权限相关的两项遇到不合法的文件不会写入：`/permissions` 和 `/add-dir` 提示 `<文件> is not valid JSON (…); fix it first`；`<项目>/.tau/settings.local.json` 不合法时，审批面板不再出现 `Always allow in this project: …` 这一项，因为它要往这个文件里存规则。编辑文件时的 `Allow all edits this session` 不写任何文件，所以仍然会出现。手工编辑后先确认文件能解析。
+**改设置时提示 `not valid JSON`。** 文件不是合法 JSON 时，上一节的各项操作都不写入，文件保持原样：前四项报 `<文件> is not valid JSON (…); fix it first. Nothing was written.`（`/model`、`/settings` 显示成一条错误，`/statusline off`、`tau serve remote` 写在输出里），`/permissions` 和 `/add-dir` 提示 `<文件> is not valid JSON (…); fix it first`。先修好文件再操作。`<项目>/.tau/settings.local.json` 不合法时，审批面板不再出现 `Always allow in this project: …` 这一项，因为它要往这个文件里存规则。编辑文件时的 `Allow all edits this session` 不写任何文件，所以仍然会出现。手工编辑后先确认文件能解析。
 
 ## 相关
 

@@ -88,7 +88,7 @@ The two settings under `worktree` are read only from the global settings; settin
 
 Project trust is recorded per directory: the main repository and each worktree have their own records. tau carries the main repository's "trusted" over only when it enters a worktree that has **no record yet**. So in the following cases, the worktree's trust differs from the main repository's:
 
-- You chose "do not trust" for this worktree before. It stays untrusted; tau does not ask again and does not change it because the main repository is trusted. To change it, use `/trust` in the TUI inside this worktree.
+- You recorded "do not trust" for this worktree with `/trust` before. It stays untrusted; tau does not ask again and does not change it because the main repository is trusted. To change it, use `/trust` in the TUI inside this worktree.
 - This worktree is already recorded as trusted, but its project settings, extensions, skills, or similar content changed later (for example, it was moved to the latest default branch, or the model edited `.tau/settings.json`). tau shows `Project resources changed since they were last trusted — confirming again.` and asks again. This is the same rule that asks again when content in the main repository changes.
 - The main repository itself is not trusted yet. The worktree is asked about separately, like any ordinary directory.
 
@@ -175,10 +175,7 @@ For a session that did not start with `--worktree` and only entered a worktree m
 
 **When the session runs in the resident server**
 
-A TUI started without `--worktree` hands its session to the resident server by default. Both tools work there as usual, but there are two things to know:
-
-- All sessions in the server process share one record of "which worktree we are in now". With only one session using worktrees, this has no effect. When one session has entered a worktree and another session calls these tools, the second session acts on the first session's worktree: `enter_worktree` reports `The session is already in worktree …`, and `exit_worktree` moves the second session to the directory the first session was in before entering; with `remove`, it is also the first session's worktree that is deleted. To use worktrees in several sessions at once, start each with `tau --worktree`: runs with `--worktree` do not go through the resident server, and each session runs in its own process.
-- A custom status line does not receive the `worktree` field. The status line script runs in the TUI process, which does not know that a session in the server process entered a worktree.
+A TUI started without `--worktree` hands its session to the resident server by default. Both tools work there as usual, and each session enters its own worktree without affecting the others. Only one thing differs: a custom status line does not receive the `worktree` field. The status line script runs in the TUI process, which does not know that a session in the server process entered a worktree.
 
 See [daemon.md](daemon.md) for the resident server.
 
@@ -194,9 +191,8 @@ See [daemon.md](daemon.md) for the resident server.
 | The new worktree has old code, or carries old commits | The branch `worktree-<name>` existed before, and the new worktree checked it out directly instead of taking the starting point from `baseRef`. Delete the old branch (`git branch -D worktree-<name>`) or use a different name |
 | `Error creating worktree: …` contains `is a missing but already registered worktree` | The worktree's directory was deleted directly, but git still has it registered. Run `git worktree prune` in the main repository and try again |
 | `"fresh"` is set, but the starting point is the local `HEAD` | The repository has no `origin/HEAD` record (the remote was added by hand with `git remote add`). Run `git remote set-head origin --auto` |
-| The main repository is trusted, but entering the worktree still asks, or project settings are not loaded | This worktree has its own trust record: you chose not to trust it before, or its project resources changed. See [What is different in a worktree](#what-is-different-in-a-worktree) |
+| The main repository is trusted, but entering the worktree still asks, or project settings are not loaded | This worktree has its own trust record: you recorded "do not trust" for it with `/trust` before, or its project resources changed. See [What is different in a worktree](#what-is-different-in-a-worktree) |
 | `Entering … needs the user's approval, and no one can be asked here.` | The model wants to enter a worktree outside `.tau/worktrees/`, and nobody can be asked in this run (standard input is not a terminal, or `--mode json`). Run in a terminal, or use the `bypass` mode |
-| `The session is already in worktree …`, but this session never entered a worktree | Another session in the resident server entered a worktree, and sessions in the server share this record. See the last part of [Entering and leaving mid-conversation](#entering-and-leaving-mid-conversation) |
 | The new worktree has no `.env` or `node_modules` | git ignores them. Copy files with `.worktreeinclude`, and link directories with `worktree.symlinkDirectories` |
 | `worktree.baseRef` in project settings has no effect | These two settings are read only from `~/.tau/settings.json` |
 | `Could not remove worktree …: <reason>` | git failed to delete it, so the worktree is kept. Fix the cause git gives after the colon, then run `git worktree remove` by hand |

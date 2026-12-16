@@ -22,7 +22,7 @@ export interface BuildOutcome {
 	summary: string;
 }
 
-/** A build this extension knows about: running, or finished and not yet seen in its session's log. */
+/** A build this extension knows about: running, or finished and its result not yet in its session's log. */
 interface Build {
 	readonly id: number;
 	readonly target: string;
@@ -30,10 +30,10 @@ interface Build {
 	readonly sessionId: string;
 	/** What ctx.tasks.register() returned for it. */
 	readonly task: ExtensionTaskHandle;
-	/** Goes into the result message's `details`: how the message is recognized in the log later. */
-	readonly receipt: string;
 	/** Set once the build ended on its own. The record stays until the result is in the log. */
 	result?: string;
+	/** True while a message with the result is on its way: taken by the agent, not yet in the log. */
+	sending?: boolean;
 }
 // #endregion
 
@@ -61,14 +61,16 @@ const simulatedBuild: NonNullable<BuildWatchOptions["runBuild"]> = (_target, sig
 		);
 	});
 
-/** The message that reports finished builds. `details` is stored with it and never sent to the model. */
+/** The message that reports finished builds. */
 const resultMessage = (finished: readonly Build[]): CustomMessageInput => ({
 	customType: "build_result",
 	content: finished.map((build) => build.result).join("\n"),
-	details: { receipts: finished.map((build) => build.receipt) },
 });
 
-/** The session a handler or a tool call runs in. */
+/**
+ * The session a tool call runs in. During a run the session is loaded, so the id is there; before it is
+ * loaded (in session_start, for example) this is "": await ctx.sessionManager.ready() there.
+ */
 const sessionOf = (ctx: ExtensionContext | undefined): string => ctx?.sessionManager?.getSessionId() ?? "";
 
 export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
@@ -87,12 +89,9 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 				(build) => build.result === undefined && (sessionId === undefined || build.sessionId === sessionId),
 			).length;
 
-		// Runs when this extension is unloaded or its registry closes. Unloading one extension does not
-		// cancel the tasks it registered, so the builds that still run are asked to stop here.
-		api.onDispose(() => {
-			for (const build of builds.values()) build.task.cancel();
-			builds.clear();
-		}, "builds");
+		// Runs when this extension is unloaded or its registry closes. Either one first asks the builds that
+		// still run to cancel (the tasks registered through ctx.tasks) and waits until they stopped.
+		api.onDispose(() => builds.clear(), "builds");
 		// #endregion
 
 		// #region provide
@@ -103,21 +102,24 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 		// #endregion
 
 		// #region deliver
-		function deliver(build: Build, outcome: BuildOutcome, writer: SessionWriter): void {
-			// Keep the result first, where this extension can find it again...
-			build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
-			try {
-				// ...then send it to the session that started the build. `writer` is the one the tool call
-				// received, so it can only ever write to that session.
-				writer.sendMessage(resultMessage([build]));
-			} catch {
-				// Expected cause: TauError("stale_extension"). The host moved the registry on to another
-				// session (registry.handover) while the build ran.
-			}
-			// The record is not deleted here, even when sendMessage returned. Returning only means the
-			// message was accepted: it is written in the background, or waits in a queue while a run is in
-			// flight, and the write can still fail or the queue be cleared. The before_agent_start
-			// handler below deletes the record once the message is in the session's log.
+		/** Send finished builds' results to a session; a record goes once its result is in that log. */
+		function deliver(finished: Build[], writer: SessionWriter): void {
+			// `writer` is the one the tool call (or the handler) received: it only ever writes to its session.
+			const delivery = writer.trySendMessage(resultMessage(finished));
+			// "stale" or "switching": the host moved this registry on to another session (registry.handover).
+			// Nothing was sent. The records stay, and session_start sends them when that session is back.
+			if (delivery.status !== "queued") return;
+			for (const build of finished) build.sending = true;
+			delivery.recorded.then(
+				() => {
+					for (const build of finished) builds.delete(build.id);
+				},
+				() => {
+					// Never written: the store failed, the host dropped it from the queue, or it switched
+					// sessions first. The host's error sink got the reason; session_start sends it again.
+					for (const build of finished) build.sending = false;
+				},
+			);
 		}
 		// #endregion
 
@@ -136,7 +138,9 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 				builds.delete(build.id);
 				return;
 			}
-			deliver(build, outcome, writer);
+			// Keep the result first, where this extension can find it again, then send it.
+			build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
+			deliver([build], writer);
 		}
 		// #endregion
 
@@ -168,7 +172,7 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 				// and waits until each one called finish(). Once the registry is closing, register()
 				// throws, the tool call fails, and the build never starts.
 				const task = tasks.register(`build #${id} (${target})`, () => abort.abort());
-				const build: Build = { id, target, sessionId: sessionOf(ctx), task, receipt: crypto.randomUUID() };
+				const build: Build = { id, target, sessionId: sessionOf(ctx), task };
 				builds.set(id, build);
 				// Not awaited: the tool returns now, the build goes on.
 				void runInBackground(build, abort.signal, writer);
@@ -178,39 +182,16 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 		// #endregion
 
 		// #region redeliver
-		/** The receipts of the build results that are in this session's log. */
-		function receiptsInLog(ctx: ExtensionContext): Set<unknown> {
-			const receipts = new Set<unknown>();
-			for (const entry of ctx.sessionManager?.getEntries() ?? []) {
-				if (entry.type !== "custom_message" || entry.customType !== "build_result") continue;
-				const listed = (entry.details as { receipts?: unknown } | undefined)?.receipts;
-				if (Array.isArray(listed)) for (const receipt of listed) receipts.add(receipt);
-			}
-			return receipts;
-		}
-
-		// before_agent_start runs at the start of every prompt(), with the ctx of the session that is
-		// current now, after every earlier write to that session's log has finished.
-		api.on("before_agent_start", (_event, ctx) => {
-			const sessionId = sessionOf(ctx);
-			const finished = [...builds.values()].filter(
-				(build) => build.result !== undefined && build.sessionId === sessionId,
+		// session_start: the host started or resumed a session, and ctx is that session's. Results that
+		// could not be written to it before are sent now, so the model sees them in the next run.
+		api.on("session_start", async (_event, ctx) => {
+			if (!ctx.writer || !ctx.sessionManager) return;
+			// ready(): the session's id once it is loaded. getSessionId() may still be "" here.
+			const { id } = await ctx.sessionManager.ready();
+			const waiting = [...builds.values()].filter(
+				(build) => build.result !== undefined && !build.sending && build.sessionId === id,
 			);
-			if (finished.length === 0) return undefined;
-			const logged = receiptsInLog(ctx);
-			const missing: Build[] = [];
-			for (const build of finished) {
-				// In the log: delivered for good, the record can go.
-				if (logged.has(build.receipt)) builds.delete(build.id);
-				else missing.push(build);
-			}
-			// A message sent while a run was in flight may still wait in the queue (the run was aborted
-			// before it got there). This run takes it from the queue, so do not send it twice.
-			if (missing.length === 0 || ctx.hasPendingMessages?.()) return undefined;
-			// Not in the log: the session was not current when the build ended, or the write was lost.
-			// The returned message enters the conversation before the model's first request of this run.
-			// The records stay until a later prompt finds the message in the log.
-			return { message: resultMessage(missing) };
+			if (waiting.length > 0) deliver(waiting, ctx.writer);
 		});
 		// #endregion
 

@@ -33,7 +33,7 @@ api.registerTool({
 		// and waits until each one called finish(). Once the registry is closing, register()
 		// throws, the tool call fails, and the build never starts.
 		const task = tasks.register(`build #${id} (${target})`, () => abort.abort());
-		const build: Build = { id, target, sessionId: sessionOf(ctx), task, receipt: crypto.randomUUID() };
+		const build: Build = { id, target, sessionId: sessionOf(ctx), task };
 		builds.set(id, build);
 		// Not awaited: the tool returns now, the build goes on.
 		void runInBackground(build, abort.signal, writer);
@@ -173,7 +173,7 @@ The fourth argument of `execute`, `ctx`, is the context of this call. It has eve
 | --- | --- |
 | `ctx.writer` | Writes to the session; see [Writing to the session](session-writes.md) |
 | `ctx.tasks` | Registers background tasks; see [Background tasks](background-tasks.md) |
-| `ctx.sessionManager` | A read-only view of the session log. `getSessionId()` gives the current session's id |
+| `ctx.sessionManager` | A read-only view of the session log. `getSessionId()` gives the current session's id (an empty string before the session is loaded; `await ctx.sessionManager.ready()` gives `{ id }` once it is loaded) |
 | `ctx.messages`, `ctx.model`, `ctx.cwd`, `ctx.capabilities` | The current conversation, the model id, the working directory, and the file system and command execution capabilities the host provides (possibly absent) |
 | `ctx.executeTool` | Calls another tool; see the next section. Only the tool context has it |
 | `ctx.tools` | The list of tools `executeTool` can call, without their execute functions. Only the tool context has it |

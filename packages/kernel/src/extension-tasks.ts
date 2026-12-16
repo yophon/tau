@@ -67,6 +67,8 @@ interface Task {
 	readonly label: string;
 	cancel: (() => void) | undefined;
 	cancelled: boolean;
+	/** P121: who registered it (the registry passes the extension), if known. */
+	readonly owner: object | undefined;
 }
 
 type DisposeOutcome = "completed" | "failed" | "timeout";
@@ -95,6 +97,10 @@ export class ExtensionTasks {
 	private phase: ExtensionTasksState = "open";
 	private closing: Promise<ExtensionTasksCloseReport> | undefined;
 	private drained: (() => void) | undefined;
+	/** P121: the owner register() records, set only while owned() runs its callback. */
+	private owner: object | undefined;
+	/** P121: cancelOwned() calls waiting for their tasks; each checks again whenever a task finishes. */
+	private readonly waiters = new Set<() => void>();
 
 	get state(): ExtensionTasksState {
 		return this.phase;
@@ -126,19 +132,69 @@ export class ExtensionTasks {
 				`Task "${label}" was refused: its extension instance is closing or closed. Do not start its work.`,
 			);
 		}
-		const task: Task = { label, cancel, cancelled: false };
+		const task: Task = { label, cancel, cancelled: false, owner: this.owner };
 		this.live.add(task);
 		return {
 			finish: () => {
 				if (!this.live.delete(task)) return false;
 				task.cancel = undefined;
 				if (this.live.size === 0) this.drained?.();
+				for (const waiter of [...this.waiters]) waiter();
 				return !task.cancelled;
 			},
 			cancel: () => {
 				if (this.live.has(task)) this.requestCancel(task);
 			},
 		};
+	}
+
+	/** P121: run `register` (one that calls register() synchronously) with the tasks it registers owned by `owner`. */
+	owned<T>(owner: object, register: () => T): T {
+		const previous = this.owner;
+		this.owner = owner;
+		try {
+			return register();
+		} finally {
+			this.owner = previous;
+		}
+	}
+
+	/**
+	 * P121 (registry.unload): ask the live tasks whose owner `owns` accepts to cancel, latest first, and
+	 * wait until they all finished or `deadline` settled. Resolves with the labels of those still
+	 * running and the failures of their cancel callbacks; never rejects. The others are left alone.
+	 */
+	async cancelOwned(
+		owns: (owner: object) => boolean,
+		deadline?: Promise<unknown>,
+	): Promise<{ pending: string[]; errors: Error[] }> {
+		assertDeadline("drainDeadline", deadline);
+		deadline?.then(undefined, ignore);
+		const tasks = [...this.live].filter((task) => task.owner !== undefined && owns(task.owner));
+		const errors: Error[] = [];
+		for (const task of [...tasks].reverse()) {
+			try {
+				this.requestCancel(task);
+			} catch (error) {
+				errors.push(cancelFailure(task.label, error));
+			}
+		}
+		const left = () => tasks.filter((task) => this.live.has(task));
+		if (left().length > 0) {
+			await new Promise<void>((resolve) => {
+				const done = () => {
+					this.waiters.delete(check);
+					resolve();
+				};
+				const check = () => {
+					if (left().length === 0) done();
+				};
+				this.waiters.add(check);
+				// A deadline that rejects has passed too.
+				deadline?.then(done, done);
+			});
+		}
+		return { pending: left().map((task) => task.label), errors };
 	}
 
 	/**

@@ -44,7 +44,7 @@ Then the mode decides:
 
 Ways to choose a mode, from highest to lowest precedence:
 
-1. Switching while running: `/mode [mode]`, or press Shift+Tab to cycle through `supervised` → `accept-edits` → `autonomous` → `read-only`. `ci` and `bypass` are not in the cycle and can only be chosen with `/mode`; switching to `bypass` asks for confirmation. A switch takes effect from the next tool call, and other sessions that are already open are not affected. However, when the resident server runs the session (the terminal UI's default) and the session was opened without `--permission-mode`, the mode you switch to also becomes the server's default mode, and new sessions opened later without a mode start from it; see [The resident server](daemon.md#what-this-run-brings-to-the-session). Setting `permissions.defaultMode` in global settings, or starting with `--permission-mode`, avoids this.
+1. Switching while running: `/mode [mode]`, or press Shift+Tab to cycle through `supervised` → `accept-edits` → `autonomous` → `read-only`. `ci` and `bypass` are not in the cycle and can only be chosen with `/mode`; switching to `bypass` asks for confirmation. A switch takes effect from the next tool call. The mode belongs to the session: a switch changes only the current session, and other sessions are not affected, also when the resident server runs the session.
 2. The command-line option `--permission-mode <mode>`.
 3. The environment variable `TAU_PERMISSION_MODE`.
 4. `permissions.defaultMode` in a settings file. You can use a tau mode name or a Claude Code name: `default` (`supervised`), `acceptEdits`, `plan` (`read-only`), `dontAsk` (`ci`), `bypassPermissions` (`bypass`). The two project files cannot set it to `autonomous` or `bypass`. When several files set it, `settings.local.json` wins, then project settings, then global settings.
@@ -105,10 +105,10 @@ A rule is `Tool` or `Tool(specifier)`. Tool names are case-insensitive. You can 
 
 `Edit(…)` governs `edit`, `write` and `apply_patch`. `Read(…)` governs `read`, `grep`, `find`, `ls` and `lsp`; a `Read(…)` in `deny` also blocks writes to those paths.
 
-`apply_patch` can change several files at once. If any one file in the patch matches an `Edit(…)` rule, the rule applies to the whole call:
+`apply_patch` can change several files at once, and rules are checked against each file in the patch:
 
 - `deny`, `ask`: if one file matches, the whole patch is denied or needs approval.
-- `allow`: if one file matches, the whole patch is allowed, including the other files in it that do not match the rule. So do not rely on `"allow": ["Edit(src/**)"]` to make sure a patch only changes files under `src`. To limit the scope, write `deny` or `ask` rules for the paths that must not change. Protected paths (see below) are not affected by this: if one file in the patch is a protected path, the whole call is treated as high risk.
+- `allow`: the whole patch is allowed only when every file in it is covered by some `allow` rule. For example, with `"allow": ["Edit(src/**)"]`, a patch that changes both `src/a.ts` and `package.json` is not allowed by this rule and goes by the mode. This is the same idea as `Bash` rules requiring every subcommand to be allowed. Protected paths (see below) work as before: if one file in the patch is a protected path, the whole call is treated as high risk.
 
 Paths use gitignore syntax:
 
@@ -177,7 +177,7 @@ Things to know:
 
 - `allow` also allows commands that tau classifies as dangerous. Once you write `Bash(git push *)`, `git push --force` no longer asks either. To allow only ordinary pushes, also add `"ask": ["Bash(git push --force *)"]`.
 - `allow` rules cannot allow writes to protected paths. These calls ignore `allow` rules and go through the mode as high risk: they ask under `supervised`, `accept-edits` and `autonomous`, are denied under `read-only` and `ci`, and run directly under `bypass`.
-- A `PreToolUse` hook that returns `permissionDecision: "allow"` can skip risk-based asking, including the asking for dangerous commands and protected paths. It cannot get past `deny` rules, `ask` rules or denials in the `read-only` mode. See [Hooks](hooks.md).
+- A `PreToolUse` hook that returns `permissionDecision: "allow"` can skip risk-based asking, including the asking for dangerous commands and protected paths; under the `ci` mode, a call that would be asked about and therefore denied also runs directly once a hook approves it. It cannot get past `deny` rules, `ask` rules or denials in the `read-only` mode. See [Hooks](hooks.md).
 - A subagent's mode is never looser than that of the session that started it.
 
 ### What happens after "ask"

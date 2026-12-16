@@ -27,7 +27,11 @@ Options:
   -k, --api-key <key>    API key (env: TAU_API_KEY, then OPENAI_API_KEY /
                          ANTHROPIC_API_KEY per protocol). TAU_BASE_URL and
                          TAU_API_KEY apply only to the protocol TAU_PROVIDER
-                         names (openai when unset).
+                         names (openai when unset). A key from the environment
+                         only goes to the URL set beside it: TAU_API_KEY to
+                         TAU_BASE_URL, OPENAI_API_KEY to OPENAI_BASE_URL, and
+                         so on; with --base-url pass --api-key (TAU_API_KEY
+                         also works when TAU_BASE_URL is unset).
   -m, --model <model>    Model: provider/id or id from ~/.tau/models.json, or a model
                          id on the --base-url endpoint (env: TAU_MODEL)
       --list-models      List the models configured in ~/.tau/models.json and exit

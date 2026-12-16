@@ -81,8 +81,13 @@ export interface ToolBatchHost {
 	readonly scheduling?: ToolScheduling;
 	/** Platform.sleep backs scheduling.timeoutMs; the runner reads nothing else of the platform (P114). */
 	readonly platform: Pick<Platform, "sleep">;
-	/** The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call. */
-	toolContext(ctx: ExtensionContext, toolCallId: string, signal: TauAbortSignal | undefined): ExtensionToolContext;
+	/** The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call (P121: and `tool`'s owner). */
+	toolContext(
+		ctx: ExtensionContext,
+		toolCallId: string,
+		signal: TauAbortSignal | undefined,
+		tool?: Tool,
+	): ExtensionToolContext;
 	/** Log one tool result and return its AgentEvent. */
 	commit(toolCall: ToolCall, outcome: ToolOutcome, ctx: ExtensionContext, batch: ToolBatch): Promise<AgentEvent>;
 }
@@ -498,7 +503,12 @@ export class ToolBatchRunner {
 			try {
 				// P98: a copy of the fixed arguments: a tool that edits its own args cannot change what the hooks saw.
 				const own = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
-				result = await tool.execute(own, callSignal, emitUpdate, this.host.toolContext(ctx, toolCall.id, callSignal));
+				result = await tool.execute(
+					own,
+					callSignal,
+					emitUpdate,
+					this.host.toolContext(ctx, toolCall.id, callSignal, tool),
+				);
 			} catch (cause) {
 				result = errorResult(cause instanceof Error ? cause.message : String(cause));
 			}

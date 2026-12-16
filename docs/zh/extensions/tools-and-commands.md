@@ -33,7 +33,7 @@ api.registerTool({
 		// and waits until each one called finish(). Once the registry is closing, register()
 		// throws, the tool call fails, and the build never starts.
 		const task = tasks.register(`build #${id} (${target})`, () => abort.abort());
-		const build: Build = { id, target, sessionId: sessionOf(ctx), task, receipt: crypto.randomUUID() };
+		const build: Build = { id, target, sessionId: sessionOf(ctx), task };
 		builds.set(id, build);
 		// Not awaited: the tool returns now, the build goes on.
 		void runInBackground(build, abort.signal, writer);
@@ -173,7 +173,7 @@ import type {} from "@yophon/tau-permissions";
 | --- | --- |
 | `ctx.writer` | 写会话，见[写会话](session-writes.md) |
 | `ctx.tasks` | 登记后台任务，见[后台任务](background-tasks.md) |
-| `ctx.sessionManager` | 会话日志的只读视图，`getSessionId()` 给出当前会话的 id |
+| `ctx.sessionManager` | 会话日志的只读视图，`getSessionId()` 给出当前会话的 id（会话装入之前是空字符串；`await ctx.sessionManager.ready()` 等装入后给出 `{ id }`） |
 | `ctx.messages`、`ctx.model`、`ctx.cwd`、`ctx.capabilities` | 当前对话、模型 id、工作目录、宿主提供的文件系统和命令执行能力（可能没有） |
 | `ctx.executeTool` | 调用另一个工具，见下一节。只有工具的上下文有 |
 | `ctx.tools` | `executeTool` 能调用的工具列表，不含执行函数。只有工具的上下文有 |

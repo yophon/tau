@@ -43,7 +43,7 @@ Setup ran only once. After that the host switched sessions twice and finally clo
 | Session switch | The host calls `registry.handover` | The kernel fires no event; the host usually sends `session_start` again afterwards |
 | Session end | The host calls `registry.notifySessionShutdown` | The `session_shutdown` event |
 | Close | The host calls `registry.close()` | Background tasks are asked to cancel, then cleanup functions run |
-| Unloading one extension | The host calls `registry.unload(name)` | This extension's cleanup functions run |
+| Unloading one extension | The host calls `registry.unload(name)` | The background tasks this extension registered are asked to cancel, then its cleanup functions run |
 
 ## What the setup function can and cannot do
 
@@ -118,7 +118,7 @@ When an extension holds things that need releasing (connections, child processes
 | Registering after setup | Allowed, for example when a connection is made later |
 | Registering after the extension was unloaded | The cleanup function runs at once, and the call throws `TauError("stale_extension")` |
 
-In the example, the cleanup function of `build-watch` asks builds that are still running to stop and clears the records:
+In the example, the cleanup function of `build-watch` clears the build records. It does not cancel builds that are still running: when the extension is unloaded or the registry closes, the kernel first asks them to stop and waits for them, and only then runs the cleanup function:
 
 <!-- snippet: examples/extension/build-watch.ts#state -->
 ```ts
@@ -133,12 +133,9 @@ const running = (sessionId?: string): number =>
 		(build) => build.result === undefined && (sessionId === undefined || build.sessionId === sessionId),
 	).length;
 
-// Runs when this extension is unloaded or its registry closes. Unloading one extension does not
-// cancel the tasks it registered, so the builds that still run are asked to stop here.
-api.onDispose(() => {
-	for (const build of builds.values()) build.task.cancel();
-	builds.clear();
-}, "builds");
+// Runs when this extension is unloaded or its registry closes. Either one first asks the builds that
+// still run to cancel (the tasks registered through ctx.tasks) and waits until they stopped.
+api.onDispose(() => builds.clear(), "builds");
 ```
 
 ## Closing the registry
@@ -192,8 +189,8 @@ close() returned: state=closed drain=completed dispose=completed
 
 <!-- snippet: examples/extension/main.ts#unload -->
 ```ts
-// Unload one extension: its tools, handlers and services leave at once, then its onDispose
-// cleanups run. The other extensions stay loaded.
+// Unload one extension: its tools, handlers and services leave at once, the tasks it registered
+// are asked to cancel and awaited, then its onDispose cleanups run. The others stay loaded.
 await registry.unload("build-watch");
 print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 ```
@@ -201,10 +198,10 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 `registry.unload(name)` unloads the extension named `name`. A registry allows several extensions with the same name, and all of them are unloaded together, so give an extension you want to unload on its own a unique name. On unload:
 
 - Its tools, handlers, services, and custom events disappear at once; from the next model request on, the model no longer sees its tools.
+- The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions do not run and a `TauError("timeout")` goes to the error sink.
 - Its cleanup functions run, a child extension's first.
 - Its `api` stops working, and calls throw `stale_extension`.
-- **The background tasks it registered are not cancelled.** Ask them to stop in the cleanup function yourself, as `build-watch` does above.
-- The other extensions are not affected.
+- The other extensions and their tasks are not affected.
 
 `unload` throws in these cases: there is no extension with that name (`TauError("invalid_options")`); another extension declared a dependency on it with `requires`; the registry is loading or unloading another extension (`TauError("busy")`); the registry is already closed.
 
@@ -224,7 +221,7 @@ await registry.notifySessionStart("startup", agent.extensionContext());
 
 The argument of `handover` must be a synchronous function that calls `new Agent(...)` and returns the result. The registry accepts the new Agent only while it calls this function, so finish any work you need to `await` (opening a recorder, reading the existing messages) before you call `handover`, as the snippet does with `optionsB`. If you pass an `async` function, it returns a Promise instead of an Agent, and `handover` throws `TauError("invalid_state")`: `Handover must build one agent on this registry`. The registry then still belongs to the old Agent.
 
-**After the switch, `await agent.flush()` before you read the session id.** The new Agent loads the session store's content in the background and has not finished when `handover` returns. Until then, the host's `agent.sessionManager().getSessionId()` and an extension's `ctx.sessionManager` both return an empty string. That is why the snippet calls `flush()`, and why it comes before `notifySessionStart`.
+**After the switch, `await agent.flush()` before you read the session id.** The new Agent loads the session store's content in the background and has not finished when `handover` returns. Until then, the host's `agent.sessionManager().getSessionId()` and an extension's `ctx.sessionManager.getSessionId()` both return an empty string. That is why the snippet calls `flush()`, and why it comes before `notifySessionStart`. An extension does not have to rely on the host doing this: `await ctx.sessionManager.ready()` resolves to `{ id }` once the session is loaded, and that `id` is never an empty string.
 
 `agentOn` in the snippet is a helper in the example that prepares the Agent options for a session. A new session and a return to an old one use the same code:
 
@@ -262,7 +259,7 @@ const createSession = (id: string): InMemorySessionStore =>
 
 The first argument needs all three fields, `id`, `cwd`, and `timestamp`; `id` is what `getSessionId()` returns later. The example uses fixed ids so that every run prints the same output; in practice you can generate one with the kernel's `uuidv7(platform.randomBytes)`. Without type checking, leaving the arguments out does not fail at construction. The error comes only when the Agent first loads the session (`agent.flush()` or the first `prompt()`): `TypeError: Cannot read properties of undefined (reading 'name')`. For session stores that save to disk, see [Saving, resuming, and branching sessions](../embed/sessions.md).
 
-An Agent without a `session` option still has a session of its own: the kernel creates a private in-memory session for it, with a newly generated UUID as its id, different for every Agent. That session belongs to that Agent alone, and once the host switches away there is no way back to it. To be able to return to a session, the host holds the store, as above. The session id of such an Agent becomes readable only after the first write to its session: before the first prompt writes the user message, `getSessionId()` returns an empty string, and `await agent.flush()` does not change that. If you pass `initialMessages`, the id is readable once they are written (after `await agent.flush()`).
+An Agent without a `session` option still has a session of its own: the kernel creates a private in-memory session for it, with a newly generated UUID as its id, different for every Agent. That session belongs to that Agent alone, and once the host switches away there is no way back to it. To be able to return to a session, the host holds the store, as above. For such an Agent, `getSessionId()` returns the id only after the first write to its session: before the first prompt writes the user message, it returns an empty string, and `await agent.flush()` does not change that. If you pass `initialMessages`, the id is readable once they are written (after `await agent.flush()`). `sessionManager.ready()` does not wait for a write: it resolves at once with this session's id, the same one `getSessionId()` reads later.
 
 `handover` requires the old Agent to be idle; while it is running, it throws `TauError("busy")`.
 
@@ -274,9 +271,10 @@ What a session switch means for an extension:
 | Variables in the closure | Kept as they are; see the next section |
 | Registered tools, handlers, services | Kept as they are |
 | Kernel events | No event fires. The host may send `session_start` afterwards (the CLI does) |
-| The old Agent's `ctx` | State-changing members such as `ctx.writer`, `ctx.tasks.register`, and `ctx.abort` stop working, and calls throw `stale_extension`. Read-only members (`ctx.messages`, `ctx.sessionManager`, `ctx.isIdle()`) still work and return the old Agent's state |
+| The old Agent's `ctx` | State-changing members such as `ctx.writer`, `ctx.tasks.register`, and `ctx.abort` stop working, and calls throw `stale_extension`; `ctx.writer.trySendMessage` does not throw but returns `{ status: "stale" }` (`"switching"` while the handover is in progress). Read-only members (`ctx.messages`, `ctx.sessionManager`, `ctx.isIdle()`) still work and return the old Agent's state |
+| Extension messages the old Agent has not written yet | Messages taken by `trySendMessage` that are still in the old Agent's queues are never written; their `recorded` rejects with `stale_extension` |
 | Agent methods on the `api` kept from setup | Stop working, and calls throw `stale_extension`. `api.on`, `api.registerTool`, and `api.service` work as usual |
-| Background tasks | Keep running. When one finishes, writing back to the old session fails; see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered) |
+| Background tasks | Keep running. When one finishes, writing back to the old session with the old writer fails; see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered) |
 | Later handler and tool calls | Receive the new Agent's `ctx` |
 
 ## Closure state across sessions
@@ -294,9 +292,9 @@ builds running in the whole registry: 1
 
 Three things to know when you use session ids:
 
-- **`getSessionId()` may return an empty string before anything has been written to the session.** The Agent gets its id the first time it reads or writes the session log. In a tool's execute function, and in events during a run such as `context`, `turn_start`, and `turn_end`, the id is available. In `session_start`, and in `input` and `before_agent_start` for a brand-new Agent's first prompt, it may still be empty. When the host runs `await agent.flush()` before firing `session_start`, and passed the `session` option to the Agent, the id can be read in `session_start`; the example above does this.
+- **`getSessionId()` returns an empty string before the session is loaded.** The Agent gets its id the first time it reads or writes the session log. In a tool's execute function, and in events during a run such as `context`, `turn_start`, and `turn_end`, the id is available. In `session_start`, and in `input` and `before_agent_start` for a brand-new Agent's first prompt, it may still be empty. For an id you can rely on, use `await ctx.sessionManager.ready()`: it resolves to `{ id }` once the session is loaded, and that `id` is never an empty string; it rejects when the session cannot be loaded (the store fails to read). `getSessionId()` suits synchronous reads during a run.
 - **The id stays the same when a session is resumed.** When the user returns to an earlier session, the host creates a new Agent for it, and `getSessionId()` still returns the original id. So state stored by id matches up again when the session comes back.
-- **When you only need to tell "this Agent" apart, you can use the `ctx.sessionManager` object itself as the key.** The same Agent always gives the same object, so you can use it as a `WeakMap` key (a `WeakMap` is a table keyed by objects; when a key object is no longer used, its value is released automatically, with no cleanup on your part). Such state lives as long as the Agent: after a session is resumed there is a new Agent and a new object, and the state starts over. To keep using state after a session is resumed, store it by session id.
+- **When you only need to tell "this Agent" apart, you can use the `ctx.sessionManager` or `ctx.writer` object itself as the key.** The same Agent always gives the same object, so you can use it as a `WeakMap` key (a `WeakMap` is a table keyed by objects; when a key object is no longer used, its value is released automatically, with no cleanup on your part). Such state lives as long as the Agent: after a session is resumed there is a new Agent and a new object, and the state starts over. To keep using state after a session is resumed, store it by session id.
 
 Do not keep state that must survive a process restart only in the closure. Write it to the session log with `ctx.writer.appendEntry`, and read it back from `ctx.sessionManager.getEntries()` on resume; see [Writing to the session](session-writes.md#storing-the-extensions-own-data).
 
@@ -308,7 +306,7 @@ Module-level variables have an even wider scope than closure variables: every re
 - **Doing required preparation only in `session_start`.** A host that embeds the kernel directly may never fire it.
 - **Expecting `session_shutdown` on a session switch.** The CLI fires it only on exit and when reloading extensions.
 - **Storing `ctx` or `ctx.writer` in the closure for long-term use.** It stops working after a session switch. Always use the `ctx` that this call received.
-- **Not registering background work.** It is neither cancelled nor awaited on close; see [Background tasks](background-tasks.md#what-happens-without-registering).
+- **Not registering background work.** It is neither cancelled nor awaited on close or unload; see [Background tasks](background-tasks.md#what-happens-without-registering).
 - **Doing slow work in cleanup functions.** The host may give a deadline on close, and going past it makes the report `"degraded"`.
 
 ## Related

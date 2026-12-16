@@ -60,7 +60,7 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 | `reasoning_delta` | `delta: string` | 模型思考过程的一段增量 |
 | `tool_call_delta` | `index: number`、`name: string`、`argumentsText: string` | 模型正在写一个工具调用。`argumentsText` 是到目前为止的全部参数文本，不是增量；`index` 区分同一条回复里的多个调用 |
 | `assistant_message` | `message: AssistantMessage` | 一条模型回复已经写完并存进会话。请求失败时也会有这个事件，`message.stopReason` 是 `"error"` 或 `"aborted"`，`message.errorMessage` 是原因 |
-| `user_message` | `message: UserMessage \| CustomMessage` | 运行中途有一条消息进入了对话：插话（`steer`）、后续消息（`followUp`）、扩展在运行中用 `sendMessage()` 排队送达的自定义消息、`turn_end` 和 `agent_before_settle` 处理器追加的自定义消息。不产出这个事件的有：`prompt()` 自己的输入、`before_agent_start` 处理器注入的消息、用 `deliverAs: "nextTurn"` 或 `triggerTurn: false` 暂存后直接写入的自定义消息 |
+| `user_message` | `message: UserMessage \| CustomMessage` | 运行中途有一条消息进入了对话：插话（`steer`）、后续消息（`followUp`）、扩展在运行中用 `sendMessage()` 或 `trySendMessage()` 排队送达的自定义消息、`turn_end` 和 `agent_before_settle` 处理器追加的自定义消息。不产出这个事件的有：`prompt()` 自己的输入、`before_agent_start` 处理器注入的消息、用 `deliverAs: "nextTurn"` 或 `triggerTurn: false` 暂存后直接写入的自定义消息 |
 | `tool_start` | `toolCall: ToolCall` | 一个工具调用开始处理。此时扩展还没有看到它，被拦下的调用也有这个事件 |
 | `tool_update` | `toolCall: ToolCall`、`partialOutput: string`、`stream?: "stdout" \| "stderr"` | 工具执行中途报告的一段输出 |
 | `tool_result` | `toolCall: ToolCall`、`result: ToolResult`、`durationMs?: number` | 一个工具调用的结果已经存进会话。被拦截、参数不合法、执行出错的调用也有结果，`result.isError` 为 `true`。`durationMs` 是工具 `execute` 本身用的毫秒数，不含之前的扩展拦截、参数校验和等用户回答审批的时间；执行过的调用（包括执行出错的）才有这个字段，没有执行的调用（被拦下、被拒绝、参数不合法、取消时还没开始）没有 |
@@ -169,7 +169,7 @@ const echoGuard: Extension = (api) => {
 
 几条容易看错的地方：
 
-- **`message_start` 和 `message_end` 不只对模型回复触发。** 运行期间写入会话的每条消息都经过它们，用 `event.message.role` 区分。Agent 空闲时扩展用 `sendMessage()` 发的自定义消息直接写入会话，不触发这两个事件。
+- **`message_start` 和 `message_end` 不只对模型回复触发。** 运行期间写入会话的每条消息都经过它们，用 `event.message.role` 区分。Agent 空闲时扩展用 `sendMessage()` 或 `trySendMessage()` 发的自定义消息、宿主用 `agent.appendMessage()` 写入的消息直接写入会话，不触发这两个事件。
 - **`terminate` 只和 `block: true` 一起有效**，意思是希望这批工具调用之后不再请求模型。同一批的每个结果都这样要求，运行才会在这一批之后结束。
 - **`tool_execution_start` 不等于工具已经开始跑。** 一条回复里有多个工具调用时，内核先对每个调用依次做完拦截、校验并发出这个事件，然后才让它们同时执行。配置了并发上限时调用还要排队；运行在这期间被取消的话，`execute` 可能根本没有被调用。
 - **`continue: true` 不保证会继续。** 被取消的那一轮不继续。正常结束的一轮只有在模型有新内容可回应（对话的最后一条不是模型回复，或者有排队的消息）时才继续。失败的一轮只有在失败的回复已经从上下文里拿掉之后才会重跑。不满足条件的要求被忽略，并作为一条错误报告给宿主。

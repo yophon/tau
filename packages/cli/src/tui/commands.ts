@@ -171,8 +171,16 @@ const BUILTINS: BuiltinCommand[] = [
 			const picked = await tui.pickWithAlt(`Model (current: ${tui.model})`, items, selected, "save as default");
 			if (!picked) return;
 			if (picked.alt) {
-				if (save(picked.value)) tui.notice("dim", `Default model for new sessions: ${picked.value}.`);
-				else tui.notice("error", `Cannot save ${picked.value} as the default.`);
+				// A settings file that cannot be written does not stop the switch: say why, then switch.
+				try {
+					if (save(picked.value)) tui.notice("dim", `Default model for new sessions: ${picked.value}.`);
+					else tui.notice("error", `Cannot save ${picked.value} as the default.`);
+				} catch (error) {
+					tui.notice(
+						"error",
+						`Cannot save ${picked.value} as the default: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
 			}
 			if (picked.value !== tui.model) await tui.sessions.switchModel(picked.value);
 		},
@@ -402,7 +410,11 @@ const BUILTINS: BuiltinCommand[] = [
 				{ label: "Do not trust", value: "no", key: "n" },
 			]);
 			if (answer === undefined) return;
-			const present = await tui.options.saveTrust(answer === "yes");
+			const { present, unsaved } = await tui.options.saveTrust(answer === "yes");
+			if (unsaved !== undefined) {
+				tui.notice("error", `Not saved. ${unsaved}`);
+				return;
+			}
 			tui.notice(
 				"dim",
 				`${answer === "yes" ? "Trusted" : "Not trusted"}${present.length > 0 ? `: ${present.join(", ")}` : ""}. /reload applies it now.`,

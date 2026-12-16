@@ -87,7 +87,14 @@ tau 支持四种协议：
 | `openai-responses` | OpenAI Responses API | 密钥、模型名。服务地址默认是官方地址 | `OPENAI_BASE_URL`、`OPENAI_API_KEY` |
 | `google` | Gemini API | 密钥、模型名。服务地址默认是官方地址 | `GEMINI_API_KEY` |
 
-取值顺序是：命令行参数，然后 `TAU_BASE_URL` / `TAU_API_KEY`，最后是厂商专用的变量。
+服务地址的取值顺序是：命令行参数，然后 `TAU_BASE_URL`，最后是厂商专用的变量。密钥只发给和它设在同一处的地址：
+
+- `--base-url` 给的地址用 `--api-key`；没给 `--api-key` 时，如果 `TAU_BASE_URL` 没设或者和 `--base-url` 相同，用 `TAU_API_KEY`。
+- `TAU_BASE_URL` 用 `--api-key` 或 `TAU_API_KEY`。
+- `OPENAI_BASE_URL`、`ANTHROPIC_BASE_URL` 用 `--api-key` 或同一厂商的密钥变量。
+- 没给地址、用官方地址时，用 `--api-key`、同一厂商的密钥变量，或者 `TAU_PROVIDER` 指定这个协议时的 `TAU_API_KEY`。
+
+环境里有密钥、但它和地址不是设在一处而没有被使用时，启动时会打印一行 `Not sending ... to the ... endpoint`，说明该设哪个变量或者用 `--api-key`。例如设了 `TAU_BASE_URL` 和 `OPENAI_API_KEY`、没设 `TAU_API_KEY`，请求不带密钥。
 
 `TAU_BASE_URL` 和 `TAU_API_KEY` 只对 `TAU_PROVIDER` 指定的那个协议生效（没设 `TAU_PROVIDER` 时是 `openai`）。这样做是为了不把一家的密钥发到另一家的地址。例如环境里设了 `TAU_API_KEY`，又用 `--provider anthropic` 启动，那么 `TAU_API_KEY` 不会被使用，要么同时设 `TAU_PROVIDER=anthropic`，要么改用 `ANTHROPIC_API_KEY`。
 

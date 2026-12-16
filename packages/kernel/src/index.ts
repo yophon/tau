@@ -120,6 +120,7 @@ export {
 	type TurnEndEvent,
 	type TurnStartEvent,
 } from "./extensions.ts";
+export type { Delivery } from "./message-delivery.ts";
 export type { UserContent } from "./messages.ts";
 export {
 	type AgentMessage,

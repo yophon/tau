@@ -218,6 +218,8 @@ Hooks and the rules and modes of [Permissions](permissions.md) can all affect wh
 
 This shows how the two kinds of hooks divide the work: `PreToolUse` runs before the permission decision and can block, rewrite, skip approval or require it; `PermissionRequest` runs only when approval is actually needed, and answers in place of a person. Both a `PreToolUse` `ask` and an `ask` rule only guarantee that the call reaches step 4; neither guarantees that you personally make the final decision.
 
+Conversely, a `PreToolUse` `allow` lets the call skip steps 3 and 4. It therefore overrides risk-based asks and the ask for writes to protected paths, and it also overrides the `ci` mode's denial: a call that would be asked about, and therefore denied, under `ci` runs directly once a hook approves it. Only `deny` rules, `ask` rules and a mode that denies directly (`read-only`) can stop it. This matches Claude Code. Hooks are what you write into your settings, and hooks in project settings load only after you trust the project; when running under `ci`, keep in mind which calls your hooks approve.
+
 ### Multiple hooks and permissions
 
 - Hooks matched for the same event run in parallel. If any one blocks, the call is blocked, and the reasons are joined in configuration order.

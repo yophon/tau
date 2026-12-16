@@ -13,6 +13,7 @@ import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import type { LoopCommitter } from "./loop-commit.ts";
 import type { LoopFactory, LoopHooks, LoopModelPort, LoopPorts, RequestTools } from "./loop-contract.ts";
 import type { LoopInput } from "./loop-input.ts";
+import type { AgentMessage } from "./messages.ts";
 import type { NestedToolCallRunner } from "./nested-calls.ts";
 import { toToolDeclaration } from "./projection.ts";
 import type { RunLifecycle } from "./run-lifecycle.ts";
@@ -34,6 +35,8 @@ export interface LoopPortParts {
 	readonly extensions: ExtensionRegistry | undefined;
 	abort(): void;
 	context(): ExtensionContext;
+	/** P121: a message the loop committed is in the log (the queued object, before handlers changed it). */
+	delivered(message: AgentMessage): void;
 }
 
 /** Every hook call a loop makes; the hook port has exactly these (P108). */
@@ -124,7 +127,22 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 		},
 		commit: {
 			commitMessage: (message, ctx) => committer.commitMessage(message, ctx),
-			commitMessageWithId: (message, ctx, onRecorded) => committer.commitMessageWithId(message, ctx, onRecorded),
+			commitMessageWithId: async (message, ctx, onRecorded) => {
+				// P121: delivered once the write resolved, or failed after the log confirmed the message.
+				let stored = false;
+				const confirm = () => {
+					stored = true;
+					onRecorded?.();
+				};
+				try {
+					const committed = await committer.commitMessageWithId(message, ctx, confirm);
+					parts.delivered(message);
+					return committed;
+				} catch (error) {
+					if (stored) parts.delivered(message);
+					throw error;
+				}
+			},
 			commitReply: (message, ctx) => committer.commitReply(message, ctx),
 			commitToolResult: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
 		},

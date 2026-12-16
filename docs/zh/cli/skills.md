@@ -182,15 +182,16 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 | `.tau/prompts/`、`.pi/prompts/` | 项目的提示词模板 |
 | `.tau/SYSTEM.md`、`.tau/APPEND_SYSTEM.md` | 项目的系统提示词 |
 
-回答“否”，或者没有人可以回答（例如标准输入不是终端）时，这些资源不加载，tau 会打印被忽略的项目，例如 `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`。其余功能照常。
+回答“否”，或者没有人可以回答（例如标准输入不是终端）时，这些资源不加载，tau 会打印被忽略的项目，例如 `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`。其余功能照常。这个“否”只管到 tau 退出为止，不写进信任记录，下次启动还会再问。
 
 有一个例外：项目设置文件里的 `permissions.deny` 和 `permissions.ask` 规则在不受信任的项目里仍然生效。它们只会让 tau 拒绝或多问，不会放宽权限；`permissions.allow` 和附加目录则要等到信任之后才生效。所以在不受信任的项目里遇到意料之外的拒绝或询问时，先用 `/permissions` 看看项目文件里的规则。
 
 需要知道的几点：
 
 - **指令文件不受信任限制。** `AGENTS.md` 和 `CLAUDE.md` 在未受信任的项目里同样会被读取。不想读取时用 `-nc`。
-- **决定按目录记录**，存在 `~/.tau/trust.json` 里，键是启动 tau 时的工作目录。在项目的子目录里启动是另一条记录。
-- **内容变了会再问。** 信任记录里保存了当时这些资源的内容摘要。之后任何一项发生变化，tau 会提示 `Project resources changed since they were last trusted — confirming again.` 并重新询问。之前回答“否”的目录不会再问。
+- **决定按目录记录**，存在 `~/.tau/trust.json` 里，键是启动 tau 时的工作目录。在项目的子目录里启动是另一条记录。启动时的询问只记下“信任”；用 `/trust` 选的“不信任”也会记下。
+- **内容变了会再问。** 信任记录里保存了当时这些资源的内容摘要。之后任何一项发生变化，tau 会提示 `Project resources changed since they were last trusted — confirming again.` 并重新询问。用 `/trust` 记下“不信任”的目录不会再问。摘要跟随符号链接：这些目录里的链接按它指向的文件的内容计算，指向目录外也一样。
+- **摘要只覆盖这些资源本身。** 扩展用相对路径引入扩展目录以外的模块（如 `import "../../lib/util.ts"`）时，那些文件变了不会被发现，也不会再问。项目扩展要用的代码放在扩展目录里面，或者用符号链接接进来。
 - **改变决定**：在终端界面里运行 `/trust` 重新选择，再运行 `/reload` 让它立即生效。
 
 ## 排错

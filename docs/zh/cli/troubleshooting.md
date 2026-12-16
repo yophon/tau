@@ -18,7 +18,7 @@ tau serve status       # whether the resident server is running, and its version
 |---|---|---|
 | `No model configured. Describe your models once in ...` | 没有 `~/.tau/models.json`，也没有给出服务地址和模型名 | 设置 `TAU_BASE_URL` 和 `TAU_MODEL`，或者创建 `models.json`。见[安装与首次运行](install.md#配置模型) |
 | `No model in ... has a usable API key, and no --base-url/--model was given.` | `models.json` 存在，但没有能用来启动的模型：每个模型的 `apiKey` 都取不到值；或者文件不合法、条目全被跳过（看上方的 `Warning:` 行）；或者命令行给了 `--api-key`、`--provider` 却没有给全服务地址和模型名 | `apiKey` 写成 `$NAME` 时，确认当前 shell 里 `NAME` 已导出；写成 `!command` 时，确认命令能在 15 秒内输出密钥。有 `Warning:` 行时先按它修正文件 |
-| `--provider anthropic requires an API key (...)` | `anthropic`、`openai-responses`、`google` 三种协议必须有密钥 | 用 `-k`、对应厂商的环境变量，或者同时设置 `TAU_API_KEY` 和 `TAU_PROVIDER` |
+| `--provider anthropic requires an API key (...)` | `anthropic`、`openai-responses`、`google` 三种协议必须有密钥 | 用 `-k`、对应厂商的环境变量，或者同时设置 `TAU_API_KEY` 和 `TAU_PROVIDER`。上方还有一行 `Not sending ...` 时，环境里的密钥和地址不是设在一处，按那一行说的设 |
 | `Warning: ...models.json: invalid JSON (...)` | 文件不是合法的 JSON | 按括号里的位置修正。JSON 不允许注释和末尾多余的逗号 |
 | `Warning: ...: "baseUrl" is required for openai-completions; skipped` | 这个模型没有服务地址，被跳过 | 在服务或模型上补 `baseUrl` |
 | `Warning: ...: api "..." is not supported (...); skipped` | `api` 写了不支持的协议名 | 改成 `openai-completions`、`anthropic-messages`、`openai-responses`、`google-generative-ai` 之一 |
@@ -29,12 +29,12 @@ tau serve status       # whether the resident server is running, and its version
 按下面的顺序检查：
 
 1. **`models.json` 优先于环境变量。** 只要 `~/.tau/models.json` 里有可用的模型，`TAU_BASE_URL` 和 `TAU_API_KEY` 就不起作用。`TAU_MODEL` 此时只在一部分运行方式下起作用（相当于 `-m`），见[安装与首次运行](install.md#启动时用哪个模型)；想确定地指定模型就用 `-m`。要临时用别的端点，在命令行上给 `--base-url`、`--api-key` 或 `--provider`。
-2. **`TAU_BASE_URL` 和 `TAU_API_KEY` 只对一种协议生效。** 它们属于 `TAU_PROVIDER` 指定的协议，没设 `TAU_PROVIDER` 时是 `openai`。用 `--provider anthropic` 启动而只设了 `TAU_API_KEY`，这个密钥不会被使用。
+2. **`TAU_BASE_URL` 和 `TAU_API_KEY` 只对一种协议生效。** 它们属于 `TAU_PROVIDER` 指定的协议，没设 `TAU_PROVIDER` 时是 `openai`。用 `--provider anthropic` 启动而只设了 `TAU_API_KEY`，这个密钥不会被使用。另外，密钥只发给和它设在一处的地址（见[安装与首次运行](install.md#用环境变量或参数指定一个端点)），环境里的密钥因此没被使用时，启动时打印一行 `Not sending ...`。
 3. **变量的值不合法时会被忽略，并打印一行 `Ignoring ...`。** 例如 `Ignoring TAU_PROVIDER="claude" (expected one of: ...)`、`Ignoring TAU_STALL_TIMEOUT_MS="120s" (expected a whole number >= 0)`。留意启动时的输出。
 4. **常驻服务（daemon）还在用它启动时的配置。** 终端界面默认连接后台的常驻服务，会话在服务进程里运行，而不是在你眼前这个终端的进程里。服务在自己启动时读取 `models.json`、密钥和环境变量，以及全局设置里的 `defaultModel`、`defaultProvider`、`defaultThinkingLevel`、`httpProxy`、`httpIdleTimeoutMs`、`worktree` 和 `daemon.remote.listen`。之后你在终端里改环境变量对它没有影响，模型运行的命令看到的也是服务启动时的环境变量。改了这些之后运行 `tau serve restart`。其余设置不需要重启服务：它们在打开会话时读取，多数在运行 `/reload` 时也会重读，每个键的生效时机见[设置](settings.md#改了之后什么时候生效)。想确认是不是这个原因，加 `--no-daemon` 再试一次。
 5. **项目里的配置没有被信任。** 见下文“项目里的配置、技能或 MCP 服务器没有加载”。
 
-## 设置文件不生效，或者内容丢了
+## 设置文件不生效，或者写不进去
 
 `settings.json` 写错时 tau 大多不报错，只是不采用：
 
@@ -43,7 +43,7 @@ tau serve status       # whether the resident server is running, and its version
 - **有些键只认全局设置** `~/.tau/settings.json`，写在项目设置里不起作用，例如 `defaultModel`、`httpProxy`、`worktree`、`daemon`。
 - **项目设置** `.tau/settings.json` 只在受信任的项目里读取。其中的 `permissions.deny` 和 `permissions.ask` 规则是例外，它们在不受信任的项目里也生效。
 
-还要注意一件事：文件不合法时，会改写设置的操作（`/settings`、`/statusline off`、`tau serve remote on` 等）会把它写回成只含新键的文件，原有内容随之丢失。手工编辑 `settings.json` 后先确认它能被解析：
+文件不合法时，会改写设置的操作（`/settings`、`/statusline off`、`tau serve remote on` 等）不写入，报错说明是哪个文件、哪里不对（`<文件> is not valid JSON (...); fix it first. Nothing was written.`），文件保持原样。先修好文件再操作。手工编辑 `settings.json` 后可以这样确认它能被解析：
 
 ```bash
 node -e "JSON.parse(require(\"fs\").readFileSync(process.argv[1], \"utf8\"))" ~/.tau/settings.json
@@ -68,8 +68,8 @@ node -e "JSON.parse(require(\"fs\").readFileSync(process.argv[1], \"utf8\"))" ~/
 
 报错形如 `HTTP 401: ...`，冒号后面是服务返回的原文（最多前 2000 个字符）。密钥无效、过期，或者发到了别的厂商的地址。这类错误不属于会自动重试的错误。
 
-1. 确认 tau 实际用的是哪个密钥。使用 `models.json` 时是该服务 `apiKey` 字段解析出的值；否则依次是 `-k`、`TAU_API_KEY`（仅当协议与 `TAU_PROVIDER` 一致）、厂商专用的变量（`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`）。
-2. 确认密钥和服务地址属于同一家。环境里同时有 `OPENAI_API_KEY` 和 `TAU_BASE_URL` 时，如果没有设 `TAU_API_KEY`，发往 `TAU_BASE_URL` 的就是 `OPENAI_API_KEY`。
+1. 确认 tau 实际用的是哪个密钥。使用 `models.json` 时是该服务 `apiKey` 字段解析出的值；否则是 `-k`，或者和服务地址设在一处的密钥变量（`TAU_BASE_URL` 配 `TAU_API_KEY`，`OPENAI_BASE_URL` 配 `OPENAI_API_KEY`，规则见[安装与首次运行](install.md#用环境变量或参数指定一个端点)）。
+2. 确认密钥和服务地址属于同一家。环境里的密钥和地址不是设在一处时，tau 不发这个密钥，启动时打印一行 `Not sending ...`。例如设了 `TAU_BASE_URL` 和 `OPENAI_API_KEY`、没设 `TAU_API_KEY`，请求不带密钥，服务多半返回 401。
 3. 403 也可能是这个密钥没有访问该模型的权限，或者服务按地区、按 IP 限制了访问。以服务返回的原文为准。
 
 ## 429 或服务繁忙
@@ -154,7 +154,8 @@ tau mcp list --check
 - 在终端界面里运行 `/trust` 选择信任，再运行 `/reload`。
 - 信任按启动时的工作目录记录在 `~/.tau/trust.json`。在子目录里启动 tau 是另一条记录，而且那里读不到项目根目录的 `.tau/`。
 - 这些资源的内容变化后，tau 会重新询问一次。
-- 第一次是从编辑器（`--mode acp`）或别的客户端打开这个目录时，如果那个客户端无法显示信任问题，这个目录会被记成不信任，之后终端界面也不再询问。同样用 `/trust` 改回来。
+- 启动时回答“不信任”只管这一次，不会记下来，下次启动还会再问。从编辑器（`--mode acp`）或别的客户端打开、而那个客户端无法显示信任问题时也一样：这次按不信任处理，下次再问。想一直不信任，用 `/trust` 记下。
+- `~/.tau/trust.json` 不是合法的 JSON 时，tau 不改写它，启动时打印一行 `... could not be read (...)`：这次的信任决定只在进程结束前有效。修好或删掉这个文件后才能记下。
 
 `AGENTS.md` 和 `CLAUDE.md` 不受信任限制。它们没有生效时，检查是否加了 `-nc`，以及文件是否在当前工作目录或其上级目录里。详见[技能与指令文件](skills.md)。
 

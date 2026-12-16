@@ -21,6 +21,7 @@ import { generateHandoffPrompt } from "../handoff.ts";
 import { THINKING_LEVELS } from "../modes/headless.ts";
 import { navigateTree } from "../navigation-host.ts";
 import { withAgentTransport } from "../provider-host.ts";
+import { takeQueuedUserInput } from "../queued-messages.ts";
 import { uiOf } from "../ui-host.ts";
 import { errorText, formatShellOutput } from "../util.ts";
 import { toWireEntries } from "../wire.ts";
@@ -263,14 +264,22 @@ export async function bash(
 	});
 }
 
-/** Take queued steering and follow-ups back (pi restoreQueuedMessagesToEditor). */
-export function clearQueue(thread: HubThread): Result<"thread/clearQueue"> {
-	const { steering, followUp } = thread.session.agent.clearQueue();
+/**
+ * Take queued steering and follow-ups back (pi restoreQueuedMessagesToEditor). P121: only your own
+ * messages come back; extension messages queued meanwhile are written into the session when the thread
+ * is idle (the next run's model sees them), and stay queued for the run that is still in flight.
+ */
+export async function clearQueue(thread: HubThread): Promise<Result<"thread/clearQueue">> {
+	const { session } = thread;
+	const { steering, followUp } = await takeQueuedUserInput(session.agent, (message, error) =>
+		session.extensions.reportError(
+			"clearQueue",
+			`Could not write the queued [${message.customType}] message: ${errorText(error)}`,
+		),
+	);
 	const text = (message: (typeof steering)[number]): string =>
 		typeof message.content === "string" ? message.content : userContentText(message.content as UserContent);
-	// Your own messages come back; extension messages queued meanwhile are dropped (the TUI always did).
-	const own = (messages: typeof steering): string[] => messages.filter((message) => message.role === "user").map(text);
-	return { steering: own(steering), followUp: own(followUp) };
+	return { steering: steering.map(text), followUp: followUp.map(text) };
 }
 
 /**

@@ -6,25 +6,28 @@
 
 <!-- snippet: examples/extension/build-watch.ts#deliver -->
 ```ts
-function deliver(build: Build, outcome: BuildOutcome, writer: SessionWriter): void {
-	// Keep the result first, where this extension can find it again...
-	build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
-	try {
-		// ...then send it to the session that started the build. `writer` is the one the tool call
-		// received, so it can only ever write to that session.
-		writer.sendMessage(resultMessage([build]));
-	} catch {
-		// Expected cause: TauError("stale_extension"). The host moved the registry on to another
-		// session (registry.handover) while the build ran.
-	}
-	// The record is not deleted here, even when sendMessage returned. Returning only means the
-	// message was accepted: it is written in the background, or waits in a queue while a run is in
-	// flight, and the write can still fail or the queue be cleared. The before_agent_start
-	// handler below deletes the record once the message is in the session's log.
+/** Send finished builds' results to a session; a record goes once its result is in that log. */
+function deliver(finished: Build[], writer: SessionWriter): void {
+	// `writer` is the one the tool call (or the handler) received: it only ever writes to its session.
+	const delivery = writer.trySendMessage(resultMessage(finished));
+	// "stale" or "switching": the host moved this registry on to another session (registry.handover).
+	// Nothing was sent. The records stay, and session_start sends them when that session is back.
+	if (delivery.status !== "queued") return;
+	for (const build of finished) build.sending = true;
+	delivery.recorded.then(
+		() => {
+			for (const build of finished) builds.delete(build.id);
+		},
+		() => {
+			// Never written: the store failed, the host dropped it from the queue, or it switched
+			// sessions first. The host's error sink got the reason; session_start sends it again.
+			for (const build of finished) build.sending = false;
+		},
+	);
 }
 ```
 
-这里的 `writer` 是工具 `start_build` 被调用时从第四个参数 `ctx` 里取出来的 `ctx.writer`，见[注册工具和命令](tools-and-commands.md)。`resultMessage` 构造消息内容（`customType`、`content` 和 `details`）。注意函数末尾的注释：`sendMessage` 正常返回不等于消息已经写进会话，原因见下面的[写入是排队完成的](#写入是排队完成的)；这个扩展怎样确认送达，见[后台任务](background-tasks.md#结果送不回去的情况)。
+这里的 `writer` 是工具 `start_build` 被调用时从第四个参数 `ctx` 里取出来的 `ctx.writer`，见[注册工具和命令](tools-and-commands.md)。`resultMessage` 构造消息内容（`customType` 和 `content`）。函数用的是 `trySendMessage`：它立刻告诉扩展这条消息有没有被收下，收下之后再用 `recorded` 告诉扩展它有没有写进会话，见下面的[知道消息有没有写进去](#知道消息有没有写进去)；这个扩展送不到时怎样补送，见[后台任务](background-tasks.md#结果送不回去的情况)。
 
 ## 从哪里拿到写入口
 
@@ -45,9 +48,9 @@ api.on("turn_end", (_event, ctx) => {
 1. **初始化期间它们不可用。** 这时扩展还没有生效，调用会抛 `TauError("invalid_extension")`：`api.sendMessage() is not available while "<扩展名>" is being set up; call it from a handler`。
 2. **宿主换会话之后它们失效。** 一个注册表可以先后服务多个 Agent：用户开始新会话、恢复或分叉旧会话时，宿主用 `registry.handover` 在同一个注册表上换一个 Agent，扩展不会重新初始化。`api` 上的这组方法绑定在扩展加载后的第一个 Agent 上，换过之后再调用就抛 `TauError("stale_extension")`。
 
-`ctx.writer` 没有这个问题：每次处理器或工具被调用，收到的 `ctx` 都属于当前的 Agent。反过来，把某一次的 `ctx.writer` 存起来留到以后用，它也只能写入它所属的那个 Agent；那个 Agent 被换走之后，它同样抛 `stale_extension`。这是有意的设计：后台工作晚到的结果不会被写进另一个会话。
+`ctx.writer` 没有这个问题：每次处理器或工具被调用，收到的 `ctx` 都属于当前的 Agent。同一个 Agent 给出的 `ctx.writer` 始终是同一个对象，所以可以拿它当 `WeakMap` 的键，按 Agent 存状态。反过来，把某一次的 `ctx.writer` 存起来留到以后用，它也只能写入它所属的那个 Agent；那个 Agent 被换走之后，它同样抛 `stale_extension`。这是有意的设计：后台工作晚到的结果不会被写进另一个会话。
 
-所以规则是：**在处理器和工具里，用这一次调用收到的 `ctx.writer`。** 后台工作需要晚一些再写时，保存启动它的那次调用的 `ctx.writer`，并且准备好处理写入失败，见[后台任务](background-tasks.md#结果送不回去的情况)。
+所以规则是：**在处理器和工具里，用这一次调用收到的 `ctx.writer`。** 后台工作需要晚一些再写时，保存启动它的那次调用的 `ctx.writer`，用它的 `trySendMessage` 发送并处理送不到的情况，见[后台任务](background-tasks.md#结果送不回去的情况)。
 
 `stale_extension` 的几种情况和报错原文见[处理器抛错时会怎样](handler-errors.md)。
 
@@ -56,6 +59,7 @@ api.on("turn_end", (_event, ctx) => {
 | 方法 | 作用 |
 | --- | --- |
 | `sendMessage(message, options?)` | 往会话里写一条自定义消息，模型能看到。见[发消息](#发消息) |
+| `trySendMessage(message, options?)` | 同 `sendMessage`，但不抛 `stale_extension`，返回这条消息有没有被收下、有没有写进会话。见[知道消息有没有写进去](#知道消息有没有写进去) |
 | `sendUserMessage(content, options?)` | 以用户的身份发一条消息，和用户输入一样处理。见[发用户消息](#发用户消息) |
 | `appendEntry(customType, data)` | 往会话日志里存一条扩展自己的数据。模型看不到，见[保存扩展自己的数据](#保存扩展自己的数据) |
 | `setSessionName(name)` | 给会话改名。返回 Promise，写入完成后触发 `session_info_changed` 事件；写入失败时 Promise 被拒绝 |
@@ -71,11 +75,29 @@ api.on("turn_end", (_event, ctx) => {
 `sendMessage`、`appendEntry`、`setLabel` 没有返回值，调用后立刻返回。它们只是把写入排进队列，**正常返回不代表已经写进会话**：
 
 - 空闲时，写入在后台完成，写入的内容稍后才出现在 `ctx.messages` 里。存储出错（例如磁盘写满）时，调用方收不到这个错误：它被记下来，在宿主下一次等待写入时抛出，也就是下一次 `agent.prompt()` 或 `agent.flush()`。
-- 正在运行时，`sendMessage` 的消息先进入一个等待队列，到了约定的时机才写入（见[消息什么时候进入会话](#消息什么时候进入会话)）。运行被取消时队列里的消息留在队列里，下一次运行开始时再处理；宿主也可以清空队列（CLI 在用户中断运行时会这样做），被清掉的消息不会进入会话。
+- 正在运行时，`sendMessage` 的消息先进入一个等待队列，到了约定的时机才写入（见[消息什么时候进入会话](#消息什么时候进入会话)）。运行被取消时队列里的消息留在队列里，下一次运行开始时再处理。宿主也可以清空队列；CLI 清队列时只拿走用户自己排队的消息，扩展发来的消息原样写进会话。
 
-所以扩展不能用“`sendMessage` 没有抛错”来判断消息已经送达。必须送达的内容要自己确认：之后在 `ctx.sessionManager.getEntries()` 里找到它，才算写进去了。示例的做法见[后台任务](background-tasks.md#结果送不回去的情况)。
+所以扩展不能用“`sendMessage` 没有抛错”来判断消息已经送达。必须送达的内容用 `trySendMessage` 发，见下一节。
 
 宿主需要立刻读到刚写入的内容时，调用 `await agent.flush()`。
+
+### 知道消息有没有写进去
+
+`trySendMessage(message, options?)` 的参数和 `sendMessage` 相同，消息走的路也相同（见[消息什么时候进入会话](#消息什么时候进入会话)），区别在于它返回投递结果，不抛 `stale_extension`：
+
+```ts
+const delivery = writer.trySendMessage({ customType: "build_result", content: "Build #1 (app) succeeded: 0 errors" });
+if (delivery.status !== "queued") keepForLater(); // "stale" or "switching": nothing was taken
+else delivery.recorded.then(forget, keepForLater); // in the session log, or never will be
+```
+
+| 结果 | 含义 |
+| --- | --- |
+| `{ status: "queued", recorded }` | 消息被收下。`recorded` 在消息写进会话日志后兑现；写入失败、宿主把它从队列里丢掉、或者 Agent 在它写入之前被换走时被拒绝 |
+| `{ status: "switching" }` | 宿主正在交接注册表，没有收下 |
+| `{ status: "stale" }` | 写入端所属的 Agent 已经被换走，或者注册表已经关闭，没有收下 |
+
+通过 `trySendMessage` 收下的消息写入失败时，错误交给 `recorded` 和宿主的错误接收器，**不会**在宿主下一次 `prompt()`、`flush()` 时抛出。各种情况和补送的写法见[后台任务](background-tasks.md#结果送不回去的情况)。
 
 ### 日志条目和它的 id
 
@@ -124,7 +146,7 @@ what the model received in that request:
 | 调用时的状态 | `options` | 结果 |
 | --- | --- | --- |
 | 空闲 | 不给 | 消息立刻写进会话。不发起模型请求，模型在下一次提问时看到它 |
-| 空闲 | `{ triggerTurn: true }` | 消息写进会话，然后请宿主开始一次运行，让模型立刻回应。这需要宿主提供“继续运行”的动作（`resumeTurn`）；宿主没有提供时，消息照常写入，但不会开始运行，也没有报错 |
+| 空闲 | `{ triggerTurn: true }` | 消息写进会话，然后请宿主开始一次运行，让模型立刻回应。这需要宿主提供“继续运行”的动作（`resumeTurn`）；宿主没有提供时，消息照常写入但不会开始运行，内核把一条 `TauError("no_host")` 交给宿主的错误接收器，说明宿主缺 `resumeTurn` |
 | 正在运行 | 不给，或 `{ deliverAs: "steer" }` | 消息排队，在当前这一轮结束后写入，模型随即再回复一次。运行在此之前被取消时，消息留在队列里 |
 | 正在运行 | `{ deliverAs: "followUp" }` | 消息排队，等这次运行本来要结束时再写入，运行因此继续，模型再回复一次 |
 | 正在运行 | `{ triggerTurn: false }` | 消息在当前这一轮结束后写入，不为它多发一次请求 |
@@ -221,7 +243,7 @@ status lines stored in the session: 0
 
 | 事件 | 返回值 | 效果 |
 | --- | --- | --- |
-| `before_agent_start` | `{ message: { customType, content, … } }` | 在这次运行的第一个模型请求之前，把这条自定义消息写进会话。示例用它补送之前没能写入的构建结果，见[后台任务](background-tasks.md#结果送不回去的情况) |
+| `before_agent_start` | `{ message: { customType, content, … } }` | 在这次运行的第一个模型请求之前，把这条自定义消息写进会话 |
 | `turn_end`、`agent_before_settle` | `{ entries: […] }` | 追加自定义条目或自定义消息，见[事件一览](events.md#追加条目并要求继续) |
 
 ## 容易踩的坑

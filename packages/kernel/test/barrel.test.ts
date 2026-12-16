@@ -34,6 +34,10 @@ const INTERNAL = new Set([
 	"extension-scope.ts:createEventBus",
 	"extension-scope.ts:staleRegistryError",
 	"extension-scope.ts:staleBindingError",
+	"extension-scope.ts:ownedBy",
+	"extension-scope.ts:ownedContext",
+	"message-delivery.ts:MessageDelivery",
+	"message-delivery.ts:MessageDeliveryHost",
 	// P101: one registry's service table; extensions use api.provide / api.service.
 	"services.ts:ServiceTable",
 	"agent-binding.ts:AgentBindings",

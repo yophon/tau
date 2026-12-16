@@ -87,7 +87,14 @@ tau supports four protocols:
 | `openai-responses` | OpenAI Responses API | Key and model name. The service URL defaults to the official one | `OPENAI_BASE_URL`, `OPENAI_API_KEY` |
 | `google` | Gemini API | Key and model name. The service URL defaults to the official one | `GEMINI_API_KEY` |
 
-Values are taken in this order: command-line options, then `TAU_BASE_URL` / `TAU_API_KEY`, and finally the vendor-specific variables.
+The service URL is taken in this order: command-line options, then `TAU_BASE_URL`, and finally the vendor-specific variables. A key is only sent to the URL configured in the same place:
+
+- A URL from `--base-url` uses `--api-key`. Without `--api-key`, it uses `TAU_API_KEY` if `TAU_BASE_URL` is not set or is the same URL as `--base-url`.
+- `TAU_BASE_URL` uses `--api-key` or `TAU_API_KEY`.
+- `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL` use `--api-key` or the same vendor's key variable.
+- With no URL given (the official URL), tau uses `--api-key`, the same vendor's key variable, or `TAU_API_KEY` when `TAU_PROVIDER` names this protocol.
+
+When a key in your environment is not used because it was not configured with the URL, tau prints a line `Not sending ... to the ... endpoint` at startup that says which variable to set or to use `--api-key`. For example, with `TAU_BASE_URL` and `OPENAI_API_KEY` set but no `TAU_API_KEY`, requests carry no key.
 
 `TAU_BASE_URL` and `TAU_API_KEY` only apply to the protocol that `TAU_PROVIDER` names (`openai` when `TAU_PROVIDER` is not set). This keeps one vendor's key from being sent to another vendor's URL. For example, if `TAU_API_KEY` is set in your environment and you start tau with `--provider anthropic`, `TAU_API_KEY` is not used. Either also set `TAU_PROVIDER=anthropic`, or use `ANTHROPIC_API_KEY` instead.
 

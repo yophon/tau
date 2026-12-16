@@ -26,13 +26,14 @@ import { dirtyRepoQuestion, uncommittedFiles } from "../dirty-repo.ts";
 import { initialContent, type ProcessedFiles } from "../file-args.ts";
 import { beforeFork, beforeSwitch, navigateTree } from "../navigation-host.ts";
 import type { HostApprovalRequest } from "../permissions.ts";
+import { takeQueuedUserInput } from "../queued-messages.ts";
 import { listenToRetries } from "../retry-host.ts";
 import { autoTitle, autoTitleOn } from "../session-title.ts";
 import type { TauSettings } from "../settings.ts";
 import { conversationLength } from "../tui/format.ts";
 import type { ProgramStatus } from "../tui/terminal-status.ts";
 import { uiOf } from "../ui-host.ts";
-import { ask, cyan, dim, firstLine, type Readline, red } from "../util.ts";
+import { ask, cyan, dim, errorText, firstLine, type Readline, red } from "../util.ts";
 import { finishWorktree, type WorktreeSession } from "../worktree.ts";
 
 // Approvals (P15): "always allow" saves permission rules since P37a (permissions.ts).
@@ -292,12 +293,14 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 		if (pipedLines) pipedLines.turnRunning = false;
 		readline.removeListener("line", onLine);
 		process.removeListener("SIGINT", onSigint);
-		// Queues survive an abort (kernel contract): drop what the run left instead of
-		// replaying it into the next prompt, and say so — a REPL has no editor to refill.
-		const { steering, followUp } = agent.clearQueue();
+		// Queues survive an abort (kernel contract): drop what the user queued instead of
+		// replaying it into the next prompt, and say so — a REPL has no editor to refill. P121: an
+		// extension's queued message is written into the session instead, for the next run's model.
+		const { steering, followUp } = await takeQueuedUserInput(agent, (message, error) => {
+			process.stderr.write(red(`Could not write the queued [${message.customType}] message: ${errorText(error)}\n`));
+		});
 		for (const message of [...steering, ...followUp]) {
-			const text = message.role === "user" ? userContentText(message.content) : `[${message.customType}]`;
-			process.stdout.write(dim(`[dropped queued message: ${firstLine(text, 120)}]\n`));
+			process.stdout.write(dim(`[dropped queued message: ${firstLine(userContentText(message.content), 120)}]\n`));
 		}
 	}
 	return !threw && lastStop !== "error" && lastStop !== "aborted" && lastStop !== "length";

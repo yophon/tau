@@ -28,7 +28,7 @@ import type {
 	TurnEndEvent,
 	TurnStartEvent,
 } from "./extension-events.ts";
-import { createEventBus, ExtensionScope, staleRegistryError } from "./extension-scope.ts";
+import { createEventBus, ExtensionScope, ownedBy, ownedContext, staleRegistryError } from "./extension-scope.ts";
 import { ExtensionTasks, type ExtensionTasksCloseOptions } from "./extension-tasks.ts";
 import type {
 	Extension,
@@ -374,8 +374,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * defined is undefined afterwards, even if a later extension had tried to define it too.
 	 * A top-level write like add(): rejects `busy` while another runs, and rejects for an unknown
 	 * name or an invalidated registry. Cleanup failures are reported (extension_dispose), not thrown.
+	 * P121: before its resources are released, the tasks it registered through ctx.tasks (in its
+	 * handlers and tools) are asked to cancel and awaited, until `drainDeadline` (as close()); if some
+	 * are still running then, its resources are left alone and a TauError("timeout") is reported.
 	 */
-	unload(name: string): Promise<void> {
+	unload(name: string, options: Pick<ExtensionTasksCloseOptions, "drainDeadline"> = {}): Promise<void> {
 		if (this.invalidated) return Promise.reject(staleRegistryError());
 		if (this.writing) return Promise.reject(busyError("unload"));
 		const dependent = this.records.find((scope) => this.requirements.get(scope)?.includes(name));
@@ -392,6 +395,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				this.records.splice(this.records.indexOf(scope), 1);
 				scope.close();
 				scope.revertAll((error) => this.reportError("extension_rollback", error));
+			}
+			const owns = (owner: object) => targets.some((scope) => ownedBy(owner, scope));
+			const drained = await this.tasks.cancelOwned(owns, options.drainDeadline);
+			for (const error of drained.errors) this.reportError("extension_unload", error);
+			if (drained.pending.length > 0) {
+				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources were not released: ${drained.pending.join(", ")}`;
+				return this.reportError("extension_unload", new TauError("timeout", message));
 			}
 			for (const scope of targets) await scope.dispose();
 		});
@@ -415,6 +425,12 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	dispose(): Promise<void> {
 		this.disposal ??= this.close().then(() => undefined);
 		return this.disposal;
+	}
+
+	/** P121: the ctx `tool`'s execute gets, its tasks owned by the extension that registered the tool. */
+	toolContext<C extends ExtensionContext>(ctx: C, tool: Tool): C {
+		const claim = this.toolClaims.find(({ name, scope }) => scope.tools.get(name) === tool);
+		return claim ? ownedContext(ctx, claim.scope, this.tasks) : ctx;
 	}
 
 	registerTask(label: string, cancel?: () => void) {
@@ -552,8 +568,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			scope.assertLive();
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
 			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
-			const registered = (...args: unknown[]) =>
-				this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);
+			const registered = (...args: unknown[]) => {
+				// P121: tasks a handler registers are this extension's (args[1] is the ctx).
+				if (typeof args[1] === "object" && args[1] !== null) args[1] = ownedContext(args[1], scope, this.tasks);
+				return this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);
+			};
 			return scope.contribute({
 				apply: () => {
 					this.list(event).push(registered);
@@ -742,9 +761,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		this.bindings.attach(actions);
 	}
 
-	/** P107: only one agent may use a registry at a time. */
-	bindAgent(actions: ExtensionHostActions, owner: { readonly isIdle: boolean; flush(): Promise<void> }) {
-		return this.bindings.bind(actions, owner);
+	/** P107: only one agent may use a registry at a time. P121: `onReplaced` runs once a handover replaced it. */
+	bindAgent(
+		actions: ExtensionHostActions,
+		owner: { readonly isIdle: boolean; flush(): Promise<void> },
+		onReplaced?: () => void,
+	) {
+		return this.bindings.bind(actions, owner, onReplaced);
 	}
 
 	/** Flush the previous agent and synchronously construct its replacement. */

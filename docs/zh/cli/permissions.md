@@ -44,7 +44,7 @@
 
 选择档位的方式，优先级从高到低：
 
-1. 运行中切换：`/mode [档位]`，或按 Shift+Tab 在 `supervised` → `accept-edits` → `autonomous` → `read-only` 之间循环。`ci` 和 `bypass` 不在循环里，只能用 `/mode` 选；切到 `bypass` 时会要求确认。切换从下一次工具调用起生效，已经打开的其他会话不受影响。但会话由常驻服务运行时（终端界面的默认情况），如果这个会话打开时没有用 `--permission-mode` 指定档位，你切到的档位会同时成为服务的默认档位，之后新开的、没有指定档位的会话也从它开始，见[常驻服务](daemon.md#这一次运行带给会话的东西)。在全局设置里写 `permissions.defaultMode`，或者启动时带 `--permission-mode`，可以避免这一点。
+1. 运行中切换：`/mode [档位]`，或按 Shift+Tab 在 `supervised` → `accept-edits` → `autonomous` → `read-only` 之间循环。`ci` 和 `bypass` 不在循环里，只能用 `/mode` 选；切到 `bypass` 时会要求确认。切换从下一次工具调用起生效。档位属于会话：切换只改当前这个会话，其他会话不受影响，会话由常驻服务运行时也是这样。
 2. 命令行 `--permission-mode <档位>`。
 3. 环境变量 `TAU_PERMISSION_MODE`。
 4. 设置文件的 `permissions.defaultMode`。可以写 tau 的档位名，也可以写 Claude Code 的名字：`default`（`supervised`）、`acceptEdits`、`plan`（`read-only`）、`dontAsk`（`ci`）、`bypassPermissions`（`bypass`）。项目里的两份文件不能把它设成 `autonomous` 或 `bypass`。几份文件都写了时，`settings.local.json` 优先，其次是项目设置，最后是全局设置。
@@ -105,10 +105,10 @@
 
 `Edit(…)` 管 `edit`、`write` 和 `apply_patch`。`Read(…)` 管 `read`、`grep`、`find`、`ls` 和 `lsp`；写在 `deny` 里的 `Read(…)` 同时拦住对这些路径的写入。
 
-`apply_patch` 一次可以改多个文件。补丁里只要有一个文件匹配某条 `Edit(…)` 规则，这条规则就对整次调用生效：
+`apply_patch` 一次可以改多个文件，规则按补丁里的每个文件判断：
 
 - `deny`、`ask`：有一个文件命中，整个补丁就被拒绝或需要审批。
-- `allow`：有一个文件命中，整个补丁就被放行，包括补丁里没有匹配这条规则的其他文件。所以不要靠 `"allow": ["Edit(src/**)"]` 来保证补丁只改 `src` 下的文件；要限定范围，请给不允许改的路径写 `deny` 或 `ask` 规则。保护路径（见下文）不受这一点影响，补丁里有一个文件是保护路径，整次调用就按高风险处理。
+- `allow`：补丁里每个文件都要被某条 `allow` 规则覆盖，整个补丁才被放行。比如 `"allow": ["Edit(src/**)"]` 时，同时改 `src/a.ts` 和 `package.json` 的补丁不会被这条规则放行，按档位处理。这和 `Bash` 规则要求每个子命令都被允许是同一个思路。保护路径（见下文）照旧：补丁里有一个文件是保护路径，整次调用就按高风险处理。
 
 路径用 gitignore 的写法：
 
@@ -177,7 +177,7 @@ Windows 上装有 PowerShell 时，tau 另有一个 `powershell` 工具。
 
 - `allow` 也会放行 tau 归为危险的命令。写了 `Bash(git push *)` 之后，`git push --force` 也不再询问。只想放行普通的 push，就另加 `"ask": ["Bash(git push --force *)"]`。
 - `allow` 规则不能放行对保护路径的写入。这类调用不看 `allow` 规则，按高风险走档位：`supervised`、`accept-edits`、`autonomous` 下问，`read-only` 和 `ci` 下拒绝，`bypass` 下直接执行。
-- `PreToolUse` 钩子返回 `permissionDecision: "allow"` 可以免去按风险的询问，包括危险命令和保护路径的询问。它越不过 `deny` 规则、`ask` 规则和 `read-only` 档位的拒绝。见[钩子](hooks.md)。
+- `PreToolUse` 钩子返回 `permissionDecision: "allow"` 可以免去按风险的询问，包括危险命令和保护路径的询问；在 `ci` 档位下，本来要问因而被拒绝的调用，钩子批准后也直接执行。它越不过 `deny` 规则、`ask` 规则和 `read-only` 档位的拒绝。见[钩子](hooks.md)。
 - 子代理的档位不会比启动它的会话更宽松。
 
 ### “问”之后发生什么

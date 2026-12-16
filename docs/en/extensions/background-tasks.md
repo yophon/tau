@@ -1,6 +1,6 @@
 # Background tasks
 
-Some work should not keep the model waiting: a build, a long download, a periodic check. A tool can return "started" right away, let the work continue in the background, and write the result to the session when it is done. Register such work as a background task with `ctx.tasks.register`; only then can the host cancel it and wait for it to stop when shutting down. This page covers the whole path from registering to finishing, how the result gets back to the session, and what to do when it cannot.
+Some work should not keep the model waiting: a build, a long download, a periodic check. A tool can return "started" right away, let the work continue in the background, and write the result to the session when it is done. Register such work as a background task with `ctx.tasks.register`; only then can the host cancel it and wait for it to stop when it shuts down or unloads the extension. This page covers the whole path from registering to finishing, how the result gets back to the session, how the extension learns that it could not, and how to send it again later.
 
 The code on this page comes from the `build-watch` extension in the example. The kernel types and functions in the snippets are all imported from the package entry point of `@yophon/tau-kernel`. The example file starts with:
 
@@ -52,7 +52,7 @@ api.registerTool({
 		// and waits until each one called finish(). Once the registry is closing, register()
 		// throws, the tool call fails, and the build never starts.
 		const task = tasks.register(`build #${id} (${target})`, () => abort.abort());
-		const build: Build = { id, target, sessionId: sessionOf(ctx), task, receipt: crypto.randomUUID() };
+		const build: Build = { id, target, sessionId: sessionOf(ctx), task };
 		builds.set(id, build);
 		// Not awaited: the tool returns now, the build goes on.
 		void runInBackground(build, abort.signal, writer);
@@ -61,7 +61,7 @@ api.registerTool({
 });
 ```
 
-The build runs in this function, which calls `finish()` once when it ends:
+The build runs in this function, which calls `finish()` once at the end:
 
 <!-- snippet: examples/extension/build-watch.ts#background -->
 ```ts
@@ -79,7 +79,9 @@ async function runInBackground(build: Build, signal: AbortSignal, writer: Sessio
 		builds.delete(build.id);
 		return;
 	}
-	deliver(build, outcome, writer);
+	// Keep the result first, where this extension can find it again, then send it.
+	build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
+	deliver([build], writer);
 }
 ```
 
@@ -93,7 +95,7 @@ export interface BuildOutcome {
 	summary: string;
 }
 
-/** A build this extension knows about: running, or finished and not yet seen in its session's log. */
+/** A build this extension knows about: running, or finished and its result not yet in its session's log. */
 interface Build {
 	readonly id: number;
 	readonly target: string;
@@ -101,10 +103,10 @@ interface Build {
 	readonly sessionId: string;
 	/** What ctx.tasks.register() returned for it. */
 	readonly task: ExtensionTaskHandle;
-	/** Goes into the result message's `details`: how the message is recognized in the log later. */
-	readonly receipt: string;
 	/** Set once the build ended on its own. The record stays until the result is in the log. */
 	result?: string;
+	/** True while a message with the result is on its way: taken by the agent, not yet in the log. */
+	sending?: boolean;
 }
 ```
 
@@ -114,10 +116,10 @@ interface Build {
 
 1. **Register.** Call `ctx.tasks.register(label, cancel)` before starting the work. `label` is the task's name, used to point out which task has not stopped when closing times out. `cancel` is the "please stop" callback.
 2. **Work.** Start the background work without `await`ing it, so the tool or handler returns first.
-3. **Cancel (possibly).** When the host closes the registry, the kernel calls the `cancel` callback of every task that has not finished, then waits. The task can also call `cancel()` on its handle itself. Cancelling is only a request: the task counts as running until it calls `finish()`.
-4. **Finish.** Once the work has really stopped, call `finish()` once, whether the work completed, failed or was cancelled. Its return value decides whether the result should be delivered.
+3. **Cancel (may happen).** When the host closes the registry, or unloads the extension that registered the task, the kernel calls the `cancel` callback of each task that has not finished, then waits. The task can also call `cancel()` on its handle. Cancelling is only a request: the task counts as running until it calls `finish()`.
+4. **Finish.** Once the work has really stopped, call `finish()` exactly once, whether the work completed, failed or was cancelled. The return value tells you whether to deliver the result.
 
-The handle `register` returns:
+The handle that `register` returns:
 
 <!-- excerpt: packages/kernel/src/extension-tasks.ts -->
 ```ts
@@ -138,56 +140,67 @@ export interface ExtensionTaskHandle {
 
 ### Registering
 
-| Topic | Details |
+| Item | Description |
 | --- | --- |
 | `label` | A non-empty string; otherwise `TauError("invalid_extension")` is thrown |
-| `cancel` | An optional function. It should issue the stop request synchronously (for example `abort.abort()`) and return, not wait for the work to end. It is called at most once. When the registry closes and calls it, an error it throws is recorded in the close report's `errors`; a Promise it returns is not awaited, and a rejection of that Promise appears in the report only if it happens before the report is produced. When the extension calls `cancel()` on the handle itself, an error the callback throws is thrown straight to the caller |
-| The registry is closing or closed | `register` throws `TauError("stale_extension")`, with a message starting `This extension api/ctx is stale: its registry was disposed`. Do not start the work in that case. In a tool, leave it uncaught and the tool call ends with an error result |
-| Where `ctx.tasks` comes from | Both a handler's `ctx` and a tool's `ctx` have it. As with `ctx.writer`, use the one this call received |
+| `cancel` | An optional function. It should issue the stop request synchronously (for example `abort.abort()`) and return, without waiting for the work to end. It is called at most once. When the registry closes, the kernel calls it: an error it throws goes into the close report's `errors`; a Promise it returns is not awaited, and its rejection appears in the report only if it happens before the report is produced. When the extension itself calls `cancel()` on the handle, an error the callback throws is thrown to the caller |
+| The registry is closing or closed | `register` throws `TauError("stale_extension")`, whose message starts with `This extension api/ctx is stale: its registry was disposed`. Do not start the work then. In a tool, leave it uncaught; the tool call then ends with an error result. It also throws `stale_extension` once the extension has been unloaded |
+| Where `ctx.tasks` comes from | It is on both a handler's `ctx` and a tool's `ctx`. As with `ctx.writer`, use the one this call received |
 
-Tasks are registered on the registry; they belong to neither a session nor an extension. Switching sessions in the host does not cancel them, and neither does unloading one extension; see [When an extension is unloaded](#when-an-extension-is-unloaded).
+A task does not belong to a session: the host switching sessions does not cancel it. It belongs to the extension that registered it: tasks registered through the `ctx.tasks` that this extension's handlers or tools received are cancelled when the extension is unloaded; see [When an extension is unloaded](#when-an-extension-is-unloaded).
 
 ### The return value of `finish()`
 
 | Return value | Meaning | What to do |
 | --- | --- | --- |
-| `true` | The task ended on its own | You can deliver the result |
-| `false` | The task was asked to cancel earlier (the registry is closing, or someone called `cancel()` on the handle), or `finish()` was already called | Drop the result and do not write to the session again |
+| `true` | The task ended on its own | You may deliver the result |
+| `false` | The task had been asked to cancel (the registry is closing, the extension is being unloaded, or someone called `cancel()` on the handle), or `finish()` had already been called | Drop the result and do not write to the session |
 
-Put `finish()` where both success and failure pass through. The example first uses `try` and `catch` to turn every way the build can end into one `outcome`, then calls `finish()`. If you forget to call it, the task counts as running forever, and closing the registry waits for it indefinitely.
+Put `finish()` where it runs whether the work succeeds or fails. The example first turns every way the build can end into an `outcome` with `try` and `catch`, then calls `finish()`. If you forget to call it, the task counts as running forever, and closing the registry waits for it indefinitely.
 
 ## How the result gets back to the session
 
-Use the `ctx.writer` received by the call that started the task. The example takes `ctx.writer` in the tool and passes it all the way to the function that delivers the result:
+Call `trySendMessage` on the `ctx.writer` that the call starting the task received. The example takes `ctx.writer` in the tool and passes it all the way to the function that delivers the result:
 
 <!-- snippet: examples/extension/build-watch.ts#deliver -->
 ```ts
-function deliver(build: Build, outcome: BuildOutcome, writer: SessionWriter): void {
-	// Keep the result first, where this extension can find it again...
-	build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
-	try {
-		// ...then send it to the session that started the build. `writer` is the one the tool call
-		// received, so it can only ever write to that session.
-		writer.sendMessage(resultMessage([build]));
-	} catch {
-		// Expected cause: TauError("stale_extension"). The host moved the registry on to another
-		// session (registry.handover) while the build ran.
-	}
-	// The record is not deleted here, even when sendMessage returned. Returning only means the
-	// message was accepted: it is written in the background, or waits in a queue while a run is in
-	// flight, and the write can still fail or the queue be cleared. The before_agent_start
-	// handler below deletes the record once the message is in the session's log.
+/** Send finished builds' results to a session; a record goes once its result is in that log. */
+function deliver(finished: Build[], writer: SessionWriter): void {
+	// `writer` is the one the tool call (or the handler) received: it only ever writes to its session.
+	const delivery = writer.trySendMessage(resultMessage(finished));
+	// "stale" or "switching": the host moved this registry on to another session (registry.handover).
+	// Nothing was sent. The records stay, and session_start sends them when that session is back.
+	if (delivery.status !== "queued") return;
+	for (const build of finished) build.sending = true;
+	delivery.recorded.then(
+		() => {
+			for (const build of finished) builds.delete(build.id);
+		},
+		() => {
+			// Never written: the store failed, the host dropped it from the queue, or it switched
+			// sessions first. The host's error sink got the reason; session_start sends it again.
+			for (const build of finished) build.sending = false;
+		},
+	);
 }
 ```
 
-The model can see a message sent with `sendMessage` in later requests:
+`trySendMessage(message, options?)` takes the same arguments as `sendMessage`, but it never throws `stale_extension`. It returns at once with what became of the message:
 
-- If the Agent is idle when the task ends, the message is written to the session right away, and the model sees it at the user's next prompt. To make the model respond at once, pass `{ triggerTurn: true }`; this needs support from the host.
-- If the Agent is running when the task ends, the message is queued and written after the current turn, and the model then replies once more.
+| `status` | Meaning |
+| --- | --- |
+| `"queued"` | The Agent took the message. The result also carries a Promise, `recorded`: it resolves once the message is in the session log, and rejects when it can no longer get there; see [When the result cannot be delivered](#when-the-result-cannot-be-delivered) |
+| `"switching"` | The host is handing the registry over to another Agent (`registry.handover`); nothing was taken |
+| `"stale"` | The Agent this writer belongs to is no longer the registry's current Agent (the handover finished, or the registry was closed); nothing was taken |
+
+When `recorded` resolves, the message is in the session log, and `ctx.messages` and `ctx.sessionManager.getEntries()` already show it. Leaving it un-awaited does not cause an unhandled Promise rejection.
+
+The model sees a message that was taken in later requests:
+
+- The Agent is idle when the task ends: the message is written to the session at once, and the model sees it the next time the user sends a prompt. To have the model respond right away, pass `{ triggerTurn: true }`, which needs the host to provide the "continue running" action; when the host does not, the message is still written, and a `TauError("no_host")` goes to the host's error sink.
+- The Agent is running when the task ends: the message is queued and written after the current turn, and the model replies once more.
 
 For all the options, see [Writing to the session](session-writes.md#when-messages-enter-the-session).
-
-After `sendMessage` returns, `deliver` **does not delete the record**. `sendMessage` only queues the write, and returning normally does not mean the message is in the session: writes while idle complete in the background, and the caller does not receive storage errors; a message queued during a run may never be written if the run is cancelled and the host clears the queue. The record has to stay until it is confirmed that the message is in the session log. The next section shows how to confirm it.
 
 In the example, the build ends while the Agent is idle, and its result then appears at the end of the session:
 
@@ -197,69 +210,44 @@ In the example, the build ends while the Agent is idle, and its result then appe
 session-a now ends with: custom(build_result): Build #1 (app) succeeded: 0 errors
 ```
 
+`ctx.writer` also has `sendMessage`. It throws `stale_extension` once the writer is no longer valid and returns nothing; when a write made while idle fails, the error reaches the host only at its next `agent.prompt()` or `agent.flush()`, and the extension never sees it. Use `trySendMessage` to deliver background results.
+
 ## When the result cannot be delivered
 
-`finish()` returning `true` only says the task was not cancelled; it **does not guarantee the result can get into the session**. Three situations keep the result out:
+`finish()` returning `true` only means the task was not cancelled. It does not guarantee that the result reaches the session. When it does not, the extension finds out:
 
-| Situation | What happens |
+| Situation | What the extension sees |
 | --- | --- |
-| The session has been switched | While the task ran, the user started a new session or switched to another one. The host put a different Agent on the same registry (`registry.handover`); the `writer` the task holds belongs to the Agent that was switched out, and calling it throws `TauError("stale_extension")` |
-| The write fails in the background | `sendMessage` returns normally, and storage fails afterwards. The error is thrown to the host at its next `agent.prompt()` or `agent.flush()`; the extension never receives it |
-| A queued message is never written | The message was sent during a run, the run was then cancelled, and the host cleared the waiting queue. No error is raised |
+| The session has been switched | While the task ran, the user started a new session or switched to another one, and the host replaced the Agent on the same registry. The task's `writer` belongs to the replaced Agent, and `trySendMessage` returns `{ status: "stale" }`; during the handover itself it returns `{ status: "switching" }` |
+| The write fails | The storage fails (for example, the disk is full). `recorded` rejects with the error the storage threw, and the same error goes to the host's error sink (event name `trySendMessage`). The host's next `prompt()` or `flush()` is not affected |
+| A queued message is never written | The message was sent during a run and is still in the queue. The host cleared the queue (`agent.clearQueue()`) and started the next prompt without writing it back to the session: `recorded` rejects with `TauError("cancelled")`. If the Agent is replaced by a handover while the message is still queued, `recorded` rejects with `stale_extension` |
 
-The kernel does not forward the result elsewhere for you: it does not write it into the new session (that is a different conversation), and no Agent is currently running the old session. What to do with the result is up to the extension. A reliable approach has three steps:
+The kernel does not forward the result anywhere else for you: it does not write it to the new session (that is a different conversation), and no Agent is running on the old session at the moment. What to do with the result is up to the extension. A safe approach has three steps:
 
-1. **First store the result somewhere you can find it again.** The example stores it in `builds`, together with the id of the session that started it and a randomly generated `receipt`.
-2. **Then try to send it, and catch failures.** Nobody catches exceptions in background code for you; uncaught, it becomes an unhandled Promise rejection. When sending, put the receipt in the message's `details`: `details` is stored with the message in the session log and not sent to the model.
-3. **Delete the record only after the message shows up in the log; if it does not, resend it.** The example subscribes to `before_agent_start`. It runs at the start of every prompt, when all earlier writes to the current session have completed, so whether the message is in the log is settled:
+1. **Store the result where you can find it again first.** The example keeps it in `builds`, together with the id of the session that started it.
+2. **Send it with `trySendMessage` and act on the result.** Not `"queued"`: keep the record. `recorded` resolves: the result is in the session, delete the record. `recorded` rejects: keep the record. The example marks a record as `sending` while its message has been taken but is not written yet, so that a resend does not send the same result twice.
+3. **Resend on `session_start`.** The host fires `session_start` when it starts or returns to a session; send that session's undelivered results again then:
 
 <!-- snippet: examples/extension/build-watch.ts#redeliver -->
 ```ts
-/** The receipts of the build results that are in this session's log. */
-function receiptsInLog(ctx: ExtensionContext): Set<unknown> {
-	const receipts = new Set<unknown>();
-	for (const entry of ctx.sessionManager?.getEntries() ?? []) {
-		if (entry.type !== "custom_message" || entry.customType !== "build_result") continue;
-		const listed = (entry.details as { receipts?: unknown } | undefined)?.receipts;
-		if (Array.isArray(listed)) for (const receipt of listed) receipts.add(receipt);
-	}
-	return receipts;
-}
-
-// before_agent_start runs at the start of every prompt(), with the ctx of the session that is
-// current now, after every earlier write to that session's log has finished.
-api.on("before_agent_start", (_event, ctx) => {
-	const sessionId = sessionOf(ctx);
-	const finished = [...builds.values()].filter(
-		(build) => build.result !== undefined && build.sessionId === sessionId,
+// session_start: the host started or resumed a session, and ctx is that session's. Results that
+// could not be written to it before are sent now, so the model sees them in the next run.
+api.on("session_start", async (_event, ctx) => {
+	if (!ctx.writer || !ctx.sessionManager) return;
+	// ready(): the session's id once it is loaded. getSessionId() may still be "" here.
+	const { id } = await ctx.sessionManager.ready();
+	const waiting = [...builds.values()].filter(
+		(build) => build.result !== undefined && !build.sending && build.sessionId === id,
 	);
-	if (finished.length === 0) return undefined;
-	const logged = receiptsInLog(ctx);
-	const missing: Build[] = [];
-	for (const build of finished) {
-		// In the log: delivered for good, the record can go.
-		if (logged.has(build.receipt)) builds.delete(build.id);
-		else missing.push(build);
-	}
-	// A message sent while a run was in flight may still wait in the queue (the run was aborted
-	// before it got there). This run takes it from the queue, so do not send it twice.
-	if (missing.length === 0 || ctx.hasPendingMessages?.()) return undefined;
-	// Not in the log: the session was not current when the build ended, or the write was lost.
-	// The returned message enters the conversation before the model's first request of this run.
-	// The records stay until a later prompt finds the message in the log.
-	return { message: resultMessage(missing) };
+	if (waiting.length > 0) deliver(waiting, ctx.writer);
 });
 ```
 
-For each finished build in the current session, the handler decides:
+`session_start` may fire before the session is loaded, when `getSessionId()` is still an empty string. `ctx.sessionManager.ready()` resolves to `{ id }` once the session is loaded, and that `id` is never empty, so the handler reads the session id from it; see [Lifecycle](lifecycle.md#closure-state-across-sessions).
 
-- The receipt is in the log: the result was delivered, so delete the record.
-- The receipt is not in the log, but there are still messages in the waiting queue (`ctx.hasPendingMessages()`): the message sent earlier may still be in the queue, and this run will handle it, so do not resend this time; decide again at the next prompt. Otherwise the same result could enter the session twice.
-- The receipt is not in the log and the queue is empty: the result did not arrive, so resend it through the return value. The kernel writes the `message` returned by a `before_agent_start` handler to the session, before this prompt's user message. The record still stays until a later prompt finds it in the log.
+Resending depends on two things: the host fires `session_start` when it returns to the original session, and that session's id has not changed. When the host resumes a session it creates a new Agent for it, but with the same session storage, so the session id stays the same. A host that embeds the kernel directly may not fire `session_start`; see [Lifecycle](lifecycle.md#session-start-and-end). In such a host, the resend waits until the host fires it.
 
-Resending depends on two things: the host returns to the original session, and that session's id has not changed. When the host resumes a session it creates a new Agent for it, but with the same session storage, so `ctx.sessionManager.getSessionId()` still returns the original id; see [Lifecycle](lifecycle.md#closure-state-across-sessions).
-
-Steps 6 and 7 of the example show the "session has been switched" case: the build starts in `session-a`, the host switches to `session-b`, sending fails when the build ends and the result stays in the extension; the result does not appear in `session-b`; after the host returns to `session-a`, the user's next prompt carries it.
+Steps 6 and 7 of the example show the "session has been switched" case: the build starts in `session-a`, the host switches to `session-b`, and when the build ends `trySendMessage` returns `"stale"` and the result stays in the extension; the result does not appear in `session-b`; after the host returns to `session-a` and fires `session_start`, the result is written to the session, and the model sees it at the user's next prompt.
 
 ```text
 builds running in the whole registry: 1
@@ -277,21 +265,23 @@ what the model received in that request:
     custom(build_watch_status): [build-watch] 0 builds running
 ```
 
+The result of a task that ends during a run waits in the queue. When the user interrupts the run, the CLI clears the queue: the interactive mode (REPL) drops the user's queued steering messages, and the resident server hands them back to the client for the input box. Both write the messages extensions sent into the session as they are, so the model sees them in the next run, and `recorded` resolves. For how to clear the queues in your own host, see [Run control](../embed/control.md#the-queues-after-cancelling).
+
 A result held in the extension's closure is gone once the process exits. When a result must survive a restart, store it in your own persistent location (a file, a database); the resend logic stays the same.
 
 ## What happens without registering
 
-If you start background work without calling `ctx.tasks.register`, you see no difference most of the time. The trouble comes at shutdown:
+If you start background work without calling `ctx.tasks.register`, you see no difference most of the time. The trouble comes at shutdown and unloading:
 
-- `registry.close()` does not know the work exists, so it neither asks it to stop nor waits for it. The close report says everything is fine while the work is still running in the background.
+- `registry.close()` and `registry.unload()` do not know the work exists, so they neither ask it to stop nor wait for it. The close report says everything is fine while the work keeps running in the background.
 - Cleanup functions (`api.onDispose`) may run while the work is still using resources.
-- If the work ends only after the registry has closed, its call to `writer.sendMessage` throws `stale_extension`. Uncaught, this is an unhandled Promise rejection, which by default makes a Node.js process exit with an error.
+- If the work ends after the registry has closed, its call to `writer.sendMessage` throws `stale_extension`. Uncaught, that is an unhandled Promise rejection, which by default makes Node.js exit with an error. With `trySendMessage` you get `{ status: "stale" }` instead.
 
-Registering a task but ignoring the return value of `finish()` and writing after close has the same result: the write throws `stale_extension`.
+Registering the task but ignoring the return value of `finish()` and writing after the shutdown anyway has the same effect: the writer is no longer valid.
 
 ## What happens when the host shuts down
 
-When the host is done, it calls `registry.close()`:
+When the host finishes, it calls `registry.close()`:
 
 <!-- snippet: examples/extension/main.ts#close -->
 ```ts
@@ -303,15 +293,15 @@ print(`close() returned: state=${report.state} drain=${report.drain} dispose=${r
 print(`  still pending: ${report.pending.length}, errors: ${report.errors.length}`);
 ```
 
-The steps of `close()`:
+What `close()` does:
 
-1. The registry immediately stops accepting new tasks. Every `api`, `ctx.writer` and `ctx.tasks` handed out earlier becomes invalid, and calling it throws `stale_extension`.
-2. The `cancel` callback of every task that has not finished is called, the most recently registered first.
+1. The registry stops accepting new tasks immediately. The `api`, `ctx.writer` and `ctx.tasks` handed out earlier all stop working, and calls throw `stale_extension` (`trySendMessage` returns `{ status: "stale" }`).
+2. The `cancel` callback of each unfinished task is called, the most recently registered first.
 3. It waits for every task to call `finish()`.
-4. It runs each extension's cleanup functions (`api.onDispose`).
-5. It returns a report.
+4. The extensions' cleanup functions (`api.onDispose`) run.
+5. A report is returned.
 
-In step 8 of the example, a build is running at close. It receives the cancel request and stops only a little later; `close()` waits until it has stopped, then runs the cleanup functions and returns:
+In step 8 of the example, a build is running when the host closes. It receives the cancel request and actually stops a moment later; `close()` waits until it has stopped before running the cleanup functions and returning:
 
 ```text
   [probe] session_shutdown (quit) in session-a
@@ -323,19 +313,19 @@ close() returned: state=closed drain=completed dispose=completed
 messages written after the cancel: 0
 ```
 
-By default, `close()` waits until every task has finished. The host can set a deadline: `registry.close({ drainDeadline })`. The kernel has no timers of its own, so the deadline is not a number of milliseconds but a Promise the host resolves when time is up. For example, to wait at most 5 seconds:
+By default `close()` waits until every task has finished. The host can give a deadline: `registry.close({ drainDeadline })`. The kernel has no timers of its own, so the deadline is not a number of milliseconds but a Promise that the host resolves when the time is up. For example, to wait at most 5 seconds:
 
 ```ts
 const report = await registry.close({ drainDeadline: new Promise((resolve) => setTimeout(resolve, 5000)) });
 ```
 
-If some task has not finished by the deadline, `close()` stops waiting and **does not run the cleanup functions** (those tasks may still be using resources); the report's `state` is `"degraded"`, and `pending` lists the `label` of each unfinished task. When the CLI closes, it gives tasks 5 seconds, and cleanup functions must complete within 10 seconds of the start of closing. For every field of the report, see [Lifecycle](lifecycle.md#closing-the-registry).
+If some tasks have not finished by the deadline, `close()` stops waiting and **does not run the cleanup functions** (those tasks may still be using the resources). The report's `state` is `"degraded"`, and `pending` lists the `label` of each unfinished task. When the CLI shuts down it gives tasks 5 seconds, and the cleanup functions must complete within 10 seconds of the start of the shutdown. For every field of the report, see [Lifecycle](lifecycle.md#closing-the-registry).
 
-So the `cancel` callback has to actually make the work stop soon, and the work has to call `finish()` once it has stopped. A task that ignores cancellation turns the host's shutdown into a timeout.
+So the `cancel` callback must really make the work stop soon, and the work must call `finish()` once it has stopped. A task that ignores cancellation turns the host's shutdown into a timeout.
 
 ## When an extension is unloaded
 
-The host can unload a single extension with `registry.unload(name)`. This does not cancel the tasks that extension registered, because tasks are registered on the registry. The extension has to ask them to stop in its own cleanup function:
+The host can unload a single extension with `registry.unload(name)`. The kernel then asks the tasks this extension registered to stop, waits until each one called `finish()`, and only then runs its cleanup functions. So the cleanup function no longer needs to cancel tasks; the example's only clears its records:
 
 <!-- snippet: examples/extension/build-watch.ts#state -->
 ```ts
@@ -350,23 +340,23 @@ const running = (sessionId?: string): number =>
 		(build) => build.result === undefined && (sessionId === undefined || build.sessionId === sessionId),
 	).length;
 
-// Runs when this extension is unloaded or its registry closes. Unloading one extension does not
-// cancel the tasks it registered, so the builds that still run are asked to stop here.
-api.onDispose(() => {
-	for (const build of builds.values()) build.task.cancel();
-	builds.clear();
-}, "builds");
+// Runs when this extension is unloaded or its registry closes. Either one first asks the builds that
+// still run to cancel (the tasks registered through ctx.tasks) and waits until they stopped.
+api.onDispose(() => builds.clear(), "builds");
 ```
 
-This cleanup function also runs when the registry closes, but by then every task has finished, and `cancel()` has no effect on a finished task.
+"The tasks this extension registered" are those registered through the `ctx.tasks` that its handlers or tools received, its child extensions' included. A `ctx` the host gets itself with `agent.extensionContext()` (for example, the one the host passes to a slash command it runs) belongs to no extension; tasks registered through it are cancelled only when the registry closes.
+
+The wait can have a deadline too: `registry.unload(name, { drainDeadline })`, written as for `close()`. If some tasks have not finished by the deadline, `unload` stops waiting, does not run this extension's cleanup functions, and hands a `TauError("timeout")` to the host's error sink (event name `extension_unload`), whose message lists the unfinished tasks. `unload` itself returns as usual.
 
 ## Common pitfalls
 
-- **Using the tool's `signal` to control background work.** A tool's second argument is the abort signal of this one run, and it means nothing once the run ends. Give background work its own `AbortController`, triggered by the `cancel` callback.
-- **Starting work before registering.** Once the registry is closed, `register` throws, and the work that has already started is left unmanaged. Register first, and start the work only after registering succeeds.
-- **Assuming the result arrived because `finish()` returned `true` and `sendMessage` did not throw.** The session may have been switched, the write may have failed in the background, or the queued message may have been cleared; see [When the result cannot be delivered](#when-the-result-cannot-be-delivered).
-- **Delivering results with the `api.sendMessage` kept from setup.** After the host switches sessions it throws `stale_extension`; see [Writing to the session](session-writes.md#why-you-use-the-writer-from-this-call).
-- **Waiting for the work to end inside the `cancel` callback.** A Promise the callback returns is not awaited. Only issue the stop request, and report the end with `finish()`.
+- **Controlling background work with the tool's `signal`.** The tool's second argument is the abort signal of the current run, and it means nothing once the run is over. Give the background work its own `AbortController`, triggered by the `cancel` callback.
+- **Starting the work before registering.** After the registry closes, `register` throws, and by then the work has started with nobody looking after it. Register first, and start the work only once registering succeeded.
+- **Deleting the record as soon as `trySendMessage` returns `"queued"`.** Taken is not written: the write may fail, a queued message may be dropped, the Agent may be replaced. Delete it once `recorded` resolves; see [When the result cannot be delivered](#when-the-result-cannot-be-delivered).
+- **Delivering results with an `api.sendMessage` kept from setup.** After the host switches sessions it throws `stale_extension`; see [Writing to the session](session-writes.md#why-you-use-the-writer-from-this-call).
+- **Looking up results with `getSessionId()` in `session_start`.** The session may not be loaded yet, so it reads an empty string. Use `await ctx.sessionManager.ready()`.
+- **Waiting for the work to end inside the `cancel` callback.** A Promise the callback returns is not awaited. Only issue the stop request; `finish()` reports the end.
 
 ## Related
 

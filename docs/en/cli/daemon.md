@@ -123,7 +123,7 @@ The model and permission mode are applied only when **the server creates a new s
 - **Attaching to a session already in the server's memory.** For example, the most recent session that `tau -c` finds is open in another terminal, or you just exited and it has not been unloaded yet. To change its model or mode, use `/model` or `/mode` after attaching.
 - **`--session <file path>`.** When a session file is opened by path, `-m`, `TAU_MODEL`, `--permission-mode`, and `TAU_PERMISSION_MODE` are not carried over, and the model and mode follow the "not carried over" rules below. Opening the same session with `--session <id or name>` does carry them over.
 
-The TUI carries these two only when opening its first session; sessions opened later in the TUI with `/new` or `/resume` do not carry them. `--mode acp` carries them for every session it opens. `--no-session` only matters for new sessions: used with `-c` or `--session`, it still opens that saved session, and the conversation is written to its file as usual.
+The TUI carries these two when opening its first session. Sessions opened later in the TUI with `/new` or `/resume` carry no model, and carry the mode the TUI is in at that moment, so switching sessions keeps the mode. `--mode acp` carries them for every session it opens. `--no-session` only matters for new sessions: used with `-c` or `--session`, it still opens that saved session, and the conversation is written to its file as usual.
 
 When no model is carried over, the session's model is decided like this:
 
@@ -136,9 +136,9 @@ When a carried-over model is not in the server's model table, it is used as a mo
 When no permission mode is carried over, the session's mode is decided like this:
 
 1. If settings have `permissions.defaultMode` (global settings, or trusted project settings of the session's directory): use it. This step is skipped when the server itself was started with `--permission-mode` or the `TAU_PERMISSION_MODE` environment variable.
-2. Otherwise, use the server's current default mode. It starts as `--permission-mode` or `TAU_PERMISSION_MODE` from server start, or `supervised` when neither was given.
+2. Otherwise, use `--permission-mode` or `TAU_PERMISSION_MODE` from server start, or `supervised` when neither was given.
 
-The server's current default mode can change: when you switch modes (with `/mode` or Shift+Tab in the TUI) in a session opened without a carried-over mode, or when such a session used the mode from settings in step 1, that mode also becomes the server's default mode. From then on, sessions whose mode is decided by step 2 all start with it, no matter which client or directory opened them. For example, if you run `/mode bypass` in one session, new sessions opened later in other directories also start in `bypass`. To avoid this, set `permissions.defaultMode` in global settings, or pass `--permission-mode` on every run: in a session opened with a carried-over mode, switching modes affects only that session. `/mode` without arguments shows the session's current mode.
+The permission mode belongs to the session: switching modes (with `/mode` or Shift+Tab in the TUI) changes only the current session, not other sessions and not sessions opened later. `/mode` without arguments shows the session's current mode.
 
 **Versions may differ.** When the TUI and server versions do not match, they still connect, and `Resident server v… ≠ tau v… · tau serve restart` is shown.
 
@@ -319,7 +319,7 @@ The `thread` object (`ThreadInfo`):
 
 `seq` is the session's latest sequence number when the result was produced. Clients that declared `nativeEvents` get the same result with or without `afterSeq`. The other two kinds of clients also get `state` in the result when they declared `stateEvents`. After joining, server requests still waiting for an answer are sent again to this client.
 
-**The project trust question when opening a session.** When the directory has untrusted project-level resources, the server sends a `ui/request` (`kind: "confirm"`, with `threadId` an empty string) to the requesting client while the session is opening. If the client cannot answer (it does not handle the request, or answers cancel), the answer is treated as "do not trust" and recorded, and project-level extensions, settings, skills, and MCP servers are not loaded.
+**The project trust question when opening a session.** When the directory has untrusted project-level resources, the server sends a `ui/request` (`kind: "confirm"`, with `threadId` an empty string) to the requesting client while the session is opening. If the client cannot answer (it does not handle the request, or answers cancel), the answer is treated as "do not trust", and project-level extensions, settings, skills, and MCP servers are not loaded. This answer is not written to `~/.tau/trust.json` and holds only in the server process: the directory is not asked about again until the server restarts, and is asked about after that; once a decision is recorded with `/trust` in the TUI, the recorded one applies.
 
 **MCP servers brought by the client.** `mcpServers` is `[{ name, command?, args?, env?, url?, headers? }]`. They start in the session's workspace and stop when the session is unloaded; when one has the same name as an entry in `~/.tau/mcp.json`, the client's wins. Entries with an empty `name`, or with neither `command` nor `url`, are ignored. Only clients on this machine are accepted: a remote device that sends it is refused with `-32600`. When the server was started with `--no-mcp`, none of them start.
 
@@ -559,7 +559,7 @@ The three transports:
 Key points:
 
 - **Reading replies**: the response to `turn/start` only means the turn started or was queued. The reply text comes from `item/agentMessage/delta` notifications, and the `turn/completed` notification marks the end of the turn.
-- **Always handle the two requests**: use `client.handle` to answer `item/tool/requestApproval` (tool approvals) and `ui/request` (dialogs); answer `ui/request` with at least `{ cancelled: true }`. If you do not handle them, the client automatically responds "method not found": approvals keep waiting for another client to answer, so the turn stalls there, and the project trust question while opening a session is treated as "do not trust" and recorded.
+- **Always handle the two requests**: use `client.handle` to answer `item/tool/requestApproval` (tool approvals) and `ui/request` (dialogs); answer `ui/request` with at least `{ cancelled: true }`. If you do not handle them, the client automatically responds "method not found": approvals keep waiting for another client to answer, so the turn stalls there, and the project trust question while opening a session is treated as "do not trust" (not recorded; asked again after the server restarts).
 - **Connecting to the resident server**: connect to the local socket with `net.connect(address)` and hook it up to `createLineTransport`. You can read the address from `address` in `~/.tau/daemon/daemon.json`. When connecting to the resident server, pass `cwd` to `thread/start`, `thread/resume`, and `thread/list`; otherwise the server's start directory (the home directory) is used.
 - **WebSocket needs a token**: `client.initialize()` has no parameter for the token, so use `client.call("initialize", { clientInfo, protocolVersion: "tau/1", capabilities, auth: { token } })` instead.
 - **When a request fails**, `call` throws a `JsonRpcError` with `code` and `data`. When the connection drops, unfinished requests fail with `-32000`.

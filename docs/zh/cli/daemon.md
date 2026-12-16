@@ -123,7 +123,7 @@ Windows 上不用 socket 文件，用的是命名管道 `\\.\pipe\tau-<家目录
 - **接上一个已经在服务内存里的会话**。例如 `tau -c` 找到的最近会话正在另一个终端里开着，或者你刚退出、它还没有卸载。要改它的模型或档位，接上之后用 `/model`、`/mode`。
 - **`--session <文件路径>`**。按路径打开会话文件时，`-m`、`TAU_MODEL`、`--permission-mode`、`TAU_PERMISSION_MODE` 都不带过去，模型和档位按下面“没有带”的规则确定。用 `--session <id 或名字>` 打开同一个会话则会带过去。
 
-TUI 只在打开第一个会话时带这两项；之后在 TUI 里 `/new`、`/resume` 开的会话不带。`--mode acp` 对它打开的每个会话都带。`--no-session` 只对新开的会话有意义：和 `-c` 或 `--session` 一起用时，打开的仍然是那个存档会话，之后的对话照常写进它的文件。
+TUI 打开第一个会话时带这两项。之后在 TUI 里 `/new`、`/resume` 开的会话不带模型，带的档位是 TUI 当时所在的档位，所以换了会话档位不变。`--mode acp` 对它打开的每个会话都带。`--no-session` 只对新开的会话有意义：和 `-c` 或 `--session` 一起用时，打开的仍然是那个存档会话，之后的对话照常写进它的文件。
 
 没有带模型时，会话的模型这样确定：
 
@@ -136,9 +136,9 @@ TUI 只在打开第一个会话时带这两项；之后在 TUI 里 `/new`、`/re
 没有带权限档位时，会话的档位这样确定：
 
 1. 设置里有 `permissions.defaultMode`（全局设置，或会话所在目录受信任的项目设置）：用它。服务本身以 `--permission-mode` 或环境变量 `TAU_PERMISSION_MODE` 启动时跳过这一步。
-2. 否则，用服务当前的默认档位。它起初是服务启动时的 `--permission-mode` 或 `TAU_PERMISSION_MODE`，都没有时是 `supervised`。
+2. 否则，用服务启动时的 `--permission-mode` 或 `TAU_PERMISSION_MODE`，都没有时是 `supervised`。
 
-服务当前的默认档位会被改变：在一个打开时没有带档位的会话里换档（TUI 的 `/mode` 或 Shift+Tab），或者这个会话按第 1 步用了设置里的档位，这个档位同时成为服务的默认档位。之后按第 2 步确定档位的会话都从它开始，不论是哪个客户端、哪个目录开的。例如你在一个会话里执行了 `/mode bypass`，之后在别的目录新开的会话也会以 `bypass` 开始。要避免这一点，在全局设置里写上 `permissions.defaultMode`，或者每次运行都带 `--permission-mode`：带了档位打开的会话，换档只影响它自己。不带参数的 `/mode` 显示会话当前的档位。
+档位属于会话：换档（TUI 的 `/mode` 或 Shift+Tab）只改当前这个会话，不影响别的会话，也不影响之后新开的会话。不带参数的 `/mode` 显示会话当前的档位。
 
 **版本可以不同。** TUI 和服务版本不一致时仍然连接，并提示 `Resident server v… ≠ tau v… · tau serve restart`。
 
@@ -319,7 +319,7 @@ tau serve --listen unix:// --remote ws://127.0.0.1:7700   # with remote access
 
 `seq` 是生成结果时会话的最新编号。声明了 `nativeEvents` 的客户端带不带 `afterSeq` 得到的都一样。后两种客户端声明了 `stateEvents` 时结果里另有 `state`。加入之后，仍在等待回答的服务端请求会补发给这个客户端。
 
-**开会话时的项目信任问题。** 目录里有未被信任的项目级资源时，服务端在会话打开途中向发起请求的客户端发一个 `ui/request`（`kind: "confirm"`，`threadId` 为空字符串）。客户端回答不了（不处理这个请求、或者回答取消）时按“不信任”处理并记录下来，项目级的扩展、设置、技能和 MCP 服务器不加载。
+**开会话时的项目信任问题。** 目录里有未被信任的项目级资源时，服务端在会话打开途中向发起请求的客户端发一个 `ui/request`（`kind: "confirm"`，`threadId` 为空字符串）。客户端回答不了（不处理这个请求、或者回答取消）时按“不信任”处理，项目级的扩展、设置、技能和 MCP 服务器不加载。这个回答不写进 `~/.tau/trust.json`，只在服务进程里有效：服务重启前这个目录不再问，重启后再问；在 TUI 里用 `/trust` 记下决定后，以记下的为准。
 
 **客户端带来的 MCP 服务器。** `mcpServers` 是 `[{ name, command?, args?, env?, url?, headers? }]`，在会话的工作区里启动，会话卸载时停止；与 `~/.tau/mcp.json` 里同名的，以客户端给的为准。`name` 为空、`command` 和 `url` 都没有的条目被忽略。只接受本机的客户端：远程设备带它时以 `-32600` 拒绝。服务以 `--no-mcp` 启动时一个也不启动。
 
@@ -559,7 +559,7 @@ await client.startTurn(thread.id, "hello");
 几个要点：
 
 - **读回复**：`turn/start` 的应答只表示这一轮开始了或排上了队。回复的文字从 `item/agentMessage/delta` 通知里来，这一轮结束的标志是 `turn/completed` 通知。
-- **一定要处理两种请求**：用 `client.handle` 回答 `item/tool/requestApproval`（工具审批）和 `ui/request`（对话框），`ui/request` 至少回答 `{ cancelled: true }`。不处理时客户端自动应答“方法不存在”：审批会一直等别的客户端来回答，这一轮就停在那里；开会话途中的项目信任问题会被当作“不信任”并记录下来。
+- **一定要处理两种请求**：用 `client.handle` 回答 `item/tool/requestApproval`（工具审批）和 `ui/request`（对话框），`ui/request` 至少回答 `{ cancelled: true }`。不处理时客户端自动应答“方法不存在”：审批会一直等别的客户端来回答，这一轮就停在那里；开会话途中的项目信任问题会被当作“不信任”（不记录，服务重启后再问）。
 - **连常驻服务**：用 `net.connect(address)` 连上本机 socket，把它接到 `createLineTransport` 上。地址可以从 `~/.tau/daemon/daemon.json` 的 `address` 读到。连常驻服务时给 `thread/start`、`thread/resume`、`thread/list` 带上 `cwd`，否则用的是服务启动时的目录（家目录）。
 - **WebSocket 要带令牌**：`client.initialize()` 没有传令牌的参数，这时用 `client.call("initialize", { clientInfo, protocolVersion: "tau/1", capabilities, auth: { token } })`。
 - **请求失败**时 `call` 抛出 `JsonRpcError`，带 `code` 和 `data`。连接断开时，未完成的请求以 `-32000` 失败。

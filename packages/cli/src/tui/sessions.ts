@@ -61,14 +61,23 @@ export class TuiSessions {
 		const { session } = this.host;
 		const previousThreadId = session.id;
 		const previousModel = this.host.model;
+		// P121: the mode is each session's own; a session this TUI opens next starts in the one it is in now
+		// (a session another client holds keeps its own).
+		const permissionMode = session.state.permissionMode;
 		try {
 			if (move.kind === "new") {
 				await session.join("thread/start", {
 					previousThreadId,
+					permissionMode,
 					...(move.parentSession !== undefined ? { parentSession: move.parentSession } : {}),
 				});
 			} else if (move.kind === "resume") {
-				await session.join("thread/resume", { threadId: move.threadId, previousThreadId, ...session.where() });
+				await session.join("thread/resume", {
+					threadId: move.threadId,
+					previousThreadId,
+					permissionMode,
+					...session.where(),
+				});
 			} else if (move.kind === "import") {
 				await session.join("thread/import", { path: move.path, copy: true, previousThreadId, ...session.where() });
 			} else {

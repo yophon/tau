@@ -32,7 +32,7 @@ export interface RunTuiOptions {
 	/** Ctrl+S in the /model picker: save `provider/id` as the default in settings.json. */
 	saveDefaultModel?(ref: string): boolean;
 	/** Save a trust decision for this project's resources (/trust); returns the resources it covers. */
-	saveTrust?(trusted: boolean): Promise<string[]>;
+	saveTrust?(trusted: boolean): Promise<{ present: string[]; unsaved?: string }>;
 	/** P39e: ~/.tau/keybindings.json (pi), read at start and on /reload; absent = the default keys. */
 	keybindingsPath?: string;
 	/** P40c: settings in force (treeFilterMode, branchSummary.skipPrompt, externalEditor), read again after /reload. */

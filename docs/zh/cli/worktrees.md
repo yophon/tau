@@ -88,7 +88,7 @@ Windows 上用目录联接（junction），不需要管理员权限。删除 wor
 
 项目信任是按目录记录的，主仓库和每个 worktree 各有各的记录。tau 只在进入一个**还没有记录**的 worktree 时，把主仓库的“受信任”带过去。所以下面几种情况里，worktree 的信任和主仓库不一样：
 
-- 这个 worktree 以前被你选过“不信任”。它保持不受信任，tau 不会再问，也不会因为主仓库受信任而改过来。要改的话在这个 worktree 里用 TUI 的 `/trust`。
+- 这个 worktree 以前用 `/trust` 记下过“不信任”。它保持不受信任，tau 不会再问，也不会因为主仓库受信任而改过来。要改的话在这个 worktree 里用 TUI 的 `/trust`。
 - 这个 worktree 已经记为受信任，但它里面的项目设置、扩展、技能等内容后来变了（比如被移到了最新的默认分支，或者模型改了 `.tau/settings.json`）。tau 提示 `Project resources changed since they were last trusted — confirming again.` 并重新询问。这和主仓库里内容变化后重新询问是同一条规则。
 - 主仓库本身还没有被信任。worktree 和普通目录一样单独询问。
 
@@ -175,10 +175,7 @@ worktree 里有改动或新提交时，`remove` 必须同时带 `discard_changes
 
 **会话在常驻服务里运行时**
 
-不带 `--worktree` 启动的 TUI 默认把会话交给常驻服务运行。这两个工具在那里照常可用，但有两点要知道：
-
-- 服务进程里的所有会话共用同一份“当前在哪个 worktree”的记录。只有一个会话用 worktree 时没有影响。一个会话已经进了 worktree、另一个会话又调用这两个工具时，后一个会话操作的是前一个会话的 worktree：`enter_worktree` 报 `The session is already in worktree …`；`exit_worktree` 把后一个会话搬到前一个会话进入之前的目录，带 `remove` 时删掉的也是前一个会话的 worktree。要在几个会话里同时用 worktree，用 `tau --worktree` 分别启动：带 `--worktree` 的运行不经过常驻服务，每个会话在自己的进程里。
-- 自定义状态栏收不到 `worktree` 字段。状态栏脚本在 TUI 的进程里运行，它不知道服务进程里的会话进了 worktree。
+不带 `--worktree` 启动的 TUI 默认把会话交给常驻服务运行。这两个工具在那里照常可用，每个会话各进各的 worktree，互不影响。只有一点不同：自定义状态栏收不到 `worktree` 字段。状态栏脚本在 TUI 的进程里运行，它不知道服务进程里的会话进了 worktree。
 
 常驻服务见 [daemon.md](daemon.md)。
 
@@ -194,9 +191,8 @@ worktree 里有改动或新提交时，`remove` 必须同时带 `discard_changes
 | 新 worktree 里是很久以前的代码，或者带着以前的提交 | 分支 `worktree-<名字>` 以前就存在，新 worktree 直接检出了它，没有按 `baseRef` 取起点。删掉旧分支（`git branch -D worktree-<名字>`）或换一个名字 |
 | `Error creating worktree: …` 里有 `is a missing but already registered worktree` | 这个 worktree 的目录被直接删掉了，git 里还留着它的登记。在主仓库里运行 `git worktree prune`，再重试 |
 | 设了 `"fresh"`，起点却是本地的 `HEAD` | 仓库没有 `origin/HEAD` 这条记录（远端是手动 `git remote add` 的）。运行 `git remote set-head origin --auto` |
-| 主仓库已经信任了，进 worktree 还是被问，或者项目设置没有加载 | 这个 worktree 有自己的信任记录：以前选过不信任，或者它里面的项目资源变了。见[在 worktree 里有什么不同](#在-worktree-里有什么不同) |
+| 主仓库已经信任了，进 worktree 还是被问，或者项目设置没有加载 | 这个 worktree 有自己的信任记录：以前用 `/trust` 记下过不信任，或者它里面的项目资源变了。见[在 worktree 里有什么不同](#在-worktree-里有什么不同) |
 | `Entering … needs the user's approval, and no one can be asked here.` | 模型要进入 `.tau/worktrees/` 以外的 worktree，而这次运行没有人可问（标准输入不是终端，或 `--mode json`）。在终端里运行，或者用 `bypass` 档位 |
-| `The session is already in worktree …`，但这个会话并没有进过 worktree | 常驻服务里另一个会话进了 worktree，服务里的会话共用这份记录。见[对话中途进出](#对话中途进出)的最后一段 |
 | 新 worktree 里没有 `.env` 或 `node_modules` | 它们被 git 忽略。用 `.worktreeinclude` 复制文件，用 `worktree.symlinkDirectories` 链接目录 |
 | `worktree.baseRef` 写在项目设置里不起作用 | 这两个设置只从 `~/.tau/settings.json` 读取 |
 | `Could not remove worktree …: <原因>` | git 删除失败，worktree 保留。按冒号后面 git 给出的原因处理，再手动 `git worktree remove` |

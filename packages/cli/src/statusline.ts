@@ -213,7 +213,11 @@ export function createStatusLineExtension(home: string): Extension {
 			handler: async (args) => {
 				const want = args.trim();
 				if (/^(off|delete|clear|remove)$/i.test(want)) {
-					writeSettings(join(home, ".tau", "settings.json"), { statusLine: undefined });
+					try {
+						writeSettings(join(home, ".tau", "settings.json"), { statusLine: undefined });
+					} catch (error) {
+						return `The status line was not removed: ${error instanceof Error ? error.message : String(error)}`;
+					}
 					return "Removed the status line from ~/.tau/settings.json.";
 				}
 				return { action: "prompt", text: statusLinePrompt(want, home) };

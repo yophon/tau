@@ -112,8 +112,16 @@ export interface ToolExecutionHost {
 	readonly scheduling: ToolScheduling | undefined;
 	/** AgentOptions.preflightLock, as given (absent: the implementation's own). */
 	readonly preflightLock: PreflightLock | undefined;
-	/** The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call. */
-	toolContext(ctx: ExtensionContext, toolCallId: string, signal: TauAbortSignal | undefined): ExtensionToolContext;
+	/**
+	 * The context a tool's execute receives: `ctx` plus executeTool/tools bound to this call. P121: given
+	 * the tool, tasks it registers through ctx.tasks belong to the extension that registered it.
+	 */
+	toolContext(
+		ctx: ExtensionContext,
+		toolCallId: string,
+		signal: TauAbortSignal | undefined,
+		tool?: Tool,
+	): ExtensionToolContext;
 	/** Log one tool result in source order and return its AgentEvent (the agent's committer). */
 	commit(toolCall: ToolCall, outcome: ToolOutcome, ctx: ExtensionContext, batch: ToolBatch): Promise<AgentEvent>;
 }

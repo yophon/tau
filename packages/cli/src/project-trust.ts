@@ -32,20 +32,82 @@ function trustStorePath(): string {
 	return join(userHome(), ".tau", "trust.json");
 }
 
-export function readTrustStore(): TrustStore {
-	try {
-		// Strip a BOM: an unreadable store reads as empty, and the next write would erase every other record.
-		const parsed = JSON.parse(readFileSync(trustStorePath(), "utf8").replace(/^\uFEFF/, "")) as TrustStore;
-		return { trusted: parsed.trusted ?? {} };
-	} catch {
-		return { trusted: {} };
-	}
+/**
+ * Decisions this process holds but trust.json does not: a denial at the startup question (Claude Code:
+ * only "trust" is remembered, the next start asks again), and every decision while trust.json exists
+ * but cannot be read (P121: rewriting it would erase every other record). Each holds while the file's
+ * record for the directory is still the one it was made over (`over`), so /trust from another process
+ * (the TUI of a resident server) takes over.
+ */
+const sessionTrust = new Map<string, { entry: TrustEntry; over: string }>();
+let unreadableReported = false;
+
+function holdInProcess(cwd: string, entry: TrustEntry, fileRecord: TrustEntry | undefined): void {
+	sessionTrust.set(cwd, { entry, over: JSON.stringify(fileRecord ?? null) });
 }
 
-function writeTrustStore(store: TrustStore): void {
+/** The decision in force for a directory: this process's own, unless trust.json's record changed since. */
+function decisionFor(cwd: string, fileRecord: TrustEntry | undefined): TrustEntry | undefined {
+	const held = sessionTrust.get(cwd);
+	return held && held.over === JSON.stringify(fileRecord ?? null) ? held.entry : fileRecord;
+}
+
+/** trust.json as written; `error` when the file exists but is not a JSON object with a `trusted` object. */
+function loadTrustFile(): { store: TrustStore; error?: string } {
+	let text: string;
+	try {
+		text = readFileSync(trustStorePath(), "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { store: { trusted: {} } };
+		return { store: { trusted: {} }, error: error instanceof Error ? error.message : String(error) };
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+	} catch (error) {
+		return { store: { trusted: {} }, error: error instanceof Error ? error.message : String(error) };
+	}
+	const isObject = (value: unknown): value is Record<string, unknown> =>
+		typeof value === "object" && value !== null && !Array.isArray(value);
+	if (!isObject(parsed)) return { store: { trusted: {} }, error: "not a JSON object" };
+	if (parsed.trusted !== undefined && !isObject(parsed.trusted)) {
+		return { store: { trusted: {} }, error: '"trusted" is not an object' };
+	}
+	return { store: { trusted: (parsed.trusted ?? {}) as Record<string, TrustEntry> } };
+}
+
+/** The decisions in force: trust.json, with this process's own on top. */
+export function readTrustStore(): TrustStore {
+	const trusted = { ...loadTrustFile().store.trusted };
+	for (const cwd of sessionTrust.keys()) {
+		const entry = decisionFor(cwd, trusted[cwd]);
+		if (entry !== undefined) trusted[cwd] = entry;
+	}
+	return { trusted };
+}
+
+/**
+ * Save one directory's decision in trust.json, keeping the other records. When the file exists but
+ * cannot be read it is left as it is: the decision holds until this process ends, and a warning says so once.
+ */
+/** Saves the decision; when trust.json cannot be read, holds it in this process and returns why it was not saved. */
+function recordTrust(cwd: string, entry: TrustEntry): string | undefined {
 	const path = trustStorePath();
+	const { store, error } = loadTrustFile();
+	if (error !== undefined) {
+		holdInProcess(cwd, entry, undefined);
+		const why = `${path} could not be read (${error}): trust decisions hold until tau exits and are not saved. Fix or delete the file to save them.`;
+		if (!unreadableReported) {
+			unreadableReported = true;
+			console.error(why);
+		}
+		return why;
+	}
+	sessionTrust.delete(cwd);
+	store.trusted[cwd] = entry;
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, `${JSON.stringify(store, null, "\t")}\n`, "utf8");
+	return undefined;
 }
 
 /**
@@ -112,17 +174,16 @@ export async function isProjectTrusted(
 	ui: UiCapability | undefined,
 	present: readonly string[],
 ): Promise<boolean> {
-	const store = readTrustStore();
 	const digest = await digestProjectResources(cwd, present);
-	const recorded = store.trusted[cwd];
+	const fileRecord = loadTrustFile().store.trusted[cwd];
+	const recorded = decisionFor(cwd, fileRecord);
 	if (recorded !== undefined) {
 		const entry = typeof recorded === "boolean" ? { trusted: recorded } : recorded;
 		// A denial needs no integrity check — nothing was loaded, nothing changes that.
 		if (!entry.trusted) return false;
 		if (entry.digest === undefined) {
 			// Pre-P15 record: backfill the digest without re-asking, once.
-			store.trusted[cwd] = { trusted: true, digest };
-			writeTrustStore(store);
+			recordTrust(cwd, { trusted: true, digest });
 			console.log(dim("Recorded a content digest for this project's extensions (older trust entry had none)."));
 			return true;
 		}
@@ -134,10 +195,7 @@ export async function isProjectTrusted(
 	const decision = await uiOf(registry).runProjectTrust(cwd, { ui, messages: [] });
 	if (decision.trusted !== "undecided") {
 		const trusted = decision.trusted === "yes";
-		if (decision.remember) {
-			store.trusted[cwd] = { trusted, digest };
-			writeTrustStore(store);
-		}
+		if (decision.remember) recordTrust(cwd, { trusted, digest });
 		return trusted;
 	}
 
@@ -146,19 +204,25 @@ export async function isProjectTrusted(
 		"Trust this directory and load its project resources?",
 		`${cwd}\n${present.join(", ")}`,
 	);
-	store.trusted[cwd] = { trusted: approved, digest };
-	writeTrustStore(store);
+	// Only "trust" is remembered (Claude Code). A "no", or a client that cannot answer (an ACP client
+	// without forms, stdin closed), holds until this process ends; the next start asks again.
+	if (approved) recordTrust(cwd, { trusted: true, digest });
+	else holdInProcess(cwd, { trusted: false, digest }, fileRecord);
 	return approved;
 }
 
-/** Record a trust decision for the project's current resources (the TUI's /trust); applies from the next start or /reload. */
-export async function saveProjectTrust(cwd: string, trusted: boolean): Promise<string[]> {
+/**
+ * Record a trust decision for the project's current resources (the TUI's /trust), a denial too;
+ * applies from the next start or /reload. `unsaved` says why it was not written to trust.json.
+ */
+export async function saveProjectTrust(
+	cwd: string,
+	trusted: boolean,
+): Promise<{ present: string[]; unsaved?: string }> {
 	const projectFiles = await listExtensionFiles(join(cwd, ".tau", "extensions"));
 	const present = presentGatedResources(cwd).filter(
 		(relative) => relative !== ".tau/extensions" || projectFiles.length > 0,
 	);
-	const store = readTrustStore();
-	store.trusted[cwd] = { trusted, digest: await digestProjectResources(cwd, present) };
-	writeTrustStore(store);
-	return present;
+	const unsaved = recordTrust(cwd, { trusted, digest: await digestProjectResources(cwd, present) });
+	return unsaved === undefined ? { present } : { present, unsaved };
 }

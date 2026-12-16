@@ -337,9 +337,11 @@ queued: false
 | 方法 | 行为 |
 | --- | --- |
 | `agent.hasQueuedMessages()` | 两个队列里是否还有消息 |
-| `agent.clearQueue()` | 清空两个队列，返回 `{ steering, followUp }`，各是一个消息数组 |
+| `agent.clearQueue(take?)` | 清空两个队列，返回 `{ steering, followUp }`，各是一个消息数组。给了 `take`（一个判断函数）时只取出它接受的消息，其余的按原来的顺序留在队列里 |
 | `agent.clearSteeringQueue()` | 只清空插话队列，不返回内容 |
 | `agent.clearFollowUpQueue()` | 只清空后续消息队列，不返回内容 |
+
+队列里除了用户的插话和后续消息，还可能有扩展排队的自定义消息（`role: "custom"`），例如运行中途结束的后台任务的结果。它们不是用户输入的，不要放回输入框，也不要丢掉：先用 `agent.clearQueue((message) => message.role === "user")` 只取出用户的；运行已经结束时，再用 `agent.clearQueue()` 取出剩下的，逐条 `await agent.appendMessage(message)` 原样写进会话，模型在下一次运行时看到它们。还在运行时就留在队列里，由这次运行处理。扩展用 `trySendMessage` 排队的消息，宿主取走后没有在下一次提问之前写回会话的，扩展会得到 `TauError("cancelled")`；用后两个方法直接清掉的也一样。
 
 ## 同一时刻只有一个运行
 

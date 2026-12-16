@@ -211,7 +211,7 @@ after delete: 1 session
 
 `agent.setSessionName(name)` 给会话起名，名字会出现在 `list()` 的结果里。`agent.sessionManager()` 返回会话的只读视图，可以读会话 id（`getSessionId()`）、文件路径（`getSessionFile()`）、当前分支的条目（`getBranch()`）和全部条目（`getEntries()`）。
 
-**构造之后要先等装入完成，才能读会话视图。** Agent 是在后台从会话装入内容的。刚构造出来的 Agent，`agent.sessionManager()` 读到的是一个空会话：`getSessionName()` 是 `undefined`，`getEntries()` 是空数组，`getSessionId()` 是空字符串；`agent.entryIdOf(message)` 也返回 `undefined`。传了 `initialMessages` 也一样，它只填 `agent.messages`。要在第一次提问之前读这些（例如程序重启后在标题栏显示会话名），先 `await agent.flush()`。第一次运行开始之后就不用再等。只是要会话名的话，也可以直接用 `repo.list()` 那一项的 `name` 或 `restoreSession()` 返回的 `name`。
+**构造之后要先等装入完成，才能读会话视图。** Agent 是在后台从会话装入内容的。刚构造出来的 Agent，`agent.sessionManager()` 读到的是一个空会话：`getSessionName()` 是 `undefined`，`getEntries()` 是空数组，`getSessionId()` 是空字符串；`agent.entryIdOf(message)` 也返回 `undefined`。传了 `initialMessages` 也一样，它只填 `agent.messages`。要在第一次提问之前读这些（例如程序重启后在标题栏显示会话名），先 `await agent.flush()`。第一次运行开始之后就不用再等。只是要会话名的话，也可以直接用 `repo.list()` 那一项的 `name` 或 `restoreSession()` 返回的 `name`。只是要会话 id 的话，`await agent.sessionManager().ready()` 在装入完成后兑现为 `{ id }`，`id` 不会是空字符串。
 
 ## 分支与回到之前的节点
 

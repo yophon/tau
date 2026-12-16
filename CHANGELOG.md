@@ -4,6 +4,30 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Fixed (P121: keys, trust and settings writes)
+- CLI: a key from the environment only goes to the URL configured in the same place. `--base-url` takes `--api-key` (or `TAU_API_KEY` when `TAU_BASE_URL` is unset or the same URL), `TAU_BASE_URL` takes `TAU_API_KEY`, `OPENAI_BASE_URL`/`ANTHROPIC_BASE_URL` their vendor's key; before, `OPENAI_API_KEY` was sent to `TAU_BASE_URL` or `--base-url` when no other key was set. A key held back is named at startup (`Not sending … to the … endpoint`).
+- The project trust digest follows symbolic links (files and directories, cycles counted once, dangling links by path), as the extension loader does: a linked file that changes asks again. Trust records of projects with links ask once more.
+- Permission rules: an `allow` rule for a path tool needs every target covered (`apply_patch` with an allowed and a not-allowed file is no longer allowed by the rule); deny and ask still fire on any.
+- The startup trust question records only "trust" (Claude Code); a "no", or a client that cannot answer, holds until the process ends and the next start asks again. `/trust` and a `project_trust` answer with `remember` still record either.
+- `settings.json` that is not a JSON object is no longer rewritten with only the new keys: `/settings`, `/model`'s save as default, `/statusline off` and `tau serve remote` report the file and the reason and leave it as it is. An unreadable `trust.json` is not rewritten either; decisions hold in memory with one warning.
+
+### Fixed (P121: sessions of the resident server)
+- A permission mode belongs to its session. `/mode` in one session of `tau serve` no longer becomes the starting mode of sessions opened after it, and a project's `permissions.defaultMode` no longer reaches other directories. The TUI passes its current mode when `/new` or `/resume` opens a session.
+- A worktree belongs to its session. With two sessions in worktrees, `exit_worktree` with `remove` in one removed the other's worktree with its uncommitted files; the server's own working directory followed whichever session moved last. `tau serve` and `--mode acp` no longer change the process's working directory.
+- In a worktree, a relative path to tau's credential files (`~/.tau/models.json` and the like) was resolved from the session's first directory, so `read` could return the key; the guard now resolves from the directory the session is in. This also affected the TUI.
+- A stdio MCP server without `cwd` starts in the session's directory, not the server's.
+- TUI: `/model`'s save as default switches the model even when the settings file cannot be written (the error shows); `/trust` whose decision could not be written to `trust.json` says so instead of "Trusted".
+
+### Added (P121: delivering background results)
+- `ctx.writer.trySendMessage(message, options?)`: as `sendMessage`, but never throws `stale_extension`; returns a `Delivery` (`queued` with a `recorded` promise that resolves once the message is in the session log and rejects when it never will, or `switching`/`stale`). A failed write of such a message goes to `recorded` and the error sink, not to the host's next `prompt()`/`flush()`. `ctx.writer` is the same object for every ctx of one agent.
+- `sessionManager.ready()`: the session's id once it is loaded, never empty (also for an agent without `session`). `getSessionId()` is unchanged: empty until then.
+- `registry.unload(name, { drainDeadline? })` cancels and awaits the background tasks the extension's handlers and tools registered before its cleanups run.
+- `agent.clearQueue(take?)` takes out only what `take` accepts. A `trySendMessage` message the host takes out and does not write back with `appendMessage()` before the next operation rejects with `cancelled`.
+
+### Changed (P121)
+- `sendMessage`/`trySendMessage` with `triggerTurn: true` and no host `resumeTurn` report `TauError("no_host")` to the error sink (the message is still written).
+- CLI: the REPL after a run and the server's `thread/clearQueue` take out only the user's queued messages; an extension's queued message is written into the session for the next run (it was dropped).
+
 ### Added (P120: the documentation site)
 - https://yophon.github.io/tau/ : the documentation in English (root) and Chinese (`/zh/`), with local search, built from `docs/` at each push to `main` (`.github/workflows/pages.yml`). Links to source files point to GitHub at the commit the site was built from; the footer names that commit.
 - An API reference generated from the types and comments of every entry point of the 25 library packages (`site/api.mjs`, TypeDoc).

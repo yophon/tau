@@ -6,25 +6,28 @@ The function below comes from the `build-watch` extension in the example. When a
 
 <!-- snippet: examples/extension/build-watch.ts#deliver -->
 ```ts
-function deliver(build: Build, outcome: BuildOutcome, writer: SessionWriter): void {
-	// Keep the result first, where this extension can find it again...
-	build.result = `Build #${build.id} (${build.target}) ${outcome.ok ? "succeeded" : "failed"}: ${outcome.summary}`;
-	try {
-		// ...then send it to the session that started the build. `writer` is the one the tool call
-		// received, so it can only ever write to that session.
-		writer.sendMessage(resultMessage([build]));
-	} catch {
-		// Expected cause: TauError("stale_extension"). The host moved the registry on to another
-		// session (registry.handover) while the build ran.
-	}
-	// The record is not deleted here, even when sendMessage returned. Returning only means the
-	// message was accepted: it is written in the background, or waits in a queue while a run is in
-	// flight, and the write can still fail or the queue be cleared. The before_agent_start
-	// handler below deletes the record once the message is in the session's log.
+/** Send finished builds' results to a session; a record goes once its result is in that log. */
+function deliver(finished: Build[], writer: SessionWriter): void {
+	// `writer` is the one the tool call (or the handler) received: it only ever writes to its session.
+	const delivery = writer.trySendMessage(resultMessage(finished));
+	// "stale" or "switching": the host moved this registry on to another session (registry.handover).
+	// Nothing was sent. The records stay, and session_start sends them when that session is back.
+	if (delivery.status !== "queued") return;
+	for (const build of finished) build.sending = true;
+	delivery.recorded.then(
+		() => {
+			for (const build of finished) builds.delete(build.id);
+		},
+		() => {
+			// Never written: the store failed, the host dropped it from the queue, or it switched
+			// sessions first. The host's error sink got the reason; session_start sends it again.
+			for (const build of finished) build.sending = false;
+		},
+	);
 }
 ```
 
-The `writer` here is the `ctx.writer` that the tool `start_build` took from its fourth argument, `ctx`, when it was called; see [Registering tools and commands](tools-and-commands.md). `resultMessage` builds the message content (`customType`, `content` and `details`). Note the comment at the end of the function: `sendMessage` returning normally does not mean the message is already in the session. [Writes are queued](#writes-are-queued) below explains why, and [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered) shows how this extension confirms delivery.
+The `writer` here is the `ctx.writer` that the tool `start_build` took from its fourth argument, `ctx`, when it was called; see [Registering tools and commands](tools-and-commands.md). `resultMessage` builds the message content (`customType` and `content`). The function uses `trySendMessage`: it tells the extension at once whether the message was taken, and once taken, `recorded` tells it whether the message made it into the session; see [Knowing whether the message was written](#knowing-whether-the-message-was-written) below. For how this extension resends a result that did not arrive, see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered).
 
 ## Where the writer comes from
 
@@ -45,9 +48,9 @@ api.on("turn_end", (_event, ctx) => {
 1. **They are not available during setup.** The extension has not taken effect yet, so calling them throws `TauError("invalid_extension")`: `api.sendMessage() is not available while "<name>" is being set up; call it from a handler`.
 2. **They stop working after the host switches sessions.** A registry can serve several Agents one after another: when the user starts a new session or resumes or forks an old one, the host uses `registry.handover` to switch the same registry to a different Agent, and extensions are not set up again. The methods on `api` are bound to the first Agent after the extension loaded; after a switch, calling them throws `TauError("stale_extension")`.
 
-`ctx.writer` does not have this problem: every time a handler or tool is called, the `ctx` it receives belongs to the current Agent. Conversely, if you store the `ctx.writer` from one call to use later, it can only write to the Agent it belongs to; once that Agent has been switched out, it also throws `stale_extension`. This is by design: a late result from background work never gets written into a different session.
+`ctx.writer` does not have this problem: every time a handler or tool is called, the `ctx` it receives belongs to the current Agent. One Agent always hands out the same `ctx.writer` object, so you can use it as a `WeakMap` key to keep state per Agent. Conversely, if you store the `ctx.writer` from one call to use later, it can only write to the Agent it belongs to; once that Agent has been switched out, it also throws `stale_extension`. This is by design: a late result from background work never gets written into a different session.
 
-So the rule is: **in handlers and tools, use the `ctx.writer` this call received.** When background work needs to write later, keep the `ctx.writer` of the call that started it, and be ready for the write to fail; see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered).
+So the rule is: **in handlers and tools, use the `ctx.writer` this call received.** When background work needs to write later, keep the `ctx.writer` of the call that started it, send with its `trySendMessage`, and handle the cases where the message does not arrive; see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered).
 
 For the cases of `stale_extension` and the exact error messages, see [When a handler throws](handler-errors.md).
 
@@ -56,6 +59,7 @@ For the cases of `stale_extension` and the exact error messages, see [When a han
 | Method | Effect |
 | --- | --- |
 | `sendMessage(message, options?)` | Writes a custom message to the session. The model can see it. See [Sending messages](#sending-messages) |
+| `trySendMessage(message, options?)` | Like `sendMessage`, but never throws `stale_extension`; returns whether the message was taken and whether it was written to the session. See [Knowing whether the message was written](#knowing-whether-the-message-was-written) |
 | `sendUserMessage(content, options?)` | Sends a message as the user, handled the same way as user input. See [Sending user messages](#sending-user-messages) |
 | `appendEntry(customType, data)` | Stores a piece of the extension's own data in the session log. The model cannot see it. See [Storing the extension's own data](#storing-the-extensions-own-data) |
 | `setSessionName(name)` | Renames the session. Returns a Promise; once the write completes, the `session_info_changed` event fires. If the write fails, the Promise rejects |
@@ -71,11 +75,29 @@ For the cases of `stale_extension` and the exact error messages, see [When a han
 `sendMessage`, `appendEntry` and `setLabel` return nothing and return immediately. They only queue the write; **returning normally does not mean the write is in the session**:
 
 - When the Agent is idle, the write completes in the background, and what you wrote appears in `ctx.messages` a little later. If storage fails (for example, the disk is full), the caller does not receive the error: it is recorded and thrown the next time the host waits for writes, that is, at the next `agent.prompt()` or `agent.flush()`.
-- During a run, a `sendMessage` message first goes into a waiting queue and is written at the agreed point (see [When messages enter the session](#when-messages-enter-the-session)). When the run is cancelled, messages stay in the queue and are handled when the next run starts. The host can also clear the queue (the CLI does this when the user interrupts a run); cleared messages never enter the session.
+- During a run, a `sendMessage` message first goes into a waiting queue and is written at the agreed point (see [When messages enter the session](#when-messages-enter-the-session)). When the run is cancelled, messages stay in the queue and are handled when the next run starts. The host can also clear the queue; when the CLI does, it takes out only the messages the user queued, and writes the messages extensions sent into the session as they are.
 
-So an extension cannot take "`sendMessage` did not throw" as proof that the message arrived. For content that must arrive, confirm it yourself: it is written only once you find it later in `ctx.sessionManager.getEntries()`. For how the example does this, see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered).
+So an extension cannot take "`sendMessage` did not throw" as proof that the message arrived. Send content that must arrive with `trySendMessage`; see the next section.
 
 When the host needs to read the latest writes right away, it calls `await agent.flush()`.
+
+### Knowing whether the message was written
+
+`trySendMessage(message, options?)` takes the same arguments as `sendMessage`, and the message takes the same path (see [When messages enter the session](#when-messages-enter-the-session)). The difference is that it returns what became of the message and never throws `stale_extension`:
+
+```ts
+const delivery = writer.trySendMessage({ customType: "build_result", content: "Build #1 (app) succeeded: 0 errors" });
+if (delivery.status !== "queued") keepForLater(); // "stale" or "switching": nothing was taken
+else delivery.recorded.then(forget, keepForLater); // in the session log, or never will be
+```
+
+| Result | Meaning |
+| --- | --- |
+| `{ status: "queued", recorded }` | The message was taken. `recorded` resolves once the message is in the session log, and rejects when the write fails, the host drops it from the queue, or the Agent is replaced before it is written |
+| `{ status: "switching" }` | The host is handing the registry over; nothing was taken |
+| `{ status: "stale" }` | The Agent the writer belongs to has been replaced, or the registry was closed; nothing was taken |
+
+When the write of a message taken by `trySendMessage` fails, the error goes to `recorded` and to the host's error sink; it is **not** thrown at the host's next `prompt()` or `flush()`. For every case and how to resend, see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered).
 
 ### Log entries and their ids
 
@@ -124,7 +146,7 @@ That depends on whether the Agent is running when you call, and on `options`:
 | State when called | `options` | Result |
 | --- | --- | --- |
 | Idle | None | The message is written to the session right away. No model request is made; the model sees it at the next prompt |
-| Idle | `{ triggerTurn: true }` | The message is written to the session, and then the host is asked to start a run so the model responds right away. This needs the host to provide a "resume" action (`resumeTurn`); without it, the message is still written, but no run starts and no error is raised |
+| Idle | `{ triggerTurn: true }` | The message is written to the session, and then the host is asked to start a run so the model responds right away. This needs the host to provide a "resume" action (`resumeTurn`); without it, the message is still written but no run starts, and the kernel hands a `TauError("no_host")` to the host's error sink saying the host lacks `resumeTurn` |
 | Running | None, or `{ deliverAs: "steer" }` | The message is queued and written after the current turn ends, and the model then replies once more. If the run is cancelled before that, the message stays in the queue |
 | Running | `{ deliverAs: "followUp" }` | The message is queued and written when the run would otherwise end, so the run continues and the model replies once more |
 | Running | `{ triggerTurn: false }` | The message is written after the current turn ends, without an extra request for it |
@@ -221,7 +243,7 @@ Besides `ctx.writer`, handlers for a few events can add to the session through t
 
 | Event | Return value | Effect |
 | --- | --- | --- |
-| `before_agent_start` | `{ message: { customType, content, … } }` | Writes this custom message to the session before the run's first model request. The example uses it to resend build results that could not be written earlier; see [Background tasks](background-tasks.md#when-the-result-cannot-be-delivered) |
+| `before_agent_start` | `{ message: { customType, content, … } }` | Writes this custom message to the session before the run's first model request |
 | `turn_end`, `agent_before_settle` | `{ entries: […] }` | Appends custom entries or custom messages; see [Events](events.md#appending-entries-and-asking-to-continue) |
 
 ## Common pitfalls

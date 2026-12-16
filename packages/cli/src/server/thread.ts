@@ -72,8 +72,6 @@ export interface HubHost {
 	noSession?: boolean;
 	/** P57: a session's code checkpoints (/rewind). */
 	checkpoints?: (sessionId: string, fs: FileSystem | undefined) => CheckpointBackend | undefined;
-	/** P57: settings' permissions.defaultMode for each session (P37a), unless the flag or the environment chose a mode. */
-	applyDefaultMode?: boolean;
 	/**
 	 * P58 (`tau serve`): sessions of several clients share the process, so a model switch stays the
 	 * session's own — the process's endpoint does not move, and an agent built again keeps it.
@@ -217,10 +215,6 @@ export class HubThread {
 			// P61: images are judged by the model this session uses now (route.thread follows a handover).
 			sessionModel: () => route.thread?.session.modelDisplay,
 		});
-		// settings' permissions.defaultMode (P37a), as main.ts did for the TUI's one workspace.
-		const defaults =
-			host.applyDefaultMode && !options.permissionMode ? workspace.permissions?.defaultMode() : undefined;
-		if (defaults?.mode) workspace.setPermissionMode(defaults.mode);
 		const resumed = options.metadata !== undefined || options.store !== undefined;
 		// --no-session: nothing is written (no store, no recorder), as main.ts always did.
 		const store =
@@ -268,7 +262,8 @@ export class HubThread {
 		route.thread = thread;
 		if (options.opener) thread.subscribers.add(options.opener);
 		await thread.ensureSessionEvents();
-		for (const warning of defaults?.warnings ?? []) thread.notice("warning", `permissions: ${warning}`);
+		// P121: the workspace chose its mode as it opened (settings' permissions.defaultMode among the choices).
+		for (const warning of workspace.modeWarnings ?? []) thread.notice("warning", `permissions: ${warning}`);
 		await session.start(resumed ? "resume" : "startup");
 		try {
 			await thread.chooseModel(resumed, options);

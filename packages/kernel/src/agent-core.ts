@@ -8,7 +8,6 @@ import type { AgentInternals } from "./agent-internals.ts";
 import { labelEntry, logWith, noteChange, recordConfirmed, usageEntry } from "./agent-log.ts";
 import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
 import { SessionError, TauError } from "./errors.ts";
-import { staleBindingError } from "./extension-scope.ts";
 import type {
 	ExtensionCapabilities,
 	ExtensionContext,
@@ -24,6 +23,7 @@ import type { LoopDriver, LoopPorts } from "./loop-contract.ts";
 import { LoopInput } from "./loop-input.ts";
 import { buildLoopPorts, loopRunsTools } from "./loop-ports.ts";
 import { requestMessages } from "./message-copy.ts";
+import { MessageDelivery } from "./message-delivery.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -37,7 +37,7 @@ import type {
 import type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";
 import type { ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { noToolExecution } from "./no-tools.ts";
-import type { QueueMode } from "./pending-queue.ts";
+import type { PendingMessageQueue, QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
 import { getCurrentSystemPrompt, normalizeMessageContent } from "./projection.ts";
 import { RunLifecycle, startRun } from "./run-lifecycle.ts";
@@ -239,8 +239,8 @@ export class AgentCore {
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
 	private readonly executionMode: ToolExecutionMode;
-	/** Extension sendMessage calls made while a navigation holds the agent; appended when it ends. */
-	private readonly heldMessages: { message: CustomMessage; triggerTurn: boolean }[] = [];
+	/** Where extensions' custom messages go, and when a tracked one reached the log (P121: message-delivery.ts). */
+	private readonly delivery: MessageDelivery;
 	/** Calls tools make through ctx.executeTool(), and their record per model-issued call. */
 	private readonly nestedCalls?: NestedToolCallRunner;
 
@@ -279,7 +279,7 @@ export class AgentCore {
 		this.lifecycle = new RunLifecycle({
 			extensions: this.extensions,
 			extensionContext: () => this.extensionContext(),
-			released: () => this.landHeldMessages(),
+			released: () => this.delivery.land(),
 		});
 		this.currentModel = options.model.id;
 		this.currentThinkingLevel = options.thinkingLevel;
@@ -291,6 +291,14 @@ export class AgentCore {
 			{ extensions: this.extensions, extensionContext: () => this.extensionContext() },
 			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
+		this.delivery = new MessageDelivery({
+			input: this.input,
+			lifecycle: this.lifecycle,
+			log: this.log,
+			current: () => this.binding?.current,
+			resumeTurn: () => this.hostAction("resumeTurn"),
+			report: (event, error) => this.extensions?.reportError(event, error),
+		});
 		const committer = new LoopCommitter({
 			extensions: this.extensions,
 			log: { record: (message, onRecorded, ending) => recordConfirmed(this.log, message, onRecorded, ending) },
@@ -301,7 +309,7 @@ export class AgentCore {
 			extensions: this.extensions,
 			scheduling: options.toolScheduling,
 			preflightLock: options.preflightLock,
-			toolContext: (ctx, toolCallId, signal) => this.toolContext(ctx, toolCallId, signal),
+			toolContext: (ctx, toolCallId, signal, tool) => this.toolContext(ctx, toolCallId, signal, tool),
 			commit: (toolCall, outcome, ctx, batch) => committer.commitToolResult(toolCall, outcome, ctx, batch),
 		});
 		this.runsTools = loopRunsTools(parts.loop, toolExecution, this.baseTools);
@@ -326,43 +334,8 @@ export class AgentCore {
 		// P97: bound last, so a constructor that fails above leaves the registry with its earlier agent.
 		this.binding = options.extensions?.bindAgent(
 			{
-				sendMessage: (input, sendOptions) => {
-					const message: CustomMessage = {
-						role: "custom",
-						customType: input.customType,
-						content: input.content,
-						display: input.display ?? true,
-						details: input.details,
-						timestamp: Date.now(),
-					};
-					// pi semantics (agent-session.sendCustomMessage): nextTurn always holds;
-					// while streaming, deliverAs picks the queue (default steer); while idle
-					// the message lands immediately and triggerTurn may start a run.
-					if (sendOptions?.deliverAs === "nextTurn") {
-						this.input.holdForNextTurn(message);
-						return;
-					}
-					if (this.lifecycle.looping) {
-						// Streaming with triggerTurn:false must not steer: it lands after the current
-						// turn_end without asking for a request (pi 0.84.2/0.84.4).
-						if (sendOptions?.triggerTurn === false) this.input.holdAfterTurn(message);
-						else if (sendOptions?.deliverAs === "followUp") this.input.followUp.enqueue(message);
-						else this.input.steering.enqueue(message);
-						return;
-					}
-					const log = logWith(this.log, "background");
-					// A navigation is moving the leaf: append once it ends, so the message lands on the
-					// resulting path instead of an abandoned one.
-					if (this.lifecycle.operation === "navigate") {
-						this.heldMessages.push({ message, triggerTurn: sendOptions?.triggerTurn === true });
-						return;
-					}
-					log.background(log.record(message));
-					if (sendOptions?.triggerTurn) {
-						const resume = this.hostAction("resumeTurn");
-						if (resume) this.lifecycle.startOrDefer(resume);
-					}
-				},
+				sendMessage: (input, sendOptions) => this.delivery.send(input, sendOptions),
+				trySendMessage: (input, sendOptions) => this.delivery.trySend(input, sendOptions),
 				sendUserMessage: (content, sendOptions) => {
 					// pi semantics: always triggers a turn. Streaming → steer/followUp; idle →
 					// the host submits a fresh prompt (no host action → the call is a no-op
@@ -418,6 +391,7 @@ export class AgentCore {
 				extensionContext: () => this.extensionContext(),
 			},
 			this,
+			() => this.delivery.dropAll(),
 		);
 	}
 
@@ -475,6 +449,7 @@ export class AgentCore {
 		ctx: ExtensionContext,
 		toolCallId: string,
 		signal: TauAbortSignal | undefined,
+		tool?: Tool,
 	): ExtensionToolContext {
 		const toolCtx = Object.create(ctx) as ExtensionToolContext;
 		Object.defineProperty(toolCtx, "tools", { get: () => this.toolState.getCallableTools(), enumerable: true });
@@ -486,7 +461,8 @@ export class AgentCore {
 				}),
 			enumerable: true,
 		});
-		return toolCtx;
+		// P121: tasks the tool registers are its extension's (registry.unload cancels them).
+		return tool && this.extensions ? this.extensions.toolContext(toolCtx, tool) : toolCtx;
 	}
 
 	/** The model-visible conversation: the session log's projection (read-only; P22). */
@@ -497,12 +473,14 @@ export class AgentCore {
 	/**
 	 * Append a message the host produced outside the loop (e.g. the TUI's `!`
 	 * user bash) to the log. Replaces pushing onto `messages`, which is now a
-	 * read-only projection.
+	 * read-only projection. P121: also how a host writes back an extension's custom message that
+	 * clearQueue() returned (the same object), so its trySendMessage delivery resolves.
 	 */
 	async appendMessage(message: AgentMessage): Promise<void> {
 		if (this.lifecycle.looping) throw new TauError("busy", "appendMessage() while the agent loop is running");
 		await this.log.flushWrites();
-		await this.log.record(normalizeMessageContent(message));
+		// P121: a message trySendMessage queued and clearQueue() returned settles its delivery here.
+		await this.delivery.settle(message, (stored) => this.log.record(normalizeMessageContent(message), stored));
 	}
 
 	/** The read-only session view handed to extensions as ctx.sessionManager (pi ReadonlySessionManager). */
@@ -730,20 +708,6 @@ export class AgentCore {
 		return logWith(this.log, "sessionUsage").sessionUsage;
 	}
 
-	/** Extension messages held during a navigation land once it released the agent. */
-	private landHeldMessages(): void {
-		const held = this.heldMessages.splice(0);
-		const log = held.length > 0 ? logWith(this.log, "background") : undefined;
-		for (const { message } of held) log?.background(log.record(message));
-		if (!held.some((entry) => entry.triggerTurn)) return;
-		// P97: a stale agent finishes its own log, but never starts a run on the agent that replaced it.
-		if (this.binding && !this.binding.current) {
-			this.extensions?.reportError("sendMessage", staleBindingError());
-			return;
-		}
-		this.hostAction("resumeTurn")?.();
-	}
-
 	/**
 	 * The host's action through this agent's binding (P97): TauError("stale_extension") once another
 	 * agent bound the registry, so this agent's ctx never commands the host on that agent's behalf.
@@ -858,10 +822,18 @@ export class AgentCore {
 	/**
 	 * Empty both queues and return what they held (pi AgentSession.clearQueue).
 	 * Queues survive an abort by design; hosts call this when a run ends to restore
-	 * the user's queued text to the editor instead of replaying it later.
+	 * the user's queued text to the editor instead of replaying it later. P121: `take` picks the
+	 * messages to take out (default all); the rest stay queued, in order. A custom message an extension
+	 * sent with trySendMessage counts as dropped unless the host writes it with appendMessage() before
+	 * the next prompt(), resume() or moveLeaf().
 	 */
-	clearQueue(): { steering: (UserMessage | CustomMessage)[]; followUp: (UserMessage | CustomMessage)[] } {
-		return { steering: this.input.steering.clear(), followUp: this.input.followUp.clear() };
+	clearQueue(take?: (message: UserMessage | CustomMessage) => boolean): {
+		steering: (UserMessage | CustomMessage)[];
+		followUp: (UserMessage | CustomMessage)[];
+	} {
+		const cleared = { steering: takeFrom(this.input.steering, take), followUp: takeFrom(this.input.followUp, take) };
+		this.delivery.release([...cleared.steering, ...cleared.followUp]);
+		return cleared;
 	}
 
 	/** True when no operation holds the agent (pi isIdle). */
@@ -883,11 +855,11 @@ export class AgentCore {
 	}
 
 	clearSteeringQueue(): void {
-		this.input.steering.clear();
+		this.delivery.discard(this.input.steering.clear());
 	}
 
 	clearFollowUpQueue(): void {
-		this.input.followUp.clear();
+		this.delivery.discard(this.input.followUp.clear());
 	}
 
 	/** Start immediately. Unsubscribing leaves the run active. */
@@ -907,6 +879,7 @@ export class AgentCore {
 	prompt(input: UserContent, signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
 		return this.lifecycle.run("prompt", signal, (local) => {
 			this.binding?.check();
+			this.delivery.dropReleased();
 			return this.loop.prompt(input, local);
 		});
 	}
@@ -920,6 +893,7 @@ export class AgentCore {
 	resume(signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
 		return this.lifecycle.run("resume", signal, (local) => {
 			this.binding?.check();
+			this.delivery.dropReleased();
 			return this.loop.resume(local);
 		});
 	}
@@ -940,6 +914,7 @@ export class AgentCore {
 	): Promise<LeafMoveResult> {
 		const log = logWith(this.log, "moveLeaf");
 		const handle = this.lifecycle.claim("navigate", options?.signal);
+		this.delivery.dropReleased();
 		try {
 			return await log.moveLeaf(plan, handle.signal);
 		} finally {
@@ -977,6 +952,7 @@ export class AgentCore {
 			extensions: this.extensions,
 			abort: () => this.abort(),
 			context: () => this.extensionContext(),
+			delivered: (message) => this.delivery.delivered(message),
 		});
 	}
 
@@ -995,4 +971,13 @@ export class AgentCore {
 			},
 		};
 	}
+}
+
+/** P121: take what `take` accepts (all without it) out of `queue`; the rest stays, in order. */
+function takeFrom(queue: PendingMessageQueue, take?: (message: UserMessage | CustomMessage) => boolean) {
+	const all = queue.clear();
+	if (!take) return all;
+	const taken = all.filter((message) => take(message));
+	queue.restore(all.filter((message) => !taken.includes(message)));
+	return taken;
 }

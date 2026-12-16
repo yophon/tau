@@ -13,6 +13,7 @@ import type {
 	ThinkingLevel,
 } from "./extension-events.ts";
 import type { ExtensionTasks } from "./extension-tasks.ts";
+import type { Delivery } from "./message-delivery.ts";
 import type { AgentMessage, UserContent } from "./messages.ts";
 import type { ExecuteToolOptions, ToolCallOutcome } from "./nested-calls.ts";
 import type { Platform, TauAbortSignal } from "./platform.ts";
@@ -43,7 +44,10 @@ export interface ExtensionCapabilities {
  * @yophon/tau-host-ext's declaration merge); the kernel only passes them on.
  */
 export interface ExtensionContext {
-	/** P107: actions fixed to this agent, stale after handover. */
+	/**
+	 * P107: actions fixed to this agent, stale after handover. P121: the same object for every ctx one
+	 * agent hands out, so an extension may key per-session state on it (a WeakMap<SessionWriter, …>).
+	 */
 	readonly writer?: SessionWriter;
 	readonly tasks?: Pick<ExtensionTasks, "register">;
 	/** Declarations visible to this model, without executable tools. */
@@ -129,7 +133,14 @@ export interface ExtensionToolContext extends ExtensionContext {
  */
 export interface ReadonlySessionManager {
 	getCwd(): string;
+	/**
+	 * The session's id as of the last load: an empty string until the agent loaded its session (before
+	 * the first flush() or write; an agent without AgentOptions.session until its first write). For an
+	 * id that is never empty, await ready().
+	 */
 	getSessionId(): string;
+	/** P121: resolves once the session is loaded, with its id (never empty); rejects when it cannot load. */
+	ready(): Promise<{ id: string }>;
 	/** JSONL path; undefined for in-memory sessions. */
 	getSessionFile(): string | undefined;
 	getSessionName(): string | undefined;
@@ -386,16 +397,25 @@ export interface ExtensionRegistryHandle {
 
 /** Options for the sendMessage extension action (pi shape). */
 export interface SendMessageOptions {
-	/** Start an LLM turn when idle. Ignored while streaming. Requires host resumeTurn support. */
+	/**
+	 * Start an LLM turn when idle. Ignored while streaming. Requires host resumeTurn support; without it
+	 * the message is still written and TauError("no_host") goes to the error sink (P121).
+	 */
 	triggerTurn?: boolean;
 	/** Delivery while streaming: steer (default), followUp, or hold for the next user turn. */
 	deliverAs?: "steer" | "followUp" | "nextTurn";
 }
 
+/**
+ * ctx.writer (P107): the session actions of the agent whose ctx it came from. Throws
+ * TauError("stale_extension") once that agent is no longer the registry's current one, except
+ * trySendMessage (P121), which says so in its result.
+ */
 export type SessionWriter = Required<
 	Pick<
 		ExtensionHostActions,
 		| "sendMessage"
+		| "trySendMessage"
 		| "sendUserMessage"
 		| "appendEntry"
 		| "setSessionName"
@@ -411,6 +431,12 @@ export type SessionWriter = Required<
 /** Actions an attached Agent/host provides to back the extension action methods. */
 export interface ExtensionHostActions {
 	sendMessage?(message: CustomMessageInput, options?: SendMessageOptions): void;
+	/**
+	 * P121: sendMessage that never throws stale_extension and says what happened (Delivery). A
+	 * queued message's write failure rejects its `recorded` and goes to the error sink, never to the
+	 * host's next prompt() or flush().
+	 */
+	trySendMessage?(message: CustomMessageInput, options?: SendMessageOptions): Delivery;
 	sendUserMessage?(content: UserContent, options?: SendUserMessageOptions): void;
 	appendEntry?(customType: string, data: unknown): void;
 	setSessionName?(name: string): Promise<void>;

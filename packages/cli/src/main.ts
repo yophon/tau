@@ -12,7 +12,7 @@ import {
 	type TauAbortSignal,
 	type ThinkingLevel,
 } from "@yophon/tau-kernel";
-import type { ApprovalHandler, PermissionMode } from "@yophon/tau-permissions";
+import type { ApprovalHandler } from "@yophon/tau-permissions";
 import {
 	envInt,
 	isPermissionMode,
@@ -247,8 +247,6 @@ async function main(): Promise<void> {
 	};
 	// P37d: --worktree makes the worktree the working directory for everything below.
 	let worktreeSession: WorktreeSession | undefined;
-	/** P46: where the session was before enter_worktree (a --worktree session came from the main checkout). */
-	let worktreeOriginal: string | undefined;
 	/** The session reached its first prompt (from here on an exit keeps the worktree, as -p does). */
 	let worktreeStarted = false;
 	if (options.worktree) {
@@ -401,8 +399,8 @@ async function main(): Promise<void> {
 		if (entry) return (entry.input ?? ["text"]).includes("image");
 		return endpoint.config.input === undefined || endpoint.config.input.includes("image");
 	};
-	/** What main() and the workspaces share and change during the run (P50): /mode, /thinking, enter_worktree. */
-	const run: RunState = { permissionMode, thinkingLevel, worktreeSession, worktreeOriginal };
+	/** What every workspace starts from (P50; P121: a workspace's mode and worktree are its own after that). */
+	const run: RunState = { permissionMode, thinkingLevel, worktreeSession };
 	const workspaceContext: WorkspaceContext = {
 		options,
 		userSettings,
@@ -415,6 +413,8 @@ async function main(): Promise<void> {
 		modelTakesImages,
 		auditHost,
 		defaultTrigger,
+		// P121: `tau serve` and `--mode acp`'s own hub hold several clients' sessions; the process stays put.
+		sharedProcess: options.serve !== undefined || options.mode === "acp",
 		// compaction.model (P53c) and fallback models (P54c), resolved as /model would (without switching).
 		resolveModel: (ref) => {
 			const resolved = resolveModelSwitch(ref);
@@ -451,9 +451,6 @@ async function main(): Promise<void> {
 		setHostThinking: (nextLevel: ThinkingLevel | undefined) => {
 			run.thinkingLevel = nextLevel;
 		},
-		setHostPermissionMode: (nextMode: PermissionMode) => {
-			run.permissionMode = nextMode;
-		},
 	};
 	// The session hub's host for `tau serve` (P56), and for `--mode acp` when it runs the hub itself (P60).
 	const hubHost: InProcessHost = {
@@ -471,7 +468,6 @@ async function main(): Promise<void> {
 		restoreSessionModel: !options.model,
 		autoTitle: (workspace) => autoTitleOn(workspace.settings().autoTitle),
 		checkpoints: checkpointBackend,
-		applyDefaultMode: !explicitMode,
 	};
 	if (options.serve) {
 		// P56: the session hub; one workspace per session.
@@ -559,12 +555,8 @@ async function main(): Promise<void> {
 	}
 	const workspace: Workspace = await openWorkspace({ cwd, ui, onApproval });
 	const { extensions, sessionRepo, buildAgent } = workspace;
-	// settings' permissions.defaultMode (P37a), unless --permission-mode or the env chose.
-	if (!explicitMode && workspace.permissions) {
-		const { mode: settingsMode, warnings } = workspace.permissions.defaultMode();
-		for (const warning of warnings) console.error(dim(`permissions: ${warning}`));
-		if (settingsMode) run.permissionMode = settingsMode;
-	}
+	// settings' permissions.defaultMode (P37a): the workspace took it unless --permission-mode or the env chose.
+	for (const warning of workspace.modeWarnings) console.error(dim(`permissions: ${warning}`));
 	// P36c (pi): `@file` arguments and messages given as words on the command line.
 	const messages = resolveExtensionFlags(extensions, options.extras).messages;
 	if (options.mode === "json" && messages.length > 0) {
@@ -691,7 +683,7 @@ async function main(): Promise<void> {
 		sessionReason,
 		files,
 		messages,
-		banner: { model, baseUrl: effectiveBaseUrl, provider, cwd, permissionMode: run.permissionMode },
+		banner: { model, baseUrl: effectiveBaseUrl, provider, cwd, permissionMode: workspace.permissionMode() },
 		contextWindow,
 		terminalStatus: userSettings.tuiTitle !== false,
 		titled,

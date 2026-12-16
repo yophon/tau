@@ -421,3 +421,53 @@ describe("P28 resume restores the session's model", () => {
 		assert.equal(h.agent().model, "model-b");
 	});
 });
+
+describe("P121 a setting or trust decision that cannot be saved", () => {
+	it("/model's save as default fails: the error shows and the model still switches", async () => {
+		const commits: string[] = [];
+		const h = await harness({
+			responses: [],
+			tui: {
+				model: "first/test-model",
+				modelChoices: ["first/test-model", "other/model-b"],
+				resolveModelSwitch: (requested) => ({
+					model: requested.split("/")[1] ?? requested,
+					display: requested,
+					options: { provider: requested.split("/")[0] ?? "" },
+					commit: () => commits.push(requested),
+				}),
+				saveDefaultModel: () => {
+					throw new Error("settings.json is not valid JSON (Unexpected token); fix it first. Nothing was written.");
+				},
+			},
+		});
+		await h.submit("/model");
+		await h.waitFor((f) => f.includes("Ctrl+S to save as default"), "the picker");
+		await h.key(DOWN);
+		await h.key("\x13");
+		await h.waitFor(
+			(f) => f.includes("Cannot save other/model-b as the default: settings.json is not valid JSON"),
+			"the error",
+		);
+		await h.waitFor((f) => f.includes("Model set to other/model-b."), "the switch");
+		assert.deepEqual(commits, ["other/model-b"]);
+	});
+
+	it("/trust whose decision was not written says so instead of 'Trusted'", async () => {
+		const h = await harness({
+			responses: [],
+			tui: {
+				saveTrust: async () => ({
+					present: [".tau/extensions"],
+					unsaved:
+						"trust.json could not be read (Unexpected token): trust decisions hold until tau exits and are not saved.",
+				}),
+			},
+		});
+		await h.submit("/trust");
+		await h.waitFor((f) => f.includes("Trust this project's resources from now on?"), "the question");
+		await h.key("y");
+		await h.waitFor((f) => f.includes("Not saved. trust.json could not be read"), "the error");
+		assert.doesNotMatch(h.frame(), /Trusted: \.tau\/extensions/);
+	});
+});

@@ -77,6 +77,8 @@ export class SessionCoordinator {
 	private writeFailure: Error | undefined;
 	private pendingRefresh: RefreshKind | undefined;
 	private readonly messageJsonCache = new WeakMap<object, string>();
+	/** P121: the first load (the host's session read, or the seed written to the private one); backs ready(). */
+	private readonly loaded: Promise<unknown> = Promise.resolve();
 
 	constructor(options: SessionCoordinatorOptions) {
 		this.onBranchLoaded = options.onBranchLoaded;
@@ -84,7 +86,7 @@ export class SessionCoordinator {
 		this.projection = Object.freeze([...seed]);
 		if (options.session) {
 			this.session = options.session;
-			this.enqueueBackground(() => this.refresh("initial"));
+			this.loaded = this.enqueueBackground(() => this.refresh("initial"));
 			return;
 		}
 		const store = new InMemorySessionStore(
@@ -93,7 +95,7 @@ export class SessionCoordinator {
 		);
 		this.session = SessionRecorder.attach(store, null);
 		if (seed.length > 0) {
-			this.enqueueBackground(async () => {
+			this.loaded = this.enqueueBackground(async () => {
 				for (const message of seed) await this.session.recordMessage(message);
 				await this.refresh("initial");
 			});
@@ -139,8 +141,23 @@ export class SessionCoordinator {
 		});
 	}
 
-	private enqueueBackground(write: () => Promise<unknown>): void {
-		this.background(this.enqueueWrite(write));
+	private enqueueBackground(write: () => Promise<unknown>): Promise<unknown> {
+		const queued = this.enqueueWrite(write);
+		this.background(queued);
+		return queued;
+	}
+
+	/**
+	 * P121 (ReadonlySessionManager.ready): once the first load is done, the session's id. A load that
+	 * failed is tried again here (as the next write would), and its failure rejects. The private
+	 * store's id is known from the start, though getSessionId() reads it only after a write.
+	 */
+	async ready(): Promise<{ id: string }> {
+		await this.loaded.catch(() => undefined);
+		if (this.pendingRefresh === "initial") await this.enqueueWrite(async () => undefined);
+		const { id } = this.sessionMetadata ?? (await this.session.store.getMetadata());
+		if (!id) throw new TauError("no_session", "The session store reports an empty session id");
+		return { id };
 	}
 
 	/** Wait for every queued write; rethrow a background write's failure. */
@@ -297,6 +314,7 @@ export class SessionCoordinator {
 		this.readonlySessionManager = {
 			getCwd: () => this.sessionMetadata?.cwd ?? "",
 			getSessionId: () => this.sessionMetadata?.id ?? "",
+			ready: () => this.ready(),
 			getSessionFile: () => this.sessionMetadata?.filePath,
 			getSessionName: () => this.sessionMetadata?.name,
 			getLeafId: () => this.session.currentLeafId,

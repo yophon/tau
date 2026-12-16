@@ -43,7 +43,7 @@ const lifecycleProbe: Extension = (api) => {
 | 换会话 | 宿主调用 `registry.handover` | 内核不触发事件；宿主通常随后再发一次 `session_start` |
 | 会话结束 | 宿主调用 `registry.notifySessionShutdown` | `session_shutdown` 事件 |
 | 关闭 | 宿主调用 `registry.close()` | 后台任务被要求取消，然后清理函数运行 |
-| 卸载单个扩展 | 宿主调用 `registry.unload(name)` | 这个扩展的清理函数运行 |
+| 卸载单个扩展 | 宿主调用 `registry.unload(name)` | 这个扩展登记的后台任务被要求取消，然后它的清理函数运行 |
 
 ## 初始化函数里能做和不能做的事
 
@@ -118,7 +118,7 @@ await registry.notifySessionStart("startup", agent.extensionContext());
 | 初始化之后登记 | 可以，例如连接是后来才建立的 |
 | 扩展已经被卸载之后登记 | 清理函数立刻运行，调用抛 `TauError("stale_extension")` |
 
-示例里 `build-watch` 的清理函数请还在运行的构建停下，并清空记录：
+示例里 `build-watch` 的清理函数清空构建记录。还在运行的构建不用它来取消：卸载这个扩展或关闭注册表时，内核先请它们停下并等它们结束，清理函数随后才运行：
 
 <!-- snippet: examples/extension/build-watch.ts#state -->
 ```ts
@@ -133,12 +133,9 @@ const running = (sessionId?: string): number =>
 		(build) => build.result === undefined && (sessionId === undefined || build.sessionId === sessionId),
 	).length;
 
-// Runs when this extension is unloaded or its registry closes. Unloading one extension does not
-// cancel the tasks it registered, so the builds that still run are asked to stop here.
-api.onDispose(() => {
-	for (const build of builds.values()) build.task.cancel();
-	builds.clear();
-}, "builds");
+// Runs when this extension is unloaded or its registry closes. Either one first asks the builds that
+// still run to cancel (the tasks registered through ctx.tasks) and waits until they stopped.
+api.onDispose(() => builds.clear(), "builds");
 ```
 
 ## 关闭注册表
@@ -192,8 +189,8 @@ close() returned: state=closed drain=completed dispose=completed
 
 <!-- snippet: examples/extension/main.ts#unload -->
 ```ts
-// Unload one extension: its tools, handlers and services leave at once, then its onDispose
-// cleanups run. The other extensions stay loaded.
+// Unload one extension: its tools, handlers and services leave at once, the tasks it registered
+// are asked to cancel and awaited, then its onDispose cleanups run. The others stay loaded.
 await registry.unload("build-watch");
 print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 ```
@@ -201,10 +198,10 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 `registry.unload(name)` 卸载名为 `name` 的扩展。注册表允许多个扩展同名，同名的会被一起卸载，所以要单独卸载的扩展要起不重复的名字。卸载时：
 
 - 它的工具、处理器、服务、自定义事件立刻消失，从下一次模型请求起模型看不到它的工具。
+- 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数不运行，一条 `TauError("timeout")` 交给错误接收器。
 - 它的清理函数运行，子扩展的先运行。
 - 它的 `api` 失效，再调用抛 `stale_extension`。
-- **它登记的后台任务不会被取消**，要在清理函数里自己请它们停下，像上面 `build-watch` 那样。
-- 其余扩展不受影响。
+- 其余扩展和它们的任务不受影响。
 
 `unload` 在这些情况下抛错：没有这个名字的扩展（`TauError("invalid_options")`）；有别的扩展用 `requires` 声明了依赖它；注册表正在加载或卸载别的扩展（`TauError("busy")`）；注册表已经关闭。
 
@@ -224,7 +221,7 @@ await registry.notifySessionStart("startup", agent.extensionContext());
 
 `handover` 的参数必须是同步函数：在函数里直接 `new Agent(...)` 并返回它。注册表只在调用这个函数的那一刻接受新的 Agent，所以要 `await` 的准备工作（打开记录器、读取已有消息）要在调用 `handover` 之前做完，片段里的 `optionsB` 就是这样准备的。传入 `async` 函数时，它返回的是 Promise 而不是 Agent，`handover` 抛 `TauError("invalid_state")`：`Handover must build one agent on this registry`，注册表仍然属于旧 Agent。
 
-**换完之后先 `await agent.flush()`，再读会话 id。** 新 Agent 在后台从会话存储装入内容，`handover` 返回时还没有装完，这时宿主的 `agent.sessionManager().getSessionId()` 和扩展从 `ctx.sessionManager` 读到的都是空字符串。片段里的 `flush()` 就是为此，它要放在 `notifySessionStart` 之前。
+**换完之后先 `await agent.flush()`，再读会话 id。** 新 Agent 在后台从会话存储装入内容，`handover` 返回时还没有装完，这时宿主的 `agent.sessionManager().getSessionId()` 和扩展从 `ctx.sessionManager.getSessionId()` 读到的都是空字符串。片段里的 `flush()` 就是为此，它要放在 `notifySessionStart` 之前。扩展自己不必依赖宿主这样做：`await ctx.sessionManager.ready()` 在会话装入后兑现为 `{ id }`，`id` 不会是空字符串。
 
 片段里的 `agentOn` 是示例的帮助函数，它为一个会话准备好 Agent 的选项。新会话和回到旧会话用的是同一段代码：
 
@@ -262,7 +259,7 @@ const createSession = (id: string): InMemorySessionStore =>
 
 第一个参数里的 `id`、`cwd`、`timestamp` 都必填，`id` 就是之后 `getSessionId()` 返回的值。示例用固定的 id，让每次运行的输出相同；实际可以用内核导出的 `uuidv7(platform.randomBytes)` 生成。不做类型检查时漏掉参数，构造时不报错，要到 Agent 第一次装入会话（`agent.flush()` 或第一次 `prompt()`）时才抛 `TypeError: Cannot read properties of undefined (reading 'name')`。存到磁盘的会话存储见[会话存盘、续接、分支](../embed/sessions.md)。
 
-不传 `session` 的 Agent 也有自己的会话：内核为它建一份私有的内存会话，id 是新生成的 UUID，每个 Agent 各不相同。这份会话只属于这个 Agent，换走之后无法再回到它；要能回到旧会话，就像上面那样由宿主持有存储。这种 Agent 的会话 id 要等第一次写入会话之后才读得到：第一次提问写入用户消息之前，`getSessionId()` 是空字符串，`await agent.flush()` 也不会改变这一点；传了 `initialMessages` 的话，它们写入之后（`await agent.flush()` 之后）就能读到。
+不传 `session` 的 Agent 也有自己的会话：内核为它建一份私有的内存会话，id 是新生成的 UUID，每个 Agent 各不相同。这份会话只属于这个 Agent，换走之后无法再回到它；要能回到旧会话，就像上面那样由宿主持有存储。这种 Agent 的 `getSessionId()` 要等第一次写入会话之后才读得到 id：第一次提问写入用户消息之前，它是空字符串，`await agent.flush()` 也不会改变这一点；传了 `initialMessages` 的话，它们写入之后（`await agent.flush()` 之后）就能读到。`sessionManager.ready()` 不用等写入，立刻兑现为这份会话的 id，和之后 `getSessionId()` 读到的相同。
 
 `handover` 要求旧 Agent 空闲，正在运行时抛 `TauError("busy")`。
 
@@ -274,9 +271,10 @@ const createSession = (id: string): InMemorySessionStore =>
 | 闭包里的变量 | 原样保留，见下一节 |
 | 登记的工具、处理器、服务 | 原样保留 |
 | 内核事件 | 不触发任何事件。宿主随后可能发 `session_start`（CLI 会发） |
-| 旧 Agent 的 `ctx` | `ctx.writer`、`ctx.tasks.register`、`ctx.abort` 这些会改变状态的成员失效，调用抛 `stale_extension`。只读的成员（`ctx.messages`、`ctx.sessionManager`、`ctx.isIdle()`）还能用，读到的是旧 Agent 的状态 |
+| 旧 Agent 的 `ctx` | `ctx.writer`、`ctx.tasks.register`、`ctx.abort` 这些会改变状态的成员失效，调用抛 `stale_extension`；`ctx.writer.trySendMessage` 不抛，返回 `{ status: "stale" }`（交接进行中时是 `"switching"`）。只读的成员（`ctx.messages`、`ctx.sessionManager`、`ctx.isIdle()`）还能用，读到的是旧 Agent 的状态 |
+| 旧 Agent 还没写入的扩展消息 | 通过 `trySendMessage` 收下、还排在旧 Agent 队列里的消息不会再写入，它们的 `recorded` 以 `stale_extension` 被拒绝 |
 | 初始化时留下的 `api` 上作用于 Agent 的方法 | 失效，调用抛 `stale_extension`。`api.on`、`api.registerTool`、`api.service` 照常可用 |
-| 后台任务 | 继续运行。它结束时写回旧会话会失败，见[后台任务](background-tasks.md#结果送不回去的情况) |
+| 后台任务 | 继续运行。它结束时用旧的写入端写回旧会话会失败，见[后台任务](background-tasks.md#结果送不回去的情况) |
 | 之后的处理器和工具调用 | 收到新 Agent 的 `ctx` |
 
 ## 闭包里的状态跨会话
@@ -294,9 +292,9 @@ builds running in the whole registry: 1
 
 用会话 id 时要知道三件事：
 
-- **会话还没有写入任何内容时，`getSessionId()` 可能返回空字符串。** Agent 是在第一次读写会话日志时才取到 id 的。在工具的执行函数里，以及 `context`、`turn_start`、`turn_end` 这些运行中的事件里，id 已经可用。在 `session_start` 里，以及一个全新 Agent 第一次提问的 `input`、`before_agent_start` 里，它可能还是空的。宿主在触发 `session_start` 之前先 `await agent.flush()`，并且给 Agent 传了 `session` 选项时，`session_start` 里能读到 id，上面的示例就是这样做的。
+- **会话装入之前，`getSessionId()` 返回空字符串。** Agent 是在第一次读写会话日志时才取到 id 的。在工具的执行函数里，以及 `context`、`turn_start`、`turn_end` 这些运行中的事件里，id 已经可用。在 `session_start` 里，以及一个全新 Agent 第一次提问的 `input`、`before_agent_start` 里，它可能还是空的。要一个可靠的 id，用 `await ctx.sessionManager.ready()`：它在会话装入后兑现为 `{ id }`，`id` 不会是空字符串；会话装不进来时（存储读取失败）它被拒绝。`getSessionId()` 适合在运行中同步地读。
 - **同一个会话被恢复时 id 不变。** 用户回到之前的会话，宿主为它新建一个 Agent，`getSessionId()` 返回的还是原来的 id。所以按 id 存的状态在会话回来时还能对上。
-- **只需要区分“当前这个 Agent”时，可以用 `ctx.sessionManager` 对象本身当键。** 同一个 Agent 每次给出的是同一个对象，所以可以拿它当 `WeakMap` 的键（`WeakMap` 是以对象为键的表，键对象不再被使用时，对应的值自动释放，不用自己清理）。这种状态的寿命和 Agent 一样：会话恢复后是新的 Agent，对象是新的，状态也从头开始。要让状态在会话恢复后接着用，就按会话 id 存。
+- **只需要区分“当前这个 Agent”时，可以用 `ctx.sessionManager` 或 `ctx.writer` 对象本身当键。** 同一个 Agent 每次给出的是同一个对象，所以可以拿它当 `WeakMap` 的键（`WeakMap` 是以对象为键的表，键对象不再被使用时，对应的值自动释放，不用自己清理）。这种状态的寿命和 Agent 一样：会话恢复后是新的 Agent，对象是新的，状态也从头开始。要让状态在会话恢复后接着用，就按会话 id 存。
 
 需要在进程重启后仍然保留的状态，不要只放在闭包里。用 `ctx.writer.appendEntry` 把它写进会话日志，恢复时从 `ctx.sessionManager.getEntries()` 读回来，见[写会话](session-writes.md#保存扩展自己的数据)。
 
@@ -308,7 +306,7 @@ builds running in the whole registry: 1
 - **只在 `session_start` 里做必要的准备。** 直接嵌入内核的宿主可能不触发它。
 - **指望换会话时收到 `session_shutdown`。** CLI 只在退出和重新加载扩展时触发它。
 - **把 `ctx` 或 `ctx.writer` 存进闭包长期使用。** 换会话后它失效。每次用这一次调用收到的 `ctx`。
-- **后台工作不登记。** 关闭时不会被取消，也不会被等待，见[后台任务](background-tasks.md#不登记会怎样)。
+- **后台工作不登记。** 关闭和卸载时不会被取消，也不会被等待，见[后台任务](background-tasks.md#不登记会怎样)。
 - **清理函数里做耗时的事。** 宿主关闭时可能给了期限，超过期限报告就是 `"degraded"`。
 
 ## 相关

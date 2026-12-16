@@ -11,7 +11,7 @@ export const batchToolExecution = (host: ToolExecutionHost): ToolExecution & { r
 		scheduling: host.scheduling,
 		extensions: host.extensions,
 		preflightLock: host.preflightLock ?? new PreflightLock(),
-		toolContext: (ctx, toolCallId, signal) => host.toolContext(ctx, toolCallId, signal),
+		toolContext: (ctx, toolCallId, signal, tool) => host.toolContext(ctx, toolCallId, signal, tool),
 		commit: (toolCall, outcome, ctx, batch) => host.commit(toolCall, outcome, ctx, batch),
 	});
 	return {

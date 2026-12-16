@@ -464,8 +464,14 @@ export function writeSectionKey(path: string, section: string, key: string, valu
 	writeSettings(path, { [section]: { ...current, [key]: value } });
 }
 
-/** Merge keys into a settings file, keeping the rest (undefined deletes a key). */
+/**
+ * Merge keys into a settings file, keeping the rest (undefined deletes a key). A file that exists but
+ * is not a JSON object is left as it is and this throws, naming the file and what is wrong (P121:
+ * rewriting it would keep only the new keys).
+ */
 export function writeSettings(path: string, patch: Record<string, unknown>): void {
+	const broken = settingsParseError(path);
+	if (broken) throw new Error(`${path} is not valid JSON (${broken}); fix it first. Nothing was written.`);
 	const current = readJson(path);
 	for (const [key, value] of Object.entries(patch)) {
 		if (value === undefined) delete current[key];

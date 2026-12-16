@@ -194,6 +194,21 @@ test("path patterns: anchors, depth, directories, negation", () => {
 	assert.equal(decide(abs, "read", { path: "../../../etc/passwd" }), "deny", ".. folded");
 });
 
+// P121: one allowed file used to carry the whole patch.
+test("apply_patch: allow needs every file allowed, deny and ask fire on any", () => {
+	const patch = (...files: string[]) => ({
+		input: `*** Begin Patch\n${files.map((file) => `*** Add File: ${file}\n+x\n`).join("")}*** End Patch`,
+	});
+	const set = rules({ allow: ["Edit(src/**)", "Edit(docs/**)"], ask: ["Edit(docs/secret.md)"] });
+	assert.equal(decide(set, "apply_patch", patch("src/a.ts", "package.json")), undefined, "one file not allowed");
+	assert.equal(decide(set, "apply_patch", patch("package.json", "src/a.ts")), undefined, "order does not matter");
+	assert.equal(decide(set, "apply_patch", patch("src/a.ts", "docs/b.md")), "allow", "each file by some allow rule");
+	assert.equal(decide(set, "apply_patch", patch("src/a.ts", "docs/secret.md")), "ask", "ask fires on any file");
+	const denied = rules({ allow: ["Edit(src/**)"], deny: ["Edit(src/gen/**)"] });
+	assert.equal(decide(denied, "apply_patch", patch("src/a.ts", "src/gen/b.ts")), "deny", "deny fires on any file");
+	assert.equal(decide(rules({ allow: ["Edit"] }), "apply_patch", patch("a", "b")), "allow", "a whole-tool rule");
+});
+
 test("Windows paths: drive letters, shell spellings and case", () => {
 	const cwd = "D:\\work\\proj";
 	const set = rules({ deny: ["Read(//d/work/proj/secrets/**)", "Edit(//**/.env)", "Edit(C:/Windows/**)"] });

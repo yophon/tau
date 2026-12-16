@@ -19,7 +19,7 @@ import { conversationLength } from "./tui/format.ts";
 import { linkTui } from "./tui-link.ts";
 import { CLI_VERSION, dim } from "./util.ts";
 import type { RunState } from "./workspace.ts";
-import { finishWorktree } from "./worktree.ts";
+import { finishWorktree, type WorktreeSession } from "./worktree.ts";
 
 export interface TuiHubContext extends LocalHubContext {
 	home: string;
@@ -75,6 +75,8 @@ export async function runTuiOnHub(context: TuiHubContext): Promise<void> {
 	const messages = link.local ? link.local.messages(options.extras) : options.extras;
 	// --worktree runs in this process (tui-link.ts): its exit asks about the first workspace's commands.
 	const background = run.worktreeSession ? link.local?.background() : undefined;
+	/** P121: the worktree the session's workspace works in (a hub in this process; a resident server's are its own). */
+	const worktree = () => link.local?.worktree();
 	let files: ProcessedFiles = { text: "", images: [] };
 	if (options.files.length > 0) {
 		try {
@@ -118,18 +120,7 @@ export async function runTuiOnHub(context: TuiHubContext): Promise<void> {
 				addedDirs: session.state.workingDirectories ?? [],
 				provider: context.provider(),
 				version: CLI_VERSION,
-				...(run.worktreeSession
-					? {
-							projectDir: run.worktreeSession.mainRoot,
-							worktree: {
-								name: run.worktreeSession.name,
-								path: run.worktreeSession.path,
-								branch: run.worktreeSession.branch,
-								originalCwd: run.worktreeSession.mainRoot,
-								...(run.worktreeSession.originalBranch ? { originalBranch: run.worktreeSession.originalBranch } : {}),
-							},
-						}
-					: {}),
+				...worktreeStatus(worktree()),
 			}),
 			doubleEscapeAction: userSettings.doubleEscapeAction ?? "tree",
 			showReasoning: userSettings.showReasoning ?? false,
@@ -165,8 +156,24 @@ export async function runTuiOnHub(context: TuiHubContext): Promise<void> {
 		} else if (stillRunning) {
 			console.log(dim("The session is still running in the resident server: `tau -c` or /resume picks it up again."));
 		}
-		if (run.worktreeSession && background) await finishWorktree(run.worktreeSession, background);
+		const kept = worktree();
+		if (kept && background) await finishWorktree(kept, background);
 	}
+}
+
+/** The status line's worktree fields (Claude Code's statusLine input). */
+function worktreeStatus(session: WorktreeSession | undefined) {
+	if (!session) return {};
+	return {
+		projectDir: session.mainRoot,
+		worktree: {
+			name: session.name,
+			path: session.path,
+			branch: session.branch,
+			originalCwd: session.mainRoot,
+			...(session.originalBranch ? { originalBranch: session.originalBranch } : {}),
+		},
+	};
 }
 
 /** A dialog while the session opens (the trust question): the startup dialogs answer it. */

@@ -199,8 +199,10 @@ export function deniesWholeTool(rules: PermissionRules, toolName: string): boole
 /**
  * The rule that decides a call, deny → ask → allow, first match wins. For bash an
  * allow needs every subcommand matched (by any allow rules); deny and ask fire on
- * any subcommand. Read/Edit deny and ask rules also apply to bash's file commands
- * and redirections.
+ * any subcommand. Likewise for the path tools: an allow needs every target path
+ * (apply_patch's files) matched by some allow rule, deny and ask fire on any one
+ * (P121). Read/Edit deny and ask rules also apply to bash's file commands and
+ * redirections.
  */
 export function matchPermissionRules(
 	rules: PermissionRules,
@@ -232,19 +234,32 @@ export function matchPermissionRules(
 		}
 		return first ? { kind: "allow", rule: first } : undefined;
 	}
+	const targets = READ_PATH_TOOLS.has(tool) || EDIT_PATH_TOOLS.has(tool) ? pathTargets(call) : [];
+	if (targets.length > 0) {
+		// Every target must be allowed: one allowed file does not carry the rest of a patch.
+		let first: PermissionRule | undefined;
+		for (const target of targets) {
+			const rule = firstMatch(rules.allow, call, undefined, target);
+			if (!rule) return undefined;
+			first ??= rule;
+		}
+		return first ? { kind: "allow", rule: first } : undefined;
+	}
 	const allow = firstMatch(rules.allow, call, undefined);
 	return allow ? { kind: "allow", rule: allow } : undefined;
 }
 
+/** `target`: match a path rule against this one target path instead of any of the call's. */
 function firstMatch(
 	list: readonly PermissionRule[],
 	call: PermissionRuleCall,
 	parsed: ParsedCommand | undefined,
+	target?: string,
 ): PermissionRule | undefined {
 	const tool = call.toolName.toLowerCase();
 	for (const rule of list) {
 		if (rule.negated || !coversTool(rule, tool)) continue;
-		if (ruleMatches(rule, call, parsed) && !negatedBy(list, rule, call, parsed)) return rule;
+		if (ruleMatches(rule, call, parsed, target) && !negatedBy(list, rule, call, parsed, target)) return rule;
 	}
 	return undefined;
 }
@@ -255,17 +270,23 @@ function negatedBy(
 	rule: PermissionRule,
 	call: PermissionRuleCall,
 	parsed: ParsedCommand | undefined,
+	target: string | undefined,
 ): boolean {
 	return list.some(
 		(other) =>
 			other.negated &&
 			other.source === rule.source &&
 			coversTool(other, call.toolName) &&
-			ruleMatches(other, call, parsed),
+			ruleMatches(other, call, parsed, target),
 	);
 }
 
-function ruleMatches(rule: PermissionRule, call: PermissionRuleCall, parsed: ParsedCommand | undefined): boolean {
+function ruleMatches(
+	rule: PermissionRule,
+	call: PermissionRuleCall,
+	parsed: ParsedCommand | undefined,
+	target?: string,
+): boolean {
 	const spec = rule.specifier;
 	if (spec === undefined) return true;
 	const tool = call.toolName.toLowerCase();
@@ -287,8 +308,8 @@ function ruleMatches(rule: PermissionRule, call: PermissionRuleCall, parsed: Par
 		return segments.some((segment) => shellRuleMatches(tool, rule, segment));
 	}
 	if (READ_PATH_TOOLS.has(tool) || EDIT_PATH_TOOLS.has(tool)) {
-		const targets = pathTargets(call);
-		return targets.some((target) => pathRuleMatches(rule, target, call));
+		if (target !== undefined) return pathRuleMatches(rule, target, call);
+		return pathTargets(call).some((candidate) => pathRuleMatches(rule, candidate, call));
 	}
 	// Other tools: a specifier we do not understand never matches.
 	return false;
