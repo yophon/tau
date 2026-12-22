@@ -73,6 +73,7 @@ node examples/embed/bare-agent.ts
 | 危险操作先问人 | [`tau-permissions`](packages/permissions/) | 模型要求的调用直接执行，不问任何人 |
 | 请求失败后重试、换备用模型 | [`tau-ext-retry`](packages/ext-retry/) | 失败一次，这次提问就结束 |
 | 对话太长时自动总结 | [`tau-ext-compaction`](packages/ext-compaction/) | 超出模型的上下文窗口后，请求会失败 |
+| 要一个符合格式的 JSON，不要文字 | [`tau-ext-output`](packages/ext-output/) | 自己解析模型的文字，格式不对也没人让它重答 |
 | 重启后接着聊 | [`tau-sessions`](packages/sessions/) | 对话只在内存里 |
 
 [`tau-assembly`](packages/assembly/) 一次装好审批、重试和压缩，子代理要用时再打开。连接模型用 [`tau-providers`](packages/providers/)，支持 OpenAI 兼容接口、OpenAI Responses、Anthropic 和 Gemini。MCP、长期记忆、语言服务器等见[包索引](docs/zh/reference/packages.md)。

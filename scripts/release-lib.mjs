@@ -22,6 +22,7 @@ export const PUBLISHABLE_PACKAGES = [
 	"ext-mcp",
 	"ext-tool-search",
 	"ext-loop-detection",
+	"ext-output",
 	"ext-checkpoint",
 	"ext-web",
 	"ext-memory",

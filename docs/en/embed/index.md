@@ -36,7 +36,8 @@ The tasks are listed in the usual order. Almost every host needs the first three
 | 4 | Save the conversation, continue it after a restart, and go back to an earlier point to try again | [Saving and resuming sessions](sessions.md) |
 | 5 | Retry automatically when a request fails, and compact automatically when the conversation gets too long | [Retries and compaction](reliability.md) |
 | 6 | Cancel a run, send steering messages during a run, queue follow-up messages, keep a run going after the window closes | [Run control](control.md) |
-| 7 | Test your host without an API key | [Testing your host without an API key](testing.md) |
+| 7 | Make a prompt return a value that matches a JSON Schema instead of text | [Structured output](structured-output.md) |
+| 8 | Test your host without an API key | [Testing your host without an API key](testing.md) |
 
 Items 2 and 5 are extensions. You can install them one at a time or all at once. Saving sessions (item 4) is not among them: whether or not you use the standard assembly, the host passes `session` to the agent itself:
 

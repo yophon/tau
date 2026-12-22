@@ -104,7 +104,7 @@ console.log();
 ## 现状
 
 - **开发版。** 仓库里的版本号是 `0.2.0`，接口还会变，升级时要读[更新日志](../../../CHANGELOG.md)。
-- **npm 上的版本落后于仓库。** 仓库里的 27 个包只有 10 个发布过（`tau-kernel`、`tau-cli`、`tau-ext-mcp`、`tau-ext-mcp-http`、`tau-ext-resources`、`tau-ext-subagents`、`tau-host-browser`、`tau-host-node`、`tau-host-rn`、`tau-host-weapp`，都是 `0.2.0`），而且是较早的代码，没有本文档描述的若干入口。其余 17 个从未发布，其中包括 `tau-providers`、`tau-permissions`、`tau-sessions`、`tau-tools`、`tau-assembly`、`tau-ext-retry` 和 `tau-ext-compaction`。要使用文档里的接口，请克隆仓库后从源码使用，做法见[快速开始](quickstart.md#在自己的项目里使用)。
+- **npm 上的版本落后于仓库。** 仓库里的 28 个包只有 10 个发布过（`tau-kernel`、`tau-cli`、`tau-ext-mcp`、`tau-ext-mcp-http`、`tau-ext-resources`、`tau-ext-subagents`、`tau-host-browser`、`tau-host-node`、`tau-host-rn`、`tau-host-weapp`，都是 `0.2.0`），而且是较早的代码，没有本文档描述的若干入口。其余 18 个从未发布，其中包括 `tau-providers`、`tau-permissions`、`tau-sessions`、`tau-tools`、`tau-assembly`、`tau-ext-retry` 和 `tau-ext-compaction`。要使用文档里的接口，请克隆仓库后从源码使用，做法见[快速开始](quickstart.md#在自己的项目里使用)。
 - **各运行环境验证到的程度不同。** Node.js 在持续集成里跑完整的测试；浏览器和 QuickJS 跑固定场景的冒烟脚本；React Native 和微信小程序只验证了适配器和打包产物，**没有在真机上验证过**。完整的表格见[平台支持](../platforms/support.md)。
 - **模型服务要自备。** tau 不提供模型，也没有账号登录；密钥（服务需要的话）由你交给模型通道。它也没有内置的模型价格表和上下文窗口数据，这些数值需要宿主告诉内核。
 

@@ -48,6 +48,7 @@ import {
 } from "./models.ts";
 import { runJsonMode } from "./modes/json.ts";
 import { stdoutWriter } from "./modes/jsonl.ts";
+import { readOutputSchema, runOutputMode } from "./modes/output.ts";
 import {
 	type ApprovalChoice,
 	createUi,
@@ -118,7 +119,8 @@ async function main(): Promise<void> {
 	}
 	const options = parseArgs(process.argv.slice(2));
 	// The JSON, RPC and ACP modes own stdout: everything else goes to stderr (pi json.md).
-	if (options.mode || options.serve) console.log = (...args: unknown[]) => console.error(...args);
+	if (options.mode || options.serve || options.outputSchema !== undefined)
+		console.log = (...args: unknown[]) => console.error(...args);
 	if (options.help) {
 		console.log(USAGE);
 		return;
@@ -127,6 +129,12 @@ async function main(): Promise<void> {
 	if (options.version) {
 		console.log(CLI_VERSION);
 		return;
+	}
+	// P123: a bad schema fails before anything else runs.
+	const outputSchema = readOutputSchema(options);
+	if (outputSchema instanceof Error) {
+		console.error(`Error: ${outputSchema.message}`);
+		process.exit(1);
 	}
 	// P58: `tau serve start|stop|restart|status` manage the resident server and need no model.
 	if (options.serve?.action) {
@@ -319,9 +327,9 @@ async function main(): Promise<void> {
 	const auditHost: AuditHost = options.mode ?? (options.print !== undefined ? "print" : useTui ? "tui" : "repl");
 	const defaultTrigger: AuditTrigger =
 		options.mode === "rpc" ? { type: "rpc" } : options.mode === "acp" ? { type: "acp" } : { type: "user" };
-	// The JSON, RPC and ACP modes read stdin themselves (or not at all).
+	// The JSON, RPC and ACP modes read stdin themselves (or not at all); --output-schema asks nothing.
 	const readline =
-		useTui || options.mode !== undefined || options.serve !== undefined
+		useTui || options.mode !== undefined || options.serve !== undefined || outputSchema !== undefined
 			? undefined
 			: createInterface({ input: process.stdin, output: process.stdout });
 	// P46: push_notification is not sent while you are typing at the REPL (any key or pasted
@@ -559,6 +567,10 @@ async function main(): Promise<void> {
 	for (const warning of workspace.modeWarnings) console.error(dim(`permissions: ${warning}`));
 	// P36c (pi): `@file` arguments and messages given as words on the command line.
 	const messages = resolveExtensionFlags(extensions, options.extras).messages;
+	if (outputSchema && messages.length > 0) {
+		console.error(`Unexpected argument: ${messages[0]} (--output-schema takes one prompt, with -p)`);
+		process.exit(1);
+	}
 	if (options.mode === "json" && messages.length > 0) {
 		console.error(`Unexpected argument: ${messages[0]} (--mode ${options.mode} takes the prompt with -p or on stdin)`);
 		process.exit(1);
@@ -644,6 +656,17 @@ async function main(): Promise<void> {
 			process.exit(1);
 		}
 		process.exitCode = await runJsonMode({ agent, extensions, store, cwd, prompt, sessionReason, out });
+		return;
+	}
+
+	if (outputSchema && options.print !== undefined) {
+		process.exitCode = await runOutputMode({
+			agent,
+			extensions,
+			prompt: initialContent(files, options.print) ?? options.print,
+			schema: outputSchema,
+			sessionReason,
+		});
 		return;
 	}
 

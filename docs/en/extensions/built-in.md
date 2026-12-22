@@ -38,6 +38,7 @@ If you do not want to arrange the order yourself, use [`@yophon/tau-assembly`](#
 | [`@yophon/tau-ext-retry`](#yophontau-ext-retry) | `createRetry().extension` | Waits and retries after a retryable request failure; with fallback models configured, it can switch models once retries run out | Pure ES |
 | [`@yophon/tau-ext-compaction`](#yophontau-ext-compaction) | `createCompaction().extension` | Compacts the conversation when the context is nearly full, and recovers after an overflow | Pure ES |
 | [`@yophon/tau-ext-subagents`](#yophontau-ext-subagents) | `createSubagentsExtension()` | The `subagent` tool: hands tasks to subagents | Pure ES |
+| [`@yophon/tau-ext-output`](#yophontau-ext-output) | `createStructuredOutput().extension` | Makes a prompt return a value that matches a JSON Schema | Pure ES |
 | [`@yophon/tau-ext-loop-detection`](#yophontau-ext-loop-detection) | `createLoopDetectionExtension()` | Blocks a tool call the model keeps repeating and asks for the run to end | Pure ES |
 | [`@yophon/tau-ext-checkpoint`](#yophontau-ext-checkpoint) | `createCheckpointExtension()` | Saves files before they change, so you can restore everything to how it was before a prompt | Pure ES |
 | [`@yophon/tau-ext-memory`](#yophontau-ext-memory) | `createMemoryExtension()` | Long-term memory across sessions | Pure ES |
@@ -116,6 +117,16 @@ Registers the `subagent` tool, which the model uses to hand tasks to subagents w
 - **Events it defines**: `subagent_start`, `subagent_stop`.
 - **Environment**: pure ES. Subagent definition files are read through `ctx.capabilities.fs`.
 - **Details**: for the definition file format and the four ways to dispatch, see [Subagents in the CLI](../cli/subagents.md).
+
+## @yophon/tau-ext-output
+
+Structured output: the host gives a JSON Schema and gets a checked value when the prompt ends.
+
+- **Factory**: `createStructuredOutput()`, no options, returns `{ extension, request }`. `extension` goes into the registry; the host calls `request(agent, input, { schema, … })` instead of `agent.prompt()`, with a different schema each time if it likes.
+- **Tool it registers**: `final_output`, present only during `request()`. The model hands in its answer with it.
+- **Two more exports of the same package**: `outputTool()` for the lightweight loop, which has no extensions, and `compileSchema()`, the checker by itself.
+- **Order**: no requirement.
+- **Details**: [Structured output](../embed/structured-output.md).
 
 ## @yophon/tau-ext-loop-detection
 

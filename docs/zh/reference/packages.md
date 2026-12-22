@@ -1,6 +1,6 @@
 # 包索引
 
-tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行一个地列出它们：做什么、能在哪些环境里运行、依赖哪些别的 tau 包、有哪些子路径入口。拿不准某个功能在哪个包、或者要决定装哪些包时查这一页。
+tau 拆成 28 个包，都在 `@yophon` 这个命名空间下。这一页一行一个地列出它们：做什么、能在哪些环境里运行、依赖哪些别的 tau 包、有哪些子路径入口。拿不准某个功能在哪个包、或者要决定装哪些包时查这一页。
 
 “适用环境”一列的写法：
 
@@ -71,6 +71,7 @@ tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行�
 | `@yophon/tau-ext-checkpoint` | 检查点：每次提问开一个检查点，`write`、`edit`、`apply_patch` 第一次改动某个文件之前记下它原来的内容，之后可以整体恢复。通过 `bash` 等其他途径的改动不记录。要有会话，并且宿主的 `backendFor` 选项为这个会话给出了存储后端 | 纯 ES，需要 `FileSystem` 能力 | `tau-kernel`、`tau-tools` | `.` |
 | `@yophon/tau-ext-tool-search` | `tool_search` 工具：在还没有激活、且 `exposure` 是 `codemode` 或 `deferred` 的工具里按关键词检索，并激活命中的工具。这个工具自己注册后就是激活的 | 纯 ES | `tau-kernel` | `.` |
 | `@yophon/tau-ext-codemode` | `codemode` 工具：模型写一段 JavaScript 来调用其他工具，脚本在 QuickJS 沙箱里执行。这个工具自己注册后就是激活的 | `.` 是纯 ES（沙箱由宿主传入）；`./node` 需要 Node | `tau-kernel`、`tau-ext-tool-search` | `.`、`./node` |
+| `@yophon/tau-ext-output` | 结构化输出：让一次提问返回符合 JSON Schema 的值，不合格时让模型重答。含给轻量循环用的 `outputTool()` 和单独的校验器 `compileSchema()` | 纯 ES | `tau-kernel` | `.` |
 | `@yophon/tau-ext-loop-detection` | 循环检测：模型连续发出同样的工具调用，第 3 次时提醒模型一次，第 5 次时拦下调用并结束运行（两个次数是默认值；同一条回复里重复的调用只算一次） | 纯 ES | `tau-kernel`、`tau-host-ext` | `.` |
 | `@yophon/tau-ext-lsp` | 语言服务器：`edit`、`write` 成功后把诊断信息带给模型，以及 `lsp` 导航工具 | `.` 是纯 ES；`./node` 负责启动语言服务器进程，需要 Node | `tau-kernel`、`tau-tools`、`tau-host-ext` | `.`、`./node` |
 
@@ -117,7 +118,7 @@ tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行�
 
 ### 从哪里装
 
-仓库里 27 个包用同一个版本号，互相之间按兼容范围依赖（`^0.2.0`）。npm 上已有的 `0.2.0` 和仓库里的版本号相同，但代码比本文档描述的旧：它只发布了其中 10 个包，没有 `tau-providers`，`tau-kernel` 也只有主入口。要用本文档描述的接口，从仓库源码使用（需要 Node 22.19 或更高版本）：
+仓库里 28 个包用同一个版本号，互相之间按兼容范围依赖（`^0.2.0`）。npm 上已有的 `0.2.0` 和仓库里的版本号相同，但代码比本文档描述的旧：它只发布了其中 10 个包，没有 `tau-providers`，`tau-kernel` 也只有主入口。要用本文档描述的接口，从仓库源码使用（需要 Node 22.19 或更高版本）：
 
 ```bash
 git clone https://github.com/yophon/tau.git

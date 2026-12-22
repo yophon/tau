@@ -87,3 +87,12 @@ test("P115: a conversation continued from what an earlier run stored", async () 
 	assert.deepEqual(loop.stored, ["user", "assistant!"]);
 	assert.deepEqual(agent.stored, ["system", "user", "assistant", "user", "assistant"]);
 });
+
+test("P123: a value that matches a schema, after one correction", async () => {
+	const { loop, agent } = (await scenarios()).output;
+	assert.equal(loop.requests, 2);
+	assert.deepEqual(loop.ran, ['{"city":"北京","high":25}']);
+	assert.match(loop.results[0] ?? "", /high: must be <= 60, got 99/);
+	assert.deepEqual(loop.roles, ["system", "user", "assistant", "toolResult", "assistant", "toolResult"]);
+	assert.deepEqual(shared(agent), shared(loop));
+});

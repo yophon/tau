@@ -15,7 +15,7 @@ tau --mode json -p "Review this repository" | jq -c 'select(.type == "tool_execu
 | `--mode rpc` | Driving one session over time from your own program: multi-turn conversations, steering mid-turn, switching models | One JSON command per line on standard input | When standard input closes |
 | `--mode acp` | Editors that support the [Agent Client Protocol](https://agentclientprotocol.com) | JSON-RPC messages from the editor | When the editor closes the connection |
 
-If you only want the final text and not the event stream, use `tau -p "..."`; see [Installation and first run](install.md). To let several clients attach to the same session at once (terminal, editor, phone), use the resident server and the `tau/1` protocol; see [Resident server](daemon.md).
+If you only want the final text and not the event stream, use `tau -p "..."`; see [Installation and first run](install.md). For a JSON value you can parse directly, add [`--output-schema`](#--output-schema-just-one-json-value). To let several clients attach to the same session at once (terminal, editor, phone), use the resident server and the `tau/1` protocol; see [Resident server](daemon.md).
 
 ## Conventions shared by all three
 
@@ -24,6 +24,20 @@ If you only want the final text and not the event stream, use `tau -p "..."`; se
 - **No prompts when nobody can answer.** In these modes `tau` never shows prompts in the terminal. In `--mode json`, tool calls that need approval are denied outright; `--mode rpc` and `--mode acp` hand approvals and dialogs to the program driving them.
 - **The same goes for project trust.** When a directory has project-level extensions, settings, skills, or MCP server configuration, `tau` first has to confirm whether the directory is trusted. `--mode json` cannot ask, so for a project not trusted before, these project-level resources are not loaded (the `permissions.deny` and `permissions.ask` rules in project settings still apply regardless of trust). `--mode rpc` and `--mode acp` send the question to the client.
 - **Other programs must start `tau` with the full command.** The `tau` in these docs is a shell alias defined on the [installation page](install.md#running-from-source), and it only works in a shell. In editor configuration and child processes, write `node --disable-warning=ExperimentalWarning <repo path>/packages/cli/src/main.ts` followed by the same arguments.
+
+## `--output-schema`: just one JSON value
+
+```bash
+tau -p "Which version does package.json name, and how many dependencies are there?" --output-schema answer.schema.json
+```
+
+`answer.schema.json` is a JSON Schema file. The model uses its tools as usual and hands in a value that matches the schema at the end. When the value does not match, `tau` has the model answer again, at most twice. For the supported keywords, see [Structured output](../embed/structured-output.md#supported-schemas).
+
+- **Standard output carries that value alone**, ready for `jq` or `JSON.parse`. Everything else goes to standard error.
+- **Without a valid value, standard output is empty.** The reason and the model's last answer go to standard error, and the exit code is 1, or 130 when cancelled with Ctrl+C.
+- **It works with `-p` only**, not with `--mode` or `serve`. `-c`, `--session` and `@file` work as usual.
+- **Tool calls that need approval are denied**, as with `--mode json`.
+- **With a bad schema file the model is not asked**; `tau` reports the error and exits.
 
 ## `--mode json`: one prompt, a stream of events
 

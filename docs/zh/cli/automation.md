@@ -15,7 +15,7 @@ tau --mode json -p "Review this repository" | jq -c 'select(.type == "tool_execu
 | `--mode rpc` | 自己的程序里长期驱动一个会话：多轮对话、中途插话、换模型 | 标准输入上一行一条 JSON 命令 | 标准输入关闭 |
 | `--mode acp` | 支持 [Agent Client Protocol](https://agentclientprotocol.com) 的编辑器 | 编辑器发来的 JSON-RPC 消息 | 编辑器关闭连接 |
 
-只要最终的文字、不要事件流时，用 `tau -p "..."` 即可，见 [安装与首次运行](install.md)。要让多个客户端同时接上同一个会话（终端、编辑器、手机），用常驻服务和 `tau/1` 协议，见 [常驻服务](daemon.md)。
+只要最终的文字、不要事件流时，用 `tau -p "..."` 即可，见 [安装与首次运行](install.md)；要一个能直接解析的 JSON 值时，再加 [`--output-schema`](#--output-schema只要一个-json-值)。要让多个客户端同时接上同一个会话（终端、编辑器、手机），用常驻服务和 `tau/1` 协议，见 [常驻服务](daemon.md)。
 
 ## 三种方式的共同约定
 
@@ -24,6 +24,20 @@ tau --mode json -p "Review this repository" | jq -c 'select(.type == "tool_execu
 - **没有人可问时不询问。** 这些方式下 `tau` 不会在终端里弹出提示。`--mode json` 里需要审批的工具调用直接被拒绝；`--mode rpc` 和 `--mode acp` 把审批和对话框交给驱动它的程序回答。
 - **项目信任问题同理。** 目录里有项目级的扩展、设置、技能或 MCP 服务器配置时，`tau` 要先确认这个目录是否受信任。`--mode json` 无法询问，之前没有被信任的项目，这些项目级资源不加载（项目设置里的 `permissions.deny` 和 `permissions.ask` 规则不受信任与否影响，仍然生效）；`--mode rpc` 和 `--mode acp` 把这个问题发给客户端。
 - **别的程序启动 `tau` 时要写完整命令。** 本文档里的 `tau` 是 [安装页](install.md#从源码运行) 定义的 shell 别名，只在 shell 里有效。编辑器配置和子进程里要写成 `node --disable-warning=ExperimentalWarning <仓库路径>/packages/cli/src/main.ts`，后面跟同样的参数。
+
+## `--output-schema`：只要一个 JSON 值
+
+```bash
+tau -p "Which version does package.json name, and how many dependencies are there?" --output-schema answer.schema.json
+```
+
+`answer.schema.json` 是一个 JSON Schema 文件。模型照常使用工具，最后交出一个符合它的值；不合格时 `tau` 让模型重答，最多两次。支持的关键字见[结构化输出](../embed/structured-output.md#支持哪些格式)。
+
+- **标准输出只有那个值**，可以直接交给 `jq` 或 `JSON.parse`。其他输出都在标准错误。
+- **拿不到合格的值时标准输出为空**，原因和模型最后一次的答案写到标准错误，退出码是 1；用 Ctrl+C 取消时是 130。
+- **只能和 `-p` 一起用**，不能加 `--mode` 或 `serve`。`-c`、`--session`、`@文件` 照常可用。
+- **需要审批的工具调用直接被拒绝**，和 `--mode json` 相同。
+- **格式文件有问题时不请求模型**，直接报错退出。
 
 ## `--mode json`：一次提问，输出事件流
 

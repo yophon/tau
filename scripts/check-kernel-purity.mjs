@@ -23,6 +23,8 @@ const PURE_PACKAGES = [
 	{ dir: "providers", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-tool-search", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-loop-detection", external: ["@yophon/tau-kernel"] },
+	// P123: structured output through an answer tool.
+	{ dir: "ext-output", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-checkpoint", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },
 	{ dir: "protocol", external: [] },
 	{ dir: "ext-web", external: ["@yophon/tau-kernel"] },

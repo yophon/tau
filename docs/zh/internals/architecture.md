@@ -23,6 +23,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 │  ext-subagents · ext-resources · ext-mcp-http（纯 ES）· ext-mcp（stdio）│
 │  ext-tool-search · ext-codemode · ext-web · ext-memory · ext-lsp       │
 │  ext-loop-detection · ext-checkpoint（纯 ES 的运行保护）               │
+│  ext-output（按 JSON Schema 交答案，纯 ES；P123）                      │
 │  permissions（档位、缺省策略、权限规则、审批步骤扩展，纯 ES；P66/P75）  │
 │  ext-compaction（压缩器：压缩与分支摘要，纯 ES；P67 出内核）           │
 │  ext-retry（自动重试与备用模型，纯 ES；P76 出内核）                    │
@@ -38,7 +39,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 
 ## 关键不变量（违反即架构回退）
 
-1. **内核纯度是机械门禁**：`npm run check:purity` = esbuild `platform: "neutral"` 打包加逐行扫描禁用全局（`process`/`Buffer`/裸 `fetch`/timer/`TextDecoder`/`crypto`/动态 import/`node:` import）。只有 `platform.ts` 豁免 WinterTC 全局。纯 Platform 的扩展包（ext-mcp-http、ext-tool-search、ext-loop-detection、ext-checkpoint、ext-web、ext-memory、ext-codemode 与 ext-lsp 的纯 ES 入口）、协议实现包 `@yophon/tau-providers`、工具包 `@yophon/tau-tools`、权限包 `@yophon/tau-permissions`、压缩包 `@yophon/tau-ext-compaction`、重试包 `@yophon/tau-ext-retry`、会话包 `@yophon/tau-sessions`、`@yophon/tau-host-ext`、装配包 `@yophon/tau-assembly`（P80）与协议包 `@yophon/tau-protocol` 过同一门禁。
+1. **内核纯度是机械门禁**：`npm run check:purity` = esbuild `platform: "neutral"` 打包加逐行扫描禁用全局（`process`/`Buffer`/裸 `fetch`/timer/`TextDecoder`/`crypto`/动态 import/`node:` import）。只有 `platform.ts` 豁免 WinterTC 全局。纯 Platform 的扩展包（ext-mcp-http、ext-tool-search、ext-loop-detection、ext-checkpoint、ext-output、ext-web、ext-memory、ext-codemode 与 ext-lsp 的纯 ES 入口）、协议实现包 `@yophon/tau-providers`、工具包 `@yophon/tau-tools`、权限包 `@yophon/tau-permissions`、压缩包 `@yophon/tau-ext-compaction`、重试包 `@yophon/tau-ext-retry`、会话包 `@yophon/tau-sessions`、`@yophon/tau-host-ext`、装配包 `@yophon/tau-assembly`（P80）与协议包 `@yophon/tau-protocol` 过同一门禁。
 2. **内核零 npm 依赖**。JSON Schema 等一律用结构化类型，不引 typebox。
 3. **可擦除 TypeScript**（`erasableSyntaxOnly`）：无 enum/namespace/参数属性，Node 原生 type-stripping 直接跑源码，开发期零构建。
 4. **能力可选**：内核任何路径不得假设某能力存在；宿主不提供就少注册工具。内核不认识任何具体工具（P68 起没有工具名、补丁格式），工具由宿主或扩展给。
@@ -202,6 +203,7 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
   - `google.ts`：`createGoogleTransport(config, platform)`，手写 Gemini API 流式协议（`models/{model}:streamGenerateContent?alt=sse`，`x-goog-api-key`），映射照抄 pi 的 google-shared：`systemInstruction`、user/model 内容与 `functionCall`/`functionResponse` 部件（Gemini 3 起带 id，一轮的结果合进一个 user 轮，图片在 3 起嵌进结果）、`parametersJsonSchema`、思考摘要与 `thoughtSignature` 同模型回放、思考级别按模型族（3 用 `thinkingLevel`，2.5 用 pi 的预算表）、finishReason 与用量。
 - **`@yophon/tau-ext-loop-detection`**（纯 ES）：Gemini CLI 的检测——同一个调用连续 5 次、或 2–5 个调用的循环重复 5 遍——拦下并结束这次运行；同一次回复里的同参调用只算一次、连续 3 次时给一次隐藏提醒（yo-agent）；`/loop-detection on|off|status`。
 - **`@yophon/tau-ext-checkpoint`**（纯 ES，经 FileSystem）：Claude Code 的 checkpoint：每次运行开始（叶子是用户消息）建一个，write/edit/apply_patch 第一次碰某文件前存下原样；`CheckpointBackend` 接口（begin、recordBefore、list、restore），现有「文件备份」后端（每个会话一个目录，`<id>.json` 加 `<id>.<n>.txt`）。不记 bash 的改动。
+- **`@yophon/tau-ext-output`**（纯 ES，P123、D119）：结构化输出。`createStructuredOutput()` 返回 `{ extension, request }`：`request()` 期间用 `replaceTools` 登记 `final_output`（`exposure: "model-only"`，参数就是宿主的格式，根不是对象时包成 `{ value }`），`message_end` 数一条回复里提交了几次，`turn_end` 统一算失败次数、给文字作答的模型追加 `output_reminder` 并续跑，次数用完用自己的 `AbortHandle` 停下。`outputTool()` 是给轻量循环的同一个工具。`schema.ts` 的 `compileSchema` 是自带的 JSON Schema 校验器（内核的 `validateToolArgs` 只认几个关键字），影响结果而不支持的关键字直接报错。
 - **`@yophon/tau-protocol`**（纯 ES，零依赖）：客户端协议 tau/1 的类型（照 Codex app-server：thread/turn/item、server 发起的请求与 `serverRequest/resolved`）、`JsonRpcPeer`（JSON-RPC 2.0 两端互发请求；P62：不是 JSON 对象的消息丢掉，不抛）、`transport.ts` 的 `createMemoryTransportPair`（进程内，对象直接传）、`createLineTransport`/`LineBuffer`（字节流的行分帧）、`createWebSocketTransport`（一帧一条，P59）、`TauClient`（类型化客户端）。说明见 [常驻服务与协议](../cli/daemon.md)。
 
 ## 宿主包
@@ -284,6 +286,7 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 | **模式（modes/）** | |
 | `repl.ts` | 逐行 REPL 与 `-p`：轮运行时输入的行进 steering 队列、`[y]/[a]/[N]` 审批、REPL 自己的斜杠命令、OSC 7501 状态。P61：stdin 是管道时行从一开始就排队（`PipedLines`），一轮开始前已读到的一句跑完再跑下一句，运行中新到的照旧插话；输入读完等排着的跑完再退出，最后一句失败（出错、截断，Ctrl+C 不算）退出码 1 |
 | `headless.ts` | `HeadlessSession`：一个会话的运行（一次一个，排队的输入 steer/followUp）、会话切换、无界面的斜杠命令；中枢的会话用它（重载后换注册表、扩展报错与退出交给宿主） |
+| `output.ts` | P123：`tau -p --output-schema <文件>`，标准输出只有那个 JSON 值，退出码 0/1/130 |
 | `json.ts` · `jsonl.ts` · `events.ts` | 一次运行的事件流与退出码；严格按 LF 分帧；把扩展事件写成 pi 线格式（P76：工作区在每个注册表里装一个 `sessionEventTap`，排在 ext-retry 之前，各模式和常驻服务经 `subscribeSessionEvents` 订阅，不再各自往注册表后面加流） |
 | `rpc.ts` | pi 的 RPC 命令集与 `extension_ui_request` 子协议；桥一建好就读 stdin。P57 起是协议上的适配层：命令映射到中枢的方法，事件来自 `thread/sessionEvent`（pi 的 JSON 模式记录）与 `thread/event`（压缩、重试）。协议说明见 [程序化驱动](../cli/automation.md) |
 | `acp.ts` · `acp-updates.ts` | ACP v1 agent 侧，P60 起是协议上的适配层（只经协议，结构门禁第 5 条）：ACP 的会话方法映射到 tau/1（`session/list` 运行中的排前，load 回放、resume 不回放，close 只退出），原样事件转成更新（别的客户端发的话与改的设置也推），审批走 `session/request_permission`、别人先答了以 `$/cancel_request` 撤回，对话框走 `elicitation/create` 表单（客户端不支持时退回 `request_permission` 或取消），会话配置项与旧的会话模式，常驻服务断了按退避重连。工具直接读写磁盘。`acp-updates.ts` 是纯映射（工具的 kind 与标题、diff、计划、回放、配置项、表单） |

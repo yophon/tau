@@ -73,6 +73,7 @@ The kernel takes care of the loop, tool calls and the record of the conversation
 | To be asked before risky actions | [`tau-permissions`](packages/permissions/) | Whatever the model calls runs, and nobody is asked |
 | Retries and a fallback model | [`tau-ext-retry`](packages/ext-retry/) | One failed request ends the prompt |
 | Long conversations summarized | [`tau-ext-compaction`](packages/ext-compaction/) | Requests fail once the model's context window is full |
+| JSON that matches a schema instead of text | [`tau-ext-output`](packages/ext-output/) | You parse the model's text, and nobody asks it to fix a wrong answer |
 | Conversations that survive a restart | [`tau-sessions`](packages/sessions/) | They live in memory only |
 
 [`tau-assembly`](packages/assembly/) sets up approvals, retries and compaction in one call; subagents are an option you turn on. To reach a model, use [`tau-providers`](packages/providers/): OpenAI-compatible APIs, OpenAI Responses, Anthropic and Gemini. MCP, long-term memory, language servers and the rest are in the [package index](docs/en/reference/packages.md).

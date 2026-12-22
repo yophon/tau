@@ -153,7 +153,7 @@ Set `TAU_BASE_URL` up to the version segment (for example, ending in `/v1`). If 
 
 ## Using it in your own project
 
-You cannot yet follow this documentation with the `@yophon/tau-*` packages on npm: only 10 of the 27 packages have been published, and they contain older code; 17 packages, including `@yophon/tau-providers`, have never been published (see the list in [What is tau](what-is-tau.md#status)). Until a new version is released, install the packages from your clone of the repository by local path.
+You cannot yet follow this documentation with the `@yophon/tau-*` packages on npm: only 10 of the 28 packages have been published, and they contain older code; 18 packages, including `@yophon/tau-providers`, have never been published (see the list in [What is tau](what-is-tau.md#status)). Until a new version is released, install the packages from your clone of the repository by local path.
 
 The steps below create your project next to the cloned `tau` directory. After the earlier commands your current directory is inside `tau`, so first go up one level. `npm ci --ignore-scripts` must already have been run inside `tau`:
 

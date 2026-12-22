@@ -6,7 +6,7 @@ The pages in this section are for looking things up: events, error codes, packag
 |---|---|
 | [Event reference](events.md) | tau's two sets of events: the events a host (the program that embeds tau) reads from `agent.prompt()`, and the events an extension subscribes to with `api.on()`. Names, fields, when each fires, return values, and how the two sets relate |
 | [Error codes](errors.md) | Every `code` of `TauError`, the error messages when a model request fails, and the text the model sees when a tool call is denied |
-| [Package index](packages.md) | What each of the 27 packages is for, where it runs, its dependencies and entry points, and which packages to install for a few typical uses |
+| [Package index](packages.md) | What each of the 28 packages is for, where it runs, its dependencies and entry points, and which packages to install for a few typical uses |
 | [Protocol support](protocols.md) | How far tau implements each protocol and convention: MCP, Agent Client Protocol, Agent Skills, `AGENTS.md`, hooks, LSP and others |
 
 ## API reference

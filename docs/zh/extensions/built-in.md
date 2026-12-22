@@ -38,6 +38,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 | [`@yophon/tau-ext-retry`](#yophontau-ext-retry) | `createRetry().extension` | 可重试的请求失败后等待重试；配了备用模型时，重试用尽后可以换模型 | 纯 ES |
 | [`@yophon/tau-ext-compaction`](#yophontau-ext-compaction) | `createCompaction().extension` | 上下文快满时压缩对话，溢出后恢复 | 纯 ES |
 | [`@yophon/tau-ext-subagents`](#yophontau-ext-subagents) | `createSubagentsExtension()` | `subagent` 工具：把任务派给子代理 | 纯 ES |
+| [`@yophon/tau-ext-output`](#yophontau-ext-output) | `createStructuredOutput().extension` | 让一次提问返回符合 JSON Schema 的值 | 纯 ES |
 | [`@yophon/tau-ext-loop-detection`](#yophontau-ext-loop-detection) | `createLoopDetectionExtension()` | 模型反复发出同一个工具调用时拦下它并要求结束运行 | 纯 ES |
 | [`@yophon/tau-ext-checkpoint`](#yophontau-ext-checkpoint) | `createCheckpointExtension()` | 改文件之前留底，可以整体恢复到某次提问之前 | 纯 ES |
 | [`@yophon/tau-ext-memory`](#yophontau-ext-memory) | `createMemoryExtension()` | 跨会话的长期记忆 | 纯 ES |
@@ -116,6 +117,16 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 - **定义的事件**：`subagent_start`、`subagent_stop`。
 - **环境**：纯 ES。子代理的定义文件通过 `ctx.capabilities.fs` 读取。
 - **详情**：子代理的定义文件格式和四种派法见 [CLI 的子代理](../cli/subagents.md)。
+
+## @yophon/tau-ext-output
+
+结构化输出：宿主给一个 JSON Schema，提问结束时拿到通过校验的值。
+
+- **工厂函数**：`createStructuredOutput()`，没有选项，返回 `{ extension, request }`。`extension` 装进注册表；宿主用 `request(agent, input, { schema, … })` 代替 `agent.prompt()` 来提问，每次可以用不同的格式。
+- **登记的工具**：`final_output`，只在 `request()` 期间存在，模型用它交出答案。
+- **同一个包里的另外两个导出**：`outputTool()` 给没有扩展的轻量循环用；`compileSchema()` 是单独的校验器。
+- **顺序**：没有要求。
+- **详情**：[结构化输出](../embed/structured-output.md)。
 
 ## @yophon/tau-ext-loop-detection
 

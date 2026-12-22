@@ -4,12 +4,14 @@
 // the platform come from the caller (ScenarioHost), and nothing here touches a host API or a timer.
 // A run is reduced to a summary without timestamps or ids, which every environment compares with
 // the one Node produced.
+import { createStructuredOutput, OUTPUT_TOOL, outputTool } from "@yophon/tau-ext-output";
 import {
 	AbortHandle,
 	Agent,
 	type AgentEvent,
 	type AgentMessage,
 	type ChatTransport,
+	ExtensionRegistry,
 	InMemorySessionStore,
 	messageText,
 	type Platform,
@@ -76,7 +78,7 @@ export interface RunSummary {
 	stored: string[];
 }
 
-export type ScenarioName = "stream" | "tool" | "cancel" | "continue";
+export type ScenarioName = "stream" | "tool" | "cancel" | "continue" | "output";
 export type ScenarioSummary = Record<ScenarioName, { loop: RunSummary; agent: RunSummary }>;
 
 const MODEL = "scenario-model";
@@ -88,6 +90,10 @@ const REPLIES = {
 	cancel: [{ text: ["先说", "一半"], hold: true }],
 	first: [{ text: ["记住了"] }],
 	second: [{ text: ["暗号是", "青柠 🍋"] }],
+	output: [
+		{ call: { id: "call_1", name: OUTPUT_TOOL, args: { city: "北京", high: 99 } } },
+		{ call: { id: "call_2", name: OUTPUT_TOOL, args: { city: "北京", high: 25 } } },
+	],
 } satisfies Record<string, ScenarioReply[]>;
 
 function lookup(ran: string[]): Tool {
@@ -234,6 +240,48 @@ async function continued(host: ScenarioHost): Promise<{ loop: RunSummary; agent:
 	return { loop: loop.summary, agent: agent.summary };
 }
 
+const WEATHER = {
+	type: "object",
+	properties: { city: { type: "string", pattern: "^\\p{Script=Han}+$" }, high: { type: "integer", maximum: 60 } },
+	required: ["city", "high"],
+	additionalProperties: false,
+};
+
+/** P123: a value that matches a schema, handed in wrong once. `ran` holds the value each usage got. */
+async function structured(host: ScenarioHost): Promise<{ loop: RunSummary; agent: RunSummary }> {
+	const input = "北京今天最高多少度？";
+	const loopProbe = await connect(host, REPLIES.output);
+	const output = outputTool({ schema: WEATHER });
+	const run = runLoop({
+		model: MODEL,
+		transport: loopProbe.transport,
+		systemPrompt: SYSTEM,
+		input,
+		tools: fixedTools([output.tool]),
+	});
+	const loop = await summarize(run, loopProbe, [], []);
+	loop.ran.push(JSON.stringify(output.result()?.value));
+
+	const agentProbe = await connect(host, REPLIES.output);
+	const structuredOutput = createStructuredOutput();
+	const agent = new Agent({
+		model: { id: MODEL },
+		transport: agentProbe.transport,
+		platform: host.platform,
+		systemPrompt: SYSTEM,
+		extensions: await ExtensionRegistry.load([structuredOutput.extension], { strict: true }),
+	});
+	const events: AgentEvent[] = [];
+	const value = await structuredOutput.request(agent, input, {
+		schema: WEATHER,
+		onEvent: (event) => void events.push(event),
+	});
+	async function* replay(): AsyncGenerator<AgentEvent> {
+		yield* events;
+	}
+	return { loop, agent: await summarize(replay(), agentProbe, [JSON.stringify(value)], []) };
+}
+
 /** Every scenario with both usages, one after the other. */
 export async function runScenarios(host: ScenarioHost): Promise<ScenarioSummary> {
 	return {
@@ -250,5 +298,6 @@ export async function runScenarios(host: ScenarioHost): Promise<ScenarioSummary>
 			agent: (await agentRun(host, REPLIES.cancel, "慢慢说", { cancel: true })).summary,
 		},
 		continue: await continued(host),
+		output: await structured(host),
 	};
 }

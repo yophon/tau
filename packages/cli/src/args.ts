@@ -50,6 +50,8 @@ Options:
       --append-system-prompt <text|file>  Append to the system prompt (repeatable; default:
                          .tau/APPEND_SYSTEM.md of a trusted project, else ~/.tau/APPEND_SYSTEM.md)
   -p, --print <prompt>   One-shot mode: run a single prompt and exit
+      --output-schema <file>  With -p: the answer is a JSON value matching the JSON
+                         Schema in <file>, alone on stdout; approvals are not asked
       --mode <mode>      json: -p (or stdin) as a JSONL event stream on stdout;
                          rpc: JSONL commands on stdin (pi's RPC protocol);
                          acp: Agent Client Protocol over stdio (editors)
@@ -148,6 +150,8 @@ export interface CliOptions {
 	models?: string[];
 	system?: string;
 	print?: string;
+	/** --output-schema (P123): the file with the JSON Schema of -p's answer. */
+	outputSchema?: string;
 	tui: boolean;
 	repl: boolean;
 	/** P33: --inline / --fullscreen for the TUI. */
@@ -406,6 +410,9 @@ export function parseArgs(argv: string[]): CliOptions {
 				break;
 			case "--session-dir":
 				options.sessionDir = next();
+				break;
+			case "--output-schema":
+				options.outputSchema = next();
 				break;
 			case "--no-session":
 				options.noSession = true;

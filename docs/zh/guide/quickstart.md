@@ -153,7 +153,7 @@ node examples/embed/guide-own-model.ts --live
 
 ## 在自己的项目里使用
 
-npm 上的 `@yophon/tau-*` 包现在还不能用来跟着本文档做：27 个包里只发布过 10 个，而且是较早的代码；`@yophon/tau-providers` 等 17 个包从未发布（清单见 [tau 是什么](what-is-tau.md#现状)）。在新版本发布之前，从你克隆的仓库按本地路径安装。
+npm 上的 `@yophon/tau-*` 包现在还不能用来跟着本文档做：28 个包里只发布过 10 个，而且是较早的代码；`@yophon/tau-providers` 等 18 个包从未发布（清单见 [tau 是什么](what-is-tau.md#现状)）。在新版本发布之前，从你克隆的仓库按本地路径安装。
 
 下面把你的项目建在克隆出来的 `tau` 目录旁边。前面的命令执行完之后，当前目录在 `tau` 里面，所以先回到上一级。`tau` 里要已经运行过 `npm ci --ignore-scripts`：
 

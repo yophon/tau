@@ -45,6 +45,7 @@ const SECTIONS: { dir: string; en: string; zh: string; collapsed: boolean; pages
 		pages: [
 			"index",
 			"tools",
+			"structured-output",
 			"approvals",
 			"sessions",
 			"reliability",

@@ -1,0 +1,17 @@
+read_ticket: ok
+final_output: refused
+final_output: ok
+{
+  area: 'export',
+  customers: 3,
+  summary: 'The export button does nothing in Safari.'
+}
+[ 'safari', 'export' ]
+invalid_response [ 'The turn ended without a call to final_output' ]
+last answer: Hard to say.
+aborted: false
+{
+  area: 'export',
+  customers: 3,
+  summary: 'The export button does nothing in Safari.'
+}

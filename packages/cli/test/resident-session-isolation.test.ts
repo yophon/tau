@@ -135,6 +135,9 @@ async function connect(hub: SessionHub) {
 	return { client, events, turn };
 }
 
+/** The file has its content: another process creates it first and writes it a moment later. */
+const written = (path: string): boolean => existsSync(path) && readFileSync(path, "utf8") !== "";
+
 async function until(test: () => boolean, what: string, ms = 20_000): Promise<void> {
 	const deadline = Date.now() + ms;
 	while (!test()) {
@@ -297,9 +300,9 @@ describe("P121 worktrees belong to their session", () => {
 			const slash = (text: string) => text.replaceAll("\\", "/");
 			const [, pwd] = toolOutputs(hub, thread.id);
 			assert.match(pwd ?? "", /\/\.tau\/worktrees\/moved/, "bash ran in the worktree");
-			await until(() => existsSync(join(worktree, "bg-cwd.txt")), "the background command's output");
+			await until(() => written(join(worktree, "bg-cwd.txt")), "the background command's output");
 			assert.match(readFileSync(join(worktree, "bg-cwd.txt"), "utf8"), /\/\.tau\/worktrees\/moved/);
-			await until(() => existsSync(hookOut), "the hook's output");
+			await until(() => written(hookOut), "the hook's output");
 			assert.match(slash(readFileSync(hookOut, "utf8")), /\/\.tau\/worktrees\/moved/, "the hook ran in the worktree");
 			assert.equal(process.cwd(), serverCwd);
 		} finally {
@@ -343,7 +346,7 @@ describe("P121 worktrees belong to their session", () => {
 			const hub = residentHub();
 			const a = await connect(hub);
 			await a.client.startThread({ cwd: dir });
-			await until(() => existsSync(out), "the MCP server's start");
+			await until(() => written(out), "the MCP server's start");
 			assert.equal(readFileSync(out, "utf8"), dir);
 		} finally {
 			rmSync(join(home, ".tau", "mcp.json"), { force: true });

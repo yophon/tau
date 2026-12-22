@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)完成，目前没有进行中的阶段。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)和[P123 结构化输出](specs/phase-123-structured-output.md)完成。[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)进行中。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -52,12 +52,16 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P120](specs/phase-120-site.md) 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
 - ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。2026-12-16 完成。
 - ✅ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做，2026-12-22 完成（D118）。
+- ✅ [P123](specs/phase-123-structured-output.md) 结构化输出：给一个 JSON Schema，提问结束时拿到通过校验的值。新包 `@yophon/tau-ext-output` 和 `tau -p --output-schema`，2026-12-22 完成（D119）。
+- 🚧 [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修（技术债 #42、#50、#52、#53、#54、#60，拆 `extensions.ts`，通读内核）。
+- ⬜ P125 协议、扩展包与宿主包的债：#39、#56、#57、#59、#73；`ext-subagents` 和 `BrowserMemoryFileSystem` 直接用全局接口（#72 里不依赖发布的部分）；`ext-resources` 的 `skillCommands` 只收函数；`move-to-background.test.ts` 的超时用例满载时卡满 60 秒，查是不是没杀掉子进程。规格书未写。
+- ⬜ P126 命令行的债：#38、#46、#48、#58、#74、#76。规格书未写。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
 **已定（P121 方案 A）：换会话时的后台任务。** `session_start`、`session_shutdown` 只有 CLI 会发（宿主调 `registry.notifySessionStart/Shutdown`），文档没告诉嵌入方，而 8 个扩展包监听它们；旧会话的后台任务跑完时写入端已失效，结果丢失；扩展工厂闭包里的状态跨会话。2026-12-15 给了用户两个方案（Astra 的：加不抛错的 `writer.trySendMessage`、保证 `ctx.writer` 身份稳定、文档写清宿主义务；主代理的：在此之上由内核保证每个 Agent 第一次运行前 `session_start` 已发过）。2026-12-16 用户选了前者，随 P121 完成；`session_start`、`session_shutdown` 仍由宿主负责发。
 
-**调研后记入的候选功能**（2026-12-15 对照 MCP、ACP、A2A、Agent Skills 等的实现程度，排在文档和网站之后）：结构化输出（做成内核外的扩展）；把内核追踪转成 OpenTelemetry GenAI 语义约定的适配包；MCP 的异步任务扩展和用网址当客户端身份的注册方式；A2A、AG-UI 作为独立包。不做：已并入 A2A 的 Agent Communication Protocol、已弃用的 MCP 采样、自建插件市场、把支付或操作系统沙箱放进内核。
+**调研后记入的候选功能**（2026-12-15 对照 MCP、ACP、A2A、Agent Skills 等的实现程度，排在文档和网站之后）：结构化输出（P123 已做）；把内核追踪转成 OpenTelemetry GenAI 语义约定的适配包；MCP 的异步任务扩展和用网址当客户端身份的注册方式；A2A、AG-UI 作为独立包。不做：已并入 A2A 的 Agent Communication Protocol、已弃用的 MCP 采样、自建插件市场、把支付或操作系统沙箱放进内核。
 
 ## 已完成阶段
 
@@ -478,7 +482,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 |---|---|---|---|
 | 9 | cost 需宿主注入单价才有值（P14 半解：机制就位，tau 不带定价数据——D19-3 不伪造） | 未配 `--pricing`/`TAU_PRICING` 时 footer 仍 unknown | 数据外置为设计决策，机制侧销案；如出现可信定价数据源再议 |
 | 10 | token 估算为加权启发式（P14：CJK 1 token/字 + 其余 chars/4，D19-1），与真实 tokenizer 仍有残余偏差 | 压缩触发点/footer 百分比不精确（中文场景系统性低估已消除） | 残余偏差接受；换真 tokenizer 属大决策不做 |
-| 13 | 仓库里 27 个包有 17 个从没发过 npm，已发的 10 个停在 0.2.0（2026-07-21）（2026-12-21 用 `npm view` 重数，名单见 [tau 是什么](zh/guide/what-is-tau.md#现状)）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是 2026-07-21 的版本 | 随 0.3.0 首发，或决定不对外发布（复盘候选 C） |
+| 13 | 仓库里 28 个包有 18 个从没发过 npm，已发的 10 个停在 0.2.0（2026-07-21）（2026-12-21 用 `npm view` 重数，名单见 [tau 是什么](zh/guide/what-is-tau.md#现状)）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是 2026-07-21 的版本 | 随 0.3.0 首发，或决定不对外发布（复盘候选 C） |
 | 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](zh/internals/device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
@@ -488,10 +492,9 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 44 | Windows 的 CI 上 `cli/test/p55.test.ts` 的检查点清理用例，CLI 子进程启动 171 ms 就以 `0xC000001D`（非法指令）退出、没有输出（P77b 的 CI run 48790815542；本机和 ubuntu 都过，重跑全绿） | 只碰到过一次，看起来是 runner 上 node 进程的原生崩溃，和代码无关 | 再出现就把子进程的退出码和 stderr 打进断言信息，查是不是同一台 runner、同一个 node 版本 |
 | 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
-| 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/idle-reload.test.ts) |
 | 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
 | 52 | `@yophon/tau-kernel/loop` 的产物贴着体积断言的上限：无工具 23,770 字节（上限 23,800），带固定工具 37,161 字节（上限 37,200）。P122 因接口清理调高过一次，原因写在 `loop-entry.test.ts` | 往 `turn-loop.ts`、`loop-commit.ts`、`loop-input.ts` 加东西会先让体积断言失败 | 撞线时先看增量该不该进轻量循环；确实要加，调高上限并在测试里写明原因 |
-| 53 | 运行收尾时，上游信号的解绑（`AbortHandle.unfollow`）如果抛错，`RunLifecycle.release()` 之后的结算被跳过，这次运行不发 `agent_settled`（P114 第三次复审实测；工具结果已记录，Agent 状态已复位）。原有释放路径就是这样，不是 P113、P114 引入的 | 只在宿主传入的上游信号对象 `removeEventListener` 抛错时出现；依赖 `agent_settled` 的扩展（压缩、调度）这一次不被通知 | 把解绑放进 `try`，结算放进 `finally`；先写复现测试 |
+| 53 | 运行收尾时，上游信号的解绑（`AbortHandle.unfollow`）如果抛错，`RunLifecycle.release()` 之后的结算被跳过，这次运行不发 `agent_settled`（P114 第三次复审实测，2026-12-22 在 P122 之后的代码上再次复现；工具结果已记录，Agent 状态已复位）。原有释放路径就是这样，不是 P113、P114 引入的 | 只在宿主传入的上游信号对象 `removeEventListener` 抛错时出现；依赖 `agent_settled` 的扩展（压缩、调度）这一次不被通知 | 把解绑放进 `try`，结算放进 `finally`；先写复现测试 |
 | 54 | 取消监听器抛出的异常被 `AbortHandle.abort` 吞掉（P114：为保证其余监听器和收尾照常执行），没有上报出口 | 工具或扩展的 abort 监听器有 bug 时没有任何诊断信息 | 给 `AbortHandle` 接一个可选的错误出口（注册表的 error sink 或宿主回调）；内核没有全局日志，接法要按层定 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |
 | 56 | `createHttpMcpExtension`（`ext-mcp-http`，移动端和浏览器用）不能选协议探测，固定走旧握手（P117 只改了 Node 的 `createMcpExtension`） | 只支持 MCP 2026-07-28 的 HTTP 服务器在移动端和浏览器宿主上连不上 | 给它加 `protocolNegotiation` 选项，默认仍是旧握手（HTTP 下探测无回应不回退，弱网风险大） |

@@ -4,6 +4,11 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Added (P123: structured output)
+- New package `@yophon/tau-ext-output`: `createStructuredOutput().request(agent, input, { schema })` returns a value that matches a JSON Schema. The model hands it in through a `final_output` tool that exists only during the request; a wrong answer or one given as text is corrected at most `retries` times (default 2), then `StructuredOutputError` says what was wrong. `check` adds rules the schema cannot say.
+- `outputTool()` does the same for `runLoop()`; `compileSchema()` is the JSON Schema checker by itself.
+- `tau -p "…" --output-schema <file>` prints only the JSON value.
+
 ### Changed (P122: interface cleanup)
 How a prompt ends:
 - An iteration of `prompt()`/`resume()` that does not throw ends with exactly one `agent_settled`, also when an `input` handler took the input over.

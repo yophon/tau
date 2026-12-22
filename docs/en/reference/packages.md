@@ -1,6 +1,6 @@
 # Package index
 
-tau is split into 27 packages, all under the `@yophon` scope. This page lists them one per row: what each does, which environments it runs in, which other tau packages it depends on, and which subpath entry points it has. Look here when you are not sure which package a feature lives in, or when you need to decide which packages to install.
+tau is split into 28 packages, all under the `@yophon` scope. This page lists them one per row: what each does, which environments it runs in, which other tau packages it depends on, and which subpath entry points it has. Look here when you are not sure which package a feature lives in, or when you need to decide which packages to install.
 
 How to read the "Runs in" column:
 
@@ -71,6 +71,7 @@ The kernel does no approval of its own. Installing the `tau-permissions` package
 | `@yophon/tau-ext-checkpoint` | Checkpoints: opens one checkpoint per prompt, and records a file's original content before `write`, `edit` or `apply_patch` first changes it, so you can restore everything later. Changes made through other routes, such as `bash`, are not recorded. Needs a session, and the host's `backendFor` option must provide a storage backend for that session | Pure ES; needs the `FileSystem` capability | `tau-kernel`, `tau-tools` | `.` |
 | `@yophon/tau-ext-tool-search` | The `tool_search` tool: searches by keyword among tools that are not active yet and whose `exposure` is `codemode` or `deferred`, and activates the matches. The tool itself is active once registered | Pure ES | `tau-kernel` | `.` |
 | `@yophon/tau-ext-codemode` | The `codemode` tool: the model writes a piece of JavaScript that calls other tools, and the script runs in a QuickJS sandbox. The tool itself is active once registered | `.` is pure ES (the host passes in the sandbox); `./node` needs Node | `tau-kernel`, `tau-ext-tool-search` | `.`, `./node` |
+| `@yophon/tau-ext-output` | Structured output: makes a prompt return a value that matches a JSON Schema and has the model answer again when it does not. Includes `outputTool()` for the lightweight loop and the checker by itself, `compileSchema()` | Pure ES | `tau-kernel` | `.` |
 | `@yophon/tau-ext-loop-detection` | Loop detection: when the model keeps issuing the same tool call, it reminds the model once on the 3rd time, and on the 5th time blocks the call and ends the run (both counts are defaults; repeated calls within the same reply count once) | Pure ES | `tau-kernel`, `tau-host-ext` | `.` |
 | `@yophon/tau-ext-lsp` | Language servers: brings diagnostics to the model after a successful `edit` or `write`, plus the `lsp` navigation tool | `.` is pure ES; `./node` starts the language server processes and needs Node | `tau-kernel`, `tau-tools`, `tau-host-ext` | `.`, `./node` |
 
@@ -117,7 +118,7 @@ The kernel ships no model protocol, so to send requests to a real model service 
 
 ### Where to install from
 
-All 27 packages in the repository share one version number and depend on each other by compatible range (`^0.2.0`). The `0.2.0` already on npm has the same version number as the repository, but its code is older than what this documentation describes: only 10 of the packages were published, `tau-providers` is not among them, and `tau-kernel` has only its main entry point. To use the interfaces described in this documentation, use the packages from the repository source (requires Node 22.19 or later):
+All 28 packages in the repository share one version number and depend on each other by compatible range (`^0.2.0`). The `0.2.0` already on npm has the same version number as the repository, but its code is older than what this documentation describes: only 10 of the packages were published, `tau-providers` is not among them, and `tau-kernel` has only its main entry point. To use the interfaces described in this documentation, use the packages from the repository source (requires Node 22.19 or later):
 
 ```bash
 git clone https://github.com/yophon/tau.git
