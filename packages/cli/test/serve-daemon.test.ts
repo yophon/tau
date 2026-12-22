@@ -18,6 +18,7 @@ import {
 } from "../../../test-fixtures/mock-openai.ts";
 import { parseArgs } from "../src/args.ts";
 import { daemonDir, defaultAddress, listenAddress, probeDaemon, readDaemonInfo } from "../src/daemon.ts";
+import { elevatedOnWindows } from "../src/tui-link.ts";
 
 const CLI_PATH = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 const homes: string[] = [];
@@ -195,31 +196,42 @@ describe("P58 tau serve start / status / stop", () => {
 	});
 });
 
+/** A Windows administrator does not use the resident server (tui-link.ts); CI's Windows runner is one. */
+const asAdministrator = elevatedOnWindows()
+	? "Windows administrator: an editor's tau runs in its own process, not on the resident server"
+	: false;
+
 describe("P126 the resident server keeps what it was started with", () => {
-	it("across remote on|off and a bare restart; an editor's TAU_MODEL does not switch a session's model", async () => {
+	/** A home with two models, and what the tests do to its server. */
+	const prepare = (mock: { baseUrl: string }) => {
+		const context = setup(mock.baseUrl, { daemon: { shutdownGraceSeconds: 0 } });
+		const { home, cwd } = context;
+		const models = ["alpha", "beta"].map((id) => ({ id }));
+		writeFileSync(
+			join(home, ".tau", "models.json"),
+			JSON.stringify({
+				providers: { p: { baseUrl: mock.baseUrl, api: "openai-completions", apiKey: "k", models } },
+			}),
+		);
+		const run = (...words: string[]) => serveCommand(words, context);
+		const model = async (cwdOf: string, threadId?: string) => {
+			const probe = await probeDaemon(defaultAddress(home), { name: "a" });
+			assert.ok(probe.state === "running");
+			const { thread } = threadId
+				? await probe.client.resumeThread(threadId, undefined, cwdOf)
+				: await probe.client.startThread({ cwd: cwdOf });
+			const state = await probe.client.call("thread/state", { threadId: thread.id });
+			return { client: probe.client, thread, model: state.model };
+		};
+		return { context, home, cwd, run, model };
+	};
+
+	it("across remote on|off and a bare restart", async () => {
 		const mock = await startMockOpenAI([() => mockTextTurn("one")]);
 		try {
-			const context = setup(mock.baseUrl, { daemon: { shutdownGraceSeconds: 0 } });
-			const { home, cwd } = context;
-			const models = ["alpha", "beta"].map((id) => ({ id }));
-			writeFileSync(
-				join(home, ".tau", "models.json"),
-				JSON.stringify({
-					providers: { p: { baseUrl: mock.baseUrl, api: "openai-completions", apiKey: "k", models } },
-				}),
-			);
-			const run = (...words: string[]) => serveCommand(words, context);
+			const { home, cwd, run, model } = prepare(mock);
 			await run("start", "-m", "p/beta");
 			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
-			const model = async (cwdOf: string, threadId?: string) => {
-				const probe = await probeDaemon(defaultAddress(home), { name: "a" });
-				assert.ok(probe.state === "running");
-				const { thread } = threadId
-					? await probe.client.resumeThread(threadId, undefined, cwdOf)
-					: await probe.client.startThread({ cwd: cwdOf });
-				const state = await probe.client.call("thread/state", { threadId: thread.id });
-				return { client: probe.client, thread, model: state.model };
-			};
 			assert.equal((await model(cwd)).model, "p/beta");
 			await run("restart");
 			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
@@ -227,8 +239,18 @@ describe("P126 the resident server keeps what it was started with", () => {
 			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
 			await run("remote", "off");
 			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
-
 			await run("stop");
+		} finally {
+			await mock.close();
+		}
+	});
+
+	it("a session keeps its model: an editor's TAU_MODEL does not switch it, nor its -m while it is open", {
+		skip: asAdministrator,
+	}, async () => {
+		const mock = await startMockOpenAI([() => mockTextTurn("one")]);
+		try {
+			const { context, home, cwd, run, model } = prepare(mock);
 			await run("start");
 			const first = await model(cwd);
 			assert.equal(first.model, "p/alpha");
