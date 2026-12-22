@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+<title id="title">tau：可以嵌进任何 JavaScript 程序的 Agent 内核</title>
+<desc id="desc">tau 的四个特点。循环 gzip 后 8 KB，完整 Agent 24 KB，加扩展 33 KB，没有依赖。能在 Node.js、浏览器、QuickJS 里跑，React Native 和微信小程序只测过适配器。模型、工具、审批、重试、压缩、存储和循环都能换成自己的。对话可以回到之前的一句分叉，原来的分支保留。</desc>
+<g font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
+<rect x="0" y="0" width="1280" height="640" rx="0" fill="#fff9ef"/>
+<rect x="0" y="0" width="360" height="640" rx="0" fill="#cf4a27"/>
+<g transform="translate(6 70) scale(7.4)"><path d="M7 16C9 11 11.500 9.500 15.500 9.500H33V14.500H24V26.500C24 29.500 25.500 30.500 29 29.500V34C22.500 36 18.500 33.500 18.500 27.500V14.500H15.500C13 14.500 11.500 15 10.500 17.500Z" fill="#fff9ef"/></g>
+<text x="48" y="452" font-size="64" font-weight="800" fill="#fff9ef" text-anchor="start">tau</text>
+<text x="48" y="512" font-size="34" font-weight="600" fill="#fff9ef" text-anchor="start">嵌进你程序里的</text>
+<text x="48" y="556" font-size="34" font-weight="600" fill="#fff9ef" text-anchor="start">Agent 内核</text>
+<path d="M820 40V600" fill="none" stroke="#e6d6bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M400 320H1240" fill="none" stroke="#e6d6bc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="400" y="70" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB 起步，没有依赖</text>
+<text x="860" y="70" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">有 JavaScript 就能跑</text>
+<text x="400" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">每个部件都能换</text>
+<text x="860" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">对话能回头，也能分叉</text>
+<rect x="400" y="104" width="55.4" height="44" rx="4" fill="#cf4a27"/>
+<text x="467.38" y="125" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB</text>
+<text x="467.38" y="146" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">只要循环</text>
+<rect x="400" y="166" width="169.0" height="44" rx="4" fill="#1f1b1e"/>
+<text x="580.98" y="187" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">24 KB</text>
+<text x="580.98" y="208" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">完整 Agent</text>
+<rect x="400" y="228" width="231.5" height="44" rx="4" fill="#1f1b1e"/>
+<text x="643.46" y="249" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">33 KB</text>
+<text x="643.46" y="270" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">再加扩展</text>
+<circle cx="869" cy="111" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>
+<text x="890" y="118" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">Node.js</text>
+<circle cx="869" cy="144" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>
+<text x="890" y="151" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">浏览器</text>
+<circle cx="869" cy="177" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>
+<text x="890" y="184" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">QuickJS</text>
+<circle cx="869" cy="210" r="7" fill="#fff9ef" stroke="#cf4a27" stroke-width="2.5"/>
+<text x="890" y="217" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">React Native</text>
+<circle cx="869" cy="243" r="7" fill="#fff9ef" stroke="#cf4a27" stroke-width="2.5"/>
+<text x="890" y="250" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">微信小程序</text>
+<circle cx="867" cy="291" r="5" fill="#cf4a27" stroke="#cf4a27" stroke-width="2"/>
+<text x="880" y="297" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">每次推送都测</text>
+<circle cx="1057" cy="291" r="5" fill="#fff9ef" stroke="#cf4a27" stroke-width="2"/>
+<text x="1070" y="297" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">只测过适配器</text>
+<rect x="400" y="408" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="460" y="442" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">模型</text>
+<rect x="528" y="408" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="588" y="442" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">工具</text>
+<rect x="656" y="408" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="716" y="442" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">审批</text>
+<rect x="400" y="532" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="460" y="566" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">重试</text>
+<rect x="528" y="532" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="588" y="566" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">压缩</text>
+<rect x="656" y="532" width="120" height="54" rx="6" fill="#1f1b1e"/>
+<text x="716" y="566" font-size="20" font-weight="600" fill="#fff9ef" text-anchor="middle">存储</text>
+<rect x="400" y="470" width="120" height="54" rx="6" fill="none" stroke="#76695b" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="460" y="504" font-size="20" font-weight="600" fill="#76695b" text-anchor="middle">循环</text>
+<rect x="576" y="470" width="120" height="54" rx="6" fill="#cf4a27"/>
+<text x="636" y="504" font-size="20" font-weight="700" fill="#fff9ef" text-anchor="middle">你写的</text>
+<path d="M566 497H532M542 487L532 497L542 507" fill="none" stroke="#cf4a27" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M872 480H1180" fill="none" stroke="#1f1b1e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M976 480C1010 480 1008 552 1044 552H1180" fill="none" stroke="#cf4a27" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="872" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="924" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="976" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="1040" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="1110" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="1180" cy="480" r="9" fill="#1f1b1e"/>
+<circle cx="976" cy="480" r="14" fill="#fff9ef" stroke="#cf4a27" stroke-width="4"/>
+<circle cx="976" cy="480" r="6" fill="#cf4a27"/>
+<circle cx="1050" cy="552" r="9" fill="#cf4a27"/>
+<circle cx="1115" cy="552" r="9" fill="#cf4a27"/>
+<circle cx="1180" cy="552" r="9" fill="#cf4a27"/>
+<text x="976" y="440" font-size="19" font-weight="650" fill="#cf4a27" text-anchor="middle">回到这里重问</text>
+<text x="1192" y="512" font-size="18" font-weight="400" fill="#76695b" text-anchor="end">原来的还在</text>
+<text x="1192" y="588" font-size="18" font-weight="650" fill="#cf4a27" text-anchor="end">新的一支</text>
+</g>
+</svg>

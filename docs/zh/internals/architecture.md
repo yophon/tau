@@ -1,6 +1,6 @@
 # tau 架构
 
-> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-15 的 P114。
+> 初次阅读建议从[内核导读](kernel.md)开始，跟随一次模型请求了解工具执行、消息队列和会话投影。本文按包和源码文件组织，更新至 2026-12-16 的 P121。
 > 本文档描述**当前已实现**的架构。未实现的部分见 [roadmap.md](../../roadmap.md)，决策理由见 [decisions.md](../../decisions.md)，每个阶段具体改了什么见 `specs/` 里对应规格书的实施记录。
 
 内核包有两种主要用法和一个高级入口。根入口 `@yophon/tau-kernel` 是默认 `Agent`，自带会话日志、扩展和工具执行。`@yophon/tau-kernel/loop`（加 `/loop/tools`）是轻量循环：宿主自己持有消息历史，产物里没有 AgentCore、会话日志和扩展注册表。`@yophon/tau-kernel/compose` 和 `/standard` 是高级入口，宿主自选循环驱动、会话日志和工具执行器。SQLite 宿主（`test-fixtures/loop-host`）只是 Node 测试夹具，内核不带任何存储依赖。

@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="806" viewBox="0 0 1280 806" role="img" aria-labelledby="title desc">
+<title id="title">tau 的架构</title>
+<desc id="desc">从上到下四层。你的程序或 tau CLI 调用 prompt()，读回事件流。扩展层有审批、压缩、重试、子代理、记忆和技能，挂在内核的钩子上。内核循环：会话日志整理成上下文，请求模型，执行工具，结果写回日志。最下面是四个接口和现成的实现：SessionStore、ChatTransport、Tool、Platform。</desc>
+<g font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
+<rect x="0" y="0" width="1280" height="806" rx="0" fill="#fff9ef"/>
+<rect x="0" y="0" width="1280" height="112" rx="0" fill="#cf4a27"/>
+<rect x="0" y="112" width="1280" height="128" rx="0" fill="#ecdcc0"/>
+<rect x="0" y="240" width="1280" height="316" rx="0" fill="#1f1b1e"/>
+<text x="36" y="52" font-size="24" font-weight="750" fill="#fff9ef" text-anchor="start">程序</text>
+<text x="36" y="77" font-size="15.5" font-weight="400" fill="#ffdccb" text-anchor="start">谁在用它</text>
+<text x="36" y="172" font-size="24" font-weight="750" fill="#1f1b1e" text-anchor="start">扩展</text>
+<text x="36" y="197" font-size="15.5" font-weight="400" fill="#76695b" text-anchor="start">按需装</text>
+<text x="36" y="392" font-size="24" font-weight="750" fill="#fff9ef" text-anchor="start">内核</text>
+<text x="36" y="417" font-size="15.5" font-weight="400" fill="#b5a898" text-anchor="start">tau-kernel</text>
+<text x="36" y="640" font-size="24" font-weight="750" fill="#1f1b1e" text-anchor="start">接入</text>
+<text x="36" y="665" font-size="15.5" font-weight="400" fill="#76695b" text-anchor="start">换成你的也行</text>
+<text x="190" y="50" font-size="27" font-weight="750" fill="#fff9ef" text-anchor="start">你的程序</text>
+<text x="190" y="82" font-size="18" font-weight="400" fill="#ffe6da" text-anchor="start">或自带的 tau CLI：终端 · 常驻服务 · 编辑器（ACP）</text>
+<path d="M1050 60V232M1042 223L1050 232L1058 223" fill="none" stroke="#1f1b1e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1160 232V60M1152 69L1160 60L1168 69" fill="none" stroke="#1f1b1e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1002" y="158" width="96" height="32" rx="0" fill="#ecdcc0"/>
+<text x="1050" y="181" font-size="17" font-weight="650" fill="#1f1b1e" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">prompt()</text>
+<rect x="1112" y="158" width="96" height="32" rx="0" fill="#ecdcc0"/>
+<text x="1160" y="181" font-size="17" font-weight="650" fill="#1f1b1e" text-anchor="middle">事件流</text>
+<rect x="190" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="252.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">审批</text>
+<rect x="323" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="385.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">压缩</text>
+<rect x="456" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="518.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">重试</text>
+<rect x="589" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="651.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">子代理</text>
+<rect x="722" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="784.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">记忆</text>
+<rect x="855" y="136" width="125" height="42" rx="5" fill="#fff9ef"/>
+<text x="917.5" y="163" font-size="18.5" font-weight="650" fill="#1f1b1e" text-anchor="middle">技能</text>
+<path d="M252.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M385.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M518.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M651.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M784.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M917.5 178V204" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M252.5 204H917.5" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M252.5 204V240" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="252.5" cy="240" r="7" fill="#e0ab4c" stroke="#1f1b1e" stroke-width="2.5"/>
+<text x="252.5" y="270" font-size="15" font-weight="500" fill="#e0ab4c" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">input</text>
+<path d="M357 204V240" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="357" cy="240" r="7" fill="#e0ab4c" stroke="#1f1b1e" stroke-width="2.5"/>
+<text x="357" y="270" font-size="15" font-weight="500" fill="#e0ab4c" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">context</text>
+<path d="M497 204V240" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="497" cy="240" r="7" fill="#e0ab4c" stroke="#1f1b1e" stroke-width="2.5"/>
+<text x="497" y="270" font-size="15" font-weight="500" fill="#e0ab4c" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">prepare_request</text>
+<path d="M694 204V240" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="694" cy="240" r="7" fill="#e0ab4c" stroke="#1f1b1e" stroke-width="2.5"/>
+<text x="694" y="270" font-size="15" font-weight="500" fill="#e0ab4c" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">before_tool_execution</text>
+<path d="M872 204V240" fill="none" stroke="#1f1b1e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="872" cy="240" r="7" fill="#e0ab4c" stroke="#1f1b1e" stroke-width="2.5"/>
+<text x="872" y="270" font-size="15" font-weight="500" fill="#e0ab4c" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">turn_end</text>
+<rect x="190" y="318" width="190" height="92" rx="8" fill="#fff9ef"/>
+<text x="285" y="360" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="middle">会话日志</text>
+<text x="285" y="388" font-size="15.5" font-weight="400" fill="#76695b" text-anchor="middle">只追加，存成一棵树</text>
+<rect x="460" y="318" width="190" height="92" rx="8" fill="#fff9ef"/>
+<text x="555" y="360" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="middle">请求模型</text>
+<text x="555" y="388" font-size="15.5" font-weight="400" fill="#76695b" text-anchor="middle">边收边发</text>
+<rect x="730" y="318" width="190" height="92" rx="8" fill="#fff9ef"/>
+<text x="825" y="360" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="middle">执行工具</text>
+<text x="825" y="388" font-size="15.5" font-weight="400" fill="#76695b" text-anchor="middle">检查、超时、取消</text>
+<path d="M386 364H452M443 356L452 364L443 372" fill="none" stroke="#cf4a27" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="420.0" y="304" font-size="15.5" font-weight="600" fill="#f3b79f" text-anchor="middle">整理成上下文</text>
+<path d="M656 364H722M713 356L722 364L713 372" fill="none" stroke="#cf4a27" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="690.0" y="304" font-size="15.5" font-weight="600" fill="#f3b79f" text-anchor="middle">要调工具</text>
+<path d="M825 414V446Q825 462 809 462H301Q285 462 285 446V420M277 429L285 420L293 429" fill="none" stroke="#cf4a27" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="555" y="488" font-size="17" font-weight="600" fill="#f3b79f" text-anchor="middle">结果写回日志，再来一轮</text>
+<path d="M968 318V488" fill="none" stroke="#574e52" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="996" y="338" font-size="19" font-weight="650" fill="#fff9ef" text-anchor="start">零 npm 依赖</text>
+<text x="996" y="378" font-size="19" font-weight="650" fill="#fff9ef" text-anchor="start">只用 ES2023</text>
+<text x="996" y="418" font-size="17" font-weight="400" fill="#cfc3b4" text-anchor="start">碰了宿主接口，</text>
+<text x="996" y="442" font-size="17" font-weight="400" fill="#cfc3b4" text-anchor="start">检查就不通过</text>
+<rect x="190" y="534" width="190" height="44" rx="6" fill="#e0ab4c"/>
+<text x="285" y="562" font-size="19" font-weight="700" fill="#1f1b1e" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">SessionStore</text>
+<path d="M204 578V682" fill="none" stroke="#cdb98f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="204" cy="613" r="4.500" fill="#1f1b1e"/>
+<text x="218" y="619" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">内存</text>
+<circle cx="204" cy="647" r="4.500" fill="#1f1b1e"/>
+<text x="218" y="653" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">JSONL 文件</text>
+<circle cx="204" cy="681" r="4.500" fill="#1f1b1e"/>
+<text x="218" y="687" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">浏览器 OPFS</text>
+<rect x="460" y="534" width="190" height="44" rx="6" fill="#e0ab4c"/>
+<text x="555" y="562" font-size="19" font-weight="700" fill="#1f1b1e" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">ChatTransport</text>
+<path d="M474 578V682" fill="none" stroke="#cdb98f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="474" cy="613" r="4.500" fill="#1f1b1e"/>
+<text x="488" y="619" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">OpenAI 兼容 · Responses</text>
+<circle cx="474" cy="647" r="4.500" fill="#1f1b1e"/>
+<text x="488" y="653" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">Anthropic Messages</text>
+<circle cx="474" cy="681" r="4.500" fill="#1f1b1e"/>
+<text x="488" y="687" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">Gemini</text>
+<rect x="730" y="534" width="190" height="44" rx="6" fill="#e0ab4c"/>
+<text x="825" y="562" font-size="19" font-weight="700" fill="#1f1b1e" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">Tool</text>
+<path d="M744 578V682" fill="none" stroke="#cdb98f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="744" cy="613" r="4.500" fill="#1f1b1e"/>
+<text x="758" y="619" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">你写的函数</text>
+<circle cx="744" cy="647" r="4.500" fill="#1f1b1e"/>
+<text x="758" y="653" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">读写文件 · 运行命令</text>
+<circle cx="744" cy="681" r="4.500" fill="#1f1b1e"/>
+<text x="758" y="687" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">MCP · LSP</text>
+<rect x="1010" y="534" width="180" height="44" rx="6" fill="#e0ab4c"/>
+<text x="1100" y="562" font-size="19" font-weight="700" fill="#1f1b1e" text-anchor="middle" font-family="ui-monospace,Consolas,Menlo,monospace">Platform</text>
+<path d="M1024 578V682" fill="none" stroke="#cdb98f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1024" cy="613" r="4.500" fill="#1f1b1e"/>
+<text x="1038" y="619" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">Node.js · 浏览器</text>
+<circle cx="1024" cy="647" r="4.500" fill="#1f1b1e"/>
+<text x="1038" y="653" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">React Native · 小程序</text>
+<circle cx="1024" cy="681" r="4.500" fill="#1f1b1e"/>
+<text x="1038" y="687" font-size="17" font-weight="500" fill="#1f1b1e" text-anchor="start">QuickJS（自己接）</text>
+<path d="M36 736H1244" fill="none" stroke="#ecdcc0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="36" y="778" font-size="18" font-weight="600" fill="#76695b" text-anchor="start">TypeScript 源码，Node 直接运行，开发时不用构建</text>
+</g>
+</svg>

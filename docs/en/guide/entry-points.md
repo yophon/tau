@@ -144,11 +144,11 @@ The table below shows the size in bytes after importing only the given entry poi
 
 | What is imported | Minified (bytes) | Gzipped (bytes) |
 |---|---|---|
-| `runLoop` (the lightweight loop, without tools) | 22,721 | 7,785 |
-| `runLoop` plus `fixedTools` | 35,467 | 11,530 |
-| `AgentCore` plus the standard loop and session log, without tools | 58,430 | 18,028 |
-| `Agent` (the default entry point) | 74,548 | 23,016 |
-| `Agent` plus `ExtensionRegistry` (when you install extensions) | 102,809 | 31,203 |
+| `runLoop` (the lightweight loop, without tools) | 22,707 | 7,769 |
+| `runLoop` plus `fixedTools` | 35,455 | 11,518 |
+| `AgentCore` plus the standard loop and session log, without tools | 61,065 | 18,845 |
+| `Agent` (the default entry point) | 77,189 | 23,842 |
+| `Agent` plus `ExtensionRegistry` (when you install extensions) | 107,381 | 32,610 |
 
 The kernel has no runtime dependencies, so these numbers are the whole cost. Model protocols, extension packages and host adapters each add their own.
 

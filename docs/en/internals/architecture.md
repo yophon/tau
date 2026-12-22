@@ -1,6 +1,6 @@
 # tau architecture
 
-> On a first read, start with the [kernel walkthrough](kernel.md), which follows one model request to explain tool execution, the message queues, and session projection. This document is organized by package and source file, and is current as of P114 on 2026-12-15.
+> On a first read, start with the [kernel walkthrough](kernel.md), which follows one model request to explain tool execution, the message queues, and session projection. This document is organized by package and source file, and is current as of P121 on 2026-12-16.
 > This document describes the architecture **as currently implemented**. For what is not implemented yet, see [roadmap.md](../../roadmap.md) (Chinese); for the reasoning behind decisions, see [decisions.md](../../decisions.md) (Chinese); for what each phase changed, see the implementation record of the matching spec in `specs/`.
 
 The kernel package has two main uses and one advanced entry point. The root entry point `@yophon/tau-kernel` is the default `Agent`, with the session log, extensions, and tool execution built in. `@yophon/tau-kernel/loop` (plus `/loop/tools`) is the lightweight loop: the host holds the message history itself, and the bundle contains no AgentCore, session log, or extension registry. `@yophon/tau-kernel/compose` and `/standard` are the advanced entry points, where the host chooses the loop driver, session log, and tool executor. The SQLite host (`test-fixtures/loop-host`) is only a Node test fixture; the kernel carries no storage dependency.

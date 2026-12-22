@@ -108,9 +108,12 @@ for (const file of tracked) {
 			const destination =
 				path === ""
 					? absolute
-					: ([siteLocation(absolute), absolute]
-							.map((from) => normalize(join(dirname(from), path)))
-							.find((candidate) => existsSync(candidate)) ?? normalize(join(dirname(absolute), path)));
+					: // The site serves docs/images at /images (scripts/site-prepare.mjs).
+						siteLocation(absolute) !== absolute && path.startsWith("/images/")
+						? join(root, "docs", path)
+						: ([siteLocation(absolute), absolute]
+								.map((from) => normalize(join(dirname(from), path)))
+								.find((candidate) => existsSync(candidate)) ?? normalize(join(dirname(absolute), path)));
 			if (!existsSync(destination)) {
 				problems.push(`${file}:${index + 1}: ${target} -> no such file`);
 				continue;

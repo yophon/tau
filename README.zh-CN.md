@@ -1,16 +1,16 @@
 # tau
 
-[English](README.md) · **简体中文**　|　[快速开始](docs/zh/guide/quickstart.md) · [文档](docs/zh/guide/index.md) · [示例](examples/) · [网站](https://yophon.github.io/tau/zh/) · [实验台](https://yophon.github.io/tau/zh/playground)
+[English](README.md) · **简体中文**　|　[快速开始](docs/zh/guide/quickstart.md) · [文档](docs/zh/guide/index.md) · [示例](examples/) · [网站](https://yophon.github.io/tau/zh/) · [在浏览器里试](https://yophon.github.io/tau/zh/playground)
 
-**tau 是一个用来嵌入的 Agent 内核。** 纯 ECMAScript，零运行时依赖，同一套循环可以跑在 Node.js、浏览器、移动应用和没有任何内置接口的 QuickJS 引擎里。仓库里还有一个建在它上面的终端编程 Agent。
+![tau 的四个特点：循环 8 KB 起步且没有依赖；有 JavaScript 的地方就能跑；模型、工具、审批、存储和循环都能换成自己的；对话能回到之前的一句重新分叉](docs/images/tau.zh-CN.svg)
 
-内核负责一次提问的循环、工具调度、事件和会话日志。用哪个模型、有哪些工具、能访问什么，由嵌入它的程序决定；审批、压缩、重试、子代理都是内核外的扩展，按需装上。
+tau 是一个 Agent 内核，用来嵌进你自己的程序。你给它一个模型和几个函数，它让模型一步步调用这些函数，直到把用户交代的事办完。
 
-![tau 内核协调运行、事件、工具和会话，宿主接入模型、平台、工具和扩展](docs/images/kernel.zh-CN.svg)
+用哪个模型、有哪些工具、什么操作要先问人、对话存在哪，都由你的程序决定，连循环本身也可以换成你写的。对话按[树](docs/zh/embed/sessions.md)保存，可以回到任何一句重新问，原来的那支还留着。
 
-## 一个完整的例子
+## 跑一个试试
 
-一个自定义工具，一个 Agent，一次提问。模型是按剧本回复的假模型，所以不需要密钥。
+不需要密钥，这里的模型是照剧本回答的。
 
 <!-- snippet: examples/embed/bare-agent.ts#bare-agent -->
 ```ts
@@ -54,41 +54,52 @@ node examples/embed/bare-agent.ts
 2 + 40 = 42.
 ```
 
-换成自己的模型、加上审批和会话存盘，见[快速开始](docs/zh/guide/quickstart.md)。
+接上真实的模型、加审批、把会话存下来，见[快速开始](docs/zh/guide/quickstart.md)。
 
-## 文档
+## 架构
 
-| 我想 | 从这里读起 |
-| --- | --- |
-| 弄清它是什么、适不适合我 | [tau 是什么](docs/zh/guide/what-is-tau.md)、[三种入口怎么选](docs/zh/guide/entry-points.md) |
-| 把 Agent 嵌进自己的程序 | [嵌入](docs/zh/embed/index.md)：工具、审批、会话、重试、取消、测试 |
-| 给 Agent 写扩展 | [写扩展](docs/zh/extensions/index.md)：事件、工具、后台任务、生命周期 |
-| 在某个环境里运行 | [平台](docs/zh/platforms/index.md)：Node、浏览器、React Native、小程序、QuickJS |
-| 用现成的终端编程 Agent | [CLI](docs/zh/cli/index.md)：安装、设置、权限、MCP、子代理 |
-| 查事件、错误码、包、协议支持 | [参考](docs/zh/reference/index.md) |
-| 改 tau 本身 | [内部](docs/zh/internals/index.md)：架构、开发流程 |
+![tau 的架构：你的程序调用 prompt() 并读回事件；扩展挂在内核的钩子上；内核循环整理会话日志、请求模型、执行工具并把结果写回；下面是 SessionStore、ChatTransport、Tool、Platform 四个接口和现成的实现](docs/images/architecture.zh-CN.svg)
 
-## 现状
+内核不碰网络、文件和模型协议，全从下面四个接口进来，所以换运行环境、换模型服务都不用改内核。审批、压缩这些行为写成扩展，挂在内核的钩子上，和你自己写的扩展用的是同一套接口。
 
-- **这是开发版。** 文档描述的是仓库里的代码。npm 上的 `@yophon/tau-*` 是更早发布的版本，接口不同，而且只发布了一部分包；现在请从仓库使用，做法见[快速开始](docs/zh/guide/quickstart.md)。
-- **各环境验证到哪一层不一样。** Node 22、24 在 CI 里跑全量测试；浏览器和两代 QuickJS 在 CI 里跑冒烟脚本；React Native 和微信小程序只验证到适配器和打包产物，没有真机验证。详见[平台支持](docs/zh/platforms/support.md)。
-- **它实现了哪些通行协议**（MCP、编辑器接入、技能、指令文件等）以及各到什么程度，见[协议与规范支持一览](docs/zh/reference/protocols.md)。
+每一层的细节见[架构文档](docs/zh/internals/architecture.md)。
 
-## 顺序可以预期
+## 没装就没有
 
-假设模型在一次回复里先要读 package.json，再要读 README.md。内核逐个预检这两次调用，审批提示不会抢在一起弹出；随后两次读取并行执行；即使 README.md 先读完，结果也按模型给出的顺序写入会话。
+内核只管循环、工具调用和对话记录，其余行为各是一个包，用到再装。有几样不装会有后果，先知道为好：
 
-![两次读取按顺序预检，并行执行，第二次读取先完成，结果仍按第一次、第二次的顺序写入](docs/images/tool-order.zh-CN.svg)
+| 想要 | 装 | 不装会怎样 |
+| --- | --- | --- |
+| 危险操作先问人 | [`tau-permissions`](packages/permissions/) | 模型要求的调用直接执行，不问任何人 |
+| 请求失败后重试、换备用模型 | [`tau-ext-retry`](packages/ext-retry/) | 失败一次，这次提问就结束 |
+| 对话太长时自动总结 | [`tau-ext-compaction`](packages/ext-compaction/) | 超出模型的上下文窗口后，请求会失败 |
+| 重启后接着聊 | [`tau-sessions`](packages/sessions/) | 对话只在内存里 |
 
-## 仓库里有什么
+[`tau-assembly`](packages/assembly/) 一次装好审批、重试和压缩，子代理要用时再打开。连接模型用 [`tau-providers`](packages/providers/)，支持 OpenAI 兼容接口、OpenAI Responses、Anthropic 和 Gemini。MCP、长期记忆、语言服务器等见[包索引](docs/zh/reference/packages.md)。
 
-| 目录 | 内容 |
-| --- | --- |
-| [`packages/kernel`](packages/kernel/) | 内核 |
-| [`packages/`](docs/zh/reference/packages.md) | 另外 26 个包：模型协议、工具、会话、权限、各种扩展、宿主适配器、CLI |
-| [`examples/`](examples/) | 可以直接运行的示例，文档里的代码都取自这里 |
-| [`docs/`](docs/zh/guide/index.md) | 文档，中文在 `docs/zh`，英文在 `docs/en` |
+## 从哪个入口开始
 
-[更新日志](CHANGELOG.md) · [路线图](docs/roadmap.md) · [设计决策](docs/decisions.md) · [MIT 许可证](LICENSE)
+| 你的情况 | 用 | 打包后（gzip） |
+| --- | --- | --- |
+| 拿不准 | `Agent`，带会话和工具调度；装扩展时约 33 KB | 约 24 KB |
+| 消息自己存，只要一个循环 | [`runLoop()`](docs/zh/embed/loop.md) | 约 8 KB，带工具约 12 KB |
+| 要换掉内核自己的部件 | [`AgentCore`](docs/zh/embed/compose.md) | 看你选了哪些 |
 
-tau 的架构与扩展接口借鉴了 [pi](https://github.com/earendil-works/pi)（MIT）。
+## 现在能不能用
+
+还在开发，接口会变。npm 上的 `@yophon/tau-*` 是 7 月的旧代码，和这里的文档对不上，请[从仓库使用](docs/zh/guide/quickstart.md)。
+
+Node 22 和 24 每次推送都跑全部测试，Chrome 和新旧两代 QuickJS 跑一组固定场景。React Native 和微信小程序只测过适配器和打包产物，还没上过真机。细节见[平台支持](docs/zh/platforms/support.md)。
+
+## 仓库里还有一个终端编程 Agent
+
+`tau` 命令是用这个内核做的编程 Agent，能读写文件、运行命令，动手前会先问你，也支持 MCP、子代理和编辑器接入。克隆后运行 `npm run tau -- --help`，配置见 [CLI 文档](docs/zh/cli/index.md)。
+
+## 接着读
+
+- 嵌进自己的程序：[嵌入](docs/zh/embed/index.md)
+- 改变 Agent 的行为：[写扩展](docs/zh/extensions/index.md)
+- 查事件、错误码和协议支持：[参考](docs/zh/reference/index.md)
+- 改 tau 本身：[内部](docs/zh/internals/index.md)、[路线图](docs/roadmap.md)、[设计决策](docs/decisions.md)、[更新日志](CHANGELOG.md)
+
+[MIT 许可证](LICENSE)。架构和扩展接口借鉴了 [pi](https://github.com/earendil-works/pi)（MIT）。

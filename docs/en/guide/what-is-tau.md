@@ -54,7 +54,7 @@ The kernel is a single package, `@yophon/tau-kernel`. It uses only features of t
 | Events | There are two sets. The host (the code that creates and drives the agent) reads events one by one from `agent.prompt()`: text deltas, tool start and end, run end and so on, and uses them to update its UI. Extensions can subscribe to events during a run to rewrite input, stop tool calls, or ask for a turn to be redone after it ends |
 | Session log | Every message of the conversation is appended to a log, and the content sent to the model is rebuilt from the log for every request. The log is a tree: continuing from an earlier node creates a new branch and keeps the original one |
 
-![The tau kernel coordinates runs, events, tools and sessions; the host plugs in the model, platform, tools and extensions](../../images/kernel.svg)
+![Four traits of tau: it starts at 8 KB with no dependencies; it runs anywhere JavaScript runs; the model, tools, approvals, storage and even the loop can be replaced with your own; a conversation can go back to an earlier message and branch](../../images/tau.svg)
 
 ## What the kernel does not do
 

@@ -4,8 +4,8 @@ title: tau
 titleTemplate: 用来嵌入的 Agent 内核
 hero:
   name: tau
-  text: 用来嵌入的 Agent 内核
-  tagline: 纯 ECMAScript，零运行时依赖。模型、工具和规则由你决定，内核负责把循环跑好。
+  text: 嵌进你程序里的 Agent 内核
+  tagline: 给它一个模型和几个函数，它让模型一步步调用，直到把用户交代的事办完。没有依赖，网页、服务器、手机和裸 QuickJS 跑同一份代码。
   actions:
     - theme: brand
       text: 快速开始
@@ -16,36 +16,15 @@ hero:
     - theme: alt
       text: GitHub
       link: https://github.com/yophon/tau
-features:
-  - title: 能跑 JavaScript 的地方都能跑
-    details: 内核不碰任何宿主接口。给它一个模型通道和一个平台，同一套循环就能跑在 Node.js、浏览器、React Native、微信小程序和裸 QuickJS 引擎里。
-    link: /zh/platforms/support
-    linkText: 平台支持
-  - title: 三种入口
-    details: 自己管消息的宿主用轻量循环；要会话和扩展用默认 Agent；还可以用自己的部件替换内核的部件。
-    link: /zh/guide/entry-points
-    linkText: 三种入口怎么选
-  - title: 顺序可以预期
-    details: 一次回复里的工具调用逐个预检、并行执行，结果按模型给出的顺序写入会话，不管哪个先完成。
-    link: /zh/embed/tools
-    linkText: 工具
-  - title: 其余都是扩展
-    details: 审批、重试与备用模型、压缩、子代理、MCP、技能、记忆都是内核之外的包。需要哪个装哪个，也可以自己写。
-    link: /zh/extensions/
-    linkText: 写扩展
-  - title: 不用密钥就能测
-    details: 内核自带按剧本回复的模型，工具、审批、重试都能离线测试，每次结果相同。这些页面里的每个示例都不需要 API 密钥。
-    link: /zh/embed/testing
-    linkText: 测试
-  - title: 上面还有一个编程 Agent
-    details: 仓库里还有一个建在内核上的终端编程 Agent，带会话、审批、MCP、LSP、子代理、钩子，以及给编辑器和其他设备用的常驻服务。
-    link: /zh/cli/
-    linkText: CLI
 ---
 
-## 一个完整的例子
+![tau 的四个特点：循环 8 KB 起步且没有依赖；有 JavaScript 的地方就能跑；模型、工具、审批、存储和循环都能换成自己的；对话能回到之前的一句重新分叉](/images/tau.zh-CN.svg)
 
-一个自定义工具，一个 Agent，一次提问。模型是按剧本回复的假模型，所以不需要密钥。
+用哪个模型、有哪些工具、什么操作要先问人、对话存在哪，都由你的程序决定。审批、重试、压缩、子代理和 MCP 各是一个[扩展包](extensions/index.md)，用到再装；没装审批时，模型要求的调用会直接执行。
+
+## 跑一个试试
+
+不需要密钥，这里的模型是照剧本回答的。
 
 <!-- inject: examples/embed/bare-agent.ts#bare-agent -->
 
@@ -59,6 +38,12 @@ node examples/embed/bare-agent.ts
 <!-- inject: examples/embed/bare-agent.expected.txt -->
 
 [实验台](playground.md)在当前这个浏览器标签页里运行同一个内核。换成自己的模型、加上审批和会话存盘，接着看[快速开始](guide/quickstart.md)。
+
+## 架构
+
+![tau 的架构：你的程序调用 prompt() 并读回事件；扩展挂在内核的钩子上；内核循环整理会话日志、请求模型、执行工具并把结果写回；下面是 SessionStore、ChatTransport、Tool、Platform 四个接口和现成的实现](/images/architecture.zh-CN.svg)
+
+内核不碰网络、文件和模型协议，全从下面四个接口进来，所以换运行环境、换模型服务都不用改内核。审批、压缩这些行为写成扩展，挂在内核的钩子上，和你自己写的扩展用的是同一套接口。
 
 ## 现状
 

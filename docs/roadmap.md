@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-16。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，下一步是按[迁移说明](archive/2026-12-15/migration.md)同步 gopan，等用户发话。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-21。当前待办是 [P122 接口清理](specs/phase-122-interface-cleanup.md)，规格书已写，等用户确认。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -27,7 +27,7 @@
 | 运行中多版本热切换 | 暂缓 | 宿主确需运行中更新，且能明确后台任务、撤权和独占资源交接规则 |
 | 插件沙箱 | 宿主层预留 | 有运行不受信任插件的实际需求后，按平台验证隔离与能力授权 |
 
-gopan 的同步排在 P116 之后（见下节），动态服务自动重启和极端并发目标暂缓。
+gopan 已同步到 P121（见下节），动态服务自动重启和极端并发目标暂缓。
 
 ## 本轮收尾（P113–P116）
 
@@ -40,7 +40,7 @@ gopan 的同步排在 P116 之后（见下节），动态服务自动重启和�
 
 **候选提交是 [`8356e1a`](https://github.com/yophon/tau/commit/8356e1a)**（P116），[CI 运行 49458637577](https://github.com/yophon/tau/actions/runs/49458637577) 五项全绿（Windows Node 22、Ubuntu Node 22 和 24、smoke、dialects）。下游对着这个提交同步。
 
-P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户发话）。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
+gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.37.0），审批、压缩、重试改为显式装扩展。tau-freehand 自 2026-12-15 起停止维护（用户：它最重要的模型自主管理上下文已经做成扩展），不再作为下游核对。
 
 ## 文档与整理（P117–P120）
 
@@ -50,11 +50,12 @@ P116 之后同步 gopan（用户 2026-12-15：「gopan不着急」，等用户�
 - ✅ [P118](specs/phase-118-tidy.md) 按“它是什么”整理（见下表）。
 - ✅ [P119](specs/phase-119-docs.md) 按读者重写文档：`docs/zh` 与 `docs/en` 各 60 页，代码取自可运行的示例；27 个包各两份 README。每组页面都过了一轮对着源码的事实核查（指出 392 处，核实后全部成立，见 D116）。写文档时查出的代码问题登记为技术债 #61–#74。
 - ✅ [P120](specs/phase-120-site.md) 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
-- ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。安全类的债按规则绑定阶段，所以先占这个号；规格书还没写，范围和方案都要用户确认后再动工。
+- ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。2026-12-16 完成。
+- ⬜ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。规格书已写，五处取舍等用户确认。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
-**待用户定的设计问题（P117 范围外）：换会话时的后台任务。** `session_start`、`session_shutdown` 只有 CLI 会发（宿主调 `registry.notifySessionStart/Shutdown`），文档没告诉嵌入方，而 8 个扩展包监听它们；旧会话的后台任务跑完时写入端已失效，结果丢失；扩展工厂闭包里的状态跨会话。2026-12-15 给了用户两个方案（Astra 的：加不抛错的 `writer.trySendMessage`、保证 `ctx.writer` 身份稳定、文档写清宿主义务；主代理的：在此之上由内核保证每个 Agent 第一次运行前 `session_start` 已发过），等用户选。
+**已定（P121 方案 A）：换会话时的后台任务。** `session_start`、`session_shutdown` 只有 CLI 会发（宿主调 `registry.notifySessionStart/Shutdown`），文档没告诉嵌入方，而 8 个扩展包监听它们；旧会话的后台任务跑完时写入端已失效，结果丢失；扩展工厂闭包里的状态跨会话。2026-12-15 给了用户两个方案（Astra 的：加不抛错的 `writer.trySendMessage`、保证 `ctx.writer` 身份稳定、文档写清宿主义务；主代理的：在此之上由内核保证每个 Agent 第一次运行前 `session_start` 已发过）。2026-12-16 用户选了前者，随 P121 完成；`session_start`、`session_shutdown` 仍由宿主负责发。
 
 **调研后记入的候选功能**（2026-12-15 对照 MCP、ACP、A2A、Agent Skills 等的实现程度，排在文档和网站之后）：结构化输出（做成内核外的扩展）；把内核追踪转成 OpenTelemetry GenAI 语义约定的适配包；MCP 的异步任务扩展和用网址当客户端身份的注册方式；A2A、AG-UI 作为独立包。不做：已并入 A2A 的 Agent Communication Protocol、已弃用的 MCP 采样、自建插件市场、把支付或操作系统沙箱放进内核。
 
@@ -392,7 +393,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 
 筛选标准：只有纯 ES 内核做得到（Node 写的 harness 也能做的就不碰，免得和 pi、dsh 正面竞争）；尽量复用现有零件；每个产品本身就在证明内核能嵌。CLI 继续当参考实现。
 
-- 🚧 **gopan 内置 agent**：在 gopan 网页端运行，用纯 ES 的 `ext-mcp-http` 连 gopan 自家的 MCP server，搜文件、读文档、整理目录、发分享链接，gopan 后端不用改。**用户已经在做**（在 gopan 那边做，具体做法以 gopan 仓库为准）。它是 tau 内核第一个真正的外部宿主，会顺带逼出 H 组「兑现可嵌入的承诺」那几件事。
+- ✅ **gopan 内置 agent**（已上线，在浏览器、安卓的 QuickJS 和服务器的 `qjs` 里运行，内核同步到 P121）：用纯 ES 的 `ext-mcp-http` 连 gopan 自家的 MCP server，搜文件、读文档、整理目录、发分享链接，gopan 后端不用改。具体做法以 gopan 仓库为准。它是 tau 内核第一个真正的外部宿主，会顺带逼出 H 组「兑现可嵌入的承诺」那几件事。
 - **知识库问答与「看得见的 agent」科普页**（chewingdocs）：静态站上的 agent 用 fetch 读站内页面，带原文引用回答，自带 key、没有后端；或者在浏览器里实时运行 agent loop，一步步展示事件、工具调用和上下文变化（接 mock 模型或真实 key）。成本低，是 tau 的门面。
 - **Obsidian 插件**：Obsidian 移动端跑在 WebView 里、没有 Node，依赖 Node 的 agent 在那里跑不了。vault API 适配成 `FileSystem` 即可。适合当第二个外部宿主，验证「移动端 WebView」这一档。
 - **打开网址就能用的 agent**（零安装）：File System Access API 或 OPFS，自带 key，`examples/browser/` 是雏形；没有 shell，适合笔记、文档、静态站。卡点是 CORS：现在的 demo 靠转发 proxy，哪些厂商能直连、要不要提供一个可以自己部署的小转发服务，得先查。
@@ -477,7 +478,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 |---|---|---|---|
 | 9 | cost 需宿主注入单价才有值（P14 半解：机制就位，tau 不带定价数据——D19-3 不伪造） | 未配 `--pricing`/`TAU_PRICING` 时 footer 仍 unknown | 数据外置为设计决策，机制侧销案；如出现可信定价数据源再议 |
 | 10 | token 估算为加权启发式（P14：CJK 1 token/字 + 其余 chars/4，D19-1），与真实 tokenizer 仍有残余偏差 | 压缩触发点/footer 百分比不精确（中文场景系统性低估已消除） | 残余偏差接受；换真 tokenizer 属大决策不做 |
-| 13 | 11 个包从没发过 npm：ext-checkpoint、ext-codemode、ext-loop-detection、ext-lsp、ext-memory（P63 新增）、ext-provider-google、ext-provider-openai-responses、ext-tool-search、ext-web、protocol、web；已发的 11 个停在 0.2.0（2026-07-21）（P52 复盘更正，P62j 重数）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是三个月前的版本 | 随 0.4.0 首发，或决定不对外发布（复盘候选 C） |
+| 13 | 仓库里 27 个包有 17 个从没发过 npm，已发的 10 个停在 0.2.0（2026-07-21）（2026-12-21 用 `npm view` 重数，名单见 [tau 是什么](zh/guide/what-is-tau.md#现状)）；P70 起 ext-provider-google、ext-provider-openai-responses 与已发过的 ext-provider-anthropic 并进 `@yophon/tau-providers`（没发过），npm 上的三个旧包不再更新 | 只能在仓库里用；npm 上的 `tau` 是 2026-07-21 的版本 | 随 0.3.0 首发，或决定不对外发布（复盘候选 C） |
 | 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](zh/internals/device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |

@@ -4,6 +4,9 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (documentation)
+- Both READMEs and the site's home page are rewritten. One picture of what tau offers (`docs/images/tau.svg`) and one of its architecture (`docs/images/architecture.svg`) replace the kernel and tool-order diagrams, the section on tool order and the feature cards; a table says what happens when the approval, retry, compaction or session package is not installed. Bundle sizes in the documentation are measured again.
+
 ### Fixed (P121: keys, trust and settings writes)
 - CLI: a key from the environment only goes to the URL configured in the same place. `--base-url` takes `--api-key` (or `TAU_API_KEY` when `TAU_BASE_URL` is unset or the same URL), `TAU_BASE_URL` takes `TAU_API_KEY`, `OPENAI_BASE_URL`/`ANTHROPIC_BASE_URL` their vendor's key; before, `OPENAI_API_KEY` was sent to `TAU_BASE_URL` or `--base-url` when no other key was set. A key held back is named at startup (`Not sending … to the … endpoint`).
 - The project trust digest follows symbolic links (files and directories, cycles counted once, dangling links by path), as the extension loader does: a linked file that changes asks again. Trust records of projects with links ask once more.

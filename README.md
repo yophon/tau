@@ -1,16 +1,16 @@
 # tau
 
-**English** · [简体中文](README.zh-CN.md)　|　[Quickstart](docs/en/guide/quickstart.md) · [Documentation](docs/en/guide/index.md) · [Examples](examples/) · [Website](https://yophon.github.io/tau/) · [Playground](https://yophon.github.io/tau/playground)
+**English** · [简体中文](README.zh-CN.md)　|　[Quickstart](docs/en/guide/quickstart.md) · [Documentation](docs/en/guide/index.md) · [Examples](examples/) · [Website](https://yophon.github.io/tau/) · [Try it in the browser](https://yophon.github.io/tau/playground)
 
-**tau is an agent kernel made to be embedded.** Plain ECMAScript with zero runtime dependencies: the same loop runs in Node.js, browsers, mobile apps and a QuickJS engine with no built-in APIs. The repository also holds a coding agent for the terminal that is built on it.
+![Four traits of tau: it starts at 8 KB with no dependencies; it runs anywhere JavaScript runs; the model, tools, approvals, storage and even the loop can be replaced with your own; a conversation can go back to an earlier message and branch](docs/images/tau.svg)
 
-The kernel runs the loop of one prompt, schedules tools, emits events and keeps the session log. Which model, which tools and what they may touch is up to the program that embeds it; approvals, compaction, retries and subagents are extensions outside the kernel, installed when you want them.
+tau is an agent kernel you embed in your own program. Give it a model and a few functions, and it has the model call those functions, step by step, until what the user asked for is done.
 
-![The tau kernel coordinates runs, events, tools and sessions; the host connects the model, platform, tools and extensions](docs/images/kernel.svg)
+Which model, which tools, what needs a person's approval and where conversations are stored are all up to your program, and you can even replace the loop itself. Conversations are kept as a [tree](docs/en/embed/sessions.md): go back to any message and ask again, and the original branch is still there.
 
-## A complete example
+## Try it
 
-One custom tool, one agent, one prompt. The model is a scripted stand-in, so no key is needed.
+No key needed: the model here answers from a script.
 
 <!-- snippet: examples/embed/bare-agent.ts#bare-agent -->
 ```ts
@@ -54,41 +54,52 @@ node examples/embed/bare-agent.ts
 2 + 40 = 42.
 ```
 
-To use your own model and add approvals and a saved session, see the [quickstart](docs/en/guide/quickstart.md).
+To connect a real model, add approvals and save sessions, see the [quickstart](docs/en/guide/quickstart.md).
 
-## Documentation
+## Architecture
 
-| I want to | Start here |
-| --- | --- |
-| Understand what it is and whether it fits | [What tau is](docs/en/guide/what-is-tau.md), [choosing an entry point](docs/en/guide/entry-points.md) |
-| Embed an agent in my program | [Embedding](docs/en/embed/index.md): tools, approvals, sessions, retries, cancellation, testing |
-| Write an extension | [Extensions](docs/en/extensions/index.md): events, tools, background tasks, lifecycle |
-| Run it in a particular environment | [Platforms](docs/en/platforms/index.md): Node, browsers, React Native, mini-programs, QuickJS |
-| Use the ready-made coding agent | [CLI](docs/en/cli/index.md): install, settings, permissions, MCP, subagents |
-| Look up events, error codes, packages, protocol support | [Reference](docs/en/reference/index.md) |
-| Work on tau itself | [Internals](docs/en/internals/index.md): architecture, development process |
+![The architecture of tau: your program calls prompt() and reads events; extensions attach to the hooks of the kernel; the kernel loop turns the session log into a context, asks the model, runs tools and writes the results back; below are four interfaces, SessionStore, ChatTransport, Tool and Platform, with the implementations provided for them](docs/images/architecture.svg)
 
-## Status
+The kernel never touches the network, files or a model protocol itself. They all come in through the four interfaces at the bottom, so changing the environment or the model service does not change the kernel. Approvals, compaction and the like are extensions on the kernel's hooks, written against the same interface as your own.
 
-- **This is a development version.** The documentation describes the code in this repository. The `@yophon/tau-*` packages on npm are an earlier release with different interfaces, and only some of the packages were published; for now, use tau from the repository as the [quickstart](docs/en/guide/quickstart.md) shows.
-- **Environments are verified to different depths.** Node 22 and 24 run the full test suite in CI; browsers and two generations of QuickJS run smoke scripts in CI; React Native and WeChat mini-programs are verified up to the adapter and the bundle, not on a device. See [platform support](docs/en/platforms/support.md).
-- **Which common protocols it implements** (MCP, editor integration, skills, instruction files and others), and how far, is listed in [protocol support](docs/en/reference/protocols.md).
+The [architecture document](docs/en/internals/architecture.md) covers each layer.
 
-## A predictable order
+## Not installed means not there
 
-Suppose the model asks, in one reply, to read package.json and then README.md. The kernel checks the two calls one at a time, so approval prompts never appear together; the two reads then run in parallel; and even if README.md finishes first, the results are written to the session in the order the model gave.
+The kernel takes care of the loop, tool calls and the record of the conversation. Everything else is a package you add when you need it. Leaving some of them out has consequences worth knowing first:
 
-![Two reads are checked in order and run in parallel; the second finishes first, and the results are still written first, then second](docs/images/tool-order.svg)
+| You want | Install | Without it |
+| --- | --- | --- |
+| To be asked before risky actions | [`tau-permissions`](packages/permissions/) | Whatever the model calls runs, and nobody is asked |
+| Retries and a fallback model | [`tau-ext-retry`](packages/ext-retry/) | One failed request ends the prompt |
+| Long conversations summarized | [`tau-ext-compaction`](packages/ext-compaction/) | Requests fail once the model's context window is full |
+| Conversations that survive a restart | [`tau-sessions`](packages/sessions/) | They live in memory only |
 
-## What is in the repository
+[`tau-assembly`](packages/assembly/) sets up approvals, retries and compaction in one call; subagents are an option you turn on. To reach a model, use [`tau-providers`](packages/providers/): OpenAI-compatible APIs, OpenAI Responses, Anthropic and Gemini. MCP, long-term memory, language servers and the rest are in the [package index](docs/en/reference/packages.md).
 
-| Directory | Contents |
-| --- | --- |
-| [`packages/kernel`](packages/kernel/) | The kernel |
-| [`packages/`](docs/en/reference/packages.md) | 26 more packages: model protocols, tools, sessions, permissions, extensions, host adapters, the CLI |
-| [`examples/`](examples/) | Examples you can run; the code in the documentation is taken from them |
-| [`docs/`](docs/en/guide/index.md) | Documentation, English in `docs/en`, Chinese in `docs/zh` |
+## Where to start
 
-[Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) (Chinese) · [Design decisions](docs/decisions.md) (Chinese) · [MIT license](LICENSE)
+| Your case | Use | Bundled (gzip) |
+| --- | --- | --- |
+| Not sure | `Agent`, with sessions and tool scheduling; about 33 KB with extensions | about 24 KB |
+| You store the messages and only want the loop | [`runLoop()`](docs/en/embed/loop.md) | about 8 KB, 12 KB with tools |
+| You want to replace the kernel's own parts | [`AgentCore`](docs/en/embed/compose.md) | depends on the parts |
 
-tau's architecture and extension interface draw on [pi](https://github.com/earendil-works/pi) (MIT).
+## Is it ready?
+
+It is still in development and interfaces will change. The `@yophon/tau-*` packages on npm are code from July 2026 and do not match this documentation, so [use it from the repository](docs/en/guide/quickstart.md).
+
+Every push runs the full test suite on Node 22 and 24, and a fixed set of scenarios in Chrome and in an old and a current QuickJS. For React Native and WeChat mini-programs only the adapters and the bundle have been tested, never on a real device. See [platform support](docs/en/platforms/support.md).
+
+## There is also a coding agent
+
+The `tau` command is a terminal coding agent built on this kernel. It reads and writes files and runs commands, asks before it acts, and supports MCP, subagents and editor integration. From a clone, run `npm run tau -- --help`; setup is in the [CLI documentation](docs/en/cli/index.md).
+
+## Read on
+
+- Put it in your program: [Embedding](docs/en/embed/index.md)
+- Change how the agent behaves: [Extensions](docs/en/extensions/index.md)
+- Look up events, error codes and protocol support: [Reference](docs/en/reference/index.md)
+- Work on tau itself: [Internals](docs/en/internals/index.md), and in Chinese the [roadmap](docs/roadmap.md) and [design decisions](docs/decisions.md); [changelog](CHANGELOG.md)
+
+[MIT license](LICENSE). The architecture and extension interface draw on [pi](https://github.com/earendil-works/pi) (MIT).
