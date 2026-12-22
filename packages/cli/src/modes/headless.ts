@@ -290,7 +290,7 @@ export class HeadlessSession {
 	/** `!cmd` (record) / `!!cmd`: run in the workspace shell; recorded output joins the context (TUI runUserBash). */
 	async bash(command: string, record = true): Promise<{ output: string; exitCode: number; cancelled: boolean }> {
 		const decision = await uiOf(this.extensions).runUserBash(
-			{ command, recordInContext: record, cwd: this.options.workspace.cwd },
+			{ command, recordInContext: record, cwd: this.agent.extensionContext().cwd || this.options.workspace.cwd },
 			this.agent.extensionContext(),
 		);
 		if (decision.cancel)

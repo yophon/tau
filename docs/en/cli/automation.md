@@ -120,9 +120,9 @@ After it starts, write commands to standard input one per line and read records 
 {"id":"1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
 ```
 
-Each command is a JSON object whose `type` is the command name. It can carry an `id`, which the response echoes back; `id` must be a string, and an `id` of any other type, such as a number, does not appear in the response. Every command gets exactly one response. On success it has `success: true` and the result in `data` (commands with no result have no `data`); on failure it has `success: false` and the reason in `error`. Commands are handled concurrently, so responses may not arrive in the order of the commands; match them by `id`.
+Each command is a JSON object whose `type` is the command name. It can carry an `id`, which the response echoes back; `id` is a string or a number, and one of any other type does not appear in the response. Every command gets exactly one response. On success it has `success: true` and the result in `data` (commands with no result have no `data`); on failure it has `success: false` and the reason in `error`. Commands are handled concurrently, so responses may not arrive in the order of the commands; match them by `id`.
 
-`-c`, `--session`, and `--no-session` decide which session opens at startup, with the same meaning as in interactive use. `--resume`, `--worktree`, `@file` arguments, and a prompt on the command line are not available in this mode and cause an error and exit; `-p` is ignored. Prompts can only be sent with the `prompt` command.
+`-c`, `--session`, and `--no-session` decide which session opens at startup, with the same meaning as in interactive use. `-p`, `--resume`, `--worktree`, `@file` arguments, and a prompt on the command line are not available in this mode and cause an error and exit. Prompts can only be sent with the `prompt` command.
 
 ### Writing the read loop
 
@@ -312,10 +312,10 @@ In the following cases the session runs in the `tau --mode acp` process itself, 
 
 When connected to the resident server, the session uses the server's configuration and environment variables, not those from when the editor started `tau`. Only two things are carried over from the `tau --mode acp` side, and they take effect when the server opens a new session for it or loads a session from disk:
 
-- Model: `-m` on the command line, or the `TAU_MODEL` environment variable when it is absent. It overrides the model the loaded session last used.
+- Model: `-m` on the command line. It overrides the model the loaded session last used.
 - Permission mode: `--permission-mode` on the command line, or the `TAU_PERMISSION_MODE` environment variable when it is absent.
 
-Attaching to a session already in the server's memory (for example, one open in a terminal) does not change these two. For the other rules, see [Configuration comes from when the server starts](daemon.md#configuration-comes-from-when-the-server-starts).
+Attaching to a session already in the server's memory (for example, one open in a terminal) does not change these two; the editor gets a notice, `The session was already open and keeps …` (written to its agent log when it does not support notices). For the other rules, see [Configuration comes from when the server starts](daemon.md#configuration-comes-from-when-the-server-starts).
 
 ### Supported methods
 
@@ -326,7 +326,7 @@ Attaching to a session already in the server's memory (for example, one open in 
 | `session/list` | Lists sessions for `cwd`, with those already loaded in memory (for example, one open in a terminal) first; without `cwd`, lists the 50 most recent sessions across directories. Each has `sessionId`, `cwd`, and possibly `title` and `updatedAt`. `title` is the session name, or the first line of the first message (at most 80 characters) when there is no name |
 | `session/load` | Attaches to a session, first replaying the existing conversation as updates, then pushing live |
 | `session/resume` | Attaches to a session without replaying |
-| `session/close` | The editor leaves this session. The session itself remains, and other clients keep using it. If the editor still has an unfinished `session/prompt`, it is first handled as `session/cancel` |
+| `session/close` | The editor leaves this session. The session itself remains, and other clients keep using it. If the editor still has an unfinished `session/prompt`, it is aborted when running and removed when queued; prompts from other clients are not affected |
 | `session/prompt` | Sends a message and responds only when the turn ends. If the session is running a turn sent by another client, it is queued after it |
 | `session/cancel` | Aborts the current turn, no matter who sent it; anything the editor itself queued is cancelled too. Sending `$/cancel_request` for a `session/prompt` request has the same effect |
 | `session/set_config_option` | Changes a session config option (`configId`, `value`); see below. The response contains the updated `configOptions` |
@@ -429,16 +429,16 @@ Among slash commands, `/compact`, `/model`, `/thinking`, `/mode`, and `/name` ar
 | In RPC mode the session does not respond, and no command gets a response | Most likely an `extension_ui_request` is unanswered (including the project trust question at startup; until it is answered, later commands wait in a queue). Reply with an `extension_ui_response` |
 | RPC responds `unsupported command: …` | The command name is misspelled, or it is a pi command `tau` does not support. `unsupported command: (missing type)` means the command has no `type` field |
 | RPC responds `Failed to parse command: …` or `A command must be a JSON object` | The line is not a valid JSON object. Both responses have `command` set to `"parse"` and no `id` |
-| An RPC response has no `id` | The command's `id` is not a string. Make it a string, for example `"id": "7"` |
+| An RPC response has no `id` | The command's `id` is not a string or a number |
 | RPC responds `The agent is running: pass streamingBehavior "steer" or "followUp".` | Another `prompt` was sent while a turn was still running. Add `streamingBehavior`, or wait for the `agent_settled` event before sending |
 | RPC responds `No turn is running` | `steer` or `follow_up` was sent while no turn was running. Use `prompt` instead |
 | `@file arguments are not supported in --mode rpc.` | RPC mode does not accept `@file` arguments. Send images through the `images` of the `prompt` command, and put text file contents into `message` yourself |
-| `Unexpected argument: … (--mode rpc takes the prompt with -p or on stdin)` | There are extra words on the command line in RPC mode. In this mode prompts can only be sent with the `prompt` command after startup; the `-p` and standard input mentioned in the error do not apply to it |
+| `Unexpected argument: … (--mode rpc takes prompts as commands on stdin)` | There are extra words on the command line in RPC mode. In this mode prompts can only be sent with the `prompt` command after startup |
 | `--worktree works with the TUI, the REPL, -p and --mode json.` | `--mode rpc` and `--mode acp` cannot be used with `--worktree` |
 | `Error: --resume picks a session in the TUI. …` | The session picker exists only in the TUI. Use `--session <id, name, or path>` instead, or `-c` to continue the most recent session |
 | The editor reports that the `tau` command is not found | The editor configuration uses the shell alias. Use `node` plus the full path to the entry file; see [`--mode acp`](#--mode-acp-connecting-an-editor) |
 | The editor does not show sessions from the terminal | `tau --mode acp` did not connect to the resident server. Check the editor's agent log for a line giving the reason, such as `Running without the resident server: --extension is set when the server starts.`. With `--no-daemon`, or with `daemon.autoStart: false` set and no server running, the log has no explanation; see [Where sessions run](#where-sessions-run) |
-| A new session in the editor does not use the server's default model | `TAU_MODEL` is set in the environment the editor starts `tau` in, or the arguments include `-m`, and it is sent to the resident server as this session's model. Remove it |
+| A new session in the editor does not use the server's default model | The arguments the editor starts `tau` with include `-m`, which is sent to the resident server as this session's model. Remove it |
 | The editor log shows `Lost the connection to the resident server; reconnecting…` | The resident server stopped or restarted. `tau` keeps reconnecting for 60 seconds and reattaches the original session; a pending `session/prompt` ends with an error, so send it again |
 
 ## Related

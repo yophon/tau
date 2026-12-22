@@ -192,6 +192,26 @@ function hangingRows(line: MarkdownItem, width: number, colors: boolean): Out {
 	};
 }
 
+/** The lines of the text streaming now, as last drawn (one text streams at a time). */
+let streamedLines = new Map<string, Out>();
+
+/**
+ * hangingRows for text still streaming (#48): each delta changes its last line, so the lines drawn
+ * last time are reused — a long code block was wrapped whole for every frame. Only the lines of the
+ * latest draw are kept.
+ */
+function streamedRows(items: readonly MarkdownItem[], width: number, colors: boolean): Out[] {
+	const kept = new Map<string, Out>();
+	const rows = items.map((line) => {
+		const key = JSON.stringify([width, colors, line]);
+		const out = streamedLines.get(key) ?? hangingRows(line, width, colors);
+		kept.set(key, out);
+		return out;
+	});
+	streamedLines = kept;
+	return rows;
+}
+
 /** A prefix column with a hanging indent: the prefix on the first row, its width in spaces after. */
 function prefixedRows(prefix: string, prefixStyle: TextStyle, content: Out, colors: boolean): Out {
 	const width = strWidth(prefix);
@@ -236,8 +256,9 @@ function blockOut(block: Block, options: LineOptions): Out {
 				isStreaming: !block.done,
 				availableWidth: width,
 			});
+			const items = markdownItems(text, options.width, { highlight: block.done });
 			return concat(
-				markdownItems(text, options.width, { highlight: block.done }).map((line) => hangingRows(line, width, colors)),
+				block.done ? items.map((line) => hangingRows(line, width, colors)) : streamedRows(items, width, colors),
 			);
 		}
 		case "reasoning":
@@ -364,12 +385,36 @@ function toolRows(block: ToolBlock, width: number, options: RenderOptions, color
 	return concat(parts);
 }
 
+/** What a block's rows depend on besides the block. */
+const optionsKey = (options: LineOptions): string =>
+	`${options.width}|${options.verbose}|${options.showReasoning}|${options.colors !== false}|${markdownTransformersVersion()}`;
+
+const LIVE_ROWS = new WeakMap<Block, { key: string; rows: string[] }>();
+
+/**
+ * blockLines for a block that may still change (#48): every change makes a new block object, so the
+ * rows are kept by object — a keystroke, or another block's output, does not lay it out again.
+ * `transformers`: the session has markdown transformers, whose output for streaming text changes
+ * without a new object (and drawing is what asks for it): that text is laid out every time.
+ */
+export function liveBlockLines(block: Block, options: LineOptions, transformers: boolean): string[] {
+	if (transformers && (block.kind === "assistant" || block.kind === "reasoning") && !block.done) {
+		return blockLines(block, options);
+	}
+	const key = optionsKey(options);
+	const cached = LIVE_ROWS.get(block);
+	if (cached?.key === key) return cached.rows;
+	const rows = blockLines(block, options);
+	LIVE_ROWS.set(block, { key, rows });
+	return rows;
+}
+
 /** Rows of finished blocks by width and view flags: a block never changes once finished. */
 export class LineCache {
 	private readonly entries = new Map<string, { key: string; rows: string[] }>();
 
 	lines(block: Block, options: LineOptions): string[] {
-		const key = `${options.width}|${options.verbose}|${options.showReasoning}|${options.colors !== false}|${markdownTransformersVersion()}`;
+		const key = optionsKey(options);
 		const cached = this.entries.get(block.id);
 		if (cached && cached.key === key) return cached.rows;
 		const rows = blockLines(block, options);

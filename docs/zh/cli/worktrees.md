@@ -156,7 +156,7 @@ git branch -D worktree-fix-login
 | `"keep"` | 保留 worktree 和分支 |
 | `"remove"` | 把 worktree 和分支一起删掉 |
 
-worktree 里有改动或新提交时，`remove` 必须同时带 `discard_changes: true`，否则工具报错并写明有几个改动的文件、几个新提交。带了以后 tau 仍然要你审批这次调用，只有 `bypass` 档位不问。在终端里运行的 `-p` 同样会问你。没有人可问时（标准输入不是终端，或者用 `--mode json` 运行），以及 `ci` 权限档位下，这次调用被拒绝，worktree 原样保留。
+worktree 里有改动或新提交时，`remove` 必须同时带 `discard_changes: true`，否则工具报错并写明有几个改动的文件、几个新提交。带了以后 tau 仍然要你审批这次调用，只有 `bypass` 档位不问。worktree 里没有改动也没有新提交时，带不带这个参数都直接删除，不问。在终端里运行的 `-p` 同样会问你。没有人可问时（标准输入不是终端，或者用 `--mode json` 运行），以及 `ci` 权限档位下，这次调用被拒绝，worktree 原样保留。
 
 **恢复会话**
 
@@ -170,7 +170,7 @@ worktree 里有改动或新提交时，`remove` 必须同时带 `discard_changes
 
 - 会话以 `read-only` 权限档位打开时。之后用 `/mode` 换到别的档位也不会把它们加回来，要用别的档位重新启动。
 - `--mode rpc` 里。
-- `--mode acp` 的会话在自己的进程里运行时（比如带了 `--no-daemon`）。`--mode acp` 默认把会话交给常驻服务（daemon）运行，那时有这两个工具。
+- 用 `--mode acp` 打开的会话里，不管它在常驻服务里还是在自己的进程里运行。
 - 子代理里。子代理使用自己的临时 worktree，见 [subagents.md](subagents.md)。
 
 **会话在常驻服务里运行时**

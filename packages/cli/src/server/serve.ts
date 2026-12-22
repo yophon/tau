@@ -14,6 +14,7 @@ import {
 	listenAddress,
 	prepareUserDirectory,
 	removeDaemonInfo,
+	restartArgs,
 	socketTransport,
 	writeDaemonInfo,
 } from "../daemon.ts";
@@ -36,7 +37,7 @@ export async function runServe(options: {
 	const address = listenAddress(options.listen, options.home);
 	if (address === undefined) {
 		throw new Error(
-			`--listen ${options.listen} is not supported (stdio, unix:// or unix://PATH; WebSocket comes later)`,
+			`--listen ${options.listen} is not supported (stdio, unix:// or unix://PATH; for other devices add --remote ws://HOST:PORT)`,
 		);
 	}
 	return serveSocket(options, address);
@@ -129,6 +130,7 @@ async function serveSocket(
 			address,
 			startedAt: new Date().toISOString(),
 			cwd: options.host.cwd,
+			...restartArgs(process.argv.slice(2)),
 			...(remote ? { remote: remote.listen } : {}),
 		});
 	}

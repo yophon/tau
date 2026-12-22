@@ -28,7 +28,7 @@ In the terminal interface (TUI), `/diagnostics` lists the loaded extensions, ski
 
 Check in this order:
 
-1. **`models.json` takes precedence over environment variables.** As long as `~/.tau/models.json` has a usable model, `TAU_BASE_URL` and `TAU_API_KEY` have no effect. In that case `TAU_MODEL` works only in some run modes (as if it were `-m`); see [Installation and first run](install.md#which-model-is-used-at-startup). To pick a model reliably, use `-m`. To use another endpoint temporarily, give `--base-url`, `--api-key`, or `--provider` on the command line.
+1. **`models.json` takes precedence over environment variables.** As long as `~/.tau/models.json` has a usable model, `TAU_BASE_URL`, `TAU_API_KEY`, and `TAU_MODEL` have no effect. To pick a model, use `-m`; see [Installation and first run](install.md#which-model-is-used-at-startup). To use another endpoint temporarily, give `--base-url`, `--api-key`, or `--provider` on the command line.
 2. **`TAU_BASE_URL` and `TAU_API_KEY` apply to one protocol only.** They belong to the protocol named by `TAU_PROVIDER`, which is `openai` when `TAU_PROVIDER` is not set. If you start with `--provider anthropic` and set only `TAU_API_KEY`, that key is not used. Also, a key is only sent to the URL configured in the same place (see [Installation and first run](install.md#one-endpoint-from-environment-variables-or-options)); when a key in your environment is not used for that reason, startup prints a line `Not sending ...`.
 3. **Invalid variable values are ignored, with a line `Ignoring ...`.** For example, `Ignoring TAU_PROVIDER="claude" (expected one of: ...)` or `Ignoring TAU_STALL_TIMEOUT_MS="120s" (expected a whole number >= 0)`. Watch the output at startup.
 4. **The resident server (daemon) is still using the configuration from when it started.** By default the terminal interface connects to the resident server in the background, and the session runs in the server process, not in the process of the terminal in front of you. The server reads `models.json`, keys, and environment variables when it starts, along with `defaultModel`, `defaultProvider`, `defaultThinkingLevel`, `httpProxy`, `httpIdleTimeoutMs`, `worktree`, and `daemon.remote.listen` from global settings. Changing environment variables in your terminal afterwards has no effect on it, and commands the model runs also see the environment variables from when the server started. After changing any of these, run `tau serve restart`. Other settings do not need a server restart: they are read when a session opens, and most are also reread on `/reload`; for when each key takes effect, see [Settings](settings.md#when-changes-take-effect). To check whether this is the cause, try again with `--no-daemon`.
@@ -36,10 +36,10 @@ Check in this order:
 
 ## The settings file has no effect, or changes are not saved
 
-When `settings.json` has mistakes, tau mostly does not report an error; it just does not use them:
+tau does not use what is wrong in `settings.json`, and says so when a session opens and on `/reload`, one line each, starting with `settings:`:
 
-- **If the whole file is not valid JSON**, it is treated as empty. JSON allows no comments and no trailing commas. In this case only the permissions part prints a line: `permissions: <file>: not valid JSON (...); none of its rules are in force`.
-- **If a key has the wrong type or value**, only that key is ignored, with no warning. Check it against the key tables in [Settings](settings.md).
+- **If the whole file is not valid JSON**, it is treated as empty. JSON allows no comments and no trailing commas. The line says `<file>: not valid JSON (...); none of its settings are in force`.
+- **If a key has the wrong type or value**, only that key is ignored, and the line says what it should be. Misspelled key names are not reported; check them against the key tables in [Settings](settings.md).
 - **Some keys work only in global settings** `~/.tau/settings.json` and have no effect in project settings, such as `defaultModel`, `httpProxy`, `worktree`, and `daemon`.
 - **Project settings** `.tau/settings.json` are read only in trusted projects. Their `permissions.deny` and `permissions.ask` rules are the exception: they apply in untrusted projects too.
 
@@ -155,7 +155,7 @@ Extensions, settings, hooks, MCP servers, skills, and prompt templates in a proj
 - Trust is recorded in `~/.tau/trust.json` by the working directory at startup. Starting tau in a subdirectory is a separate record, and the project root's `.tau/` is not read from there.
 - When the content of these resources changes, tau asks again.
 - Answering "do not trust" at startup applies to this run only. It is not recorded, and the next start asks again. The same goes for an editor (`--mode acp`) or another client that cannot show the trust question: the directory is treated as untrusted this time, and asked about next time. To keep a directory untrusted, record it with `/trust`.
-- When `~/.tau/trust.json` is not valid JSON, tau does not rewrite it and prints a line `... could not be read (...)` at startup: trust decisions hold only until tau exits. Fix or delete the file to record them.
+- When `~/.tau/trust.json` is not valid JSON, tau does not rewrite it and prints a line `... could not be read (...)` at startup: trust decisions hold only until tau exits, and the resident server does not know them. Fix or delete the file to record them.
 
 `AGENTS.md` and `CLAUDE.md` are not subject to trust. When they have no effect, check whether `-nc` was given, and whether the files are in the current working directory or one of its parents. See [Skills and instruction files](skills.md) for details.
 

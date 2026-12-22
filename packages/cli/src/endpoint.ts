@@ -284,8 +284,8 @@ export function resolveStartupEndpoint(input: {
 	const envStall = envInt("TAU_STALL_TIMEOUT_MS", 0);
 	const stallTimeout = envStall !== undefined ? { stallTimeoutMs: envStall } : {};
 	const effectiveBaseUrl = baseUrl ?? defaultBaseUrl(provider) ?? ANTHROPIC_DEFAULT_BASE_URL;
-	// Output cap for the Anthropic transport (it must send max_tokens; default 8192 is
-	// tight once adaptive thinking runs at high/xhigh effort).
+	// Output cap for the Anthropic transport (it must send max_tokens; its default
+	// follows the model: anthropic.ts).
 	const envMaxTokens = envInt("TAU_MAX_TOKENS", 1);
 	// With an injected transport the config's protocol fields are inert; it still
 	// carries the message labels (provider/api/model) and contextWindow.
@@ -453,7 +453,7 @@ export function createPricing(input: {
 	pricedModel: string;
 	configuredModels: ConfiguredModel[];
 	endpoint: ActiveEndpoint;
-}): (forModel: string) => ModelPricing | undefined {
+}): (forModel: string, provider?: string) => ModelPricing | undefined {
 	const { pricedModel, configuredModels, endpoint } = input;
 	let fixedPricing = input.fixed;
 	if (!fixedPricing && process.env.TAU_PRICING) {
@@ -466,11 +466,12 @@ export function createPricing(input: {
 	// The given prices belong to the startup model: after /model the cost is unknown
 	// rather than priced at another model's rates (debt #12, D19-3). Table models
 	// carry their own prices (P28): the active provider's entry first, then any.
-	return (forModel: string): ModelPricing | undefined => {
+	// P126: a transport for another provider than the active one (a subagent, a summary, a fallback) names it.
+	return (forModel: string, provider?: string): ModelPricing | undefined => {
 		if (fixedPricing && forModel === pricedModel) return fixedPricing;
 		const entry =
 			configuredModels.find(
-				(candidate) => candidate.provider === endpoint.activeModel?.provider && candidate.id === forModel,
+				(candidate) => candidate.provider === (provider ?? endpoint.activeModel?.provider) && candidate.id === forModel,
 			) ?? configuredModels.find((candidate) => candidate.id === forModel);
 		return entry ? modelPricing(entry) : undefined;
 	};
@@ -490,7 +491,7 @@ export function createModelSwitch(input: {
 	platform: Platform;
 	defaults: EndpointDefaults;
 	/** P77a: what the switched transport prices replies at (createPricing). */
-	pricing?: (forModel: string) => ModelPricing | undefined;
+	pricing?: (forModel: string, provider?: string) => ModelPricing | undefined;
 }): (
 	requested: string,
 ) => { model: string; display: string; options: SetModelOptions; commit(): void } | { error: string } {
@@ -526,7 +527,12 @@ export function createModelSwitch(input: {
 			input: found.input ?? ["text"],
 			reasoning: found.reasoning,
 		});
-		const nextTransport = endpointTransport(platform, next, found, input.pricing);
+		const nextTransport = endpointTransport(
+			platform,
+			next,
+			found,
+			input.pricing && ((forModel) => input.pricing?.(forModel, found.provider)),
+		);
 		return {
 			model: found.id,
 			display: modelRef(found),

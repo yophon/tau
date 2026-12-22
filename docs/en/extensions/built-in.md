@@ -135,7 +135,7 @@ A loop is detected when the same tool call (same name and same arguments) appear
 Counting details: identical calls repeated within one reply count once (that is the model calling in parallel); nested calls started by another tool are not counted. "End the run" takes effect only when every tool result in the batch asks for it; when another tool in the same batch returned normally, the model is called once more and sees why the call was blocked.
 
 - **Factory function**: `createLoopDetectionExtension(options?)`, returns the extension.
-- **Main options**: `repetitions` (how many repetitions count as a loop, default 5), `warnAfter` (consecutive repetitions before the warning, default 3; 0 turns the warning off), `disabled` (start turned off).
+- **Main options**: `repetitions` (how many repetitions count as a loop, default 5), `warnAfter` (consecutive repetitions before the warning, default 3; 0 turns the warning off), `disabled` (start turned off; a function is read at each call).
 - **Events it subscribes to**: `tool_call`. When the host provides slash commands, it also registers `/loop-detection on|off|status`.
 
 ## @yophon/tau-ext-checkpoint

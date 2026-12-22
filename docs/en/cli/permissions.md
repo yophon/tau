@@ -56,7 +56,7 @@ In runs where nobody can be asked (`-p` with standard input not a terminal, such
 
 The mode affects two different things. Keep them apart when you troubleshoot:
 
-- **Which tools the model has.** In a session started in `read-only`, `write`, `edit`, `apply_patch`, `bash`, `powershell` and `task_stop` do not exist. The model cannot see them, and they are not in `/tools`.
+- **Which tools the model has.** In a session started in `read-only`, `write`, `edit`, `apply_patch`, `bash`, `powershell`, `monitor`, `task_stop`, `enter_worktree` and `exit_worktree` do not exist. The model cannot see them, and they are not in `/tools`.
 - **Whether a call is allowed.** When a tool exists, each call is then judged by mode and rules, and a denied call gives the model a result that starts with `Denied by policy:`.
 
 `/mode` and Shift+Tab only change the second. So if you start in `read-only` and then switch to `supervised`, the model still has no tools for writing files or running commands, and changing permission rules does not help. When you need those tools, quit and start again in another mode. Conversely, if you start in another mode and then switch to `read-only`, all the tools are still there, but medium- and high-risk calls are denied.

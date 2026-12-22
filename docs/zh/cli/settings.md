@@ -36,9 +36,9 @@
 
 ### 只认全局设置的键
 
-下面这些键写在项目设置里不生效。它们要么在询问项目信任之前就要用到，要么只应该由你自己决定：
+下面这些键写在项目设置里不生效，打开会话时会提示。它们要么在询问项目信任之前就要用到，要么只应该由你自己决定：
 
-`httpProxy`、`httpIdleTimeoutMs`、`defaultProvider`、`defaultModel`、`defaultThinkingLevel`、`webSearch`、`shell.envAllow`、`audit.details`、`tui.*`、`worktree.*`、`daemon.*`、`loopDetection`。
+`httpProxy`、`httpIdleTimeoutMs`、`defaultProvider`、`defaultModel`、`defaultThinkingLevel`、`webSearch`、`shell.envAllow`、`audit.details`、`tui.*`、`worktree.*`、`daemon.*`。
 
 ## 改了之后什么时候生效
 
@@ -85,7 +85,7 @@
 | `images.autoResize` | 读图片时缩小到 2000×2000 以内 | `true` | 是 | 重读 |
 | `images.blockImages` | 不向模型发送任何图片，替换成文字 `Image reading is disabled.` | `false` | 是 | 重读 |
 | `codemode.mode`、`codemode.inlineBudget` | `codemode` 工具启用后怎样向模型列出其他工具：`mode` 取 `on` 或 `only`，`inlineBudget` 是工具声明占用的 token 预算。脚本同时最多运行 2 个，多出的排队最多等 60 秒；环境变量 `TAU_CODEMODE_MAX_WORKERS` 修改上限 | `on`、3000 | 是 | 重读 |
-| `loopDetection` | 模型连续 5 次发出相同的工具调用（名字和参数都相同），或者一段 2 到 5 个调用的序列连续重复 5 遍时，拦下并结束这一轮。同一个调用连续出现第 3 次时先提醒模型一次；重复的序列没有提醒，到第 5 遍直接结束。同一条回复里的几个相同调用只算一次。`/loop-detection on`、`off` 只改当前会话 | `false` | 否 | 重读 |
+| `loopDetection` | 模型连续 5 次发出相同的工具调用（名字和参数都相同），或者一段 2 到 5 个调用的序列连续重复 5 遍时，拦下并结束这一轮。同一个调用连续出现第 3 次时先提醒模型一次；重复的序列没有提醒，到第 5 遍直接结束。同一条回复里的几个相同调用只算一次。`/loop-detection on`、`off` 只改当前会话 | `false` | 是 | 重读 |
 | `checkpoints` | 模型用 `write`、`edit`、`apply_patch` 修改一个文件之前，先把这个文件备份下来。备份按提问分组，`/rewind` 可以把文件退回到某次提问之前的样子。备份在 `~/.tau/checkpoints/<会话>`，30 天没有变动的在启动时删除。`bash` 造成的改动不备份 | `true` | 是 | 重读 |
 | `permissions` | 权限规则和默认档位，见[权限](permissions.md) | 无 | 是（有限制） | 下一次工具调用 |
 | `hooks` | 钩子，见[钩子](hooks.md) | 无 | 是 | 重读 |
@@ -175,9 +175,9 @@
 
 **写了设置但没有生效。** 按下面的顺序检查：
 
-1. 文件是不是合法 JSON。设置文件按严格 JSON 解析，不支持注释和结尾多余的逗号。解析失败时整份文件按空处理，tau 只在打开会话时往标准错误输出一行权限规则的诊断 `permissions: <文件>: not valid JSON (…); none of its rules are in force`，不会逐个键提示。会话运行在常驻服务里时，这一行由服务进程输出，不出现在你的终端上；在 TUI 里执行 `/permissions`，同一句话列在 Problems 里。用 `node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" ~/.tau/settings.json` 可以确认。
-2. 值的类型和取值对不对。类型不对或取值不在允许范围内的键被单独忽略，同样没有提示。例如 `daemon.shutdownGraceSeconds` 写成 500、`retry.baseDelayMs` 写成 0 都不生效。
-3. 这个键是不是只认全局设置（见上文列表）。
+1. 文件是不是合法 JSON。设置文件按严格 JSON 解析，不支持注释和结尾多余的逗号。解析失败时整份文件按空处理，打开会话和 `/reload` 时提示一行 `settings: <文件>: not valid JSON (…); none of its settings are in force`；在 TUI 里执行 `/permissions`，Problems 里也会列出。用 `node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" ~/.tau/settings.json` 可以确认。
+2. 值的类型和取值对不对。类型不对或取值不在允许范围内的键被单独忽略，同样各提示一行，例如 `settings: <文件>: retry.baseDelayMs must be a whole number of at least 1 (ignored)`。拼错的键名不会提示。
+3. 这个键是不是只认全局设置（见上文列表）。写在项目设置里时提示 `<键> is read from ~/.tau/settings.json only (ignored here)`。
 4. 项目设置所在的项目是否受信任。没有人可以问的运行方式（标准输入不是终端的 `-p`、`--mode json`）不会询问信任，之前没有同意过的项目按不受信任处理。不受信任时项目设置里只有 `permissions.deny` 和 `permissions.ask` 生效。
 5. 这个键什么时候读（见上文“改了之后什么时候生效”）。“进程启动”的键在会话运行于常驻服务时要执行 `tau serve restart`；“开会话”的键要新开一个会话；“界面启动”的键要退出后重新运行 `tau`。
 

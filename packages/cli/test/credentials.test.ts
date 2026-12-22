@@ -145,7 +145,7 @@ describe("secrets", () => {
 		const text = "key=sk-live-1234567890-extended other=sk-live-1234567890 gh=gho_envtoken_9876 abc vim-with-long-name";
 		assert.equal(
 			maskSecrets(text),
-			"key=[已隐藏:cred:long] other=[已隐藏:OPENAI_API_KEY] gh=[已隐藏:GITHUB_TOKEN] abc vim-with-long-name",
+			"key=[hidden:cred:long] other=[hidden:OPENAI_API_KEY] gh=[hidden:GITHUB_TOKEN] abc vim-with-long-name",
 		);
 	});
 });

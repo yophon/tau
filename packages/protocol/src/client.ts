@@ -43,8 +43,13 @@ export class TauClient {
 		return this.call("thread/start", params);
 	}
 
-	resumeThread(threadId: string, afterSeq?: number): Promise<ClientRequests["thread/resume"]["result"]> {
-		return this.call("thread/resume", { threadId, ...(afterSeq !== undefined ? { afterSeq } : {}) });
+	/** `cwd`: the directory whose saved session it is (default: the server's). */
+	resumeThread(threadId: string, afterSeq?: number, cwd?: string): Promise<ClientRequests["thread/resume"]["result"]> {
+		return this.call("thread/resume", {
+			threadId,
+			...(afterSeq !== undefined ? { afterSeq } : {}),
+			...(cwd !== undefined ? { cwd } : {}),
+		});
 	}
 
 	unsubscribe(threadId: string): Promise<ClientRequests["thread/unsubscribe"]["result"]> {
@@ -56,8 +61,9 @@ export class TauClient {
 		return this.call("thread/list", cwd !== undefined ? { cwd } : {});
 	}
 
-	readThread(threadId: string): Promise<ClientRequests["thread/read"]["result"]> {
-		return this.call("thread/read", { threadId });
+	/** `cwd` as for resumeThread. */
+	readThread(threadId: string, cwd?: string): Promise<ClientRequests["thread/read"]["result"]> {
+		return this.call("thread/read", { threadId, ...(cwd !== undefined ? { cwd } : {}) });
 	}
 
 	startTurn(threadId: string, input: UserInput): Promise<ClientRequests["turn/start"]["result"]> {
@@ -68,8 +74,9 @@ export class TauClient {
 		return this.call("turn/steer", { threadId, input });
 	}
 
-	interrupt(threadId: string): Promise<ClientRequests["turn/interrupt"]["result"]> {
-		return this.call("turn/interrupt", { threadId });
+	/** The running turn; with `turnId` that turn alone, running or waiting. */
+	interrupt(threadId: string, turnId?: string): Promise<ClientRequests["turn/interrupt"]["result"]> {
+		return this.call("turn/interrupt", { threadId, ...(turnId !== undefined ? { turnId } : {}) });
 	}
 
 	/** A notification by name, or `"*"` for every one (with its method). Returns a function that stops it. */

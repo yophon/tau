@@ -55,15 +55,42 @@ function list(value: string | string[] | undefined): string[] {
 		.filter((entry) => entry !== "");
 }
 
-/** Minimal frontmatter: `key: value` lines between `---` fences; `[a, b]` lists; quotes stripped. */
+/**
+ * A YAML block scalar's text (`key: >` folds its lines, `key: |` keeps them; P126): the indented lines from
+ * `start`, and the line after them.
+ */
+function blockScalar(style: string, lines: readonly string[], start: number): { text: string; next: number } {
+	let next = start;
+	while (next < lines.length && /^(?:\s|$)/.test(lines[next] ?? "")) next++;
+	const block = lines.slice(start, next);
+	const indent = Math.min(...block.filter((line) => line.trim() !== "").map((line) => line.search(/\S/)));
+	const cut = block.map((line) => line.slice(indent).trimEnd());
+	const text = cut.join("\n").trim();
+	// Folding: one line break is a space, a blank line a break.
+	return {
+		text: style.startsWith(">") ? text.replace(/\n+/g, (run) => (run === "\n" ? " " : run.slice(1))) : text,
+		next,
+	};
+}
+
+const BLOCK_SCALAR = /^[>|][+-]?$/;
+
+/** Minimal frontmatter: `key: value` lines between `---` fences; `[a, b]` lists; `>` and `|` blocks; quotes stripped. */
 export function parseFrontmatter(text: string): { data: Record<string, string | string[]>; body: string } {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
 	if (!match) return { data: {}, body: text };
 	const data: Record<string, string | string[]> = {};
-	for (const line of (match[1] ?? "").split(/\r?\n/)) {
-		const entry = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
+	const lines = (match[1] ?? "").split(/\r?\n/);
+	for (let at = 0; at < lines.length; at++) {
+		const entry = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(lines[at] ?? "");
 		if (!entry) continue;
 		const raw = (entry[2] ?? "").trim();
+		if (BLOCK_SCALAR.test(raw)) {
+			const { text, next } = blockScalar(raw, lines, at + 1);
+			data[entry[1] as string] = text;
+			at = next - 1;
+			continue;
+		}
 		const unquote = (value: string): string => value.trim().replace(/^(["'])(.*)\1$/, "$2");
 		data[entry[1] as string] =
 			raw.startsWith("[") && raw.endsWith("]")
@@ -110,6 +137,20 @@ export function parseAgentFile(text: string, source: AgentSource, filePath?: str
 		typeof data.mode === "string" && (MODES as readonly string[]).includes(data.mode)
 			? (data.mode as PermissionMode)
 			: undefined;
+	// P126: what cannot be used is said, as for effort.
+	const given = (key: string): string | undefined => {
+		const value = data[key];
+		return value === undefined || value === "" ? undefined : String(value);
+	};
+	if (given("mode") !== undefined && mode === undefined) {
+		warnings.push(`mode "${given("mode")}" ignored (one of ${MODES.join(", ")})`);
+	}
+	if (given("isolation") !== undefined && data.isolation !== "worktree") {
+		warnings.push(`isolation "${given("isolation")}" ignored (only "worktree")`);
+	}
+	if (given("background") !== undefined && data.background !== "true" && data.background !== "false") {
+		warnings.push(`background "${given("background")}" ignored (true or false)`);
+	}
 	return {
 		name,
 		description,

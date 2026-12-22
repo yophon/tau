@@ -476,7 +476,9 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 					pendingSteer: [],
 				};
 				records.set(id, record);
-				if (record.name) names.set(record.name, [...(names.get(record.name) ?? []), id]);
+				if (record.name && !names.get(record.name)?.includes(id)) {
+					names.set(record.name, [...(names.get(record.name) ?? []), id]);
+				}
 				return record;
 			} catch {
 				return undefined;
@@ -897,13 +899,25 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 			store = fs && dir && options.persist !== false ? { fs, dir } : undefined;
 			let highest = 0;
 			if (store) {
+				const saved: number[] = [];
 				try {
 					for (const entry of await store.fs.listDir(store.dir)) {
 						const match = /^sub-(\d+)\.meta\.json$/.exec(entry.name);
-						if (match) highest = Math.max(highest, Number(match[1]));
+						if (match) saved.push(Number(match[1]));
 					}
 				} catch {
 					// No subagents saved yet.
+				}
+				// P126: their names too, the newest owner first; the rest of a record is read when it is reached.
+				for (const number of saved.sort((a, b) => b - a)) {
+					highest = Math.max(highest, number);
+					const id = `sub-${number}`;
+					try {
+						const { name } = JSON.parse(await store.fs.readTextFile(`${store.dir}/${id}.meta.json`)) as StoredMeta;
+						if (name) names.set(name, [...(names.get(name) ?? []), id]);
+					} catch {
+						// Unreadable: it has no name to be reached by.
+					}
 				}
 			}
 			for (const id of records.keys()) highest = Math.max(highest, Number(id.slice(4)) || 0);

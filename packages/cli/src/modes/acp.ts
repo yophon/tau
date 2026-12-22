@@ -23,6 +23,7 @@ import type {
 	UserInput,
 } from "@yophon/tau-protocol";
 import { comparablePath } from "../git-paths.ts";
+import { ignoredOpening } from "../local-hub.ts";
 import { fromWireMessages } from "../wire.ts";
 import {
 	configOptionsOf,
@@ -162,6 +163,8 @@ interface AcpSession {
 	cancelled: Set<string>;
 	waiters: Map<string, (outcome: TurnOutcome) => void>;
 	finished: Map<string, TurnOutcome>;
+	/** P126: session/close came; a prompt still on its way is answered as cancelled. */
+	closed?: boolean;
 	compaction?: { id: string; done: boolean };
 }
 
@@ -512,6 +515,7 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
 
 	/** The end of one of this editor's turns. */
 	const outcome = (session: AcpSession, turnId: string): Promise<TurnOutcome> => {
+		if (session.closed) return Promise.resolve({ stopReason: "stop", aborted: true });
 		const done = session.finished.get(turnId);
 		if (done) {
 			session.finished.delete(turnId);
@@ -625,14 +629,17 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
 		return answerOf(await outcome(session, turnId));
 	};
 
+	/** The turn a turn/start or a command/run started. */
+	const turnIdOf = (result: unknown): string | undefined =>
+		(result as { turnId?: string }).turnId ?? (result as { turn?: { turnId: string } }).turn?.turnId;
+
 	/** session/cancel: the current turn stops, whoever sent it (as Ctrl+C in the terminal); this editor's waiting ones too. */
 	const cancel = (session: AcpSession): void => {
 		for (const turnId of session.waiters.keys()) if (!session.started.has(turnId)) session.cancelled.add(turnId);
 		for (const request of session.starting) {
 			void request.then(
 				(result) => {
-					const turnId =
-						(result as { turnId?: string }).turnId ?? (result as { turn?: { turnId: string } }).turn?.turnId;
+					const turnId = turnIdOf(result);
 					if (turnId !== undefined && !session.started.has(turnId)) session.cancelled.add(turnId);
 				},
 				() => undefined,
@@ -783,6 +790,10 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
 							...(method === "session/new" ? { sessionId: session.id } : {}),
 							...sessionResult(session),
 						});
+						// P126: a session already open on the resident server keeps its model and mode; say so.
+						if (link?.resident) {
+							for (const text of ignoredOpening(session, options.opening ?? {})) notice(session, "info", text);
+						}
 						await sendCommands(session).catch((error: unknown) => log(`ACP: ${String(error)}`));
 					} finally {
 						ready();
@@ -817,9 +828,15 @@ export async function runAcpMode(options: AcpModeOptions): Promise<void> {
 					const session = sessions.get(String(params.sessionId));
 					if (session) {
 						// This editor's work stops; the session stays for the other clients.
-						if (session.waiters.size > 0 || session.starting.size > 0) cancel(session);
+						const client = await hub();
+						const withdraw = (turnId: string | undefined): void => {
+							if (turnId !== undefined) void client.interrupt(session.id, turnId).catch(() => undefined);
+						};
+						session.closed = true;
+						for (const turnId of session.waiters.keys()) withdraw(turnId);
+						for (const request of session.starting) void request.then(turnIdOf, () => undefined).then(withdraw);
 						sessions.delete(session.id);
-						await (await hub()).unsubscribe(session.id).catch(() => undefined);
+						await client.unsubscribe(session.id).catch(() => undefined);
 						for (const waiter of session.waiters.values()) waiter({ stopReason: "stop", aborted: true });
 					}
 					acp.respond(id, {});

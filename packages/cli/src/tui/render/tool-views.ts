@@ -151,7 +151,10 @@ function resultLines(tool: ToolBlock): string[] {
 /** bash and powershell (P40b): the output's last lines, a red exit code. */
 function shellView(name: string, tool: ToolBlock, verbose: boolean): ToolView {
 	// The "Exit code N" line the result ends with shows as the red "exit N" below.
-	const body = tailText(outputText(tool).replace(/(^|\n)Exit code -?\d+$/, ""), verbose ? FULL : 5);
+	const text = outputText(tool);
+	const last = text.lastIndexOf("\n") + 1;
+	const output = /^Exit code -?\d+$/.test(text.slice(last)) ? text.slice(0, Math.max(0, last - 1)) : text;
+	const body = tailText(output, verbose ? FULL : 5);
 	if (tool.exitCode !== undefined && tool.exitCode !== 0) {
 		body.push(plainLine(`exit ${tool.exitCode}`, { color: "red" }));
 	} else if (tool.status === "error" && tool.exitCode === undefined && body.length === 0) {

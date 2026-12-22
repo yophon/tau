@@ -15,7 +15,7 @@ import { stripEscapes, strWidth } from "./input/width.ts";
 import type { Block } from "./model.ts";
 import { asideMaxScroll } from "./render/aside.ts";
 import { CARET_END, CARET_MARK, renderBottom } from "./render/bottom.ts";
-import { blockLines, type LineCache, type LineOptions } from "./render/lines.ts";
+import { blockLines, type LineCache, type LineOptions, liveBlockLines } from "./render/lines.ts";
 import { listRows } from "./render/list.ts";
 import { markdownTransformersVersion } from "./render/markdown.ts";
 import { useTerminal } from "./terminal.ts";
@@ -366,7 +366,8 @@ export function FullscreenApp(props: { controller: TuiController; cache: LineCac
 		return block.kind === "reasoning" ? { ...options, showReasoning: open } : { ...options, verbose: open };
 	};
 	const committedLines = (block: Block) => cache.lines(block, optionsFor(block));
-	const liveLines = (block: Block) => blockLines(block, optionsFor(block));
+	const transformers = controller.session.state.extensions.markdownTransformers > 0;
+	const liveLines = (block: Block) => liveBlockLines(block, optionsFor(block), transformers);
 	const liveRows = state.live.flatMap(liveLines);
 	// What decides every committed block's rows: when it is the same, so are they (P42d).
 	const renderKey = `${options.width}|${options.verbose}|${options.showReasoning}|${options.colors}|${markdownTransformersVersion()}`;

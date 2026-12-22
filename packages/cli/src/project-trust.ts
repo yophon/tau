@@ -96,7 +96,7 @@ function recordTrust(cwd: string, entry: TrustEntry): string | undefined {
 	const { store, error } = loadTrustFile();
 	if (error !== undefined) {
 		holdInProcess(cwd, entry, undefined);
-		const why = `${path} could not be read (${error}): trust decisions hold until tau exits and are not saved. Fix or delete the file to save them.`;
+		const why = `${path} could not be read (${error}): trust decisions hold until tau exits and are not saved (the resident server does not know them). Fix or delete the file to save them.`;
 		if (!unreadableReported) {
 			unreadableReported = true;
 			console.error(why);
@@ -124,24 +124,55 @@ const GATED_PROJECT_RESOURCES = [
 	".tau/lsp.json",
 	".tau/skills",
 	".tau/prompts",
-	".pi/settings.json",
+	// P126: agent definitions were read only when trusted but never asked about.
+	".tau/agents",
 	".pi/skills",
 	".pi/prompts",
+	".pi/agents",
 	// P41 (pi): the Agent Skills directory and the system prompt files.
 	".agents/skills",
 	".tau/SYSTEM.md",
 	".tau/APPEND_SYSTEM.md",
 ] as const;
 
+/** The repository root above `start` (a directory holding .git), if any. */
+function gitRoot(start: string): string | undefined {
+	let dir = resolve(start);
+	while (true) {
+		if (existsSync(join(dir, ".git"))) return dir;
+		const parent = dirname(dir);
+		if (parent === dir) return undefined;
+		dir = parent;
+	}
+}
+
+/**
+ * The project's Agent Skills directories (P41a, pi collectAncestorAgentsSkillDirs): .agents/skills
+ * in the working directory and each parent up to the repository root (or the filesystem root),
+ * nearest first, leaving out ~/.agents/skills (the user's own).
+ */
+export function projectAgentsSkillDirs(cwd: string, home: string): string[] {
+	// $HOME's, and the system's home when HOME points elsewhere.
+	const userDirs = new Set([resolve(home, ".agents", "skills"), resolve(homedir(), ".agents", "skills")]);
+	const root = gitRoot(cwd);
+	const dirs: string[] = [];
+	let dir = resolve(cwd);
+	while (true) {
+		const candidate = join(dir, ".agents", "skills");
+		if (!userDirs.has(resolve(candidate))) dirs.push(candidate);
+		if (root !== undefined && dir === root) break;
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return dirs;
+}
+
 export function presentGatedResources(cwd: string): string[] {
 	const present: string[] = GATED_PROJECT_RESOURCES.filter((relative) => existsSync(join(cwd, relative)));
-	// P41a (pi hasTrustRequiringProjectResources): .agents/skills in a parent directory counts too,
-	// except the user's own ~/.agents/skills ($HOME's, and the system's home when HOME points elsewhere).
-	const userAgentsSkills = new Set([resolve(userHome(), ".agents", "skills"), resolve(homedir(), ".agents", "skills")]);
-	for (let dir = resolve(cwd); dirname(dir) !== dir; ) {
-		dir = dirname(dir);
-		const skills = join(dir, ".agents", "skills");
-		if (!userAgentsSkills.has(resolve(skills)) && existsSync(skills)) {
+	// P41a (pi hasTrustRequiringProjectResources): .agents/skills in a parent directory counts too; P126: those that load.
+	for (const skills of projectAgentsSkillDirs(cwd, userHome())) {
+		if (dirname(dirname(skills)) !== resolve(cwd) && existsSync(skills)) {
 			present.push(relative(cwd, skills).replaceAll("\\", "/"));
 		}
 	}

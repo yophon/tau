@@ -1482,9 +1482,26 @@ async function runStatusLineSmoke(root, baseUrl) {
 		await session.waitFor("SMOKE_STATUS mock-model read-only", 10_000);
 		await session.send("exit", "Enter");
 		await session.waitForExit();
-		console.log("ok statusline");
 	} finally {
 		await session.kill();
+	}
+	// P126: the provider is the one of the session's model, after /model too.
+	const provider = (id) => ({ baseUrl, api: "openai-completions", apiKey: "k", models: [{ id }] });
+	await writeFile(
+		join(dirs.home, ".tau", "models.json"),
+		JSON.stringify({ providers: { one: provider("alpha"), two: provider("beta") } }),
+	);
+	await writeFile(script, (await readFile(script, "utf8")).replace("j.permission_mode", '"by " + j.provider'));
+	const switched = await startTui("statusline-provider", dirs, baseUrl, ["--no-session", "-m", "one/alpha"]);
+	try {
+		await switched.waitFor("alpha by one", 15_000);
+		await switched.send("/model two/beta", "Enter");
+		await switched.waitFor("beta by two", 10_000);
+		await switched.send("exit", "Enter");
+		await switched.waitForExit();
+		console.log("ok statusline");
+	} finally {
+		await switched.kill();
 	}
 }
 

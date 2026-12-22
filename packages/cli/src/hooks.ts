@@ -68,7 +68,6 @@ export interface HookHandler {
 	timeout?: number;
 	/** Run in the background: cannot block or rewrite anything; only failures are reported. */
 	async?: boolean;
-	statusMessage?: string;
 }
 
 export interface HookGroup {
@@ -155,15 +154,21 @@ export function parseHooks(raw: unknown, source: string, diagnostics: string[]):
 				}
 				const common = {
 					...(typeof entry.timeout === "number" && entry.timeout >= 0 ? { timeout: entry.timeout } : {}),
-					...(entry.statusMessage !== undefined && typeof entry.statusMessage === "string"
-						? { statusMessage: entry.statusMessage }
-						: {}),
 					...(entry.onFailure === "block" || entry.onFailure === "continue"
 						? { onFailure: entry.onFailure as "block" | "continue" }
 						: {}),
 				};
 				if (entry.onFailure !== undefined && entry.onFailure !== "block" && entry.onFailure !== "continue") {
 					diagnostics.push(`${source}: hooks.${event}: onFailure must be "continue" or "block" (ignored)`);
+				}
+				// P126: Claude Code keys that do nothing here are said, not dropped in silence.
+				if (entry.statusMessage !== undefined) {
+					diagnostics.push(`${source}: hooks.${event}: statusMessage is not shown by tau (ignored)`);
+				}
+				if (type === "http" && entry.async !== undefined) {
+					diagnostics.push(
+						`${source}: hooks.${event}: async works with command hooks only (ignored for this HTTP hook)`,
+					);
 				}
 				if (type === "http") {
 					if (typeof entry.url !== "string" || entry.url.trim() === "") continue;
@@ -345,12 +350,14 @@ export function elicitationDecision(
 	return decided;
 }
 
-/** PermissionRequest's answer: deny wins; undefined when no hook decided. */
+/** PermissionRequest's answer: deny (or a top-level block) wins; undefined when no hook decided. */
 export function approvalDecision(outcomes: readonly HookOutcome[]): boolean | undefined {
 	let decision: boolean | undefined;
 	for (const outcome of outcomes) {
 		if (outcome.exitCode === 2) return false;
 		if (outcome.exitCode !== 0) continue;
+		// P126: the top-level block other events use means the same here.
+		if (outcome.json?.decision === "block") return false;
 		const behavior = outcome.json?.hookSpecificOutput?.decision?.behavior;
 		if (behavior === "deny") return false;
 		if (behavior === "allow") decision = true;

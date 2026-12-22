@@ -6,15 +6,17 @@ import type { ModelPricing } from "@yophon/tau-providers";
 import { splitRuleList } from "./permissions.ts";
 import { isWorktreeName } from "./worktree.ts";
 
-export const USAGE = `tau - minimal OpenAI-compatible coding agent
+export const USAGE = `tau - minimal coding agent for the terminal (OpenAI-compatible, Anthropic and Gemini APIs)
 
 Usage: tau [options] [@files...] [messages...]
        tau [options] -p "prompt" [@files...]
-       tau serve [--listen stdio|unix://[PATH]] [options]   Serve sessions to clients over tau's
+       tau credentials | mcp | audit --help   Stored secrets, MCP servers, what tau did
+       tau serve [--listen stdio|unix://[PATH]] [--remote ws://HOST:PORT] [options]   Serve sessions to clients over tau's
                                          protocol (https://yophon.github.io/tau/cli/daemon)
        tau serve start|stop|restart|status [options]   The resident server the TUI connects to
+                                         (restart without options keeps those it was started with)
        tau serve remote on [--listen ws://HOST:PORT] | off   Phones and other devices (web client)
-       tau serve pair [--name <name>] | devices | revoke <name>   Pair a device, list, forget
+       tau serve pair [--name <name>] [--json] | devices | revoke <name>   Pair a device, list, forget
 
 @file: a text file goes into the first message, an image is attached to it
 (converted and shrunk like read's). Messages: the first starts the session,
@@ -23,9 +25,9 @@ the others follow one after another.
 Options:
   -b, --base-url <url>   API base URL (env: TAU_BASE_URL, then OPENAI_BASE_URL /
                          ANTHROPIC_BASE_URL per protocol; optional with
-                         --provider anthropic)
+                         --provider anthropic, openai-responses or google)
   -k, --api-key <key>    API key (env: TAU_API_KEY, then OPENAI_API_KEY /
-                         ANTHROPIC_API_KEY per protocol). TAU_BASE_URL and
+                         ANTHROPIC_API_KEY / GEMINI_API_KEY per protocol). TAU_BASE_URL and
                          TAU_API_KEY apply only to the protocol TAU_PROVIDER
                          names (openai when unset). A key from the environment
                          only goes to the URL set beside it: TAU_API_KEY to
@@ -38,7 +40,8 @@ Options:
       --provider <name>  Wire protocol: openai (default) | anthropic | openai-responses | google
                          (anthropic: /thinking sends adaptive thinking + effort;
                          TAU_ANTHROPIC_THINKING=budget for pre-4.6 models;
-                         TAU_MAX_TOKENS sets the output cap, default 8192)
+                         TAU_MAX_TOKENS sets the output cap, default 32000
+                         for Claude 3.7 and 4+, else 8192)
                          (env: TAU_PROVIDER). anthropic speaks the Anthropic
                          Messages API: native thinking, prompt caching, images
                          in tool results. openai-responses speaks OpenAI's
@@ -73,7 +76,10 @@ Options:
                          accept-edits also allows file edits inside the
                          working directory (commands still ask);
                          headless (piped) runs deny instead of asking.
-                         read-only registers only the read tool.
+                         read-only leaves out the tools that change files or run
+                         commands (read, grep, find, ls and the like stay); bypass
+                         asks about nothing but your ask rules, and deny rules
+                         still refuse.
       --allowed-tools <rules>  Permission rules allowed for this run (Claude Code
                          syntax; comma-separated or repeated), e.g.
                          "Bash(npm test *),WebFetch(domain:github.com)"
@@ -90,10 +96,10 @@ Options:
                          worktree-<name> (a name is generated when none is given; an
                          existing one is opened again). On exit a clean worktree with a
                          generated name is removed, otherwise you choose. Not with
-                         --mode rpc/acp. settings: worktree.baseRef
+                         --mode rpc/acp or tau serve. settings: worktree.baseRef
                          ("fresh" = origin's default branch, "head"), worktree.symlinkDirectories
   -c, --continue         Resume the most recent session for this directory
-  -r, --resume           Pick a session to resume (the TUI opens /resume's picker)
+  -r, --resume           Pick a session to resume in the TUI (elsewhere: --session, -c)
       --session <session>  Resume a session: a file path, or the id or name of one
                          of this directory's sessions (as /resume <session>)
       --session-dir <dir>  Keep sessions in this directory (settings.json sessionDir)
@@ -232,6 +238,8 @@ function parseServeArgs(argv: string[]): CliOptions {
 		if (first === "remote" || first === "pair" || first === "devices" || first === "revoke") {
 			const options = parseArgs([]);
 			options.serve = { listen: "unix://", action: first, args: argv.slice(1) };
+			// P126: `serve pair --help` paired a device.
+			options.help = argv.includes("--help") || argv.includes("-h");
 			return options;
 		}
 		const args = argv.slice(1);

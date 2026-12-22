@@ -135,7 +135,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 计数的细节：同一条回复里重复的相同调用只算一次（那是模型在并行调用）；由别的工具发起的嵌套调用不计。“结束运行”要这一批工具结果全都这样要求才生效，同一批里还有别的工具正常返回时，模型会再被请求一次，看到拦截的原因。
 
 - **工厂函数**：`createLoopDetectionExtension(options?)`，返回扩展。
-- **主要选项**：`repetitions`（判定为循环的重复次数，默认 5）、`warnAfter`（提醒前的连续次数，默认 3，设为 0 不提醒）、`disabled`（初始关闭）。
+- **主要选项**：`repetitions`（判定为循环的重复次数，默认 5）、`warnAfter`（提醒前的连续次数，默认 3，设为 0 不提醒）、`disabled`（初始关闭，也可以是函数，每次调用时读）。
 - **订阅的事件**：`tool_call`。宿主提供斜杠命令时还会登记 `/loop-detection on|off|status`。
 
 ## @yophon/tau-ext-checkpoint

@@ -11,6 +11,7 @@ import {
 	type CreateChildAgent,
 	childAgents,
 	createSubagentsExtension,
+	type ParentAgentConfig,
 	type SubagentsOptions,
 } from "@yophon/tau-ext-subagents";
 import {
@@ -116,6 +117,8 @@ export interface AssembledAgentOptions extends AgentOptions {
 	policy?: ToolPolicy;
 	/** More extensions for each child of this agent, after the standard ones and before its retries. */
 	childExtensions?: (request: ChildAgentRequest) => readonly Extension[];
+	/** P126: a child's `provider/id` model on its own endpoint (@yophon/tau-ext-subagents' ParentAgentConfig). */
+	childModel?: ParentAgentConfig["childModel"];
 }
 
 /** One registry's standard extensions, and how agents are built over that registry. */
@@ -361,7 +364,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				{ ...(contextUsage ? { contextUsage } : {}), ...toolOptions },
 			),
 		createAgent(agentOptions) {
-			const { pricing, policy, childExtensions: extra, ...rest } = agentOptions;
+			const { pricing, policy, childExtensions: extra, childModel, ...rest } = agentOptions;
 			// Without a registry the agent would run with none of the standard extensions: no approval step, no
 			// retries, and nothing to say so. Take the one load() built; refuse when there is none to take.
 			const extensions = rest.extensions ?? loaded;
@@ -393,6 +396,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 			children.attach(agent, built, {
 				...(events ? { childTransport: unwrapProviderEvents } : {}),
 				childExtensions: childExtensions(policy, extra),
+				...(childModel ? { childModel } : {}),
 			});
 			return agent;
 		},

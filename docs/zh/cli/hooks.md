@@ -73,9 +73,9 @@
 | `args` | 写了这个数组就不经过 shell：`command` 是可执行文件，`args` 的每一项原样作为一个参数，空格、引号、`$` 都不需要转义。这种形式下没有 shell 展开变量，tau 只替换 `${TAU_PROJECT_DIR}` 和 `${CLAUDE_PROJECT_DIR}` | 无 |
 | `shell` | `"bash"` 或 `"powershell"`。写了 `args` 时不起作用 | `"bash"`；Windows 上找不到 Git Bash 时用 PowerShell |
 | `timeout` | 超时秒数。0 表示不限 | 600 |
-| `async` | 为 `true` 时在后台运行，见下文“后台钩子”。只对 `"command"` 类型有效，HTTP 钩子忽略这个字段 | `false` |
+| `async` | 为 `true` 时在后台运行，见下文“后台钩子”。只对 `"command"` 类型有效，写在 HTTP 钩子上会提示一句并忽略 | `false` |
 | `onFailure` | `"continue"` 或 `"block"`，钩子自身出错时怎么办，见下文“钩子自身出错” | `"continue"` |
-| `statusMessage` | 可以写，目前不显示 | 无 |
+| `statusMessage` | tau 不显示它，写了会提示一句 | 无 |
 
 Windows 上使用 `args` 形式时，`command` 必须是真正的可执行文件（`.exe`）。`node_modules/.bin` 里的 `.cmd` 脚本请用 shell 形式，或写成 `"command": "node", "args": ["脚本路径"]`。
 
@@ -187,7 +187,7 @@ Windows 上使用 `args` 形式时，`command` 必须是真正的可执行文件
 
 | 字段 | 哪些事件用 | 含义 |
 |---|---|---|
-| 顶层的 `decision: "block"`、`reason` | 上表里退出码 2 有效果的事件，`PermissionRequest` 除外 | 等同退出码 2，理由取 `reason`。`PermissionRequest` 不读这个字段，写了等于没有表态 |
+| 顶层的 `decision: "block"`、`reason` | 上表里退出码 2 有效果的事件，包括 `PermissionRequest` | 等同退出码 2，理由取 `reason` |
 | 顶层的 `systemMessage` | 所有事件 | 显示给你的一行提示（`DirectoryAdded` 例外，见上表） |
 | `hookSpecificOutput.permissionDecision` | `PreToolUse`、`PreModelSwitch` | `PreToolUse`：`allow` 免去按风险的审批；`ask` 要求这次调用经过审批；`deny` 拒绝。详见下文“一次工具调用经过的步骤” |
 | `hookSpecificOutput.permissionDecisionReason` | `PreToolUse`、`PreModelSwitch` | `deny` 时作为拒绝的理由交给模型。`PreModelSwitch` 的 `ask` 时是确认框里的说明。`PreToolUse` 的 `ask` 不使用这段文字，审批面板里不会显示它 |

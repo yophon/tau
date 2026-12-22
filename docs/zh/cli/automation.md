@@ -120,9 +120,9 @@ tau --mode rpc --no-session
 {"id":"1","type":"response","command":"prompt","success":true,"data":{"disposition":"started"}}
 ```
 
-每条命令是一个 JSON 对象，`type` 是命令名。可以带 `id`，应答会原样带回；`id` 必须是字符串，数字等其他类型的 `id` 不会出现在应答里。每条命令恰好有一条应答。成功时 `success: true`，结果在 `data` 里（没有结果的命令不带 `data`）；失败时 `success: false`，原因在 `error` 里。命令并发处理，应答的顺序不一定与命令相同，请用 `id` 对应。
+每条命令是一个 JSON 对象，`type` 是命令名。可以带 `id`，应答会原样带回；`id` 是字符串或数字，其他类型不会出现在应答里。每条命令恰好有一条应答。成功时 `success: true`，结果在 `data` 里（没有结果的命令不带 `data`）；失败时 `success: false`，原因在 `error` 里。命令并发处理，应答的顺序不一定与命令相同，请用 `id` 对应。
 
-`-c`、`--session`、`--no-session` 决定启动时打开哪个会话，含义与交互使用时相同。`--resume`、`--worktree`、`@文件` 参数和命令行上的提示词在这个模式下不可用，带了会报错退出；`-p` 被忽略。提示词只能用 `prompt` 命令发。
+`-c`、`--session`、`--no-session` 决定启动时打开哪个会话，含义与交互使用时相同。`-p`、`--resume`、`--worktree`、`@文件` 参数和命令行上的提示词在这个模式下不可用，带了会报错退出。提示词只能用 `prompt` 命令发。
 
 ### 读取循环怎么写
 
@@ -312,10 +312,10 @@ tau --mode rpc --no-session
 
 连上常驻服务时，会话用的是服务的配置和环境变量，不是编辑器启动 `tau` 时的。只有两样东西从 `tau --mode acp` 这一边带过去，在服务为它新开会话、或者从磁盘加载一个会话时生效：
 
-- 模型：命令行的 `-m`，没有时取环境变量 `TAU_MODEL`。它会覆盖被加载的会话上次使用的模型。
+- 模型：命令行的 `-m`。它会覆盖被加载的会话上次使用的模型。
 - 权限档位：命令行的 `--permission-mode`，没有时取环境变量 `TAU_PERMISSION_MODE`。
 
-接上一个已经在服务内存里的会话（例如终端里正开着的）时，这两项不改变它。其余规则见 [配置以服务启动时为准](daemon.md#配置以服务启动时为准)。
+接上一个已经在服务内存里的会话（例如终端里正开着的）时，这两项不改变它，编辑器会收到一句提示 `The session was already open and keeps …`（编辑器不支持提示时写进它的 Agent 日志）。其余规则见 [配置以服务启动时为准](daemon.md#配置以服务启动时为准)。
 
 ### 支持的方法
 
@@ -326,7 +326,7 @@ tau --mode rpc --no-session
 | `session/list` | 列出 `cwd` 的会话，已经加载在内存里的（例如终端里正开着的）排在前面；不给 `cwd` 时列出各个目录最近的 50 个会话。每项有 `sessionId`、`cwd`，可能有 `title` 和 `updatedAt`。`title` 用会话名，没有名字时用第一句话的第一行（最多 80 个字符） |
 | `session/load` | 接上一个会话，先把已有对话作为更新回放一遍，之后实时推送 |
 | `session/resume` | 接上一个会话，不回放 |
-| `session/close` | 编辑器离开这个会话。会话本身还在，其他客户端照常使用。编辑器还有没结束的 `session/prompt` 时，先按 `session/cancel` 处理 |
+| `session/close` | 编辑器离开这个会话。会话本身还在，其他客户端照常使用。编辑器还有没结束的 `session/prompt` 时，正在跑的中止，排队的撤掉；别的客户端发的提问不受影响 |
 | `session/prompt` | 发一句话，等这一轮结束才应答。会话正在运行别的客户端发的一轮时，排在它后面 |
 | `session/cancel` | 中止当前这一轮，不论是谁发的；编辑器自己排队的也一并取消。对一个 `session/prompt` 请求发 `$/cancel_request` 效果相同 |
 | `session/set_config_option` | 改会话配置项（`configId`、`value`），见下。应答里是更新后的 `configOptions` |
@@ -429,16 +429,16 @@ tau --mode rpc --no-session
 | RPC 模式下会话没有反应，命令都得不到应答 | 多半有一条 `extension_ui_request` 没有回答（包括启动时的项目信任问题，它不回答时后面的命令都在排队）。回一条 `extension_ui_response` |
 | RPC 应答 `unsupported command: …` | 命令名拼错，或者是 `tau` 不支持的 pi 命令。`unsupported command: (missing type)` 表示这条命令没有 `type` 字段 |
 | RPC 应答 `Failed to parse command: …` 或 `A command must be a JSON object` | 这一行不是合法的 JSON 对象。这两种应答的 `command` 是 `"parse"`，不带 `id` |
-| RPC 应答里没有 `id` | 命令的 `id` 不是字符串。改成字符串，例如 `"id": "7"` |
+| RPC 应答里没有 `id` | 命令的 `id` 不是字符串或数字 |
 | RPC 应答 `The agent is running: pass streamingBehavior "steer" or "followUp".` | 一轮还在运行时又发了 `prompt`。带上 `streamingBehavior`，或者等 `agent_settled` 事件之后再发 |
 | RPC 应答 `No turn is running` | 没有一轮在运行时发了 `steer` 或 `follow_up`。改用 `prompt` |
 | `@file arguments are not supported in --mode rpc.` | RPC 模式不接受 `@文件` 参数。图片用 `prompt` 命令的 `images` 发，文本文件的内容自己放进 `message` |
-| `Unexpected argument: … (--mode rpc takes the prompt with -p or on stdin)` | RPC 模式的命令行上多了词。这个模式下提示词只能在启动后用 `prompt` 命令发；报错里说的 `-p` 和标准输入对它不适用 |
+| `Unexpected argument: … (--mode rpc takes prompts as commands on stdin)` | RPC 模式的命令行上多了词。这个模式下提示词只能在启动后用 `prompt` 命令发 |
 | `--worktree works with the TUI, the REPL, -p and --mode json.` | `--mode rpc` 和 `--mode acp` 不能和 `--worktree` 一起用 |
 | `Error: --resume picks a session in the TUI. …` | 会话选择器只在 TUI 里有。改用 `--session <id、名字或路径>`，或 `-c` 接上最近的会话 |
 | 编辑器报告找不到 `tau` 命令 | 编辑器配置里写了 shell 别名。改成 `node` 加入口文件的完整路径，见 [`--mode acp`](#--mode-acp接进编辑器) |
 | 编辑器里看不到终端里的会话 | `tau --mode acp` 没有连上常驻服务。看编辑器的 Agent 日志里有没有一行说明原因，例如 `Running without the resident server: --extension is set when the server starts.`；带了 `--no-daemon`，或者设置了 `daemon.autoStart: false` 而没有服务在运行时，日志里没有说明，见 [会话在哪里运行](#会话在哪里运行) |
-| 编辑器里新开的会话没有用服务的默认模型 | 编辑器启动 `tau` 的环境里设了 `TAU_MODEL`，或者参数里带了 `-m`，它会作为这个会话的模型发给常驻服务。去掉它即可 |
+| 编辑器里新开的会话没有用服务的默认模型 | 编辑器启动 `tau` 的参数里带了 `-m`，它会作为这个会话的模型发给常驻服务。去掉它即可 |
 | 编辑器日志里出现 `Lost the connection to the resident server; reconnecting…` | 常驻服务停了或重启了。`tau` 会在 60 秒内不断重连并接回原来的会话；等待中的 `session/prompt` 以错误结束，重发即可 |
 
 ## 相关

@@ -136,7 +136,7 @@ export interface AnthropicTransportConfig {
 	model: string;
 	/** Defaults to https://api.anthropic.com. */
 	baseUrl?: string;
-	/** Output cap sent as max_tokens (an Anthropic-required field). Defaults to 8192. */
+	/** Output cap sent as max_tokens (an Anthropic-required field). Default: 32000 for Claude 3.7 and 4+, else 8192. */
 	maxTokens?: number;
 	/**
 	 * Extended thinking: a token budget for budget-based models (pre-4.6), or

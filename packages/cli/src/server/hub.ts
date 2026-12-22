@@ -19,6 +19,7 @@ import {
 	PROTOCOL_VERSION,
 	type ThreadInfo,
 } from "@yophon/tau-protocol";
+import { agentPermissionMode } from "../agent-permissions.ts";
 import { isPermissionMode } from "../args.ts";
 import { beforeFork } from "../navigation-host.ts";
 import { fromWireEntry, fromWireMessage, fromWireToolRender } from "../wire.ts";
@@ -83,6 +84,8 @@ class HubConnection implements Subscriber {
 	thinking: { level: ThinkingLevel | undefined } | undefined;
 	/** P59: asked for the session state alone. */
 	stateEvents = false;
+	/** P126: what it calls itself (`tau-tui`, `tau-acp`, …): the audit and the tools of sessions it opens. */
+	clientName: string | undefined;
 	/** P59: a remote connection's device (after initialize). */
 	device: string | undefined;
 	readonly authorize: ConnectOptions["authorize"];
@@ -185,6 +188,7 @@ export class SessionHub {
 				connection.device = device;
 			}
 			connection.initialized = true;
+			connection.clientName = params.clientInfo?.name;
 			connection.native = params.capabilities?.nativeEvents === true;
 			connection.stateEvents = params.capabilities?.stateEvents === true;
 			connection.sessionEvents = params.capabilities?.sessionEvents === true;
@@ -235,6 +239,7 @@ export class SessionHub {
 		});
 
 		handle("thread/import", async (params) => {
+			const permissionMode = this.permissionMode(params.permissionMode);
 			const previous = this.leaving(connection, params.previousThreadId, undefined);
 			const cwd = this.dir(params.cwd, previous?.workspace.cwd);
 			const repo = await this.repo(cwd, previous);
@@ -243,11 +248,15 @@ export class SessionHub {
 				: await repo.open({ id: "", cwd, timestamp: "", filePath: params.path });
 			return this.subscribe(
 				connection,
-				await this.switchTo(connection, previous, { store, cwd }, "resume", this.choice(connection)),
+				await this.switchTo(connection, previous, { store, cwd }, "resume", {
+					...this.choice(connection, params.model),
+					...this.modeFrom(permissionMode, previous),
+				}),
 			);
 		});
 
 		handle("thread/fork", async (params) => {
+			const permissionMode = this.permissionMode(params.permissionMode);
 			const source = thread(params.threadId);
 			const sourceStore = source.session.store;
 			if (!sourceStore) throw new JsonRpcError(ERROR_CODES.invalidRequest, "No session file (--no-session)");
@@ -269,13 +278,10 @@ export class SessionHub {
 			const previous = source.isSubscribed(connection) ? source : undefined;
 			return this.subscribe(
 				connection,
-				await this.switchTo(
-					connection,
-					previous,
-					{ store: forked, cwd: source.workspace.cwd },
-					"fork",
-					this.choice(connection),
-				),
+				await this.switchTo(connection, previous, { store: forked, cwd: source.workspace.cwd }, "fork", {
+					...this.choice(connection, params.model),
+					...this.modeFrom(permissionMode, source),
+				}),
 			);
 		});
 
@@ -374,7 +380,7 @@ export class SessionHub {
 		handle("turn/steer", (params) => thread(params.threadId).steer(userInput(params.input)));
 		handle("turn/followUp", (params) => thread(params.threadId).followUp(userInput(params.input)));
 		handle("turn/interrupt", (params) => {
-			thread(params.threadId).interrupt();
+			thread(params.threadId).interrupt(params.turnId);
 			return {};
 		});
 
@@ -729,6 +735,12 @@ export class SessionHub {
 		return mode as PermissionMode | undefined;
 	}
 
+	/** P126: the mode asked for, else the one the session it comes from is in (an import, a fork). */
+	private modeFrom(asked: PermissionMode | undefined, from: HubThread | undefined): Opening {
+		const mode = asked ?? (from ? agentPermissionMode(from.session.agent) : undefined);
+		return mode ? { permissionMode: mode } : {};
+	}
+
 	/**
 	 * The model a session this client opens starts on: the one it asks for (-m), else (P58, a server
 	 * whose sessions keep their own models) the model and reasoning level it last switched to.
@@ -774,7 +786,15 @@ export class SessionHub {
 	private catalogWorkspace(cwd: string): Promise<Workspace> {
 		let catalog = this.catalogs.get(cwd);
 		if (!catalog) {
-			catalog = this.host.openWorkspace({ cwd, ui: undefined, onApproval: undefined, trustPrompt: false, mcp: false });
+			catalog = this.host.openWorkspace({
+				cwd,
+				ui: undefined,
+				onApproval: undefined,
+				trustPrompt: false,
+				mcp: false,
+				// The sessions opened in the directory say it.
+				report: () => undefined,
+			});
 			this.catalogs.set(cwd, catalog);
 		}
 		return catalog;

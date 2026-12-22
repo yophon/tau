@@ -68,7 +68,7 @@ Both files are read once when the session loads. After you change the configurat
 
 A few rules:
 
-- **Validation covers the whole file.** If any server has an unknown field or a value of the wrong type, the whole file is not loaded. The reason appears in `/lsp`, in the form `Invalid LSP server config for "<file>": server "<name>" unknown field "<field>"`. When the session runs in the current process (`-p`, `--repl`, `--no-daemon` and so on), this line is also printed at startup, starting with `lsp:`. The default TUI session runs in the resident server (daemon), where this line goes to `~/.tau/daemon/serve.log` and does not appear in your terminal, so rely on `/lsp`.
+- **Validation covers the whole file.** If any server has an unknown field or a value of the wrong type, the whole file is not loaded. The reason appears in `/lsp`, in the form `Invalid LSP server config for "<file>": server "<name>" unknown field "<field>"`. When the session runs in the current process (`-p`, `--repl`, `--no-daemon` and so on), this line is also printed at startup, starting with `lsp:`. When the session runs in the resident server (daemon), the client that opened it shows the line as a notice.
 - **Each extension belongs to one server.** When two servers declare the same extension, the first one wins, and `/lsp` lists the conflict. Extension matching is case-insensitive.
 - **Values can contain variables.** Strings in `command`, `args`, `env`, `workspaceFolder`, `initializationOptions` and `settings` can contain `${VAR}`, `${VAR:-default}` and `${cred:name}`, with the same meaning as in `mcp.json`; see [connectors.md](connectors.md). Project files cannot use `${cred:…}` or reference key-like environment variables; servers that do are skipped, and `/lsp` shows a line `server "<name>" skipped: <reason>`.
 - **Environment variables.** Key-like variables are removed from the server process's environment (by the same rules as for local MCP servers), and `TAU_PROJECT_DIR` and `CLAUDE_PROJECT_DIR` are added, both set to the session's working directory. `${VAR}` and `PATH` come from the process that runs the session: the default TUI session runs in the resident server and uses the environment from when the server started, so after you change environment variables or `PATH` in the terminal, run `tau serve restart`. For the resident server, see [daemon.md](daemon.md).
@@ -82,7 +82,7 @@ A few rules:
 - When the turn's tool calls finish, tau waits for new diagnostics for those files: 150 milliseconds after the last diagnostic arrives, and at most 5 seconds in total. It then hands the new issues to the model as a message. The TUI shows a line `Found N new diagnostic issues in M files`; press Ctrl+O to expand the full text.
 - Diagnostics that arrive later are delivered when the next turn's tool calls finish, or, if this reply has no more tool calls, with your next message.
 - The same issue is not reported again until the file is changed next time. All four levels, errors, warnings, information and hints, are sent to the model.
-- Only changes made with the `edit` and `write` tools are synced to the server. Files changed with `apply_patch`, `bash` or git are not synced until tau next changes them with `edit` or `write`, or queries them with the `lsp` tool.
+- Only changes made with the `edit`, `write` and `apply_patch` tools are synced to the server. Files changed with `bash` or git are not synced until tau next changes them with one of these three, or queries them with the `lsp` tool.
 
 ### The `lsp` tool
 
@@ -175,10 +175,10 @@ Install TypeScript 6.x: `typescript` 7.x is the native compiler and does not inc
 | Changing `lsp.json` makes no difference | The configuration is read when the session loads. Type `/reload` or open a new session |
 | `"command" must not contain spaces; put arguments in "args"` | Move the arguments from `command` to `args` |
 | `/lsp` shows `LSP server "x" is not used for .ts files` | The extension already belongs to another server. Remove one of the declarations |
-| A file was changed but the model got no diagnostics | Use `/lsp` to confirm the server is `running` and not marked `diagnostics off`; confirm the file was changed with `edit` or `write` (changes from `apply_patch` and `bash` are not synced); diagnostics that take more than 5 seconds are delivered when the next turn's tool calls finish or with the next message |
+| A file was changed but the model got no diagnostics | Use `/lsp` to confirm the server is `running` and not marked `diagnostics off`; confirm the file was changed with `edit`, `write` or `apply_patch` (changes from `bash` are not synced); diagnostics that take more than 5 seconds are delivered when the next turn's tool calls finish or with the next message |
 | Finding references returns incomplete results | The server is still indexing. Wait a moment and query again |
 | A server stops starting after crashing repeatedly | It reached `maxRestarts`. Use `/lsp` to look at the last lines of output for the cause; after fixing it, start a new session |
-| A project's `.tau/lsp.json` has no effect | The directory is not trusted, or the file uses `${cred:…}` or key-like environment variables |
+| A project's `.tau/lsp.json` has no effect | The directory is not trusted (`/lsp` says so), or the file uses `${cred:…}` or key-like environment variables |
 
 ## Related
 

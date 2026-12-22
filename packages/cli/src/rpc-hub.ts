@@ -28,11 +28,11 @@ export async function runRpcOnHub(context: RpcHubContext): Promise<void> {
 		startupUi: (params) => answerWithBridge(bridge, params),
 	});
 	try {
-		await openFirstSession(local.session, options);
+		for (const note of await openFirstSession(local.session, options)) console.error(dim(note));
 		// Words on the command line that are not extension flags would be prompts: rpc takes them on stdin.
 		const messages = local.messages(options.extras);
 		if (messages.length > 0) {
-			console.error(`Unexpected argument: ${messages[0]} (--mode rpc takes the prompt with -p or on stdin)`);
+			console.error(`Unexpected argument: ${messages[0]} (--mode rpc takes prompts as commands on stdin)`);
 			process.exit(1);
 		}
 		if (local.session.state.lastSessionStart === "resume") {

@@ -53,6 +53,9 @@ export function createSecretGuard(options: {
 	const reason = (what: string) =>
 		`Blocked: ${what} holds tau's credentials. tau keeps secrets away from the model; ask the user if you need something from it.`;
 
+	const commandReason = (marker: string) =>
+		`Blocked: the command names "${marker}", one of the files where tau keeps credentials. Commands are matched by that name alone, so a project file of the same name is blocked too: use the read, edit or write tool for it (they check the whole path), or ask the user to run the command with "!".`;
+
 	/** The protected location this path is or (for grep, which reads contents) contains, if any. */
 	const touches = (path: string, ctx: ExtensionContext | undefined, searchesBelow: boolean): string | undefined => {
 		// P121: where the session works now, as the file tools resolve paths — the host's paths follow a move
@@ -81,7 +84,7 @@ export function createSecretGuard(options: {
 			if ((event.toolName === "bash" || event.toolName === "powershell") && typeof event.input.command === "string") {
 				const command = event.input.command.replaceAll("\\", "/").toLowerCase();
 				const marker = COMMAND_MARKERS.find((candidate) => command.includes(candidate));
-				return marker ? { block: true, reason: reason(marker) } : undefined;
+				return marker ? { block: true, reason: commandReason(marker) } : undefined;
 			}
 			return undefined;
 		});

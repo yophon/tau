@@ -14,6 +14,7 @@ import {
 	type ExtensionCapabilities,
 	type ExtensionContext,
 	ExtensionRegistry,
+	type SetModelOptions,
 	type ThinkingLevel,
 	type Tool,
 } from "@yophon/tau-kernel";
@@ -53,6 +54,11 @@ export interface ParentAgentConfig {
 	 * (@yophon/tau-providers' unwrapProviderEvents), so a child's requests skip the parent's handlers.
 	 */
 	childTransport?: (parent: ChatTransport) => ChatTransport;
+	/**
+	 * P126: a child's model named with its provider ("provider/id"): what setModel needs to reach it. Undefined
+	 * for a name the host does not know, which stays an id on the parent's transport.
+	 */
+	childModel?: (ref: string) => { model: string; options: SetModelOptions } | undefined;
 	steeringMode?: AgentOptions["steeringMode"];
 	followUpMode?: AgentOptions["followUpMode"];
 	toolExecution?: AgentOptions["toolExecution"];
@@ -107,12 +113,13 @@ export type CreateChildAgent = (request: ChildAgentRequest, ctx: ExtensionContex
 export function parentAgentConfig(
 	agent: Agent,
 	options: AgentOptions,
-	extra: Pick<ParentAgentConfig, "childExtensions" | "childTransport"> = {},
+	extra: Pick<ParentAgentConfig, "childExtensions" | "childTransport" | "childModel"> = {},
 ): ParentAgentConfig {
 	return {
 		agent,
 		...(extra.childExtensions ? { childExtensions: extra.childExtensions } : {}),
 		...(extra.childTransport ? { childTransport: extra.childTransport } : {}),
+		...(extra.childModel ? { childModel: extra.childModel } : {}),
 		...(options.extensions ? { registry: options.extensions } : {}),
 		baseTools: options.tools ?? [],
 		...(options.systemPrompt !== undefined ? { systemPrompt: options.systemPrompt } : {}),
@@ -217,7 +224,17 @@ export async function childAgentOptions(parent: ParentAgentConfig, request: Chil
 /** A child Agent: childAgentOptions, then `request.model` when it names another model (P26b). */
 export async function createChildAgent(parent: ParentAgentConfig, request: ChildAgentRequest): Promise<Agent> {
 	const child = new Agent(await childAgentOptions(parent, request));
-	if (request.model !== undefined) child.setModel(request.model);
+	if (request.model === undefined) return child;
+	const own = parent.childModel?.(request.model);
+	if (!own) child.setModel(request.model);
+	else {
+		// Its own window, which the request may still narrow.
+		const windows = [own.options.contextWindow, request.contextWindow].filter((size) => size !== undefined);
+		child.setModel(own.model, {
+			...own.options,
+			...(windows.length > 0 ? { contextWindow: Math.min(...windows) } : {}),
+		});
+	}
 	return child;
 }
 
@@ -232,7 +249,7 @@ export function childAgents(): {
 	attach(
 		agent: Agent,
 		options: AgentOptions,
-		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport">,
+		extra?: Pick<ParentAgentConfig, "childExtensions" | "childTransport" | "childModel">,
 	): void;
 } {
 	const parents = new WeakMap<object, () => ParentAgentConfig>();

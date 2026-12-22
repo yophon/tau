@@ -27,8 +27,8 @@ export interface TuiHubContext extends LocalHubContext {
 	userSettingsPath: string;
 	run: RunState;
 	configuredModels: readonly ConfiguredModel[];
-	/** What the status line says about the provider (P37c). */
-	provider(): string;
+	/** What the status line says about the provider (P37c); P126: of the session's model, not this process's. */
+	provider(model: string): string;
 	/** Whether a model takes images (P36d); P61: the session's (a resident server's sessions switch models on their own). */
 	modelTakesImages(model?: string): boolean;
 	/** The startup dialogs (the project trust question before the TUI is on screen). */
@@ -50,16 +50,17 @@ export async function runTuiOnHub(context: TuiHubContext): Promise<void> {
 	const { session } = link;
 	try {
 		// P58: a resident server opens the session with this run's -m and --permission-mode.
-		await openFirstSession(
+		const ignored = await openFirstSession(
 			session,
 			options,
 			session.resident
 				? {
-						...((options.model ?? process.env.TAU_MODEL) ? { model: options.model ?? process.env.TAU_MODEL } : {}),
+						...(options.model ? { model: options.model } : {}),
 						...(context.explicitMode ? { permissionMode: run.permissionMode } : {}),
 					}
 				: {},
 		);
+		link.notices.push(...ignored);
 	} catch (error) {
 		await link.close();
 		throw error;
@@ -118,7 +119,7 @@ export async function runTuiOnHub(context: TuiHubContext): Promise<void> {
 			statusLineContext: () => ({
 				projectDir: cwd,
 				addedDirs: session.state.workingDirectories ?? [],
-				provider: context.provider(),
+				provider: context.provider(session.state.model),
 				version: CLI_VERSION,
 				...worktreeStatus(worktree()),
 			}),

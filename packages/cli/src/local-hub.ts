@@ -15,7 +15,7 @@ import type { SessionHub } from "./server/hub.ts";
 import type { HubHost, HubThread } from "./server/thread.ts";
 import { autoTitleOn, findSession } from "./session-title.ts";
 import { savedSessions, TuiSession } from "./tui/session-client.ts";
-import { CLI_VERSION } from "./util.ts";
+import { CLI_VERSION, NOTHING_TO_CONTINUE } from "./util.ts";
 import type { Workspace, WorkspaceSpec } from "./workspace.ts";
 import type { WorktreeSession } from "./worktree.ts";
 
@@ -122,14 +122,40 @@ export async function openFirstSession(
 	session: TuiSession,
 	options: CliOptions,
 	opening: { model?: string; permissionMode?: string } = {},
-): Promise<void> {
+): Promise<string[]> {
+	const notes = await joinFirstSession(session, options, opening);
+	return [...notes, ...ignoredOpening(session, opening)];
+}
+
+/** P126: another client already had the session open, so it keeps its model and mode: say which of these did not apply. */
+export function ignoredOpening(
+	session: { state: { model: string; permissionMode: string } },
+	opening: { model?: string; permissionMode?: string },
+): string[] {
+	const { model, permissionMode } = session.state;
+	const kept: string[] = [];
+	if (opening.model !== undefined && model !== opening.model && !model.endsWith(`/${opening.model}`)) {
+		kept.push(`its model ${model} (not ${opening.model}; /model switches)`);
+	}
+	if (opening.permissionMode !== undefined && permissionMode !== opening.permissionMode) {
+		kept.push(`its permission mode ${permissionMode} (not ${opening.permissionMode}; /mode switches)`);
+	}
+	return kept.length > 0 ? [`The session was already open and keeps ${kept.join(" and ")}.`] : [];
+}
+
+/** What the user should know about it, if anything. */
+async function joinFirstSession(
+	session: TuiSession,
+	options: CliOptions,
+	opening: { model?: string; permissionMode?: string },
+): Promise<string[]> {
 	const where = session.where();
 	if (options.sessionPath !== undefined) {
 		// A file path, else an id or name of this directory's sessions, matched as /resume <session> does (P53a, pi).
 		const filePath = resolve(options.sessionPath);
 		if (existsSync(filePath)) {
-			await session.join("thread/import", { path: filePath, copy: false, ...where });
-			return;
+			await session.join("thread/import", { path: filePath, copy: false, ...where, ...opening });
+			return [];
 		}
 		const found = findSession(
 			savedSessions((await session.client.listThreads(session.cwd)).threads),
@@ -144,14 +170,15 @@ export async function openFirstSession(
 			process.exit(1);
 		}
 		await session.join("thread/resume", { threadId: found.id, ...where, ...opening });
-		return;
+		return [];
 	}
 	if (options.continue) {
 		const [latest] = savedSessions((await session.client.listThreads(session.cwd)).threads);
 		if (latest) {
 			await session.join("thread/resume", { threadId: latest.id, ...where, ...opening });
-			return;
+			return [];
 		}
 	}
 	await session.join("thread/start", { ...where, ...opening, ...(options.noSession ? { ephemeral: true } : {}) });
+	return options.continue ? [NOTHING_TO_CONTINUE] : [];
 }

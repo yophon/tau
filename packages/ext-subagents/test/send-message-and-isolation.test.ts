@@ -382,3 +382,30 @@ describe("P46c isolation: worktree", () => {
 		assert.equal(parsed?.isolation, "worktree");
 	});
 });
+
+describe("P126 names after a restart", () => {
+	it("a new run of the session reaches a saved subagent by its name, the newest owner first", async () => {
+		const sessionFile = join(mkdtempSync(join(tmpdir(), "tau-p126-names-")), "s.jsonl");
+		const child = (request: WireRequest) => textTurn(`child: ${users(request).length}`);
+		let step = 0;
+		const first = await setup((request) => {
+			if (isChild(request)) return child(request);
+			step++;
+			return step <= 2 ? toolCallTurn("subagent", { task: `job ${step}`, name: "rev" }) : textTurn("ok");
+		}, sessionFile);
+		await drain(first.agent, "go");
+		step = 0;
+		const second = await setup((request) => {
+			if (isChild(request)) return child(request);
+			step++;
+			return step === 1
+				? toolCallTurn("send_message", { to: "rev", message: "again", summary: "ask again" })
+				: textTurn("ok");
+		}, sessionFile);
+		await drain(second.agent, "go on");
+		await until(() => second.requests.some((request) => isChild(request)));
+		const asked = second.requests.find((request) => isChild(request)) as WireRequest;
+		assert.deepEqual(users(asked).slice(-1), ["again"]);
+		assert.match(users(asked)[0] ?? "", /job 2/);
+	});
+});

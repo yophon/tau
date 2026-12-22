@@ -138,7 +138,7 @@
 
 会话运行在常驻服务里时，模型用 `enter_worktree` 进入 worktree 之后这两个字段不会出现，只有 `cwd` 和 `workspace.current_dir` 变成 worktree 的目录。
 
-`permission_mode` 和 `provider` 是 tau 增加的字段，Claude Code 的输入里没有。会话运行在常驻服务里时，`provider` 是你启动这个终端里的 tau 时按设置和 `-m` 选出的那个模型的供应商，不随会话实际使用的模型变化（比如恢复了一个用别的模型的会话，或者用 `/model` 换了供应商）；要取当前模型的供应商，用 `model.id` 里 `/` 之前的部分。模型单价和上下文窗口大小的配置方法见[安装与首次运行](install.md)。
+`permission_mode` 和 `provider` 是 tau 增加的字段，Claude Code 的输入里没有。`provider` 是会话当前模型的供应商，随 `/model` 变化。模型单价和上下文窗口大小的配置方法见[安装与首次运行](install.md)。
 
 ## 例子
 

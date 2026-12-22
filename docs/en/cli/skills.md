@@ -87,7 +87,7 @@ The part between the two `---` lines at the top of the file is called frontmatte
 | `description` | Yes | Tells the model what this skill does and when to use it, up to 1024 characters. The model relies on it to decide whether to read the skill, so state clearly when it applies |
 | `disable-model-invocation` | No | `true` means the skill is not listed for the model and can only be invoked by you |
 
-Frontmatter has one `key: value` per line, and the value must be on the same line. YAML multi-line forms (such as `description: >` followed by indented continuation lines) are not supported.
+Frontmatter has one `key: value` per line. A long value can be written as `key: >` (lines joined into one) or `key: |` (line breaks kept) followed by indented lines; other YAML forms are not supported.
 
 Relative paths mentioned in a skill's body are relative to the directory containing `SKILL.md`.
 
@@ -103,7 +103,7 @@ tau scans these directories in order:
 | 4 | `<project>/.pi/skills/` | Same as above; compatible with pi's directory convention |
 | 5 | `.agents/skills/` | In the current working directory and each of its parent directories up to the root of the git repository, nearest first. Read only when the project is trusted |
 | 6 | Paths listed in `skills` in [Settings](settings.md) | Relative paths are relative to the directory of the settings file |
-| 7 | Paths given with `--skill <path>` | Can be repeated. A skill directory or an `.md` file. For a directory skill, pass the directory rather than the `SKILL.md` inside it: when you pass the file directly, the default name comes from the file name, and `SKILL` does not meet the naming rules, so unless the frontmatter sets `name`, you get `Invalid skill metadata for SKILL` |
+| 7 | Paths given with `--skill <path>` | Can be repeated. A skill directory or an `.md` file. Passing the directory and passing the `SKILL.md` inside it have the same effect |
 
 "Project" here means the working directory tau was started in.
 
@@ -139,7 +139,7 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 
 When you type `/review src/main.ts concurrency`, `$1` is replaced with `src/main.ts` and `${2:-correctness}` with `concurrency`.
 
-The file name (without `.md`) must follow the same rules as skill names. The frontmatter can be left out entirely. Its only effective field is `description`, which is shown in the command list; when omitted, the first line of the body is used, truncated with `...` beyond 60 characters. You can write an `argument-hint` field, but the command list does not show it.
+The file name (without `.md`) must follow the same rules as skill names. The frontmatter can be left out entirely. It has two effective fields: `description` is shown in the command list (when omitted, the first line of the body is used, truncated with `...` beyond 60 characters), and `argument-hint` is shown after it to say which arguments to write.
 
 Arguments are separated by spaces; wrap an argument that contains spaces in single or double quotes. The body can use these placeholders:
 
@@ -161,7 +161,7 @@ Templates are loaded from these places. Only `.md` files at the top level of eac
 | 4 | Paths listed in `prompts` in settings |
 | 5 | Paths given with `--prompt-template <path>`; can be repeated |
 
-When names clash, the one loaded first wins. When a template has the same name as a built-in terminal UI command (such as `help`, `model` or `compact`), the built-in command wins and the template never runs, so avoid those names.
+When names clash, the one loaded first wins. When a template has the same name as a built-in terminal UI command (such as `help`, `model` or `compact`), the built-in command wins and the template never runs; the terminal UI says so, and renaming it is enough.
 
 `-np` (`--no-prompt-templates`) makes tau load only the paths given with `--prompt-template`.
 
@@ -174,12 +174,13 @@ At startup, if the working directory contains any of the following and there is 
 | Resource | Contents |
 |---|---|
 | `.tau/extensions/` | The project's extensions. Does not count when the directory has no extension files |
-| `.tau/settings.json`, `.pi/settings.json` | Project settings (including the hooks in them). tau only reads `.tau/settings.json`, but an existing `.pi/settings.json` also triggers the question |
+| `.tau/settings.json` | Project settings (including the hooks in them) |
 | `.tau/settings.local.json` | Only when the repository provides it: it is tracked by git, or `.tau` itself is a symbolic link. One you wrote locally yourself does not count |
 | `.tau/mcp.json` | The project's MCP servers |
 | `.tau/lsp.json` | The project's language servers |
-| `.tau/skills/`, `.pi/skills/`, `.agents/skills/` | The project's skills. `.agents/skills/` in parent directories also counts |
+| `.tau/skills/`, `.pi/skills/`, `.agents/skills/` | The project's skills. `.agents/skills/` in parent directories also counts, up to the root of the git repository |
 | `.tau/prompts/`, `.pi/prompts/` | The project's prompt templates |
+| `.tau/agents/`, `.pi/agents/` | The project's [subagent](subagents.md) definitions |
 | `.tau/SYSTEM.md`, `.tau/APPEND_SYSTEM.md` | The project's system prompt |
 
 If you answer no, or nobody can answer (for example, standard input is not a terminal), these resources are not loaded, and tau prints what it ignored, for example `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`. Everything else works as usual. This no holds until tau exits; it is not written to the trust records, and the next start asks again.
@@ -200,7 +201,6 @@ Things to know:
 |---|---|
 | A skill does not appear in `/skills` | Run `/diagnostics` and look at the `resources` item, which lists the directories actually scanned and any warnings. For skills in a project, also confirm that the project is trusted |
 | Warning `invalid_metadata: Invalid skill metadata for <name>` | `description` is missing or longer than 1024 characters, or the name breaks the rules. If the directory name contains uppercase letters or underscores, set a valid `name` in the frontmatter |
-| A skill's description shows as `>` or `\|` | A YAML multi-line form was used. Put `description` on one line |
 | Warning `invalid_frontmatter: Frontmatter opened with --- is never closed` | The opening `---` has no matching closing line |
 | Warning `collision: Skill <name> is already loaded from ...` | Two skills share a name, and the later one was skipped. Rename or delete one of them |
 | Warning `missing_path: skill path does not exist` | `skills` in settings or `--skill` points to a path that does not exist |

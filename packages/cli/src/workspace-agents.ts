@@ -9,7 +9,7 @@ import type { Agent } from "@yophon/tau-kernel";
 import { CredentialStore, credentialsPath } from "./credentials.ts";
 import { registerEnvSecrets, scrubEnv } from "./secrets.ts";
 import { readSettings, type TauSettings } from "./settings.ts";
-import { dim, firstLine, userHome } from "./util.ts";
+import { firstLine, userHome } from "./util.ts";
 import type { WorkspaceContext } from "./workspace.ts";
 
 /**
@@ -96,13 +96,14 @@ const reportedSummaryModels = new Set<string>();
 export function summaryModelOption(
 	context: WorkspaceContext,
 	ref: string | undefined,
+	report: (text: string) => void,
 ): { summaryModel?: SummaryModel } {
 	if (ref === undefined || !context.resolveModel) return {};
 	const resolved = context.resolveModel(ref);
 	if ("error" in resolved) {
 		if (!reportedSummaryModels.has(ref)) {
 			reportedSummaryModels.add(ref);
-			console.error(dim(`settings: compaction.model "${ref}": ${resolved.error}; summaries use the current model.`));
+			report(`settings: compaction.model "${ref}": ${resolved.error}; summaries use the current model.`);
 		}
 		return {};
 	}
@@ -112,7 +113,11 @@ export function summaryModelOption(
 
 /** --fallback-model (wins) or settings' fallbackModels, with fallback.on and fallback.enabled (P54c). */
 const reportedFallbackModels = new Set<string>();
-export function fallbackOption(context: WorkspaceContext, settings: TauSettings): Pick<RetryOptions, "fallback"> {
+export function fallbackOption(
+	context: WorkspaceContext,
+	settings: TauSettings,
+	report: (text: string) => void,
+): Pick<RetryOptions, "fallback"> {
 	if (settings.fallback?.enabled === false || !context.resolveModel) return {};
 	const refs = context.options.fallbackModels ?? settings.fallbackModels ?? [];
 	const routes: FallbackRoute[] = [];
@@ -121,7 +126,7 @@ export function fallbackOption(context: WorkspaceContext, settings: TauSettings)
 		if ("error" in resolved) {
 			if (!reportedFallbackModels.has(ref)) {
 				reportedFallbackModels.add(ref);
-				console.error(dim(`fallback model "${ref}": ${resolved.error}; skipped.`));
+				report(`fallback model "${ref}": ${resolved.error}; skipped.`);
 			}
 			continue;
 		}
@@ -133,9 +138,7 @@ export function fallbackOption(context: WorkspaceContext, settings: TauSettings)
 			routes,
 			...(settings.fallback?.on ? { on: settings.fallback.on } : {}),
 			onSwitch: (event) =>
-				console.error(
-					dim(`Model fallback: ${event.from} → ${event.to} (${event.reason}): ${firstLine(event.message, 120)}`),
-				),
+				report(`Model fallback: ${event.from} → ${event.to} (${event.reason}): ${firstLine(event.message, 120)}`),
 		},
 	};
 }

@@ -433,6 +433,11 @@ export function settingsParseError(path: string): string | undefined {
 	}
 }
 
+/** A settings file as written; empty when it is missing or not a JSON object. */
+export function readSettingsObject(path: string): Record<string, unknown> {
+	return readJson(path);
+}
+
 /** One top-level key of a settings file as written (P35: the hooks block, parsed by hooks.ts). */
 export function readSettingsKey(path: string, key: string): unknown {
 	return readJson(path)[key];

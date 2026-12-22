@@ -92,3 +92,28 @@ describe("P55b loop detection", () => {
 		assert.equal(await command.handler("on", { messages: [] }), "Loop detection is on for this session.");
 	});
 });
+
+describe("P126 loop detection the host turns on later", () => {
+	const same = () => toolCallTurn("probe", { n: 1 });
+	it("reads a function at each call; /loop-detection decides over it", async () => {
+		let off = true;
+		const registry = await loadWithHost([createLoopDetectionExtension({ disabled: () => off })]);
+		const status = () =>
+			commandsOf(registry)
+				.get("loop-detection")
+				?.handler("status", {} as never);
+		assert.match(String(status()), /is off/);
+		off = false;
+		assert.match(String(status()), /is on/);
+		commandsOf(registry)
+			.get("loop-detection")
+			?.handler("off", {} as never);
+		assert.match(String(status()), /is off/);
+	});
+	it("on, it stops the run", async () => {
+		const { executions } = await run([same(), same(), same(), same(), same(), textTurn("never")], {
+			disabled: () => false,
+		});
+		assert.equal(executions.length, 4);
+	});
+});

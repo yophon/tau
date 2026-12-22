@@ -87,7 +87,7 @@ description: Write release notes from the git history. Use when the user asks fo
 | `description` | 是 | 告诉模型这个技能做什么、什么时候用，最长 1024 个字符。模型靠它决定要不要读这个技能，所以要写清楚触发条件 |
 | `disable-model-invocation` | 否 | `true` 表示不把这个技能列给模型，只能由你手动调用 |
 
-frontmatter 每行一个 `键: 值`，值必须写在同一行。YAML 的多行写法（例如 `description: >` 加缩进的续行）不被支持。
+frontmatter 每行一个 `键: 值`。值很长时可以写成 `键: >`（各行接成一行）或 `键: |`（保留换行），下面跟缩进的几行；其他 YAML 写法不支持。
 
 技能正文里提到的相对路径，以 `SKILL.md` 所在的目录为准。
 
@@ -103,7 +103,7 @@ tau 按下面的顺序扫描这些目录：
 | 4 | `<项目>/.pi/skills/` | 同上，兼容 pi 的目录约定 |
 | 5 | `.agents/skills/` | 当前工作目录和它的每一级上级目录里的，直到 git 仓库的根目录为止，由近到远。项目受信任时才读 |
 | 6 | [设置](settings.md)里 `skills` 列出的路径 | 相对路径以设置文件所在的目录为准 |
-| 7 | `--skill <path>` 给出的路径 | 可重复。一个技能目录，或一个 `.md` 文件。目录形式的技能请传目录而不是里面的 `SKILL.md`：直接传文件时默认名取自文件名，`SKILL` 不符合命名规则，除非 frontmatter 里写了 `name`，否则会报 `Invalid skill metadata for SKILL` |
+| 7 | `--skill <path>` 给出的路径 | 可重复。一个技能目录，或一个 `.md` 文件。传目录和传里面的 `SKILL.md` 效果一样 |
 
 这里的“项目”指启动 tau 时的工作目录。
 
@@ -139,7 +139,7 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 
 输入 `/review src/main.ts concurrency` 时，`$1` 被替换成 `src/main.ts`，`${2:-correctness}` 被替换成 `concurrency`。
 
-文件名（去掉 `.md`）要符合和技能名相同的规则。frontmatter 可以整个省略。它只有 `description` 一个起作用的字段：显示在命令列表里，省略时取正文的第一行，超过 60 个字符时截断并加上 `...`。`argument-hint` 字段可以写，但命令列表不显示它。
+文件名（去掉 `.md`）要符合和技能名相同的规则。frontmatter 可以整个省略。有两个起作用的字段：`description` 显示在命令列表里，省略时取正文的第一行，超过 60 个字符时截断并加上 `...`；`argument-hint` 接在说明后面显示，用来提示要写哪些参数。
 
 参数按空格分开，带空格的参数用单引号或双引号括起来。正文里可以用这些占位符：
 
@@ -161,7 +161,7 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 | 4 | 设置里 `prompts` 列出的路径 |
 | 5 | `--prompt-template <path>` 给出的路径，可重复 |
 
-同名时先加载的生效。模板名与终端界面的内置命令（例如 `help`、`model`、`compact`）相同时，内置命令优先，模板不会被执行，所以要避开这些名字。
+同名时先加载的生效。模板名与终端界面的内置命令（例如 `help`、`model`、`compact`）相同时，内置命令优先，模板不会被执行，终端界面会提示一句，换个名字即可。
 
 `-np`（`--no-prompt-templates`）让 tau 只加载 `--prompt-template` 给出的路径。
 
@@ -174,12 +174,13 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 | 资源 | 内容 |
 |---|---|
 | `.tau/extensions/` | 项目的扩展。目录里没有扩展文件时不算 |
-| `.tau/settings.json`、`.pi/settings.json` | 项目设置（包括其中的钩子）。tau 只读取 `.tau/settings.json`，但 `.pi/settings.json` 存在时同样会触发询问 |
+| `.tau/settings.json` | 项目设置（包括其中的钩子） |
 | `.tau/settings.local.json` | 仅当它由仓库提供时：被 git 跟踪，或者 `.tau` 本身是一个符号链接。你自己在本地写的不算 |
 | `.tau/mcp.json` | 项目的 MCP 服务器 |
 | `.tau/lsp.json` | 项目的语言服务器 |
-| `.tau/skills/`、`.pi/skills/`、`.agents/skills/` | 项目的技能。`.agents/skills/` 在上级目录里也算 |
+| `.tau/skills/`、`.pi/skills/`、`.agents/skills/` | 项目的技能。`.agents/skills/` 在上级目录里也算，直到 git 仓库的根目录 |
 | `.tau/prompts/`、`.pi/prompts/` | 项目的提示词模板 |
+| `.tau/agents/`、`.pi/agents/` | 项目的[子代理](subagents.md)定义 |
 | `.tau/SYSTEM.md`、`.tau/APPEND_SYSTEM.md` | 项目的系统提示词 |
 
 回答“否”，或者没有人可以回答（例如标准输入不是终端）时，这些资源不加载，tau 会打印被忽略的项目，例如 `Ignored .tau/mcp.json, .tau/skills: directory not trusted.`。其余功能照常。这个“否”只管到 tau 退出为止，不写进信任记录，下次启动还会再问。
@@ -200,7 +201,6 @@ Review $1 for bugs and risky edge cases. Focus on: ${2:-correctness}.
 |---|---|
 | 技能没有出现在 `/skills` 里 | 运行 `/diagnostics` 看 `resources` 一项，里面列出了实际扫描的目录和警告。项目里的技能还要确认项目已受信任 |
 | 警告 `invalid_metadata: Invalid skill metadata for <名字>` | 缺少 `description`、`description` 超过 1024 个字符，或者名字不符合规则。目录名含大写字母或下划线时，在 frontmatter 里写一个合规的 `name` |
-| 技能的描述显示成 `>` 或 `\|` | 用了 YAML 的多行写法。把 `description` 改成一行 |
 | 警告 `invalid_frontmatter: Frontmatter opened with --- is never closed` | 开头的 `---` 没有对应的结束行 |
 | 警告 `collision: Skill <名字> is already loaded from ...` | 两个技能同名，后一个被跳过。改名或删掉其中一个 |
 | 警告 `missing_path: skill path does not exist` | 设置里的 `skills` 或 `--skill` 指向了不存在的路径 |

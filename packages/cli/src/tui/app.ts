@@ -14,7 +14,7 @@ import { stripEscapes, strWidth } from "./input/width.ts";
 import { ASIDE_ROWS, type Block, type UiState } from "./model.ts";
 import { asideMaxScroll } from "./render/aside.ts";
 import { renderBottom } from "./render/bottom.ts";
-import { blockLines, type LineOptions } from "./render/lines.ts";
+import { blockLines, type LineOptions, liveBlockLines } from "./render/lines.ts";
 import { useTerminal } from "./terminal.ts";
 import type { RunTuiOptions, TuiDeps } from "./types.ts";
 
@@ -31,8 +31,13 @@ function BlockRows(props: { block: Block; options: LineOptions }): React.ReactEl
  * screen and all history each frame once its live area is as tall as the terminal. The rows
  * cut off here are printed whole when the block finishes.
  */
-export function liveRows(live: readonly Block[], options: LineOptions, screenRows: number): string {
-	const rows = live.flatMap((block) => blockLines(block, options));
+export function liveRows(
+	live: readonly Block[],
+	options: LineOptions,
+	screenRows: number,
+	transformers = false,
+): string {
+	const rows = live.flatMap((block) => liveBlockLines(block, options, transformers));
 	const room = Math.max(5, screenRows - 14);
 	if (rows.length <= room) return rows.join("\n");
 	const note = `… ${rows.length - room + 1} more rows above while this is written`;
@@ -55,6 +60,7 @@ export function App(props: { controller: TuiController }): React.ReactElement {
 		colors: terminal.colors,
 	};
 	asideLimit(controller, state, columns);
+	const transformers = controller.session.state.extensions.markdownTransformers > 0;
 	return h(
 		Box,
 		{ flexDirection: "column" },
@@ -66,7 +72,7 @@ export function App(props: { controller: TuiController }): React.ReactElement {
 				return h(BlockRows, { key: block.id, block, options });
 			},
 		}),
-		state.live.length > 0 ? h(Text, { key: "live" }, liveRows(state.live, options, terminal.rows)) : null,
+		state.live.length > 0 ? h(Text, { key: "live" }, liveRows(state.live, options, terminal.rows, transformers)) : null,
 		renderBottom(state, columns, controller.completion()),
 	);
 }
@@ -174,7 +180,8 @@ export function rewrappedRows(frame: string, width: number): number {
 
 /**
  * The parts of Ink's instance (Ink 8) the TUI uses: the frame it rendered last (and what it
- * wrote for it, and its height), its line counter, its throttled writer, its unthrottled render.
+ * wrote for it, and its height), its line counter, its throttled writer, its throttled and
+ * unthrottled render.
  */
 interface InkFrameState {
 	lastOutput: string;
@@ -182,6 +189,7 @@ interface InkFrameState {
 	lastOutputHeight?: number;
 	log: { done(): void };
 	throttledLog?: { flush?(): void };
+	throttledOnRender?: { flush?(): void };
 	onRender?(): void;
 }
 
@@ -430,6 +438,7 @@ async function runFullscreen(
 	});
 	const inkListeners = process.stdout.listeners("resize").filter((listener) => !before.has(listener)) as (() => void)[];
 	const ink = inkFrameState(instances, stdout);
+	controller.store.setDraw(() => ink?.throttledOnRender?.flush?.());
 	const repaint = (): void => {
 		// Lay out at the new size, then render that frame now rather than after Ink's render
 		// throttle; onRender paints it, the whole screen after invalidate (frames otherwise write

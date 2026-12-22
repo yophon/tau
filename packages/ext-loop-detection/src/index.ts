@@ -28,8 +28,8 @@ export interface LoopDetectionOptions {
 	repetitions?: number;
 	/** Identical calls in a row before the reminder (default 3; 0 = no reminder). */
 	warnAfter?: number;
-	/** Start disabled; `/loop-detection on` enables it for the session. */
-	disabled?: boolean;
+	/** Start disabled (a function is read at each call, P126); `/loop-detection on|off` decides for the session. */
+	disabled?: boolean | (() => boolean);
 }
 
 /** Arguments with their keys sorted, so the same call is one key whatever the key order. */
@@ -81,7 +81,10 @@ export function createLoopDetectionExtension(options: LoopDetectionOptions = {})
 	const repetitions = options.repetitions ?? LOOP_REPETITIONS;
 	const warnAfter = options.warnAfter ?? LOOP_WARN_REPETITIONS;
 	return (api: ExtensionAPI) => {
-		let enabled = options.disabled !== true;
+		/** What /loop-detection said, if anything. */
+		let chosen: boolean | undefined;
+		const enabled = (): boolean =>
+			chosen ?? (typeof options.disabled === "function" ? options.disabled() : options.disabled) !== true;
 		// Per run: the calls so far, the reply they came in, whether a reminder went out, the stop.
 		let history: string[] = [];
 		let turn = -1;
@@ -103,7 +106,7 @@ export function createLoopDetectionExtension(options: LoopDetectionOptions = {})
 
 		api.on("tool_call", (event, ctx) => {
 			// Calls a tool makes (codemode scripts) are not the model repeating itself.
-			if (!enabled || event.parentToolCallId !== undefined) return undefined;
+			if (!enabled() || event.parentToolCallId !== undefined) return undefined;
 			if (detected) return { block: true, reason: detected, terminate: true };
 			const key = `${event.toolName}|${stableStringify(event.input)}`;
 			if (turn >= 0) {
@@ -142,9 +145,9 @@ export function createLoopDetectionExtension(options: LoopDetectionOptions = {})
 				["on", "off", "status"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
 			handler: (args) => {
 				const choice = args.trim();
-				if (choice === "on" || choice === "off") enabled = choice === "on";
+				if (choice === "on" || choice === "off") chosen = choice === "on";
 				else if (choice !== "" && choice !== "status") return "Usage: /loop-detection on|off|status";
-				return `Loop detection is ${enabled ? "on" : "off"} for this session.`;
+				return `Loop detection is ${enabled() ? "on" : "off"} for this session.`;
 			},
 		});
 	};

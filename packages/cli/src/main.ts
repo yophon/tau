@@ -64,7 +64,7 @@ import { markActivity } from "./push-notification.ts";
 import { autoTitleOn, findSession } from "./session-title.ts";
 import { readSettings } from "./settings.ts";
 import { conversationLength } from "./tui/format.ts";
-import { CLI_VERSION, dim, userHome } from "./util.ts";
+import { CLI_VERSION, dim, NOTHING_TO_CONTINUE, userHome } from "./util.ts";
 import {
 	openWorkspaceIn,
 	type RunState,
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
 	if (options.mode || options.serve || options.outputSchema !== undefined)
 		console.log = (...args: unknown[]) => console.error(...args);
 	if (options.help) {
-		console.log(USAGE);
+		process.stdout.write(`${USAGE}\n`);
 		return;
 	}
 	// P41b (pi -v): the version alone.
@@ -323,8 +323,25 @@ async function main(): Promise<void> {
 			process.exit(1);
 		}
 	}
+	// P126: --no-session dropped the other two in silence.
+	if (options.noSession && (options.continue || options.sessionPath !== undefined)) {
+		console.error(`Error: --no-session cannot be combined with ${options.continue ? "--continue" : "--session"}`);
+		process.exit(1);
+	}
+	// P126: the prompts of these come over stdin.
+	if ((options.mode === "rpc" || options.mode === "acp") && options.print !== undefined) {
+		console.error(`Error: -p does not work with --mode ${options.mode}, which takes prompts on stdin`);
+		process.exit(1);
+	}
+	// A word after a flag may be the value of an extension's flag.
+	const stray = options.mode === "acp" ? (options.extras[0] ?? options.files.map((file) => `@${file}`)[0]) : undefined;
+	if (stray !== undefined && !stray.startsWith("-")) {
+		console.error(`Unexpected argument: ${stray} (--mode acp takes prompts on stdin)`);
+		process.exit(1);
+	}
 	// The audit's host and default trigger (P32c).
-	const auditHost: AuditHost = options.mode ?? (options.print !== undefined ? "print" : useTui ? "tui" : "repl");
+	const auditHost: AuditHost =
+		options.mode ?? (options.serve ? "serve" : options.print !== undefined ? "print" : useTui ? "tui" : "repl");
 	const defaultTrigger: AuditTrigger =
 		options.mode === "rpc" ? { type: "rpc" } : options.mode === "acp" ? { type: "acp" } : { type: "user" };
 	// The JSON, RPC and ACP modes read stdin themselves (or not at all); --output-schema asks nothing.
@@ -423,6 +440,11 @@ async function main(): Promise<void> {
 		defaultTrigger,
 		// P121: `tau serve` and `--mode acp`'s own hub hold several clients' sessions; the process stays put.
 		sharedProcess: options.serve !== undefined || options.mode === "acp",
+		childModel: (ref) => {
+			if (!configuredModels.some((entry) => modelRef(entry) === ref)) return undefined;
+			const resolved = resolveModelSwitch(ref);
+			return "error" in resolved ? undefined : { model: resolved.model, options: resolved.options };
+		},
 		// compaction.model (P53c) and fallback models (P54c), resolved as /model would (without switching).
 		resolveModel: (ref) => {
 			const resolved = resolveModelSwitch(ref);
@@ -506,7 +528,7 @@ async function main(): Promise<void> {
 			host: hubHost,
 			out,
 			opening: {
-				...((options.model ?? process.env.TAU_MODEL) ? { model: options.model ?? process.env.TAU_MODEL } : {}),
+				...(options.model ? { model: options.model } : {}),
 				...(explicitMode ? { permissionMode } : {}),
 			},
 		});
@@ -552,7 +574,11 @@ async function main(): Promise<void> {
 			...(configuredModels.length > 0 ? { resolveModelSwitch } : {}),
 			setHostModel: hostSetters.setHostModel,
 			setHostThinking: hostSetters.setHostThinking,
-			provider: () => endpoint.activeModel?.provider ?? endpoint.config.provider ?? "openai-compat",
+			provider: (shown) =>
+				configuredModels.find((entry) => modelRef(entry) === shown)?.provider ??
+				endpoint.activeModel?.provider ??
+				endpoint.config.provider ??
+				"openai-compat",
 			modelTakesImages,
 			ui,
 			started: () => {
@@ -616,7 +642,7 @@ async function main(): Promise<void> {
 			if (sessions.length > 0) {
 				store = await sessionRepo.open(sessions[0]);
 				sessionReason = "resume";
-			}
+			} else console.error(dim(NOTHING_TO_CONTINUE));
 		}
 		if (store) {
 			const restored = await restoreSession(store);

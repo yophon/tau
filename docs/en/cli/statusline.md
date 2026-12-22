@@ -138,7 +138,7 @@ All other fields are always present. In `jq`, `.cost.total_cost_usd // empty` pr
 
 When the session runs in the resident server and the model enters a worktree with `enter_worktree`, these two fields do not appear; only `cwd` and `workspace.current_dir` change to the worktree's directory.
 
-`permission_mode` and `provider` are fields tau adds; Claude Code's input does not have them. When the session runs in the resident server, `provider` is the provider of the model chosen from settings and `-m` when you started tau in this terminal, and it does not follow the model the session actually uses (for example, after resuming a session that uses another model, or switching providers with `/model`). To get the current model's provider, take the part of `model.id` before the `/`. For how to configure model prices and context window sizes, see [Installation and first run](install.md).
+`permission_mode` and `provider` are fields tau adds; Claude Code's input does not have them. `provider` is the provider of the session's current model and follows `/model`. For how to configure model prices and context window sizes, see [Installation and first run](install.md).
 
 ## Example
 

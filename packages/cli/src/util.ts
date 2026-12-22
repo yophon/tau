@@ -78,3 +78,6 @@ export function ask(readline: Readline, prompt: string, signal?: TauAbortSignal)
 		);
 	});
 }
+
+/** P126: -c with nothing to go on with. */
+export const NOTHING_TO_CONTINUE = "No session to continue in this directory: this is a new one.";

@@ -21,9 +21,11 @@ import type { ToolExecutionMode } from "@yophon/tau-kernel";
 import {
 	type Agent,
 	type AgentMessage,
+	type Extension,
 	type ExtensionRegistry,
 	type Platform,
 	type SessionRecorder,
+	type SetModelOptions,
 	type ThinkingLevel,
 	textResult,
 } from "@yophon/tau-kernel";
@@ -48,7 +50,7 @@ import {
 	auditedApproval,
 	createAuditExtension,
 } from "./audit.ts";
-import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS } from "./background.ts";
+import { createBackgroundExtension, MONITOR_MAX_MS, MONITOR_PRINT_MAX_MS, MONITOR_TOOL } from "./background.ts";
 import type { CliBuiltins } from "./builtins.ts";
 import { closeExtensions } from "./close-extensions.ts";
 import { attachCompaction, eventListeners, type HostCompaction } from "./compaction-host.ts";
@@ -67,7 +69,6 @@ import { shadowedContextFile } from "./git-paths.ts";
 import { HookRunner } from "./hooks.ts";
 import { postToolBatch, withHookApprovals } from "./hooks-extension.ts";
 import { sessionEventTap } from "./modes/events.ts";
-import { attachNavigation } from "./navigation-host.ts";
 import { createPermissionsExtension } from "./permission-commands.ts";
 import { openAlwaysOptions, powershellAllowedBy, WorkspacePermissions } from "./permissions.ts";
 import { saveProjectTrust } from "./project-trust.ts";
@@ -126,6 +127,8 @@ export interface WorkspaceContext {
 	defaultTrigger: AuditTrigger;
 	/** A models.json model (provider/id) as a transport and model, as /model resolves it without switching: compaction.model (P53c), fallback models (P54c). */
 	resolveModel?: (ref: string) => (SummaryModel & { label: string }) | { error: string };
+	/** P126: a subagent's `provider/id` of models.json, on that provider; undefined for any other name. */
+	childModel?: (ref: string) => { model: string; options: SetModelOptions } | undefined;
 	/**
 	 * P121: the process holds sessions of several clients (`tau serve`, `--mode acp`'s own hub): a
 	 * session moving into a worktree never changes the process's working directory.
@@ -148,6 +151,10 @@ export type WorkspaceSpec = {
 	sessionModel?: () => string | undefined;
 	/** P35: ask the trust question through `ui` (default true; false when no client opened the session, P56). */
 	trustPrompt?: boolean;
+	/** P126: which of tau's own clients opened the session in a resident server. */
+	client?: "tui" | "acp";
+	/** P126: where what loading has to say goes (a broken mcp.json, a skipped extension); default: stderr. */
+	report?: (text: string) => void;
 };
 
 /**
@@ -209,31 +216,40 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			: undefined;
 	/** Whether read may send images: the session's model when the hub says which (P61), else the process's. */
 	const supportsImages = () => modelTakesImages(spec.sessionModel?.());
+	/**
+	 * P126: in `tau serve`, the client that opened the session decides what it is audited as and which
+	 * tools it has — the same as in that client's own process; any other client's is the server's.
+	 */
+	const workspaceHost: AuditHost = auditHost === "serve" ? (spec.client ?? "serve") : auditHost;
+	/** Someone is there for as long as the session lasts: scheduled tasks, worktrees, notifications. */
+	const attended = workspaceHost === "tui" || workspaceHost === "repl" || workspaceHost === "serve";
+	const report = spec.report ?? ((text: string): void => console.error(dim(text)));
 	// The audit ledger (P32c): who decided each approval, and a record per run and tool call.
 	const approvals = new ApprovalLog();
 	const settings = readSettings(join(userHome(), ".tau", "settings.json"));
 	// P40c: the settings in force. The user's until the trust decision below, then the layers;
 	// ask_user reads askUser.wait from it while it loads.
 	let workspaceSettings: TauSettings = settings;
-	const auditExtension = createAuditExtension({
+	const audit = createAuditExtension({
 		ledger: AuditLedger.at(userHome()),
-		host: auditHost,
+		host: workspaceHost,
 		workspace: cwd,
 		approvals,
 		details: settings.auditDetails ?? "summary",
-		current: () => ({ trigger: defaultTrigger }),
+		current: () => ({ trigger: workspaceHost === "acp" ? { type: "acp" } : defaultTrigger }),
 	});
-	const workspaceHost = auditHost;
+	const auditExtension = audit.extension;
 	const hookRunner = new HookRunner({
 		cwd,
 		permissionMode: () => workspaceMode,
-		log: (level, text) => process.stderr.write(`${level === "warning" ? "warning: " : ""}${text}\n`),
+		log: (level, text) =>
+			spec.report ? spec.report(text) : process.stderr.write(`${level === "warning" ? "warning: " : ""}${text}\n`),
 		// Notification hooks are for a person at this machine.
 		notifications: spec.ui !== undefined,
-		idleNotification: workspaceHost === "tui" || workspaceHost === "repl",
+		idleNotification: attended,
 		onHookApproval: (toolCallId) => approvals.record(toolCallId, { source: "hook_allow" }),
 		// P44 (Claude Code): SessionEnd's reason on exit; Stop and SubagentStop see the background work.
-		exitReason: workspaceHost === "tui" || workspaceHost === "repl" ? "prompt_input_exit" : "other",
+		exitReason: attended ? "prompt_input_exit" : "other",
 		backgroundTasks: () =>
 			background.list().map((task) => ({
 				id: task.id,
@@ -266,7 +282,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	// P44 (Claude Code): /loop and the cron tools in the TUI and the REPL (-p ends before a task
 	// could fire); TAU_DISABLE_CRON=1 turns them off. Monitor 10 min at most in -p.
 	const scheduling =
-		(workspaceHost === "tui" || workspaceHost === "repl") && process.env.TAU_DISABLE_CRON !== "1"
+		attended && process.env.TAU_DISABLE_CRON !== "1"
 			? (await import("./loop.ts")).createSchedulerExtension({
 					home: userHome(),
 					cwd,
@@ -289,28 +305,27 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		...(askUser ? [askUser] : []),
 		createBackgroundExtension(background, {
 			...(scheduling ? { scheduler: scheduling.scheduler } : {}),
-			// Like bash, which read-only mode leaves out (createCodingTools).
-			...(workspaceMode !== "read-only"
-				? {
-						monitor: {
-							maxTimeoutMs:
-								workspaceHost === "print" || workspaceHost === "json" ? MONITOR_PRINT_MAX_MS : MONITOR_MAX_MS,
-						},
-					}
-				: {}),
+			monitor: {
+				maxTimeoutMs: workspaceHost === "print" || workspaceHost === "json" ? MONITOR_PRINT_MAX_MS : MONITOR_MAX_MS,
+				// Like bash, which read-only mode leaves out (createCodingTools); P126: once the mode is known.
+				deferred: true,
+			},
 		}),
 		...(scheduling ? [scheduling.extension] : []),
-		// P46 (Claude Code's EnterWorktree / ExitWorktree).
-		...((workspaceHost === "tui" ||
-			workspaceHost === "repl" ||
-			workspaceHost === "print" ||
-			workspaceHost === "json") &&
-		workspaceMode !== "read-only"
-			? [createWorktreeToolsExtension(worktreeHost)]
-			: []),
 		// P46 (Claude Code's PushNotification): where a terminal can show it.
-		...(workspaceHost === "tui" || workspaceHost === "repl" ? [createPushNotificationExtension()] : []),
+		...(attended ? [createPushNotificationExtension()] : []),
 	];
+	/**
+	 * P126: the tools read-only mode leaves out, registered once the mode is known (settings' defaultMode is
+	 * read after the project's trust): enter_worktree and exit_worktree (P46, Claude Code), and the monitor.
+	 */
+	const modeExtensions = (registry: ExtensionRegistry): Extension[] => {
+		if (workspaceMode === "read-only") return [];
+		registry.service(MONITOR_TOOL)?.();
+		return attended || workspaceHost === "print" || workspaceHost === "json"
+			? [createWorktreeToolsExtension(worktreeHost)]
+			: [];
+	};
 	const trustUi = spec.trustPrompt === false ? undefined : spec.ui;
 	/**
 	 * P74: compaction's options from the settings in force — thresholds, the branch summary's
@@ -324,7 +339,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				settings: workspaceSettings,
 				options: {
 					...compactorOptionsFromSettings(workspaceSettings),
-					...summaryModelOption(context, workspaceSettings.compaction?.model),
+					...summaryModelOption(context, workspaceSettings.compaction?.model, report),
 					retry: retrySettingsFrom(workspaceSettings, retry),
 				},
 			};
@@ -354,7 +369,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				policy: () => policyFor(workspaceMode),
 				// Known once the hooks are loaded, which is before last() installs the approval step.
 				get ask() {
-					return onWorkspaceApproval;
+					return workspaceApproval();
 				},
 				allowVotesFrom: hookVoter,
 			},
@@ -379,6 +394,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		first.assembly,
 		hookVoter,
 		isolateSubagent,
+		report,
 	);
 	const extensions = loaded.registry;
 	/** P80: each load's assembly (a reload brings a new registry). */
@@ -419,7 +435,13 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			if (projectTrusted) void saveProjectTrust(cwd, true);
 		},
 	});
-	for (const diagnostic of permissions.diagnostics()) console.error(dim(`permissions: ${diagnostic}`));
+	// P126: a settings file that is not JSON was reported whole with the extensions (settings-check.ts).
+	const unreadable = [userHome(), ...(projectTrusted ? [cwd] : [])].map(
+		(dir) => `${join(dir, ".tau", "settings.json")}: not valid JSON`,
+	);
+	for (const diagnostic of permissions.diagnostics()) {
+		if (!unreadable.some((start) => diagnostic.startsWith(start))) report(`permissions: ${diagnostic}`);
+	}
 	// P37a, P121: settings' permissions.defaultMode (local, then a trusted project's, then the user's) when
 	// neither the opener nor the flag chose; as when it was the host's, the extensions above were picked with the mode before it.
 	const settingsMode =
@@ -430,6 +452,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 	requireLoaded(
 		(
 			await appendExtensions(extensions, [
+				...modeExtensions(extensions),
 				createPermissionsExtension(permissions),
 				createStatusLineExtension(userHome()),
 			])
@@ -460,10 +483,9 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			: handler;
 	// After the hooks are loaded: PermissionRequest hooks may answer before the host asks (P35).
 	// P75 (D75): the approval step every registry gets (the assembly's) asks through this.
-	const onWorkspaceApproval = auditedApproval(
-		withHookApprovals(withAlwaysOption(spec.onApproval), hookRunner),
-		approvals,
-	);
+	// P126: worked out for each load, so a PermissionRequest hook a /reload added is asked.
+	const askWorkspace = withAlwaysOption(spec.onApproval);
+	const workspaceApproval = () => auditedApproval(withHookApprovals(askWorkspace, hookRunner), approvals);
 	/**
 	 * P76 (D76): retries are an extension, read each time they are used (settings change on /reload):
 	 * the env wins for the budget; --fallback-model or settings' fallbackModels switch models.
@@ -473,7 +495,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		if (retryFor?.settings !== workspaceSettings) {
 			retryFor = {
 				settings: workspaceSettings,
-				options: { retry: retrySettingsFrom(workspaceSettings, retry), ...fallbackOption(context, workspaceSettings) },
+				options: {
+					retry: retrySettingsFrom(workspaceSettings, retry),
+					...fallbackOption(context, workspaceSettings, report),
+				},
 			};
 		}
 		return retryFor.options;
@@ -533,6 +558,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				parts.assembly,
 				hookVoter,
 				isolateSubagent,
+				report,
 			);
 			registry = next.registry;
 			const nextSettings = loadSettings({ home: userHome(), cwd, projectTrusted: next.projectTrusted });
@@ -546,6 +572,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			requireLoaded(
 				(
 					await appendExtensions(next.registry, [
+						...modeExtensions(next.registry),
 						createPermissionsExtension(permissions),
 						createStatusLineExtension(userHome()),
 						...parts.assembly.last([sessionEventTap(next.registry)]),
@@ -647,6 +674,8 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		cwd = resolve(target);
 		if (!context.sharedProcess) process.chdir(cwd);
 		if (fs instanceof NodeFileSystem) fs.moveTo(cwd);
+		// P126: `!` commands too.
+		shell.moveTo(cwd);
 		toolShell.moveTo(cwd);
 		powershellShell?.moveTo(cwd);
 		background.moveTo(cwd);
@@ -828,9 +857,10 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			},
 			// P75: the registry's approval step decides with it; the parent's tool_call votes reach children through the guard.
 			policy,
+			childExtensions: () => [audit.child],
+			...(context.childModel ? { childModel: context.childModel } : {}),
 		});
 		if (assembly.providerEvents) attachProviderEvents(built, assembly.providerEvents);
-		if (assembly.navigation) attachNavigation(built, assembly.navigation);
 		if (compaction) attachCompaction(built, compaction);
 		if (hostRetry) attachRetry(built, hostRetry);
 		// --tools / --no-tools narrow the active set; a permission mode's missing tools stay missing (D20).

@@ -333,6 +333,10 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 		api.on("tool_call", (event) => {
 			if (event.toolName !== "exit_worktree") return undefined;
 			if (event.input.action !== "remove" || event.input.discard_changes !== true) return undefined;
+			// P126: nothing to lose, nothing to ask; what cannot be checked is asked about.
+			const now = host.current();
+			const state = now ? worktreeState(now.session) : undefined;
+			if (state && state.unknown === undefined && state.changedFiles === 0 && state.newCommits === 0) return undefined;
 			if (host.permissionMode() !== "bypass") votePermission(event, "ask");
 			return undefined;
 		});

@@ -17,14 +17,14 @@ tau audit --json                              # raw records, one JSON object per
 默认输出按运行分组，最新的在前。每次运行一行，下面缩进列出它的工具调用，最后一行是会话文件的位置：
 
 ```text
-2026-12-15 10:32  repl  user  deepseek-flash  2 tool(s)  12.3k tok  $0.0042  ok 45s
+2026-12-15 10:32  tui  user  deepseek-flash  2 tool(s)  12.3k tok  $0.0042  ok 45s
     ✓ read (low)  mode  src/parser.ts
     ✓ bash (medium)  user_once  npm test
     session /home/me/.tau/sessions/work-proj/019a….jsonl #a1b2c3
 ```
 
 - 第一行依次是：开始时间、入口、触发者、模型、工具调用数、token 总数、费用、结果和耗时。还没结束的运行显示 `running`。
-- 入口一栏是 `repl` 而不是 `tui`，原因见下文“入口记的是哪个进程”。
+- 入口和触发者两栏的取值见下文“入口和触发者”。
 - 工具行依次是：成功（`✓`）或失败（`✗`）、工具名、风险、决定来源、是否属于对外工具（`external`）、参数摘要。被拒绝、没有执行的调用也有一行，标记是 `✗`。
 - 最后的 `session` 行只在会话有存档文件时出现，`#` 后面是这次运行结束时所在的条目 id。用 `--no-session` 运行的会话没有这一行。
 - 没有符合条件的记录时输出 `Nothing recorded for that range.`。
@@ -35,7 +35,7 @@ tau audit --json                              # raw records, one JSON object per
 |---|---|
 | `--since <时间>` | 起始时间：`7d`、`24h` 这样的相对时间（只有天 `d` 和小时 `h`），或一个日期。默认 `1d` |
 | `--until <时间>` | 结束时间，写法同上 |
-| `--host <入口>` | 只看某个入口：`tui`、`repl`、`print`、`json`、`rpc`、`acp`。用之前先看下文“入口记的是哪个进程” |
+| `--host <入口>` | 只看某个入口：`tui`、`repl`、`print`、`json`、`rpc`、`acp`、`serve`，见下文“入口和触发者” |
 | `--trigger <类型>` | 只看某类触发者：`user`、`rpc`、`acp` |
 | `--tool <工具名>` | 只看调用了这个工具的运行，并且只列出这个工具的调用。工具名要写全，如 `bash`、`mcp__github__create_issue` |
 | `--decision <来源>` | 只看某种决定来源的调用，取值见下文 |
@@ -45,12 +45,12 @@ tau audit --json                              # raw records, one JSON object per
 | `--json` | 输出原始记录，每行一个 JSON 对象 |
 | `--kind <run\|tool>` | 和 `--json` 一起用，只输出运行记录或工具调用记录 |
 
-- 选项和值之间用空格隔开。`--since=7d` 这种写法不被识别，tau 也不报错，只是按默认值处理。
+- 选项和值之间用空格或等号隔开，`--since 7d` 和 `--since=7d` 一样。不认识的选项会报错。
 - 日期只写到天（`2026-10-18`）时按 UTC 的零点算，例如在 UTC+8 的时区是当天上午 8 点。要从本地时间的零点算起，写成 `2026-10-18T00:00`。
 - `--tool`、`--decision`、`--external` 可以组合，组合时一个调用要同时满足才会列出。
 - 写错的取值不报错，结果是查不到记录。
 
-`tau audit --help` 里还列着 `--schedule`、`--channel` 两个选项，`--kind message`，以及 `gateway`、`chat`、`schedule` 等取值。它们只匹配旧版本 tau 写下的记录，当前版本不会产生这类记录。
+旧版本 tau 写下的记录里可能有 `gateway`、`chat`、`schedule` 等取值，当前版本不会产生这类记录。
 
 ## 记了什么
 
@@ -63,21 +63,20 @@ tau audit --json                              # raw records, one JSON object per
 
 每条记录还有 `at`（毫秒时间戳）、`runId`（同一次运行的记录共用一个）、`host` 和 `pid`。用 `--json` 输出时，一次运行的开始记录、工具调用记录、结束记录各占一行，靠 `runId` 对应起来。
 
-### 入口记的是哪个进程
+### 入口和触发者
 
-记录里的 `host`（入口）说的是**运行这个会话的 tau 进程**是以什么方式启动的，不是你用什么界面连上去的。两者在使用常驻服务（daemon）时不一样：
+记录里的 `host`（入口）说的是你用什么打开这个会话：
 
 | 你怎样使用 tau | 记下的 `host` | 记下的触发者 |
 |---|---|---|
-| 运行 `tau` 打开终端界面（默认），会话在常驻服务里 | `repl` | `user` |
-| `tau --mode acp`（编辑器接入，默认），会话在常驻服务里 | `repl` | `user` |
-| `tau --no-daemon` 打开终端界面，会话在这个进程里 | `tui` | `user` |
-| `tau --mode acp --no-daemon` | `acp` | `acp` |
+| 运行 `tau` 打开终端界面 | `tui` | `user` |
+| `tau --mode acp`（编辑器接入） | `acp` | `acp` |
 | 行式界面 `tau --repl` | `repl` | `user` |
 | 一次性提问 `tau -p` | `print` | `user` |
 | `tau --mode json`、`tau --mode rpc`，见[程序化驱动](automation.md) | `json`、`rpc` | `user`、`rpc` |
+| 其他客户端连到 `tau serve`，例如手机上的网页 | `serve` | `user` |
 
-也就是说，终端界面默认把会话交给常驻服务运行，这些运行全部记成 `repl`，和行式界面的记录分不开；`--host tui`、`--host acp`、`--trigger acp` 只能查到没有经过常驻服务的那部分。想看终端界面和编辑器里的全部活动，不要加 `--host`，改用 `--since`、`--tool` 这类条件缩小范围，或者用 `--json` 输出后按 `workspace`（工作目录）筛选。
+会话在常驻服务里运行还是在当前进程里运行（`--no-daemon`），记下的都一样。一个会话先后被几个客户端接上时，记的是把它打开的那一个。
 
 ### 决定来源
 
@@ -125,7 +124,7 @@ tau audit --json                              # raw records, one JSON object per
 
 | 现象 | 原因和处理 |
 |---|---|
-| 输出 `Nothing recorded for that range.` | 默认只看最近一天，用 `--since 7d` 放宽范围。超过 30 天的记录已经删除。加了 `--host tui` 或 `--host acp` 时，去掉它再试：经过常驻服务的会话记成 `repl` |
+| 输出 `Nothing recorded for that range.` | 默认只看最近一天，用 `--since 7d` 放宽范围。超过 30 天的记录已经删除。加了 `--host` 时，去掉它再试：同一个会话记的是最先打开它的客户端 |
 | 报错 `since: "…" is not like 7d, 24h or 2026-10-01` | 时间只接受天（`d`）、小时（`h`）的相对写法和日期。`--until` 写错时报的也是这一句，开头同样是 `since:` |
 | 标准错误里出现一行 `audit: …` | 写日志失败（目录不可写等）。这不影响运行，每个会话只提示一次，但之后的记录会缺失。会话运行在常驻服务里时，这一行由服务进程输出，不出现在你的终端上 |
 | 费用显示 `cost ?` | 模型没有配置单价，或单价是 0 |

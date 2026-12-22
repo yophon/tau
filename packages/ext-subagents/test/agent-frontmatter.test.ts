@@ -212,3 +212,31 @@ describe("P49a subagent runs", () => {
 		assert.match(toolTexts(agent)[0] ?? "", /^compacted and done/);
 	});
 });
+
+describe("P126 agent files", () => {
+	it("say which mode, isolation and background values they could not use", () => {
+		const agent = parseAgentFile(
+			"---\nname: a\ndescription: d\nmode: readonly\nisolation: tree\nbackground: yes\n---\nx",
+			"user",
+		);
+		assert.equal(agent?.warnings?.length, 3);
+		assert.match(agent?.warnings?.[0] ?? "", /^mode "readonly" ignored \(one of read-only, /);
+		assert.match(agent?.warnings?.[1] ?? "", /^isolation "tree" ignored/);
+		assert.match(agent?.warnings?.[2] ?? "", /^background "yes" ignored/);
+		const fine = parseAgentFile(
+			"---\nname: a\ndescription: d\nmode: read-only\nisolation: worktree\nbackground: false\n---\nx",
+			"user",
+		);
+		assert.equal(fine?.warnings, undefined);
+	});
+
+	it("take a description over several lines", () => {
+		const parsed = parseAgentFile(
+			"---\nname: a\ndescription: >\n  Reads the code.\n  Use it: often.\n\n  Second part.\ntools: |-\n  read, grep\n---\nbody",
+			"user",
+		);
+		assert.equal(parsed?.description, "Reads the code. Use it: often.\nSecond part.");
+		assert.deepEqual(parsed?.tools, ["read", "grep"]);
+		assert.equal(parsed?.systemPrompt, "body");
+	});
+});

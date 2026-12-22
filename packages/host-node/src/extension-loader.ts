@@ -52,7 +52,9 @@ export async function importExtensionFiles(files: string[]): Promise<InlineExten
 			const modifiedAt = (await stat(path)).mtimeMs;
 			const module = (await import(`${pathToFileURL(path).href}?mtime=${modifiedAt}`)) as { default?: unknown };
 			if (typeof module.default !== "function") {
-				throw new Error(`Extension ${path} must default-export a setup function`);
+				throw new Error(
+					`Extension ${path} must default-export a setup function. Every .ts, .js and .mjs file directly in an extensions directory is loaded as one: keep modules they share in a subdirectory`,
+				);
 			}
 			extensions.push({ name: path, factory: module.default as Extension });
 		} catch (error) {

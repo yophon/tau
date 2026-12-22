@@ -585,7 +585,7 @@ export async function runRepl(context: ReplContext): Promise<void> {
 				hostTask = "tree";
 				hostTaskController = new AbortController();
 				try {
-					const result = await navigateTree(agent, target, {
+					const result = await navigateTree(agent, extensions, target, {
 						signal: hostTaskController.signal,
 						...(noSummary ? { summarize: false } : {}),
 					});

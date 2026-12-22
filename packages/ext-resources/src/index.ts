@@ -180,6 +180,26 @@ function withoutMd(name: string): string {
 	return name.replace(/\.md$/i, "");
 }
 
+/**
+ * A YAML block scalar's text (`key: >` folds its lines, `key: |` keeps them; P126): the indented lines from
+ * `start`, and the line after them.
+ */
+function blockScalar(style: string, lines: readonly string[], start: number): { text: string; next: number } {
+	let next = start;
+	while (next < lines.length && /^(?:\s|$)/.test(lines[next] ?? "")) next++;
+	const block = lines.slice(start, next);
+	const indent = Math.min(...block.filter((line) => line.trim() !== "").map((line) => line.search(/\S/)));
+	const cut = block.map((line) => line.slice(indent).trimEnd());
+	const text = cut.join("\n").trim();
+	// Folding: one line break is a space, a blank line a break.
+	return {
+		text: style.startsWith(">") ? text.replace(/\n+/g, (run) => (run === "\n" ? " " : run.slice(1))) : text,
+		next,
+	};
+}
+
+const BLOCK_SCALAR = /^[>|][+-]?$/;
+
 function parseFrontmatter(input: string): FrontmatterResult {
 	const text = stripBom(input);
 	if (!text.startsWith("---\n") && !text.startsWith("---\r\n")) return { metadata: {}, body: text };
@@ -188,11 +208,19 @@ function parseFrontmatter(input: string): FrontmatterResult {
 	if (end === -1) return { metadata: {}, body: text, unclosed: true };
 	const raw = text.slice(4, end).trim();
 	const metadata: Record<string, string | boolean> = {};
-	for (const line of raw.split(/\r?\n/)) {
+	const lines = raw.split(/\r?\n/);
+	for (let at = 0; at < lines.length; at++) {
+		const line = lines[at] ?? "";
 		const colon = line.indexOf(":");
 		if (colon === -1) continue;
 		const key = line.slice(0, colon).trim();
 		let value: string | boolean = line.slice(colon + 1).trim();
+		if (key !== "" && BLOCK_SCALAR.test(value)) {
+			const { text: block, next } = blockScalar(value, lines, at + 1);
+			metadata[key] = block;
+			at = next - 1;
+			continue;
+		}
 		if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
 			value = value.slice(1, -1);
 		} else if (value === "true") {
@@ -376,7 +404,9 @@ export async function loadSkills(
 				});
 				continue;
 			}
-			const skill = await loadSkillFromFile(fs, path, withoutMd(basename(path)), diagnostics);
+			// P126: SKILL.md is named after its directory, as when the directory is given.
+			const own = /^SKILL\.md$/i.test(basename(path)) ? basename(path.replace(/[\\/][^\\/]*$/, "")) : undefined;
+			const skill = await loadSkillFromFile(fs, path, own ?? withoutMd(basename(path)), diagnostics);
 			if (skill) add(skill);
 		}
 	}
@@ -701,7 +731,9 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 				};
 				for (const template of resources.promptTemplates) {
 					commandsOf(api).registerCommand?.(template.name, {
-						description: template.description ?? `Prompt template ${template.name}`,
+						description: [template.description ?? `Prompt template ${template.name}`, template.argumentHint]
+							.filter(Boolean)
+							.join(" · "),
 						source: "prompt",
 						handler: (args) => ({
 							action: "prompt",

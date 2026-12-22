@@ -169,3 +169,33 @@ describe("P41a: the host's directories, flags and command lists", () => {
 		});
 	});
 });
+
+describe("P126: skill and template files as people write them", () => {
+	it("reads > and | descriptions; an explicit SKILL.md without a name is named after its directory", async () => {
+		await withTempDir(async (dir) => {
+			await mkdir(join(dir, "lint-it"), { recursive: true });
+			await writeFile(
+				join(dir, "lint-it", "SKILL.md"),
+				"---\ndescription: >\n  Lints: the code.\n  Use after edits.\n---\nDo it\n",
+			);
+			const { skills, diagnostics } = await loadSkills(new NodeFileSystem(dir), [], [join(dir, "lint-it", "SKILL.md")]);
+			assert.deepEqual(diagnostics, []);
+			assert.deepEqual(
+				skills.map((entry) => [entry.name, entry.description]),
+				[["lint-it", "Lints: the code. Use after edits."]],
+			);
+		});
+	});
+
+	it("a template's argument-hint is in its command's description", async () => {
+		await withTempDir(async (dir) => {
+			await writeFile(join(dir, "fix.md"), "---\ndescription: Fix it\nargument-hint: <file> [why]\n---\nFix $1\n");
+			const fs = new NodeFileSystem(dir);
+			const registry = await loadWithHost([
+				createResourcesExtension({ promptPaths: () => [dir], skillPaths: () => [] }),
+			]);
+			await registry.notifySessionStart("startup", { messages: [], capabilities: { fs } } as never);
+			assert.equal(commandsOf(registry).get("fix")?.description, "Fix it · <file> [why]");
+		});
+	});
+});

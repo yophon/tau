@@ -111,14 +111,12 @@ The frontmatter accepts only one `key: value` per line. Lists can be written as 
 | `isolation` | | `worktree` makes it always run in its own worktree |
 | `background` | | `true` makes it always run in the background |
 
-Files without `name` or `description` are ignored. When `effort`, `autoCompactWindow`, or `maxTurns` has an invalid value, that field does not take effect, the rest work as usual, and `/agents` marks the reason with `!`. When `mode`, `isolation`, or `background` has an unrecognized value, it also does not take effect, but with no warning at all. After writing a definition, check in `/agents` that its row shows `mode: …` or `background`.
+Files without `name` or `description` are ignored. When `mode`, `isolation`, `background`, `effort`, `autoCompactWindow`, or `maxTurns` has an invalid value, that field does not take effect, the rest work as usual, and `/agents` marks the reason with `!`.
 
-**`model` changes only the model ID, not the model service.** The subagent uses the same endpoint and the same key as the main session, and the value of `model` is sent as the model ID unchanged. A model ID is the name the service gives a model (for example, `gpt-4o-mini`). The `provider/id` form in `models.json` is how tau tells apart "which model on which service"; the two are not the same thing. So:
+`model` can be written in two ways:
 
-- If the main session is on some service, setting `model` to the ID of another model that service provides works.
-- Writing `provider/id`, or a model ID that only another service has, does not switch to that service. The whole string is sent as the model ID to the main session's current service, which usually replies with a "model not found" error, and the subagent fails.
-
-To run a subagent on another model service, for now you have to switch the main session to that service first (`/model`) and then send the subagent.
+- `provider/id` that matches a model in `models.json`: the subagent runs on that model's own service, with its endpoint, key, price, and context window, whatever service the main session is on.
+- Anything else is sent as the model ID unchanged to the main session's current service (for example, `gpt-4o-mini`). A service without that model usually reports an error, and the subagent fails.
 
 `/agents` lists the subagents you can use, along with where each comes from and which tools and settings it has. In the TUI, select one to view its system prompt.
 
@@ -170,7 +168,7 @@ When a subagent ends, its messages are saved to `<session file path without .jso
 
 Three things differ after resuming:
 
-- **Find it by ID.** A resumed session does not know the old names at first, so `to` in `send_message` has to be `sub-N`. Once the subagent has been contacted by ID, its name works again. When a name is not found, the list of "subagents you can message" in the error also leaves out those not yet contacted by ID. You can find IDs in earlier tool results (`[agent id: sub-3]`) or in the file names under the `subagents/` directory.
+- **Find it by ID or name.** After resuming, `to` in `send_message` can be `sub-N` or the name it was given; when several subagents had the same name, the name means the newest. You can find IDs in earlier tool results (`[agent id: sub-3]`) or in the file names under the `subagents/` directory.
 - **Only finished subagents are saved.** Saving happens when a subagent ends. When you exit tau normally, subagents still running in the background are stopped and saved with a stopped state, and you can continue them after resuming. When the process is killed (the terminal is closed directly, or it is killed by a signal), subagents still running are not saved; if it was their first run, they cannot be found after resuming.
 - **Ones you stopped still cannot continue.** For a subagent you stopped in `/tasks`, `send_message` still refuses after resuming.
 
@@ -189,14 +187,14 @@ A subagent with `isolation: "worktree"` works in a temporary git worktree, so se
 | Symptom | Cause and fix |
 |---|---|
 | `Unknown agent "x". Available: …` | No subagent has this name. Use `/agents` to see the available names; your own definitions need `name` and `description` |
-| Definitions in the project's `.tau/agents/` do not appear in `/agents` | Project-level definitions load only in trusted projects. tau asks whether to trust a project only when it has resources such as settings, extensions, or skills; a project with only `.tau/agents/` is never asked, and its definitions are not loaded. Add a `.tau/settings.json` to the project (its content can be `{}`), restart, and choose to trust it. See [skills.md](skills.md) for project trust |
+| Definitions in the project's `.tau/agents/` do not appear in `/agents` | Project-level definitions load only in trusted projects. Choose to trust it with `/trust`, then run `/reload`. See [skills.md](skills.md) for project trust |
 | `Too many parallel tasks (N). Max is 8.` | More than 8 parallel tasks. Send them in two batches, or use a chain instead |
 | A subagent in `/agents` is marked with `!` | The frontmatter has an invalid value and that field did not take effect. Fix it as the message says |
 | A subagent reports `--worktree needs a git repository` | It used `isolation: "worktree"`, but the current directory is not in a git repository |
 | `… was cancelled by the user; it cannot be resumed.` | You stopped this subagent in `/tasks`. Have the model send a new one |
 | A subagent with `model` fails as soon as it starts, with an error such as model not found | `model` can only name a model ID on the main session's current model service; `provider/id` or another service's model does not switch services. See [Defining your own subagents](#defining-your-own-subagents) |
 | A tool listed in the definition's `tools` is missing from the subagent | The name is not registered in the main session and was skipped: the name is misspelled, or the main session started in `read-only` and so has no tools that write files or run commands, or the matching MCP server is not connected |
-| After resuming, `send_message` reports `No subagent "name"` | After resuming, contact the subagent once by ID (`sub-N`) before its name works. See [Saving and resuming](#saving-and-resuming) |
+| After resuming, `send_message` reports `No subagent "name"` | No subagent of this session was given that name, or its file was deleted. See [Saving and resuming](#saving-and-resuming) |
 | A subagent reports `Prompt exceeded N turns without completing` | It reached `maxTurns` from its definition. Raise it, or split the task into smaller ones |
 
 ## Related

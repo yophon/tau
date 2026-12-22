@@ -325,3 +325,26 @@ describe("P73: a host without createAgent has no subagents", () => {
 		assert.ok((await children.createAgent({}, agent.extensionContext())) instanceof Agent);
 	});
 });
+
+describe("P126: a child's model on another provider", () => {
+	it("goes to that provider's transport with its window, narrowed by the request; an unknown name stays an id", async () => {
+		const parentTransport: ChatTransport = async function* () {};
+		const other: ChatTransport = async function* () {};
+		const options: AgentOptions = { model: { id: "p", contextWindow: 10_000 }, transport: parentTransport };
+		const parent = new Agent(options);
+		const config = parentAgentConfig(parent, options, {
+			childModel: (ref) =>
+				ref === "other/m" ? { model: "m", options: { transport: other, contextWindow: 200_000 } } : undefined,
+		});
+		const switched = await createChildAgent(config, { model: "other/m" });
+		assert.equal(switched.model, "m");
+		assert.equal(switched.transport, other);
+		assert.equal(switched.modelInfo.contextWindow, 200_000);
+		const narrowed = await createChildAgent(config, { model: "other/m", contextWindow: 120_000 });
+		assert.equal(narrowed.modelInfo.contextWindow, 120_000);
+		const plain = await createChildAgent(config, { model: "p2" });
+		assert.equal(plain.model, "p2");
+		assert.equal(plain.transport, parentTransport);
+		assert.equal(parent.transport, parentTransport);
+	});
+});

@@ -5,7 +5,7 @@
 // (P26b) the subagent tool, and (P28) web_fetch / web_search.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { type CheckpointBackend, createCheckpointExtension, createFileBackupBackend } from "@yophon/tau-ext-checkpoint";
 import { type CodemodeMode, createNodeCodemodeExtension } from "@yophon/tau-ext-codemode/node";
 import { createLoopDetectionExtension } from "@yophon/tau-ext-loop-detection";
@@ -19,6 +19,7 @@ import type { AgentMessage, Extension, FileSystem, ToolInfo } from "@yophon/tau-
 import { sessionDirSlug } from "@yophon/tau-sessions";
 import { mainCheckoutOf } from "./git-paths.ts";
 import { resolveConfigValue } from "./models.ts";
+import { projectAgentsSkillDirs } from "./project-trust.ts";
 import { createSecretGuard } from "./secret-guard.ts";
 import { createSessionSearchExtension, type SessionRoot } from "./session-search.ts";
 import { loadSettings, readSettings } from "./settings.ts";
@@ -77,39 +78,6 @@ export function setResourceFlags(flags: {
 		noSkills: flags.noSkills === true,
 		noPrompts: flags.noPrompts === true,
 	};
-}
-
-/** The repository root above `start` (a directory holding .git), if any. */
-function gitRoot(start: string): string | undefined {
-	let dir = resolve(start);
-	while (true) {
-		if (existsSync(join(dir, ".git"))) return dir;
-		const parent = dirname(dir);
-		if (parent === dir) return undefined;
-		dir = parent;
-	}
-}
-
-/**
- * The project's Agent Skills directories (P41a, pi collectAncestorAgentsSkillDirs): .agents/skills
- * in the working directory and each parent up to the repository root (or the filesystem root),
- * nearest first, leaving out ~/.agents/skills (the user's own).
- */
-function projectAgentsSkillDirs(cwd: string, home: string): string[] {
-	// $HOME's, and the system's home when HOME points elsewhere.
-	const userDirs = new Set([resolve(home, ".agents", "skills"), resolve(homedir(), ".agents", "skills")]);
-	const root = gitRoot(cwd);
-	const dirs: string[] = [];
-	let dir = resolve(cwd);
-	while (true) {
-		const candidate = join(dir, ".agents", "skills");
-		if (!userDirs.has(resolve(candidate))) dirs.push(candidate);
-		if (root !== undefined && dir === root) break;
-		const parent = dirname(dir);
-		if (parent === dir) break;
-		dir = parent;
-	}
-	return dirs;
 }
 
 /** Environment keys that pick a search provider when settings name none (P28), in this order. */
@@ -405,7 +373,7 @@ export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
 		}),
 		optIn(createToolSearchExtension()),
 		// P55b: loop detection, off unless settings turn it on.
-		createLoopDetectionExtension({ disabled: !settings.loopDetection }),
+		createLoopDetectionExtension({ disabled: () => !settings.loopDetection }),
 		// P55c: checkpoints for /rewind.
 		createCheckpointExtension({
 			backendFor: (sessionId, workspace) =>

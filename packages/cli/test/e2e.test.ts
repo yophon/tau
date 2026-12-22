@@ -487,8 +487,8 @@ test("secrets stay away from the model: scrubbed env, blocked credential files, 
 			assert.match(toolText(1), /token=\[\] path-ok=\[visible\]/, "the secret-looking variable is gone, others stay");
 			assert.match(toolText(1), /tau removes TAU_E2E_SECRET_TOKEN from the environment/);
 			assert.match(toolText(2), /Blocked: .*credentials\.json holds tau's credentials/);
-			assert.match(toolText(3), /Blocked: \.tau\/models\.json holds tau's credentials/);
-			assert.match(toolText(4), /found \[已隐藏:cred:demo\] and \[已隐藏:TAU_E2E_SECRET_TOKEN\] here/);
+			assert.match(toolText(3), /Blocked: the command names "\.tau\/models\.json".*by that name alone/);
+			assert.match(toolText(4), /found \[hidden:cred:demo\] and \[hidden:TAU_E2E_SECRET_TOKEN\] here/);
 			assert.doesNotMatch(JSON.stringify(mock.requests), /cred-value-abcdefgh|tok-e2e-1234567890/);
 		} finally {
 			await mock.close();

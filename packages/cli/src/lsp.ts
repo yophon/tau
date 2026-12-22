@@ -273,9 +273,14 @@ export function createLspHost(options: LspHostOptions): LspHost {
 					!Object.keys(entry.config.extensionToLanguage).some((key) => taken.has(key.toLowerCase())) &&
 					findProgram(entry.config.command) !== undefined,
 			);
+			const untrusted =
+				!options.projectTrusted && existsSync(join(options.cwd, ".tau", "lsp.json"))
+					? [".tau/lsp.json is not used: this directory is not trusted (/trust, then /reload)."]
+					: [];
 			return available.length === 0
-				? []
+				? untrusted
 				: [
+						...untrusted,
 						`Installed but not configured: ${available.map((entry) => `${entry.server} (${entry.config.command})`).join(", ")}`,
 					];
 		},

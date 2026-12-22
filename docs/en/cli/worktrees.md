@@ -156,7 +156,7 @@ When the session is already in a worktree (including one started with `--worktre
 | `"keep"` | Keeps the worktree and branch |
 | `"remove"` | Deletes the worktree together with its branch |
 
-When the worktree has changes or new commits, `remove` must come with `discard_changes: true`; otherwise the tool fails and states how many files are changed and how many commits are new. Even with it, tau still asks you to approve the call; only the `bypass` mode does not ask. `-p` running in a terminal asks you too. When nobody can be asked (standard input is not a terminal, or running with `--mode json`), and in the `ci` permission mode, the call is refused and the worktree stays as it is.
+When the worktree has changes or new commits, `remove` must come with `discard_changes: true`; otherwise the tool fails and states how many files are changed and how many commits are new. Even with it, tau still asks you to approve the call; only the `bypass` mode does not ask. When the worktree has neither changes nor new commits, it is removed without asking, with or without the parameter. `-p` running in a terminal asks you too. When nobody can be asked (standard input is not a terminal, or running with `--mode json`), and in the `ci` permission mode, the call is refused and the worktree stays as it is.
 
 **Resuming a session**
 
@@ -170,7 +170,7 @@ For a session that did not start with `--worktree` and only entered a worktree m
 
 - When the session opens in the `read-only` permission mode. Switching to another mode later with `/mode` does not add them back; restart with another mode.
 - In `--mode rpc`.
-- When a `--mode acp` session runs in its own process (for example, with `--no-daemon`). By default `--mode acp` hands the session to the resident server (daemon), and there the two tools are available.
+- In sessions opened with `--mode acp`, whether they run in the resident server or in their own process.
 - In subagents. Subagents use their own temporary worktrees; see [subagents.md](subagents.md).
 
 **When the session runs in the resident server**

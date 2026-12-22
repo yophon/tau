@@ -17,14 +17,14 @@ tau audit --json                              # raw records, one JSON object per
 By default the output is grouped by run, newest first. Each run is one line, with its tool calls indented below it, and the last line gives the location of the session file:
 
 ```text
-2026-12-15 10:32  repl  user  deepseek-flash  2 tool(s)  12.3k tok  $0.0042  ok 45s
+2026-12-15 10:32  tui  user  deepseek-flash  2 tool(s)  12.3k tok  $0.0042  ok 45s
     ✓ read (low)  mode  src/parser.ts
     ✓ bash (medium)  user_once  npm test
     session /home/me/.tau/sessions/work-proj/019a….jsonl #a1b2c3
 ```
 
 - The first line shows, in order: start time, entry point, trigger, model, number of tool calls, total tokens, cost, result, and duration. A run that has not finished shows `running`.
-- The entry point column shows `repl` rather than `tui`; see "Which process the entry point refers to" below for why.
+- For the values of the entry point and trigger columns, see "Entry point and trigger" below.
 - Each tool line shows, in order: success (`✓`) or failure (`✗`), tool name, risk, decision source, whether it is an external tool (`external`), and an argument summary. Calls that were denied and never ran also get a line, marked `✗`.
 - The final `session` line appears only when the session has a saved file; after `#` is the ID of the entry the run ended on. Sessions run with `--no-session` have no such line.
 - When no records match, the output is `Nothing recorded for that range.`.
@@ -35,7 +35,7 @@ By default the output is grouped by run, newest first. Each run is one line, wit
 |---|---|
 | `--since <time>` | Start time: a relative time such as `7d` or `24h` (only days `d` and hours `h`), or a date. Defaults to `1d` |
 | `--until <time>` | End time, in the same formats |
-| `--host <entry point>` | Only one entry point: `tui`, `repl`, `print`, `json`, `rpc`, `acp`. Read "Which process the entry point refers to" below before using it |
+| `--host <entry point>` | Only one entry point: `tui`, `repl`, `print`, `json`, `rpc`, `acp`, `serve`; see "Entry point and trigger" below |
 | `--trigger <type>` | Only one kind of trigger: `user`, `rpc`, `acp` |
 | `--tool <tool name>` | Only runs that called this tool, listing only this tool's calls. Use the full tool name, such as `bash` or `mcp__github__create_issue` |
 | `--decision <source>` | Only calls with this decision source; see the values below |
@@ -45,12 +45,12 @@ By default the output is grouped by run, newest first. Each run is one line, wit
 | `--json` | Prints raw records, one JSON object per line |
 | `--kind <run\|tool>` | Used with `--json` to print only run records or only tool call records |
 
-- Separate an option from its value with a space. A form like `--since=7d` is not recognized; tau does not report an error but uses the default instead.
+- Separate an option from its value with a space or an equals sign; `--since 7d` and `--since=7d` are the same. An unknown option is an error.
 - A date with only a day (`2026-10-18`) means 00:00 UTC, which is 8 a.m. that day in a UTC+8 time zone. To start from local midnight, write `2026-10-18T00:00`.
 - `--tool`, `--decision`, and `--external` can be combined; a call is listed only when it matches all of them.
 - A misspelled value does not cause an error; it simply finds no records.
 
-`tau audit --help` also lists two options, `--schedule` and `--channel`, plus `--kind message` and values such as `gateway`, `chat`, and `schedule`. These only match records written by older versions of tau; the current version does not produce such records.
+Records written by older versions of tau may have values such as `gateway`, `chat`, and `schedule`; the current version does not produce such records.
 
 ## What is recorded
 
@@ -63,21 +63,20 @@ The log lives under `~/.tau/audit/`, one file per day named `YYYY-MM-DD.jsonl` (
 
 Every record also has `at` (a millisecond timestamp), `runId` (shared by all records of the same run), `host`, and `pid`. With `--json`, a run's start record, tool call records, and end record each take one line, and `runId` ties them together.
 
-### Which process the entry point refers to
+### Entry point and trigger
 
-The `host` (entry point) in a record describes how **the tau process running this session** was started, not which interface you connected with. The two differ when you use the resident server (daemon):
+The `host` (entry point) in a record says what you opened the session with:
 
 | How you use tau | Recorded `host` | Recorded trigger |
 |---|---|---|
-| Running `tau` to open the terminal interface (default), with the session in the resident server | `repl` | `user` |
-| `tau --mode acp` (editor integration, default), with the session in the resident server | `repl` | `user` |
-| `tau --no-daemon` opening the terminal interface, with the session in this process | `tui` | `user` |
-| `tau --mode acp --no-daemon` | `acp` | `acp` |
-| Line-based interface `tau --repl` | `repl` | `user` |
-| One-shot prompt `tau -p` | `print` | `user` |
-| `tau --mode json`, `tau --mode rpc`; see [Programmatic control](automation.md) | `json`, `rpc` | `user`, `rpc` |
+| Running `tau` to open the terminal interface | `tui` | `user` |
+| `tau --mode acp` (editor integration) | `acp` | `acp` |
+| The line-based interface, `tau --repl` | `repl` | `user` |
+| A one-off prompt, `tau -p` | `print` | `user` |
+| `tau --mode json`, `tau --mode rpc`; see [Programmatic use](automation.md) | `json`, `rpc` | `user`, `rpc` |
+| Other clients connected to `tau serve`, such as the web page on a phone | `serve` | `user` |
 
-In other words, the terminal interface hands its sessions to the resident server by default, and all those runs are recorded as `repl`, indistinguishable from records of the line-based interface. `--host tui`, `--host acp`, and `--trigger acp` only find the part that did not go through the resident server. To see all activity from the terminal interface and your editor, leave out `--host` and narrow the range with conditions such as `--since` and `--tool`, or print with `--json` and filter by `workspace` (the working directory).
+It is the same whether the session runs in the resident server or in the current process (`--no-daemon`). When several clients attach to a session one after another, the one that opened it is recorded.
 
 ### Decision sources
 
@@ -125,7 +124,7 @@ Cost is computed from the model's `cost` (US dollars per million tokens) in `~/.
 
 | Symptom | Cause and fix |
 |---|---|
-| Output is `Nothing recorded for that range.` | By default only the last day is shown; widen it with `--since 7d`. Records older than 30 days have been deleted. If you used `--host tui` or `--host acp`, remove it and try again: sessions that go through the resident server are recorded as `repl` |
+| Output is `Nothing recorded for that range.` | By default only the last day is shown; widen it with `--since 7d`. Records older than 30 days have been deleted. If you used `--host`, remove it and try again: a session is recorded under the client that first opened it |
 | Error `since: "…" is not like 7d, 24h or 2026-10-01` | Times accept only relative forms in days (`d`) or hours (`h`), or dates. A malformed `--until` reports the same message, also starting with `since:` |
 | A line `audit: …` appears on standard error | Writing the log failed (the directory is not writable, for example). The run is not affected and the warning appears only once per session, but later records will be missing. When the session runs in the resident server, the server process prints this line, so it does not appear in your terminal |
 | The cost shows `cost ?` | The model has no prices configured, or its price is 0 |

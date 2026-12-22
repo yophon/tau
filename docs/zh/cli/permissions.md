@@ -56,7 +56,7 @@
 
 档位影响两件不同的事，排查时要分开看：
 
-- **模型有哪些工具。** 以 `read-only` 启动的会话里，`write`、`edit`、`apply_patch`、`bash`、`powershell`、`task_stop` 根本不存在。模型看不到它们，`/tools` 里也没有。
+- **模型有哪些工具。** 以 `read-only` 启动的会话里，`write`、`edit`、`apply_patch`、`bash`、`powershell`、`monitor`、`task_stop`、`enter_worktree`、`exit_worktree` 根本不存在。模型看不到它们，`/tools` 里也没有。
 - **一次调用是否放行。** 工具存在时，每次调用再按档位和规则判断，被拒绝的调用会给模型一条以 `Denied by policy:` 开头的结果。
 
 `/mode` 和 Shift+Tab 只改第二件事。所以以 `read-only` 启动之后再切到 `supervised`，模型仍然没有写文件和运行命令的工具，这时去改权限规则没有用。需要这些工具时，退出后用别的档位重新启动。反过来，以别的档位启动再切到 `read-only`，工具都还在，只是中、高风险的调用会被拒绝。

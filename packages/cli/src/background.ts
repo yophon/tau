@@ -5,7 +5,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { type BackgroundTask, SUBAGENT_STOP, SUBAGENT_TASK_CHANNEL } from "@yophon/tau-ext-subagents";
 import type { NodeBackgroundShell } from "@yophon/tau-host-node";
-import { type BackgroundTaskInfo, type ExtensionContext, TauError } from "@yophon/tau-kernel";
+import { type BackgroundTaskInfo, createServiceKey, type ExtensionContext, TauError } from "@yophon/tau-kernel";
 import { formatRunTime } from "./run-time.ts";
 import type { Scheduler } from "./scheduler.ts";
 import type { CliExtension, CliExtensionAPI } from "./ui-host.ts";
@@ -76,8 +76,17 @@ export interface BackgroundExtensionOptions {
 	/** The workspace's scheduled tasks, listed by /tasks (P44). */
 	scheduler?: Scheduler;
 	/** The Monitor tool (P44); its longest deadline (Claude Code: 30 min, 10 min in -p). Absent: no tool. */
-	monitor?: { maxTimeoutMs: number; batchMs?: number; maxPerMinute?: number };
+	monitor?: {
+		maxTimeoutMs: number;
+		batchMs?: number;
+		maxPerMinute?: number;
+		/** P126: not registered with the extension but when the host calls MONITOR_TOOL. */
+		deferred?: boolean;
+	};
 }
+
+/** Registers the monitor tool of a `deferred` one. */
+export const MONITOR_TOOL = createServiceKey<() => void>("background:monitor");
 
 interface MonitorState {
 	description: string;
@@ -287,8 +296,7 @@ export function createBackgroundExtension(
 			return undefined;
 		};
 
-		if (options.monitor) {
-			const maxTimeoutMs = options.monitor.maxTimeoutMs;
+		const registerMonitor = (maxTimeoutMs: number): void => {
 			api.registerTool({
 				name: "monitor",
 				description: [
@@ -375,7 +383,10 @@ export function createBackgroundExtension(
 				},
 				risk: "high",
 			});
-		}
+		};
+		const { monitor } = options;
+		if (monitor?.deferred) api.provide(MONITOR_TOOL, () => registerMonitor(monitor.maxTimeoutMs));
+		else if (monitor) registerMonitor(monitor.maxTimeoutMs);
 
 		api.registerCommand("tasks", {
 			description: "Background commands, monitors, scheduled tasks and subagents: view, stop",

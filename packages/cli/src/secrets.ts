@@ -43,7 +43,7 @@ export function maskSecrets(text: string): string {
 	if (known.size === 0 || text === "") return text;
 	let out = text;
 	for (const [value, label] of [...known].sort((a, b) => b[0].length - a[0].length)) {
-		if (out.includes(value)) out = out.split(value).join(`[已隐藏:${label}]`);
+		if (out.includes(value)) out = out.split(value).join(`[hidden:${label}]`);
 	}
 	return out;
 }

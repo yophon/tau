@@ -95,7 +95,7 @@ MCP 服务器写在 `~/.tau/mcp.json` 的 `mcpServers` 对象里，键是服务�
 
 被跳过的服务器和原因，用 `tau mcp list` 查看：有问题的行以 `!` 开头。
 
-会话在当前进程里运行时（`-p`、`--repl`、`--no-daemon` 等），启动时也会打印同样的内容，每行以 `mcp:` 开头。默认的 TUI 会话在常驻服务里运行，这些行写进 `~/.tau/daemon/serve.log`，终端里看不到，所以以 `tau mcp list` 为准。
+会话在当前进程里运行时（`-p`、`--repl`、`--no-daemon` 等），启动时也会打印同样的内容，每行以 `mcp:` 开头。会话在常驻服务里运行时，这些行作为提示显示在打开会话的客户端里，`/reload` 之后也会再显示。
 
 `mcp.json` 和凭据在会话加载时读取一次。改了配置或补了凭据之后，在 TUI 里输入 `/reload`，或者开一个新会话，新的配置才生效。
 
@@ -146,7 +146,7 @@ MCP 服务器写在 `~/.tau/mcp.json` 的 `mcpServers` 对象里，键是服务�
 `tau mcp list --check` 和会话里的连接有三处不同：
 
 - 每个服务器固定最多等 10 秒，不读 `timeoutMs`。启动慢、在会话里靠调大 `timeoutMs` 才连得上的服务器，这里会报失败。
-- 不带 OAuth 令牌，所以写了 `"auth": "oauth"` 的服务器在这里通常报失败。
+- 写了 `"auth": "oauth"` 的服务器用 `tau mcp login` 存下的登录去连；没有登录过的报失败。
 - 连接失败不影响退出码。退出码只反映配置问题（有 `!` 行时为 1）；所有服务器都连不上时退出码仍可能是 0。在脚本里用它做检查时，要自己在输出里找 `failed:`。
 
 MCP 服务器在所有运行方式里都加载：TUI、`-p`、`--mode json`、`--mode rpc`、`--mode acp` 和常驻服务（daemon）。编辑器经 ACP 带来的服务器和配置文件里的合并，同名时用编辑器带来的。
@@ -264,9 +264,9 @@ tau 做了三件事来减少密钥泄露给模型的机会。它们用来减少�
 
    你自己在 TUI 里用 `!` 运行的命令不受影响。本机 MCP 服务器需要的密钥写进它的 `env`。
 
-2. **模型的工具读不到 tau 的凭据文件**。`read`、`write`、`edit`、`grep`、`find`、`ls` 以及 `bash`、`powershell` 命令碰到 `~/.tau` 下的 `credentials.json`、`models.json`、`mcp.json`、`mcp-auth.json` 时被拦下，模型收到以 `Blocked:` 开头的原因。文件工具按路径判断。命令按文字判断：命令里出现 `credentials.json`、`mcp-auth.json`、`.tau/models.json`、`.tau/mcp.json` 这些字样就拦，哪怕指的是别的目录里的同名文件；这种情况你可以自己在 TUI 里用 `!` 运行那条命令。
+2. **模型的工具读不到 tau 的凭据文件**。`read`、`write`、`edit`、`grep`、`find`、`ls` 以及 `bash`、`powershell` 命令碰到 `~/.tau` 下的 `credentials.json`、`models.json`、`mcp.json`、`mcp-auth.json` 时被拦下，模型收到以 `Blocked:` 开头的原因。文件工具按路径判断。命令按文字判断：命令里出现 `credentials.json`、`mcp-auth.json`、`.tau/models.json`、`.tau/mcp.json` 这些字样就拦，哪怕指的是别的目录里的同名文件。这时让模型改用 `read`、`edit` 这些文件工具，它们看的是完整路径；或者你自己在 TUI 里用 `!` 运行那条命令。
 
-3. **输出里的密钥被遮住**。tau 记下一批密钥值，它们出现在工具输出里时，换成 `[已隐藏:<名字>]` 再交给模型和写进会话文件。只有记下的值会被遮住。
+3. **输出里的密钥被遮住**。tau 记下一批密钥值，它们出现在工具输出里时，换成 `[hidden:<名字>]` 再交给模型和写进会话文件。只有记下的值会被遮住。
 
    | 会被记下 | 不会被记下 |
    |---|---|
@@ -286,7 +286,7 @@ tau 做了三件事来减少密钥泄露给模型的机会。它们用来减少�
 | 终端里设了环境变量，会话里的服务器仍然报 `${VAR} has no value` | 默认的 TUI 会话在常驻服务里运行，用的是服务启动时的环境变量。运行 `tau serve restart` |
 | 本机服务器报 `spawn … ENOENT` | 找不到程序。检查 `command` 是不是只写了程序名、参数是不是放进了 `args`、程序在不在 `PATH` 上 |
 | 原因是 `MCP OAuth authorization requires user interaction` | 没有登录或令牌失效。运行 `tau mcp login x` |
-| `tau mcp list --check` 对 OAuth 服务器报失败，会话里却能连上 | `--check` 不带 OAuth 令牌。用会话里的 `/mcp` 确认状态 |
+| `tau mcp list --check` 对 OAuth 服务器报失败 | 还没有登录，或者登录过期。运行 `tau mcp login <服务器>` |
 | 项目的服务器没有出现 | 目录不受信任，或者项目文件用了 `${cred:…}`、密钥类环境变量、`auth`。运行 `tau mcp list` 看以 `!` 开头的行 |
 | 命令因为缺少某个环境变量失败，结果里附有 `tau removes … from the environment` | 这个变量被当成密钥去掉了。把变量名加进 `shell.envAllow` |
 | 模型没有用到某个服务器的工具 | 用 `/mcp` 看它是否已连接、有几个工具。`exposure` 是 `deferred` 时工具要经 `tool_search` 才加载；是 `hidden` 时用不到 |

@@ -150,7 +150,7 @@ export function navigate(
 		const { agent } = thread.session;
 		try {
 			try {
-				return await navigateTree(agent, params.entryId, {
+				return await navigateTree(agent, thread.session.extensions, params.entryId, {
 					signal,
 					summarize,
 					...(params.customInstructions !== undefined ? { customInstructions: params.customInstructions } : {}),
@@ -159,7 +159,7 @@ export function navigate(
 				if (!(error instanceof TauError && error.code === "compaction_failed")) throw error;
 				const without = await thread.ui.confirm("Branch summary failed. Navigate without a summary?", error.message);
 				if (!without) return { cancelled: true };
-				return await navigateTree(agent, params.entryId, { summarize: false, signal });
+				return await navigateTree(agent, thread.session.extensions, params.entryId, { summarize: false, signal });
 			}
 		} catch (error) {
 			if (isAbort(error)) return { cancelled: true, interrupted: true };

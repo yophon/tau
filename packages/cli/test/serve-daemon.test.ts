@@ -64,14 +64,18 @@ function setup(baseUrl: string, settings: Record<string, unknown>) {
 
 /** Run `tau serve <action>`: its one JSON object. */
 async function serveCommand(
-	action: string,
+	action: string | string[],
 	context: { cwd: string; env: Record<string, string> },
 ): Promise<Record<string, unknown>> {
-	const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", CLI_PATH, "serve", action], {
-		cwd: context.cwd,
-		env: context.env,
-		stdio: ["ignore", "pipe", "pipe"],
-	});
+	const child = spawn(
+		process.execPath,
+		["--disable-warning=ExperimentalWarning", CLI_PATH, "serve", ...[action].flat()],
+		{
+			cwd: context.cwd,
+			env: context.env,
+			stdio: ["ignore", "pipe", "pipe"],
+		},
+	);
 	let stdout = "";
 	let stderr = "";
 	child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -185,6 +189,90 @@ describe("P58 tau serve start / status / stop", () => {
 				`no waiting for the held turn: ${JSON.stringify(stopped)} ${Date.now() - before}ms\n${readFileSync(join(daemonDir(home), "serve.log"), "utf8")}`,
 			);
 			assert.equal((await serveCommand("status", context)).status, "notRunning");
+		} finally {
+			await mock.close();
+		}
+	});
+});
+
+describe("P126 the resident server keeps what it was started with", () => {
+	it("across remote on|off and a bare restart; an editor's TAU_MODEL does not switch a session's model", async () => {
+		const mock = await startMockOpenAI([() => mockTextTurn("one")]);
+		try {
+			const context = setup(mock.baseUrl, { daemon: { shutdownGraceSeconds: 0 } });
+			const { home, cwd } = context;
+			const models = ["alpha", "beta"].map((id) => ({ id }));
+			writeFileSync(
+				join(home, ".tau", "models.json"),
+				JSON.stringify({
+					providers: { p: { baseUrl: mock.baseUrl, api: "openai-completions", apiKey: "k", models } },
+				}),
+			);
+			const run = (...words: string[]) => serveCommand(words, context);
+			await run("start", "-m", "p/beta");
+			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
+			const model = async (cwdOf: string, threadId?: string) => {
+				const probe = await probeDaemon(defaultAddress(home), { name: "a" });
+				assert.ok(probe.state === "running");
+				const { thread } = threadId
+					? await probe.client.resumeThread(threadId, undefined, cwdOf)
+					: await probe.client.startThread({ cwd: cwdOf });
+				const state = await probe.client.call("thread/state", { threadId: thread.id });
+				return { client: probe.client, thread, model: state.model };
+			};
+			assert.equal((await model(cwd)).model, "p/beta");
+			await run("restart");
+			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
+			await run("remote", "on", "--listen", "ws://127.0.0.1:0");
+			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
+			await run("remote", "off");
+			assert.deepEqual(readDaemonInfo(home)?.args, ["-m", "p/beta"]);
+
+			await run("stop");
+			await run("start");
+			const first = await model(cwd);
+			assert.equal(first.model, "p/alpha");
+			const events: string[] = [];
+			first.client.on("*", (_params, method) => events.push(method));
+			await first.client.startTurn(first.thread.id, "hi");
+			await until(() => events.includes("turn/completed"), "the turn");
+			await first.client.call("thread/setModel", { threadId: first.thread.id, model: "p/beta" });
+
+			await run("restart");
+			assert.equal(readDaemonInfo(home)?.args, undefined);
+			const editor = async (args: string[], env: Record<string, string>): Promise<string> => {
+				const child = spawn(
+					process.execPath,
+					["--disable-warning=ExperimentalWarning", CLI_PATH, "--mode", "acp", ...args],
+					{ cwd, env: { ...context.env, ...env }, stdio: ["pipe", "pipe", "pipe"] },
+				);
+				let output = "";
+				for (const stream of [child.stdout, child.stderr]) {
+					stream.setEncoding("utf8").on("data", (chunk: string) => {
+						output += chunk;
+					});
+				}
+				const send = (id: number, method: string, params: unknown) =>
+					child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+				send(1, "initialize", { protocolVersion: 1, clientCapabilities: {} });
+				send(2, "session/load", { sessionId: first.thread.id, cwd, mcpServers: [] });
+				await until(() => output.includes("available_commands_update"), "the editor's session");
+				child.stdin.end();
+				await new Promise((resolve) => child.on("close", resolve));
+				return output;
+			};
+			// An editor with TAU_MODEL in its environment opens the session: it keeps the model it was left on.
+			const output = await editor([], { TAU_MODEL: "p/alpha" });
+			assert.doesNotMatch(output, /already open/);
+			const now = await model(cwd, first.thread.id);
+			assert.equal(now.model, "p/beta", output);
+			// Still open here: an editor's -m does not change it, and the editor is told.
+			assert.match(
+				await editor(["-m", "p/alpha"], {}),
+				/The session was already open and keeps its model p\/beta \(not p\/alpha/,
+			);
+			now.client.close();
+			await run("stop");
 		} finally {
 			await mock.close();
 		}

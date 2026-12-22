@@ -97,7 +97,7 @@ export const PERMISSION_MODES: ReadonlyArray<{ mode: PermissionMode; hint: strin
 	{ mode: "supervised", hint: "medium- and high-risk tool calls ask first" },
 	{ mode: "accept-edits", hint: "file edits in this directory run; commands still ask" },
 	{ mode: "autonomous", hint: "tool calls run without asking" },
-	{ mode: "bypass", hint: "every approval skipped, policy rules included" },
+	{ mode: "bypass", hint: "nothing asks but your ask rules; deny rules still refuse" },
 	// P53c: last, so the picker keeps its order; Shift+Tab never reaches it.
 	{ mode: "ci", hint: "nothing asks: reads and edits in this directory run, the rest is denied (unattended)" },
 ];
@@ -680,6 +680,16 @@ async function pickScreen(tui: CommandHost): Promise<void> {
 
 function findBuiltin(name: string): BuiltinCommand | undefined {
 	return BUILTINS.find((command) => command.name === name || command.aliases?.includes(name));
+}
+
+/** The session's commands that tau's own of the same name hide (P126: they were gone without a word). */
+export function shadowedCommands(session: TuiSession): string[] {
+	return [...session.commands]
+		.filter(([invocation, command]) => !command.hidden && findBuiltin(invocation) !== undefined)
+		.map(([invocation, command]) => {
+			const what = command.source === "prompt" ? "The prompt template" : "The extension command";
+			return `${what} /${invocation} cannot be used here: tau has its own /${invocation}. Rename it.`;
+		});
 }
 
 /** Every command for completion: built-ins first, then the session's extension commands that do not clash. */

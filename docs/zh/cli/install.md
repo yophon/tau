@@ -180,7 +180,7 @@ tau --provider google -m <model-id>
    - 给了 `-m`，表里没有这个模型：如果写成 `服务名/模型id` 而且表里有这个服务，就向这个服务请求这个 id；否则向默认模型所在的服务请求这个 id。这样可以使用服务支持、但你没有写进表里的模型，不过它没有表里的上下文窗口和单价。
    - 没给 `-m`：用[设置](settings.md)里的 `defaultModel`（可配合 `defaultProvider`）；没有设置或在表里找不到时，用表里第一个可用的模型。
 
-   此时 `TAU_BASE_URL` 和 `TAU_API_KEY` 不起作用。`TAU_MODEL` 分两种情况：在 `--mode acp` 下，以及终端界面连着常驻服务时（终端界面的默认情况，见下文），它相当于 `-m`；会话在当前进程里运行时（`-p`、`--repl`、`--mode json`、`--mode rpc`，或终端界面加了 `--no-daemon`），它不起作用。
+   此时 `TAU_BASE_URL` 和 `TAU_API_KEY` 不起作用。`TAU_MODEL` 也不起作用，要指定模型用 `-m`。
 3. 否则，使用环境变量描述的端点。
 
 ## 第一次对话
@@ -254,10 +254,10 @@ tau --mode json -p "List the TODO comments under src/"
 
 | 参数 | 作用 |
 |---|---|
-| `-c`, `--continue` | 接着当前目录最近的一个会话。当前目录没有会话时开始新会话 |
+| `-c`, `--continue` | 接着当前目录最近的一个会话。当前目录没有会话时提示一句并开始新会话 |
 | `-r`, `--resume` | 打开会话列表供你选择。只能在终端界面里用 |
 | `--session <session>` | 恢复指定的会话。可以是会话文件的路径，也可以是当前目录某个会话的 id 或名字 |
-| `--no-session` | 新开的这次对话不保存。不要和 `-c`、`--session` 一起用：终端界面里那样仍然会恢复原会话并继续往里写，`-p` 和 `--repl` 则会忽略 `-c`、`--session`，开一个不保存的新对话 |
+| `--no-session` | 新开的这次对话不保存。和 `-c`、`--session` 一起用会报错退出 |
 | `--session-dir <dir>` | 把会话保存在指定目录，而不是 `~/.tau/sessions/` 下 |
 
 在界面里用 `/resume` 切换会话，`/name <name>` 给当前会话起名字，`/session` 查看当前会话的文件和 id。

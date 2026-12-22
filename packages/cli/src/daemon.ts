@@ -36,6 +36,35 @@ export interface DaemonInfo {
 	cwd: string;
 	/** P59: where remote devices connect (`ws://host:port`), when remote access is on. */
 	remote?: string;
+	/** P126: the options it was started with (`-m …`), which `restart` and `remote on|off` start it with again. */
+	args?: string[];
+	/** An API key was among them; it is not written here. */
+	apiKeyArg?: boolean;
+}
+
+/** What of a server's command line starts it again: its options, without the address, and never an API key. */
+export function restartArgs(argv: readonly string[]): Pick<DaemonInfo, "args" | "apiKeyArg"> {
+	const args: string[] = [];
+	let apiKeyArg = false;
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i] as string;
+		if (arg === "--listen") i++;
+		else if (arg === "-k" || arg === "--api-key") {
+			i++;
+			apiKeyArg = true;
+		} else if (i > 0 || arg !== "serve") args.push(arg);
+	}
+	return { ...(args.length > 0 ? { args } : {}), ...(apiKeyArg ? { apiKeyArg } : {}) };
+}
+
+/** The options of the running server, for starting it again; refuses when it was given an API key. */
+function sameArgs(info: DaemonInfo | undefined): readonly string[] {
+	if (info?.apiKeyArg) {
+		throw new Error(
+			"The server was started with --api-key, which tau does not keep: run `tau serve restart -k <key>` with its other options",
+		);
+	}
+	return info?.args ?? [];
 }
 
 /** `~/.tau/daemon`: daemon.json, serve.log and (Unix) the socket. */
@@ -361,15 +390,19 @@ async function adminCall<T>(home: string, call: (client: TauClient) => Promise<T
  * `tau serve remote on [--listen ws://HOST:PORT] | off` (Codex's enable-remote-control): the setting
  * daemon.remote.listen, and a running server restarted so it applies.
  */
-async function remoteCommand(home: string, args: readonly string[]): Promise<Record<string, unknown>> {
+async function remoteCommand(home: string, words: readonly string[]): Promise<Record<string, unknown>> {
 	const settingsPath = join(home, ".tau", "settings.json");
-	const [mode, flag, value] = args;
+	const [mode, flag, value] = words;
 	if (mode !== "on" && mode !== "off") throw new Error("Usage: tau serve remote on [--listen ws://HOST:PORT] | off");
 	let listen: string | undefined;
 	if (mode === "on") {
 		listen = flag === "--listen" && value ? value : "ws://0.0.0.0:7700";
 		parseRemoteListen(listen);
 	}
+	// Read before the server goes, and before anything changes: it may refuse. --remote was for that start only.
+	const args = [...sameArgs(readDaemonInfo(home))];
+	const at = args.indexOf("--remote");
+	if (at >= 0) args.splice(at, 2);
 	writeSectionKey(settingsPath, "daemon", "remote", listen ? { listen } : undefined);
 	const running =
 		(await probeDaemon(defaultAddress(home), { name: "tau-serve" }).then((probe) => {
@@ -378,7 +411,7 @@ async function remoteCommand(home: string, args: readonly string[]): Promise<Rec
 		})) === "running";
 	if (running) {
 		await stopDaemon(home, shutdownGraceSeconds(home));
-		await startDaemon({ home });
+		await startDaemon({ home, args });
 	}
 	return {
 		status: mode,
@@ -439,8 +472,9 @@ export async function runDaemonCommand(
 				print(await stopDaemon(home, shutdownGraceSeconds(home)));
 				return 0;
 			case "restart": {
+				const args = options.args.length > 0 ? options.args : sameArgs(readDaemonInfo(home));
 				const stopped = await stopDaemon(home, shutdownGraceSeconds(home));
-				print({ ...(await startDaemon({ home, args: options.args })), stopped: stopped.status === "stopped" });
+				print({ ...(await startDaemon({ home, args })), stopped: stopped.status === "stopped" });
 				return 0;
 			}
 			case "status":

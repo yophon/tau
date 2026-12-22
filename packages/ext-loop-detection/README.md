@@ -60,7 +60,7 @@ It prints `pong` four times, then `Loop detected: the same ping call was repeate
 
 | Export | What it is |
 | --- | --- |
-| `createLoopDetectionExtension()` | The extension. Options: `repetitions` (default 5), `warnAfter` (default 3; 0 sends no reminder), `disabled` (start switched off) |
+| `createLoopDetectionExtension()` | The extension. Options: `repetitions` (default 5), `warnAfter` (default 3; 0 sends no reminder), `disabled` (start switched off; a function is read at each call) |
 | `LoopDetectionOptions` | The type of those options |
 | `endsInLoop()` | The check itself: whether a list of call keys ends in a cycle of one to five entries repeated `repetitions` times |
 | `stableStringify()` | JSON with object keys sorted, so the same arguments give the same key whatever their order |

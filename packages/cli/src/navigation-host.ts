@@ -1,7 +1,7 @@
 // The CLI's /tree (P78, D78): @yophon/tau-sessions' createTreeNavigation for each registry the
 // workspace loads (its extension defines session_before_tree and session_tree there), the branch
 // summaries written by the agent's compaction. Agent.navigateTo until P77b; the steps, the results
-// and the errors are the same.
+// and the errors are the same. P126: /tree finds it through the registry too.
 //
 // P79 (D79): the same navigation asks session_before_fork and session_before_switch (the kernel
 // registry's runSessionBeforeFork / runSessionBeforeSwitch until P78), through the registry it was
@@ -18,25 +18,18 @@ import {
 } from "@yophon/tau-sessions";
 import { branchSummarizer } from "./compaction-host.ts";
 
-const byAgent = new WeakMap<Agent, TreeNavigation>();
-
-/** The workspace records the navigation of the registry each agent it builds uses. */
-export function attachNavigation(agent: Agent, navigation: TreeNavigation): void {
-	byAgent.set(agent, navigation);
-}
-
 /**
  * /tree's move (the REPL's /tree, the hub's thread/navigate): back before a selected message with
  * its text for the editor (pi), the branch left behind summarized by the agent's compaction unless
- * `summarize: false`. An agent the workspace did not build moves without the tree events.
+ * `summarize: false`. A registry without a navigation moves without the tree events.
  */
 export async function navigateTree(
 	agent: Agent,
+	extensions: Registry,
 	entryId: string,
 	options: Omit<NavigateOptions, "summarizer" | "target">,
 ): Promise<{ cancelled: boolean; editorText?: string }> {
-	const navigation = byAgent.get(agent) ?? createTreeNavigation();
-	const result = await navigation.navigate(agent, entryId, {
+	const result = await navigationOf(extensions).navigate(agent, entryId, {
 		...options,
 		...(options.summarize === false ? {} : branchSummarizer(agent)),
 	});

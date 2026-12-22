@@ -20,7 +20,7 @@ import { presence } from "../push-notification.ts";
 import { type StatusLineFacts, statusLineInput } from "../statusline-input.ts";
 import { copyToClipboard } from "./clipboard.ts";
 
-import { runCommand } from "./commands.ts";
+import { runCommand, shadowedCommands } from "./commands.ts";
 import { TuiDialogs } from "./dialogs.ts";
 import { widgetLines } from "./extensions.ts";
 import { conversationLength, errorText, type Tone } from "./format.ts";
@@ -276,6 +276,7 @@ export class TuiController {
 			],
 		});
 		for (const text of this.options.startupNotices ?? []) this.notice("dim", text);
+		this.noteShadowed();
 		// A resumed session shows its history before anything new.
 		if (this.session.messages.some((message) => message.role !== "system")) {
 			await this.runs.prefetchReplay();
@@ -319,10 +320,21 @@ export class TuiController {
 		session.onCommandsChanged = () => {
 			this.inputBox.commandsChanged();
 			this.checkShortcuts();
+			this.noteShadowed();
 		};
 		setMarkdownTransforms(this.runs.markdownSource);
 		session.handle("item/tool/requestApproval", (params) => this.dialogs.answerApproval(params as never));
 		session.handle("ui/request", (params) => this.dialogs.answerRequest(params as never));
+	}
+
+	private readonly shadowedSaid = new Set<string>();
+	/** P126: a template or an extension command tau's own command hides, said once. */
+	private noteShadowed(): void {
+		for (const text of shadowedCommands(this.session)) {
+			if (this.shadowedSaid.has(text)) continue;
+			this.shadowedSaid.add(text);
+			this.notice("dim", text);
+		}
 	}
 
 	/** P46: the session moved (into or out of a worktree): the footer, completion and `!` commands follow. */

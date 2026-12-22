@@ -180,7 +180,7 @@ Run `tau --list-models` to list the models currently available. A model is "avai
    - `-m` is given and the model is not in the file: if it is written as `service/model-id` and the file has that service, tau requests that id from that service; otherwise it requests the id from the service of the default model. This lets you use a model the service supports but that you have not written into the file, though it has no context window or prices from the file.
    - `-m` is not given: tau uses `defaultModel` from [Settings](settings.md) (optionally with `defaultProvider`). If that is not set or not found in the file, it uses the first available model in the file.
 
-   In this case `TAU_BASE_URL` and `TAU_API_KEY` have no effect. `TAU_MODEL` depends on the situation: under `--mode acp`, and when the terminal UI is connected to the resident server (the terminal UI's default, see below), it acts like `-m`. When the session runs in the current process (`-p`, `--repl`, `--mode json`, `--mode rpc`, or the terminal UI with `--no-daemon`), it has no effect.
+   In this case `TAU_BASE_URL` and `TAU_API_KEY` have no effect. `TAU_MODEL` has no effect either; use `-m` to pick a model.
 3. Otherwise, tau uses the endpoint described by the environment variables.
 
 ## Your first conversation
@@ -254,10 +254,10 @@ tau --mode json -p "List the TODO comments under src/"
 
 | Option | Action |
 |---|---|
-| `-c`, `--continue` | Continue the most recent session in the current directory. Starts a new session when the current directory has none |
+| `-c`, `--continue` | Continue the most recent session in the current directory. When the current directory has none, says so and starts a new session |
 | `-r`, `--resume` | Open the session list so you can pick one. Terminal UI only |
 | `--session <session>` | Resume a specific session. It can be the path of a session file, or the id or name of a session in the current directory |
-| `--no-session` | Do not save this new conversation. Do not combine it with `-c` or `--session`: in the terminal UI that still resumes the original session and keeps writing to it, while `-p` and `--repl` ignore `-c` and `--session` and start a new conversation that is not saved |
+| `--no-session` | Do not save this new conversation. Combining it with `-c` or `--session` is an error |
 | `--session-dir <dir>` | Save sessions in the given directory instead of under `~/.tau/sessions/` |
 
 In the UI, use `/resume` to switch sessions, `/name <name>` to name the current session, and `/session` to see the current session's file and id.

@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AssistantMessage, Extension } from "@yophon/tau-kernel";
+import type { AssistantMessage, Extension, ExtensionContext, ToolResultMessage } from "@yophon/tau-kernel";
 import {
 	type ApprovalHandler,
 	createDefaultPolicy,
@@ -21,7 +21,7 @@ import { maskSecrets } from "./secrets.ts";
 const AUDIT_KEEP_DAYS = 30;
 const MAX_LINE = 4096;
 
-export type AuditHost = "tui" | "repl" | "print" | "json" | "rpc" | "acp" | "gateway";
+export type AuditHost = "tui" | "repl" | "print" | "json" | "rpc" | "acp" | "serve" | "gateway";
 
 export type AuditTrigger =
 	| { type: "user" }
@@ -215,7 +215,7 @@ export function summarizeToolArgs(name: string, args: Record<string, unknown>, m
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** The kernel's own reasons a call did not run (tool-batch.ts); "" is a subagent's call, whose result the parent never sees. */
+/** The kernel's own reasons a call did not run (tool-batch.ts); "" is a call whose run ended without a result. */
 const NOT_RUN =
 	/^(?:$|Unknown tool: |Invalid arguments for |Operation aborted|Tool call failed before it ran: |Tool \S+ has no parameters schema|resourceKey failed for )/;
 
@@ -245,44 +245,95 @@ export interface AuditContext {
 	current(): { runId?: string; trigger: AuditTrigger };
 }
 
-export function createAuditExtension(context: AuditContext): Extension {
-	return (api) => {
-		let run: { id: string; startedAt: number; toolCalls: number } | undefined;
-		const pending = new Map<string, { name: string; summary?: string; startedAt: number }>();
-		const base = (runId: string) => ({ v: 1 as const, at: Date.now(), runId, host: context.host, pid: process.pid });
+interface PendingCall {
+	name: string;
+	runId: string;
+	summary?: string;
+	startedAt: number;
+	/** Its decision, taken out of the log when another agent's call comes with the same id. */
+	decided?: Decision;
+}
 
-		const writeTool = (toolCallId: string, ok: boolean, refusal?: string) => {
-			const entry = pending.get(toolCallId);
-			if (!entry) return;
-			pending.delete(toolCallId);
-			let decided = context.approvals.take(toolCallId);
-			// A hook's approval does not get past the policy's own denials (P35): the refusal decides.
-			if (refusal !== undefined && decided?.source === "hook_allow") decided = undefined;
-			const source: DecisionSource = decided?.source ?? (refusal !== undefined ? classifyRefusal(refusal) : "mode");
-			const risk =
-				decided?.risk ??
-				(BUILTIN.has(entry.name) ? policy.assess({ toolName: entry.name, args: {} }, "supervised").risk : undefined);
-			context.ledger.write({
-				...base(run?.id ?? "unknown"),
-				kind: "tool",
-				toolCallId,
-				name: entry.name,
-				...(risk ? { risk } : {}),
-				...(entry.summary !== undefined ? { summary: entry.summary } : {}),
-				decision: {
-					source,
-					...(decided?.by ? { by: decided.by } : {}),
-					...(decided?.rule ? { rule: decided.rule } : {}),
-				},
-				...(isExternal(entry.name) ? { external: true } : {}),
-				durationMs: Date.now() - entry.startedAt,
-				ok,
-			});
-		};
+/**
+ * `extension` goes into the workspace's registry: it hears the agent's own calls and, through the
+ * guard, its subagents'. `child` goes into each subagent's: the parent never sees how a refused call
+ * of theirs ended. P126: calls are kept apart per agent (by its session view): two agents may use the
+ * same call id, and one agent's end says nothing about another's waiting calls.
+ */
+export function createAuditExtension(context: AuditContext): { extension: Extension; child: Extension } {
+	const agents = new WeakMap<object, Map<string, PendingCall>>();
+	const open = new Set<Map<string, PendingCall>>();
+	const unnamed = {};
+	const callsOf = (ctx: ExtensionContext | undefined): Map<string, PendingCall> => {
+		const agent = ctx?.sessionManager ?? unnamed;
+		const calls = agents.get(agent) ?? new Map<string, PendingCall>();
+		agents.set(agent, calls);
+		return calls;
+	};
+	const base = (runId: string) => ({ v: 1 as const, at: Date.now(), runId, host: context.host, pid: process.pid });
+
+	const writeTool = (calls: Map<string, PendingCall>, toolCallId: string, ok: boolean, refusal?: string): void => {
+		const entry = calls.get(toolCallId);
+		if (!entry) return;
+		calls.delete(toolCallId);
+		if (calls.size === 0) open.delete(calls);
+		let decided = entry.decided ?? context.approvals.take(toolCallId);
+		// A hook's approval does not get past the policy's own denials (P35): the refusal decides.
+		if (refusal !== undefined && decided?.source === "hook_allow") decided = undefined;
+		const source: DecisionSource = decided?.source ?? (refusal !== undefined ? classifyRefusal(refusal) : "mode");
+		const risk =
+			decided?.risk ??
+			(BUILTIN.has(entry.name) ? policy.assess({ toolName: entry.name, args: {} }, "supervised").risk : undefined);
+		context.ledger.write({
+			...base(entry.runId),
+			kind: "tool",
+			toolCallId,
+			name: entry.name,
+			...(risk ? { risk } : {}),
+			...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+			decision: {
+				source,
+				...(decided?.by ? { by: decided.by } : {}),
+				...(decided?.rule ? { rule: decided.rule } : {}),
+			},
+			...(isExternal(entry.name) ? { external: true } : {}),
+			durationMs: Date.now() - entry.startedAt,
+			ok,
+		});
+	};
+
+	/** Calls that never ran (blocked, denied, declined) have a result but no tool_result event. */
+	const settleRefused = (calls: Map<string, PendingCall>, results: readonly ToolResultMessage[]): void => {
+		for (const result of results) {
+			if (!calls.has(result.toolCallId)) continue;
+			const text = result.content
+				.filter((block) => block.type === "text")
+				.map((block) => (block as { text: string }).text)
+				.join("");
+			writeTool(calls, result.toolCallId, false, text);
+		}
+	};
+	const settleRest = (calls: Map<string, PendingCall>): void => {
+		for (const id of [...calls.keys()]) writeTool(calls, id, false, "");
+	};
+
+	const child: Extension = (api) => {
+		api.on("turn_end", (event, ctx) => {
+			settleRefused(callsOf(ctx), event.toolResults);
+			return undefined;
+		});
+		api.on("agent_end", (_event, ctx) => settleRest(callsOf(ctx)));
+	};
+
+	const extension: Extension = (api) => {
+		let run: { id: string; startedAt: number; toolCalls: number } | undefined;
+		/** A background subagent goes on after the run that started it. */
+		let lastRunId = "unknown";
 
 		api.on("agent_start", (_event, ctx) => {
 			const current = context.current();
 			run = { id: current.runId ?? randomUUID(), startedAt: Date.now(), toolCalls: 0 };
+			lastRunId = run.id;
 			const file = ctx?.sessionManager?.getSessionFile();
 			context.ledger.write({
 				...base(run.id),
@@ -294,38 +345,37 @@ export function createAuditExtension(context: AuditContext): Extension {
 			});
 		});
 
-		api.on("tool_call", (event) => {
+		api.on("tool_call", (event, ctx) => {
 			if (run) run.toolCalls++;
-			pending.set(event.toolCallId, {
+			const calls = callsOf(ctx);
+			// Approvals are logged by call id alone; the calls' preflights never overlap, so what is there now is the other's.
+			for (const others of open) {
+				const same = others === calls ? undefined : others.get(event.toolCallId);
+				if (same) same.decided ??= context.approvals.take(event.toolCallId);
+			}
+			calls.set(event.toolCallId, {
 				name: event.toolName,
+				runId: run?.id ?? lastRunId,
 				...(context.details === "summary" ? { summary: summarizeToolArgs(event.toolName, event.input) } : {}),
 				startedAt: Date.now(),
 			});
+			open.add(calls);
 			return undefined;
 		});
 
-		api.on("tool_result", (event) => {
-			writeTool(event.toolCallId, !event.isError);
+		api.on("tool_result", (event, ctx) => {
+			writeTool(callsOf(ctx), event.toolCallId, !event.isError);
 			return undefined;
 		});
 
-		api.on("turn_end", (event) => {
-			// Calls that never ran (blocked, denied, declined) have a result but no tool_result event.
-			for (const result of event.toolResults) {
-				if (!pending.has(result.toolCallId)) continue;
-				const text = result.content
-					.filter((block) => block.type === "text")
-					.map((block) => (block as { text: string }).text)
-					.join("");
-				writeTool(result.toolCallId, false, text);
-			}
+		api.on("turn_end", (event, ctx) => {
+			settleRefused(callsOf(ctx), event.toolResults);
 			return undefined;
 		});
 
 		api.on("agent_end", (event, ctx) => {
 			if (!run) return;
-			// A subagent's refused calls end without a parent turn result.
-			for (const id of [...pending.keys()]) writeTool(id, false, "");
+			settleRest(callsOf(ctx));
 			const assistants = event.messages.filter((message): message is AssistantMessage => message.role === "assistant");
 			const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 			let cost = 0;
@@ -358,6 +408,7 @@ export function createAuditExtension(context: AuditContext): Extension {
 			run = undefined;
 		});
 	};
+	return { extension, child };
 }
 
 // ───────────────────────── reading ─────────────────────────
@@ -396,8 +447,6 @@ export function groupRuns(records: readonly AuditRecord[]): RunSummary[] {
 export interface AuditFilter {
 	host?: string;
 	trigger?: string;
-	schedule?: string;
-	channel?: string;
 	tool?: string;
 	decision?: string;
 	status?: string;
@@ -413,8 +462,6 @@ export function filterRuns(runs: readonly RunSummary[], filter: AuditFilter): Ru
 		const trigger = triggerOf(run);
 		if (filter.host && run.host !== filter.host) return [];
 		if (filter.trigger && trigger?.type !== filter.trigger) return [];
-		if (filter.schedule && !(trigger?.type === "schedule" && trigger.scheduleId === filter.schedule)) return [];
-		if (filter.channel && !(trigger && "channel" in trigger && trigger.channel === filter.channel)) return [];
 		if (filter.status && run.end?.status !== filter.status) return [];
 		if (!toolFilter) return [run];
 		const tools = run.tools.filter(

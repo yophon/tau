@@ -90,6 +90,8 @@ export interface Subscriber {
 	readonly sessionEvents?: boolean;
 	/** P59: it asked for the session state alone (thread/state/changed; a light client's header). */
 	readonly stateEvents?: boolean;
+	/** P126: the name it gave in initialize. */
+	readonly clientName?: string;
 	/** P57: its columns (components draw at them). */
 	width?: number;
 }
@@ -110,6 +112,11 @@ interface Turn {
 	messages: readonly AgentMessage[];
 }
 
+/** The clients of tau's own that a session is audited and equipped for (workspace.ts); others are the server's. */
+function clientHost(name: string | undefined): WorkspaceSpec["client"] {
+	return name === "tau-tui" ? "tui" : name === "tau-acp" ? "acp" : undefined;
+}
+
 type Metadata = Pick<SessionMetadata, "id" | "name" | "filePath" | "parentSession">;
 
 export class HubThread {
@@ -125,7 +132,11 @@ export class HubThread {
 	/** The extensions' input completion (completion.ts). */
 	private readonly completions = new ThreadCompletion();
 	private readonly log: ServerNotification[] = [];
-	private seq = 0;
+	/**
+	 * P126: starts from the clock, not 0. A session loaded again numbers its notifications anew; a
+	 * client's `afterSeq` from before is then below all of them, and it gets the conversation instead of a gap.
+	 */
+	private seq = Date.now() * 1000;
 	private items = 0;
 	private turns = 0;
 	private readonly tracker: ItemTracker;
@@ -204,9 +215,18 @@ export class HubThread {
 	): Promise<HubThread> {
 		const route: UiRoute = options.opener ? { opener: options.opener } : {};
 		const ui = threadUi(route);
+		// P126: what loading has to say (a broken mcp.json, a rule it cannot read) reaches the session's clients.
+		const early: string[] = [];
+		const report = (text: string): void => {
+			if (route.thread) route.thread.notice("warning", text);
+			else early.push(text);
+		};
+		const client = clientHost(options.opener?.clientName);
 		const workspace = await host.openWorkspace({
 			cwd: options.cwd ?? host.cwd,
 			ui,
+			report,
+			...(client ? { client } : {}),
 			onApproval: async (request, signal) => (route.thread ? route.thread.requests.approve(request, signal) : false),
 			// Without a client opening it, nobody can answer: an untrusted project's resources stay off (P56).
 			trustPrompt: options.opener !== undefined,
@@ -263,6 +283,7 @@ export class HubThread {
 		if (options.opener) thread.subscribers.add(options.opener);
 		await thread.ensureSessionEvents();
 		// P121: the workspace chose its mode as it opened (settings' permissions.defaultMode among the choices).
+		for (const text of early) thread.notice("warning", text);
 		for (const warning of workspace.modeWarnings ?? []) thread.notice("warning", `permissions: ${warning}`);
 		await session.start(resumed ? "resume" : "startup");
 		try {
@@ -470,8 +491,16 @@ export class HubThread {
 		this.queue.length = 0;
 	}
 
-	/** Stop the running turn or job; requests waiting on it come to their fallback (deny, dismissed). */
-	interrupt(): void {
+	/**
+	 * Stop the running turn or job; requests waiting on it come to their fallback (deny, dismissed).
+	 * P126: with `turnId`, that turn alone: one still waiting leaves the queue, one that is over is nothing.
+	 */
+	interrupt(turnId?: string): void {
+		if (turnId !== undefined && this.turn?.id !== turnId) {
+			const at = this.queue.findIndex((entry) => entry.turnId === turnId);
+			if (at >= 0) this.queue.splice(at, 1);
+			return;
+		}
 		this.session.abort();
 		this.task?.controller.abort();
 		this.requests.settleAll();

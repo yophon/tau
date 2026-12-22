@@ -73,9 +73,9 @@ Matching is case-insensitive. On Windows, the `powershell` tool carries its comm
 | `args` | When this array is present, no shell is used: `command` is the executable, and each item of `args` is passed unchanged as one argument, so spaces, quotes and `$` need no escaping. Without a shell to expand variables, tau substitutes only `${TAU_PROJECT_DIR}` and `${CLAUDE_PROJECT_DIR}` | None |
 | `shell` | `"bash"` or `"powershell"`. No effect when `args` is present | `"bash"`; on Windows, PowerShell when Git Bash cannot be found |
 | `timeout` | Timeout in seconds. 0 means no limit | 600 |
-| `async` | When `true`, runs in the background; see "Background hooks" below. Only for the `"command"` type; HTTP hooks ignore this field | `false` |
+| `async` | When `true`, runs in the background; see "Background hooks" below. Only for the `"command"` type; on an HTTP hook it is ignored with a notice | `false` |
 | `onFailure` | `"continue"` or `"block"`: what to do when the hook itself fails; see "When a hook itself fails" below | `"continue"` |
-| `statusMessage` | Accepted, but not shown at present | None |
+| `statusMessage` | tau does not show it, and says so when it is written | None |
 
 On Windows, when you use the `args` form, `command` must be a real executable (`.exe`). For `.cmd` scripts in `node_modules/.bin`, use the shell form, or write `"command": "node", "args": ["script path"]`.
 
@@ -187,7 +187,7 @@ When a hook exits with code 0 and its standard output is a JSON object, tau read
 
 | Field | Used by | Meaning |
 |---|---|---|
-| Top-level `decision: "block"`, `reason` | The events for which exit code 2 has an effect in the table above, except `PermissionRequest` | Same as exit code 2, with `reason` as the reason. `PermissionRequest` does not read this field; writing it counts as taking no position |
+| Top-level `decision: "block"`, `reason` | The events for which exit code 2 has an effect in the table above, including `PermissionRequest` | Same as exit code 2, with `reason` as the reason |
 | Top-level `systemMessage` | All events | A one-line notice shown to you (except for `DirectoryAdded`; see the table above) |
 | `hookSpecificOutput.permissionDecision` | `PreToolUse`, `PreModelSwitch` | `PreToolUse`: `allow` skips risk-based approval; `ask` requires this call to go through approval; `deny` denies it. See "The steps of a tool call" below |
 | `hookSpecificOutput.permissionDecisionReason` | `PreToolUse`, `PreModelSwitch` | With `deny`, it is given to the model as the reason for the denial. With `ask` in `PreModelSwitch`, it is the text in the confirmation dialog. `PreToolUse` with `ask` does not use this text, and the approval panel does not show it |

@@ -4,6 +4,34 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P126: the command line)
+Sessions in the resident server behave as in their own process:
+- `tau serve remote on|off` and `restart` without options keep the options the server was started with. A server started with `--api-key` asks for `restart -k`: keys are not written to files.
+- Only `-m` picks the model of a session that is opened; the terminal's `TAU_MODEL` no longer replaces the one it was left on. `-m` and `--permission-mode` also apply to `--session <file>`, forks and imports, and a session that was already open says which of them it did not take.
+- The audit records the client that opened the session (`tui`, `acp`, else the new `serve`). Editors no longer get the scheduled-task, worktree and notification tools through the server.
+- What loading reports (`mcp:`, `lsp:`, `hooks:`, `permissions:` …) reaches the TUI and editors as notices.
+- Closing a session in an editor stops only its own prompts. The status line's `provider` is the session's.
+- Protocol: `turn/interrupt` takes `turnId`; `thread/import` and `thread/fork` take `model` and `permissionMode`; `TauClient.resumeThread()` and `readThread()` take `cwd`. `seq` starts from the time, so an `afterSeq` from before a reload gets the conversation instead of a gap.
+
+What is written wrong says so:
+- Each settings value that is not used is named when a session opens and at `/reload`, as is a file that is not JSON or a key a project cannot set. So are `async` on HTTP hooks, `statusMessage`, wrong `mode`, `isolation` and `background` values in agent files, and a template or command hidden by one of tau's own.
+- `-c` with nothing to continue says so. `--no-session` with `-c` or `--session`, `-p` with `--mode rpc|acp`, and unknown `tau audit` arguments are errors; `--since=7d` works.
+- `--help` prints help on every subcommand; `tau serve pair --help` used to pair a device.
+
+Also:
+- A `PermissionRequest` hook that returns a top-level `decision: "block"` denies the call; it counted as no answer.
+- A subagent's `model: provider/id` runs on that provider. Subagents of a resumed session are found by name.
+- A project's `loopDetection` works. `.tau/agents` and `.pi/agents` are asked about as part of project trust and `.pi/settings.json` is not, so some projects are asked about again.
+- Skill and agent files take `>` and `|` values; `argument-hint` is shown; `--skill dir/SKILL.md` needs no `name`.
+- `tau mcp list --check` uses saved OAuth logins. RPC commands may have number ids.
+- `!` commands run where the session works now, and `apply_patch` edits reach the language servers.
+- Leaving a worktree without changes no longer asks. `defaultMode` read-only leaves out `monitor` and the worktree tools. `PermissionRequest` hooks added before a `/reload` work without an approval UI.
+
+- The TUI redraws less while the model writes: about half the frames in inline mode, and a long code block costs about a third of what it did. Keys show sooner, most of all in full screen.
+
+### Fixed (P126)
+- The audit keeps a subagent's calls apart from its parent's: the same call id mixed them up, and the parent's end recorded a background subagent's waiting call as denied.
+
 ### Changed (P125: protocols, extension and host packages)
 - OpenAI Chat Completions and Responses: a failed tool result starts with `Error: ` (unless its text already begins with "error"); these protocols have no failure flag, so the model could not tell.
 - A first failure whose `Retry-After` is over `maxAgentDelayMs` fires `auto_retry_end` with `attempt` 0 and the reason; it ended without one.

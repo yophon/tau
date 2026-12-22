@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import type { McpServerConfig } from "@yophon/tau-ext-mcp";
 import { auditCredentials, CredentialStore, credentialsPath, credentialUsage } from "./credentials.ts";
-import type { LoadedMcpServer } from "./mcp-config.ts";
 import { openUrl } from "./open-url.ts";
 import { maskSecrets } from "./secrets.ts";
 import { readSettings } from "./settings.ts";
@@ -17,8 +17,9 @@ Usage:
   tau credentials remove <name>                Delete one
   tau credentials audit                        Find secrets written out in config files, and unresolved references
 
-Stored in ~/.tau/credentials.json (0600). Use them in ~/.tau/models.json (apiKey, headers),
-and ~/.tau/mcp.json (command, args, env, url, headers).`;
+Stored in ~/.tau/credentials.json (0600). Use them in ~/.tau/models.json (apiKey and headers, where
+the whole value must be the reference), ~/.tau/mcp.json (command, args, env, url, headers) and
+~/.tau/lsp.json.`;
 
 /** Read a secret: hidden typing on a terminal, else all of stdin (trailing newline trimmed). */
 async function readSecret(prompt: string): Promise<string> {
@@ -47,12 +48,13 @@ async function readSecret(prompt: string): Promise<string> {
 	});
 }
 
+const wantsHelp = (args: readonly string[]): boolean => args.includes("--help") || args.includes("-h");
+
 async function credentialsCommand(args: string[], home: string): Promise<number> {
 	const store = new CredentialStore(credentialsPath(home));
-	const [command = "help", ...rest] = args;
+	const [command = "help", ...rest] = wantsHelp(args) ? ["help"] : args;
 	switch (command) {
 		case "help":
-		case "--help":
 			console.log(CREDENTIALS_USAGE);
 			return 0;
 		case "set": {
@@ -137,7 +139,7 @@ function trustedProject(home: string, cwd: string): boolean {
 	}
 }
 
-async function checkServer(server: LoadedMcpServer): Promise<string> {
+async function checkServer(server: McpServerConfig): Promise<string> {
 	const [
 		{ McpClient, McpProbeExitedError, StreamableHttpTransport },
 		{ StdioTransport },
@@ -163,7 +165,12 @@ async function checkServer(server: LoadedMcpServer): Promise<string> {
 					env: server.env,
 					...(server.inheritEnv === false ? { inheritEnv: false } : {}),
 				})
-			: new StreamableHttpTransport({ url: server.url ?? "", platform, headers: server.headers });
+			: new StreamableHttpTransport({
+					url: server.url ?? "",
+					platform,
+					headers: server.headers,
+					...(server.auth ? { auth: server.auth } : {}),
+				});
 		await client.connect(transport, era ? { era } : {});
 		return client;
 	};
@@ -252,8 +259,8 @@ async function mcpSignIn(
 }
 
 async function mcpCommand(args: string[], context: { home: string; cwd: string }): Promise<number> {
-	const [command = "help", ...rest] = args;
-	if (command === "help" || command === "--help") {
+	const [command = "help", ...rest] = wantsHelp(args) ? ["help"] : args;
+	if (command === "help") {
 		console.log(MCP_USAGE);
 		return 0;
 	}
@@ -262,7 +269,7 @@ async function mcpCommand(args: string[], context: { home: string; cwd: string }
 		console.error(`Unknown mcp command "${command}".\n\n${MCP_USAGE}`);
 		return 1;
 	}
-	const { loadMcpConfig } = await import("./mcp-config.ts");
+	const { loadMcpConfig, withOAuth } = await import("./mcp-config.ts");
 	const { servers, diagnostics } = loadMcpConfig({
 		home: context.home,
 		cwd: context.cwd,
@@ -286,42 +293,70 @@ async function mcpCommand(args: string[], context: { home: string; cwd: string }
 			server.usesOAuth ? "OAuth" : "",
 		].filter(Boolean);
 		let line = `${server.name}  ${transport}  (${server.source}${extras.length > 0 ? `; ${extras.join("; ")}` : ""})`;
-		if (rest.includes("--check")) line += `  → ${await checkServer(server)}`;
+		if (rest.includes("--check")) {
+			// P126: with the sign-in tau mcp login stored, as a session connects.
+			const [signedIn = server] = withOAuth([server], context.home);
+			line += `  → ${await checkServer(signedIn)}`;
+		}
 		console.log(line);
 	}
 	for (const diagnostic of diagnostics) console.log(`! ${diagnostic}`);
 	return diagnostics.length > 0 ? 1 : 0;
 }
 
-const AUDIT_USAGE = `tau audit - what tau did: runs, tool calls, approvals, messages (~/.tau/audit, kept 30 days)
+const AUDIT_USAGE = `tau audit - what tau did: runs, tool calls, approvals (~/.tau/audit, kept 30 days)
 
 Usage: tau audit [options]
   --since <1d|24h|2026-10-18>   From (default 1d)        --until <…>       To
-  --host <tui|repl|print|json|rpc|acp|gateway>           --trigger <user|chat|schedule|rpc|acp>
-  --schedule <id>   --channel <name>   --tool <name>   --decision <source>   --status <ok|error|aborted>
+  --host <tui|repl|print|json|rpc|acp|serve>             --trigger <user|rpc|acp>
+  --tool <name>     --decision <source>   --status <ok|error|aborted>
   --external        only runs with calls that reached outside (MCP, web)
-  --kind <run|tool|message>   with --json: only that kind of record
+  --kind <run|tool>   with --json: only that kind of record
   --json            records as JSON lines        --limit <n>   most runs to show (default 50)
 
-Decision sources: mode, policy_deny, rule_allow, rule_deny, user_once, user_session, user_reject, cancelled,
-chat_owner, chat_reject, timeout, non_owner, hook, hook_allow, no_approver.`;
+--host: the client that opened the session; serve is one of the resident server's that is neither
+tau's terminal UI nor an editor.
+Decision sources: mode, policy_deny, rule_allow, rule_deny, user_once, user_session, user_reject,
+cancelled, hook, hook_allow, no_approver.`;
+
+const AUDIT_VALUES = ["since", "until", "host", "trigger", "tool", "decision", "status", "kind", "limit"];
+const AUDIT_SWITCHES = ["external", "json"];
+
+/** P126: `--flag value` and `--flag=value`; anything else is an error, not a filter that did nothing. */
+function parseAuditArgs(args: readonly string[]): Map<string, string> | { error: string } {
+	const given = new Map<string, string>();
+	for (let i = 0; i < args.length; i++) {
+		const [, name = "", , inline] = /^--([a-z]+)(=(.*))?$/s.exec(args[i] ?? "") ?? [];
+		if (AUDIT_SWITCHES.includes(name) && inline === undefined) given.set(name, "");
+		else if (AUDIT_VALUES.includes(name)) {
+			const value = inline ?? args[++i];
+			if (value === undefined || value === "" || (inline === undefined && value.startsWith("--"))) {
+				return { error: `Missing value for --${name}` };
+			}
+			given.set(name, value);
+		} else return { error: `Unknown argument: ${args[i]}` };
+	}
+	return given;
+}
 
 async function auditCommand(args: string[], home: string): Promise<number> {
-	const { AuditLedger, filterRuns, formatRuns, groupRuns } = await import("./audit.ts");
-	const { parseSince } = await import("./session-search.ts");
-	const value = (flag: string) => {
-		const index = args.indexOf(flag);
-		return index >= 0 ? args[index + 1] : undefined;
-	};
-	if (args.includes("--help") || args[0] === "help") {
+	if (wantsHelp(args) || args[0] === "help") {
 		console.log(AUDIT_USAGE);
 		return 0;
 	}
+	const given = parseAuditArgs(args);
+	if ("error" in given) {
+		console.error(`${given.error}\n\n${AUDIT_USAGE}`);
+		return 1;
+	}
+	const { AuditLedger, filterRuns, formatRuns, groupRuns } = await import("./audit.ts");
+	const { parseSince } = await import("./session-search.ts");
+	const value = (name: string) => given.get(name);
 	let since: number;
 	let until = Number.POSITIVE_INFINITY;
 	try {
-		since = parseSince(value("--since") ?? "1d");
-		const untilText = value("--until");
+		since = parseSince(value("since") ?? "1d");
+		const untilText = value("until");
 		if (untilText) until = parseSince(untilText);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));
@@ -329,19 +364,17 @@ async function auditCommand(args: string[], home: string): Promise<number> {
 	}
 	const records = AuditLedger.at(home).read(since, until);
 	const filter = {
-		...(value("--host") ? { host: value("--host") } : {}),
-		...(value("--trigger") ? { trigger: value("--trigger") } : {}),
-		...(value("--schedule") ? { schedule: value("--schedule")?.replace(/^#/, "") } : {}),
-		...(value("--channel") ? { channel: value("--channel") } : {}),
-		...(value("--tool") ? { tool: value("--tool") } : {}),
-		...(value("--decision") ? { decision: value("--decision") } : {}),
-		...(value("--status") ? { status: value("--status") } : {}),
-		...(args.includes("--external") ? { external: true } : {}),
+		...(value("host") ? { host: value("host") } : {}),
+		...(value("trigger") ? { trigger: value("trigger") } : {}),
+		...(value("tool") ? { tool: value("tool") } : {}),
+		...(value("decision") ? { decision: value("decision") } : {}),
+		...(value("status") ? { status: value("status") } : {}),
+		...(given.has("external") ? { external: true } : {}),
 	};
-	const limit = Number(value("--limit") ?? 50);
+	const limit = Number(value("limit") ?? 50);
 	const runs = filterRuns(groupRuns(records), filter).slice(0, Number.isFinite(limit) && limit > 0 ? limit : 50);
-	if (args.includes("--json")) {
-		const kind = value("--kind");
+	if (given.has("json")) {
+		const kind = value("kind");
 		const ids = new Set(runs.map((run) => run.runId));
 		const tools = new Set(runs.flatMap((run) => run.tools.map((tool) => `${run.runId}:${tool.toolCallId}`)));
 		for (const record of records) {

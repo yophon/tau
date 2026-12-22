@@ -296,17 +296,36 @@ export interface ClientRequests {
 		result: { disposition: "queued" | "handled" };
 	};
 	/** Stop what the session is doing: the turn, or another job (a compaction, a `!` command, …). */
-	"turn/interrupt": { params: { threadId: string }; result: Record<string, never> };
+	/**
+	 * Stop the running turn or job, whoever started it. P126: with `turnId`, only that turn — stopped when
+	 * it runs, taken out of the queue when it waits (no turn/completed then), nothing when it is over.
+	 */
+	"turn/interrupt": { params: { threadId: string; turnId?: string }; result: Record<string, never> };
 
 	// --- P57: session control (what the TUI does, and pi rpc's commands) ---
 	/** A session file from elsewhere: copied into the sessions (`copy`, /import) or opened in place. */
 	"thread/import": {
-		params: { path: string; copy: boolean; previousThreadId?: string; cwd?: string };
+		params: {
+			path: string;
+			copy: boolean;
+			previousThreadId?: string;
+			cwd?: string;
+			/** P126: as for thread/resume; without a mode, the one of the session the client leaves. */
+			model?: string;
+			permissionMode?: string;
+		};
 		result: JoinResult;
 	};
 	/** A copy of the session (up to an entry, or all of it) that the caller moves to. */
 	"thread/fork": {
-		params: { threadId: string; entryId?: string; position?: "before" | "at" };
+		params: {
+			threadId: string;
+			entryId?: string;
+			position?: "before" | "at";
+			/** P126: default: the source session's own. */
+			model?: string;
+			permissionMode?: string;
+		};
 		result: JoinResult;
 	};
 	/** Delete a saved session's file (not one the server holds). */

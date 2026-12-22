@@ -247,7 +247,7 @@ export const MODE_INFO: ReadonlyArray<{ id: string; name: string; description: s
 	{ id: "supervised", name: "Supervised", description: "Medium- and high-risk tool calls ask first" },
 	{ id: "accept-edits", name: "Accept edits", description: "File edits in the project run; commands still ask" },
 	{ id: "autonomous", name: "Autonomous", description: "Tool calls run without asking" },
-	{ id: "bypass", name: "Bypass", description: "Every approval skipped, policy rules included" },
+	{ id: "bypass", name: "Bypass", description: "Nothing asks but your ask rules; deny rules still refuse" },
 	{ id: "ci", name: "CI", description: "Nothing asks: reads and edits in the project run, the rest is denied" },
 ];
 

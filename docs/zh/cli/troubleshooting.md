@@ -28,7 +28,7 @@ tau serve status       # whether the resident server is running, and its version
 
 按下面的顺序检查：
 
-1. **`models.json` 优先于环境变量。** 只要 `~/.tau/models.json` 里有可用的模型，`TAU_BASE_URL` 和 `TAU_API_KEY` 就不起作用。`TAU_MODEL` 此时只在一部分运行方式下起作用（相当于 `-m`），见[安装与首次运行](install.md#启动时用哪个模型)；想确定地指定模型就用 `-m`。要临时用别的端点，在命令行上给 `--base-url`、`--api-key` 或 `--provider`。
+1. **`models.json` 优先于环境变量。** 只要 `~/.tau/models.json` 里有可用的模型，`TAU_BASE_URL`、`TAU_API_KEY` 和 `TAU_MODEL` 就不起作用。要指定模型用 `-m`，见[安装与首次运行](install.md#启动时用哪个模型)。要临时用别的端点，在命令行上给 `--base-url`、`--api-key` 或 `--provider`。
 2. **`TAU_BASE_URL` 和 `TAU_API_KEY` 只对一种协议生效。** 它们属于 `TAU_PROVIDER` 指定的协议，没设 `TAU_PROVIDER` 时是 `openai`。用 `--provider anthropic` 启动而只设了 `TAU_API_KEY`，这个密钥不会被使用。另外，密钥只发给和它设在一处的地址（见[安装与首次运行](install.md#用环境变量或参数指定一个端点)），环境里的密钥因此没被使用时，启动时打印一行 `Not sending ...`。
 3. **变量的值不合法时会被忽略，并打印一行 `Ignoring ...`。** 例如 `Ignoring TAU_PROVIDER="claude" (expected one of: ...)`、`Ignoring TAU_STALL_TIMEOUT_MS="120s" (expected a whole number >= 0)`。留意启动时的输出。
 4. **常驻服务（daemon）还在用它启动时的配置。** 终端界面默认连接后台的常驻服务，会话在服务进程里运行，而不是在你眼前这个终端的进程里。服务在自己启动时读取 `models.json`、密钥和环境变量，以及全局设置里的 `defaultModel`、`defaultProvider`、`defaultThinkingLevel`、`httpProxy`、`httpIdleTimeoutMs`、`worktree` 和 `daemon.remote.listen`。之后你在终端里改环境变量对它没有影响，模型运行的命令看到的也是服务启动时的环境变量。改了这些之后运行 `tau serve restart`。其余设置不需要重启服务：它们在打开会话时读取，多数在运行 `/reload` 时也会重读，每个键的生效时机见[设置](settings.md#改了之后什么时候生效)。想确认是不是这个原因，加 `--no-daemon` 再试一次。
@@ -36,10 +36,10 @@ tau serve status       # whether the resident server is running, and its version
 
 ## 设置文件不生效，或者写不进去
 
-`settings.json` 写错时 tau 大多不报错，只是不采用：
+`settings.json` 写错的地方不采用，打开会话和 `/reload` 时各提示一行，以 `settings:` 开头：
 
-- **整份文件不是合法的 JSON** 时，它被当作空文件。JSON 不允许注释和末尾多余的逗号。此时只有权限部分会提示一行 `permissions: <文件>: not valid JSON (...); none of its rules are in force`。
-- **某个键的类型或取值不对** 时，只有这个键被忽略，没有提示。对照[设置](settings.md)里的键表检查。
+- **整份文件不是合法的 JSON** 时，它被当作空文件。JSON 不允许注释和末尾多余的逗号。提示 `<文件>: not valid JSON (...); none of its settings are in force`。
+- **某个键的类型或取值不对** 时，只有这个键被忽略，提示里写明应该是什么。键名拼错不会提示，对照[设置](settings.md)里的键表检查。
 - **有些键只认全局设置** `~/.tau/settings.json`，写在项目设置里不起作用，例如 `defaultModel`、`httpProxy`、`worktree`、`daemon`。
 - **项目设置** `.tau/settings.json` 只在受信任的项目里读取。其中的 `permissions.deny` 和 `permissions.ask` 规则是例外，它们在不受信任的项目里也生效。
 
@@ -155,7 +155,7 @@ tau mcp list --check
 - 信任按启动时的工作目录记录在 `~/.tau/trust.json`。在子目录里启动 tau 是另一条记录，而且那里读不到项目根目录的 `.tau/`。
 - 这些资源的内容变化后，tau 会重新询问一次。
 - 启动时回答“不信任”只管这一次，不会记下来，下次启动还会再问。从编辑器（`--mode acp`）或别的客户端打开、而那个客户端无法显示信任问题时也一样：这次按不信任处理，下次再问。想一直不信任，用 `/trust` 记下。
-- `~/.tau/trust.json` 不是合法的 JSON 时，tau 不改写它，启动时打印一行 `... could not be read (...)`：这次的信任决定只在进程结束前有效。修好或删掉这个文件后才能记下。
+- `~/.tau/trust.json` 不是合法的 JSON 时，tau 不改写它，启动时打印一行 `... could not be read (...)`：这次的信任决定只在进程结束前有效，常驻服务也不知道它。修好或删掉这个文件后才能记下。
 
 `AGENTS.md` 和 `CLAUDE.md` 不受信任限制。它们没有生效时，检查是否加了 `-nc`，以及文件是否在当前工作目录或其上级目录里。详见[技能与指令文件](skills.md)。
 

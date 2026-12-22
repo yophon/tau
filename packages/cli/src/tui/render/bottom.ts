@@ -6,7 +6,7 @@
  */
 
 import { Box, type DOMElement, Text } from "ink";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useReducer, useRef } from "react";
 import { fmtCost, fmtElapsed, fmtInt, riskColor, SPINNER_FRAMES, shortPath } from "../format.ts";
 import type { Completion } from "../input/completion.ts";
 import * as ed from "../input/editor.ts";
@@ -31,18 +31,29 @@ const h = React.createElement;
 /** Input rows shown at most; taller input scrolls around the cursor. */
 const INPUT_MAX_ROWS = 10;
 
-function ActivityLine(props: {
+/** The spinner's step. */
+const SPINNER_MS = 120;
+
+export function ActivityLine(props: {
 	activity: string;
 	startedAt: number | undefined;
 	tokens: number;
 	waiting: boolean;
 }): React.ReactElement {
-	const [tick, setTick] = useState(0);
+	// While output streams the spinner steps in the frames drawn for it; its own timer, started
+	// again by every draw, only fires when nothing else has drawn for a step (#48).
+	const [, redraw] = useReducer((count: number) => count + 1, 0);
 	useEffect(() => {
-		const timer = setInterval(() => setTick((value) => (value + 1) % SPINNER_FRAMES.length), 120);
-		return () => clearInterval(timer);
-	}, []);
-	const elapsed = props.startedAt === undefined ? 0 : Date.now() - props.startedAt;
+		const timer = setTimeout(redraw, SPINNER_MS);
+		return () => clearTimeout(timer);
+	});
+	const now = Date.now();
+	const spinner = useRef({ step: 0, at: now });
+	// A timer may fire a moment early; a clock set back starts the step again.
+	if (now - spinner.current.at >= SPINNER_MS - 5 || now < spinner.current.at) {
+		spinner.current = { step: (spinner.current.step + 1) % SPINNER_FRAMES.length, at: now };
+	}
+	const elapsed = props.startedAt === undefined ? 0 : now - props.startedAt;
 	// An approval waits on you, not the model (P38b, Claude Code): say so, without the clock.
 	if (props.waiting) {
 		return h(Text, { key: "activity" }, h(Text, { key: "what", color: "yellow" }, "Waiting for your approval"));
@@ -56,7 +67,7 @@ function ActivityLine(props: {
 	return h(
 		Text,
 		{ key: "activity" },
-		h(Text, { key: "spin", color: "cyan" }, `${SPINNER_FRAMES[tick]} `),
+		h(Text, { key: "spin", color: "cyan" }, `${SPINNER_FRAMES[spinner.current.step]} `),
 		h(Text, { key: "what" }, `${props.activity || "Working"}…`),
 		details !== "" ? h(Text, { key: "time", dimColor: true }, ` ${details}`) : null,
 	);

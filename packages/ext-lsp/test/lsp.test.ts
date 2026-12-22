@@ -857,6 +857,34 @@ test("extension: no servers means no tool; an unserved edit reaches onUnservedFi
 	}
 });
 
+test("P126 extension: a patch's files are synced where the session works now, not where it began; deleted ones are not", async () => {
+	const cwd = await workspace();
+	const moved = await workspace();
+	await writeFile(join(moved, "a.ts"), "const a = 1;\n");
+	await writeFile(join(moved, "gone.ts"), "x\n");
+	const unserved: string[] = [];
+	const handle = createLspExtension({
+		servers: {},
+		spawn: nodeLspSpawn(),
+		cwd,
+		onUnservedFile: (path) => unserved.push(path),
+	});
+	const registry = await loadWithHost([handle.extension]);
+	const fs = new NodeFileSystem(moved);
+	const ctx = { cwd, capabilities: { fs, paths: { cwd: moved } } } as unknown as ExtensionContext;
+	await rm(join(moved, "gone.ts"));
+	const input =
+		"*** Begin Patch\n*** Update File: a.ts\n@@\n-const a = 1;\n+const a = 2;\n*** Delete File: gone.ts\n*** End Patch";
+	const result = { type: "tool_result", toolCallId: "c", content: [], isError: false } as const;
+	await registry.runToolResult({ ...result, toolName: "apply_patch", input: { input } } as never, ctx);
+	await registry.runToolResult({ ...result, toolName: "edit", input: { path: "a.ts" } } as never, ctx);
+	assert.deepEqual(
+		unserved,
+		[join(moved, "a.ts"), join(moved, "a.ts")].map((path) => resolvePath(moved, path)),
+	);
+	for (const dir of [cwd, moved]) await rm(dir, { recursive: true, force: true });
+});
+
 // ── Windows: npm-style .cmd shims ───────────────────────────────────────
 
 test("Windows: a server behind a .cmd shim in a path with spaces starts and stops", {

@@ -300,7 +300,7 @@ describe("P40b: PowerShell and shell settings in the CLI", () => {
 		for await (const event of agent.prompt("read it")) {
 			if (event.type === "tool_result") result = toolResultText(event.result);
 		}
-		assert.match(result, /holds tau's credentials/);
+		assert.match(result, /names "credentials\.json".*by that name alone/);
 		assert.deepEqual(seen, []);
 	});
 

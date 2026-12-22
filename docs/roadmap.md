@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)和[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)、[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)和[P126 命令行的债](specs/phase-126-cli-debt.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -55,7 +55,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P123](specs/phase-123-structured-output.md) 结构化输出：给一个 JSON Schema，提问结束时拿到通过校验的值。新包 `@yophon/tau-ext-output` 和 `tau -p --output-schema`，2026-12-22 完成（D119）。
 - ✅ [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修：还清技术债 #42、#50、#52、#53、#54、#60，拆分 `extensions.ts`，通读内核并修掉查出的问题。九处行为取舍由用户定，六处改、三处不改，列在规格书里。2026-12-22 完成（D120）。
 - ✅ [P125](specs/phase-125-protocol-and-package-debt.md) 协议、扩展包与宿主包的债：还清 #39、#56、#57、#59、#73 和 #72 里不依赖发布的部分；停止命令时漏杀的后代不再拖住它。2026-12-22 完成（D121）。
-- ⬜ P126 命令行的债：#38、#46、#48、#58、#74、#76。规格书未写。
+- ✅ [P126](specs/phase-126-cli-debt.md) 命令行的债：还清 #38、#46、#48、#58、#74、#76。连着常驻服务和自己一个进程的行为一致，写错的配置和参数有提示，帮助文字对得上，界面运行时重绘更省。2026-12-22 完成（D122）。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
@@ -486,15 +486,13 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 28 | 真机验收没人走过：P34–P60 只能真机验的场景已合成一份清单 [device-acceptance.md](zh/internals/device-acceptance.md)（P62j，11 组），一条也还没走 | 真实终端、输入法、剪贴板、通知、MCP 网页登录、手机、编辑器等自动化测不到的交互没人试过；P62 换了 Ink 8，全屏显示一组尤其要看 | 用户找时间按清单走一遍，组内从上往下 |
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
-| 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
 | 44 | Windows 的 CI 上 `cli/test/p55.test.ts` 的检查点清理用例，CLI 子进程启动 171 ms 就以 `0xC000001D`（非法指令）退出、没有输出（P77b 的 CI run 48790815542；本机和 ubuntu 都过，重跑全绿） | 只碰到过一次，看起来是 runner 上 node 进程的原生崩溃，和代码无关 | 再出现就把子进程的退出码和 stderr 打进断言信息，查是不是同一台 runner、同一个 node 版本 |
-| 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
-| 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |
-| 58 | CLI 的审计按工具调用 id 区分调用，父子代理共用一张表：id 相同时父轮的 `turn_end` 会把子代理还在等审批的调用记成 `policy_deny`；子代理被拒的调用只在父代理一轮结束时写账本（P117 修审批残留时发现，前一条实测约 6 次出现 1 次，后一条是读代码推断） | 真实模型的调用 id 一般不重复，影响面未评估 | 审计的键加上发起调用的 Agent |
 | 72 | 包与发布：npm 上只有 10 个包且同号不同码；包导出 `.ts` 源码迫使使用方跟着配 tsconfig；CLI 的主入口一引入就启动；`host-ext` 的 `./ui` 不完整；`cross-spawn` 缺声明；两个包主入口导出过多；MCP 客户端版本写死 | 外部使用者现在只能从克隆安装。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 发 0.3.0 时一并处理（用户决定何时发） |
-| 74 | CLI：常驻服务与同进程运行在十处行为不一致（`TAU_MODEL`、`-m`、审计入口、工具集、启动诊断等）；二十多种写错的输入被悄悄忽略；十处帮助文字与行为不符 | 用户照帮助文字操作得不到预期结果，写错配置没有提示。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | CLI 专门排一个阶段；帮助文字里的文档路径 P120 改成网站地址 |
-| 76 | P121 实施中发现、没有处理的：协议的 `thread/fork`、`thread/import` 没有 `permissionMode`；用户的 `!` 命令的 shell 不随 worktree 移动；`ext-lsp` 用 `ctx.cwd` 解析相对路径，移动那一轮是旧目录；第三方扩展调 `process.cwd()` 在常驻服务里拿到服务的目录；常驻服务模式下 `/trust` 只记在内存里的决定到不了服务进程。全量见 [P121 实施记录](specs/phase-121-security-and-delivery.md#另外发现没有处理的) | 少见路径上的行为和单进程 TUI 不一致 | 遇到实际问题再改；扩展文档可以先提醒用会话提供的目录而不是 `process.cwd()` |
+| 77 | P126 实施时发现、没有处理的：两个会话用同一个 worktree 时，一个删除它不检查另一个；TUI 里 `/trust` 记的是启动 TUI 的目录，不是会话现在的目录 | 少见：前者要手动让两个会话进同一个 worktree，后者要在会话进了 worktree 之后用 `/trust` | 遇到实际问题再改 |
+| 78 | TUI 运行时没有设 `NODE_ENV`，用的是 React 的开发版（P126 量重绘时查到） | 粗量显示换成生产版多数场景再省约 2–8 个百分点的事件循环占用，没在空闲机器上重量 | 在 `ink-env.ts` 这类启动代码里只对界面生效，不能漏给模型运行的命令；先重量再决定 |
+
+（P126 还清：#38、#46、#48、#58、#74、#76。逐条见 [P126](specs/phase-126-cli-debt.md)，其中五处有意不改。）
 
 （P125 还清：#39、#56、#57、#59、#73。逐条见 [P125](specs/phase-125-protocol-and-package-debt.md)，其中四处有意不改。）
 

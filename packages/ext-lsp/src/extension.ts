@@ -8,6 +8,7 @@
 
 import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type { Extension, ExtensionAPI, ExtensionContext, FileSystem, Platform } from "@yophon/tau-kernel";
+import { patchTargets } from "@yophon/tau-tools";
 import type { LspSpawn } from "./client.ts";
 import type { LspServerConfig } from "./config.ts";
 import { diagnosticsSummary, formatDiagnostics } from "./diagnostics.ts";
@@ -63,7 +64,7 @@ export interface LspExtensionHandle {
 	moveTo(cwd: string): Promise<void>;
 }
 
-const EDIT_TOOLS = new Set(["edit", "write"]);
+const EDIT_TOOLS = new Set(["edit", "write", "apply_patch"]);
 
 const STATE_LABELS: Record<LspServerStatus["state"], string> = {
 	idle: "not started",
@@ -162,20 +163,38 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 			ensureManager(ctx);
 		});
 
-		extensionApi.on("tool_result", (event, ctx) => {
-			if (!EDIT_TOOLS.has(event.toolName) || event.isError) return undefined;
-			const input = event.input.path;
-			if (typeof input !== "string" || input === "") return undefined;
-			fs = fs ?? ctx.capabilities?.fs;
-			const path = resolvePath(ctx.cwd ?? currentCwd(), input);
+		const noteEdit = (path: string, ctx: ExtensionContext): void => {
 			const current = ensureManager(ctx);
 			if (!current?.handles(path)) {
 				options.onUnservedFile?.(path, ctx);
-				return undefined;
+				return;
 			}
 			edited.set(pathKey(path), path);
 			// The turn end waits for it; a failure (no program, crash) shows in /lsp.
 			current.syncAfterEdit(path).catch(() => {});
+		};
+		extensionApi.on("tool_result", async (event, ctx) => {
+			if (!EDIT_TOOLS.has(event.toolName) || event.isError) return undefined;
+			fs = fs ?? ctx.capabilities?.fs;
+			// P126: the host's paths follow a move into a worktree at once; ctx.cwd is read when the run starts.
+			const base = ctx.capabilities?.paths?.cwd || ctx.cwd || currentCwd();
+			if (event.toolName !== "apply_patch") {
+				const input = event.input.path;
+				if (typeof input === "string" && input !== "") noteEdit(resolvePath(base, input), ctx);
+				return undefined;
+			}
+			// P126: the files a patch left behind; those it deleted or moved away are gone.
+			const files = ctx.capabilities?.fs ?? fs;
+			for (const target of patchTargets(event.input.input)) {
+				const path = resolvePath(base, target);
+				if (
+					await files?.stat(path).then(
+						(info) => info.kind === "file",
+						() => false,
+					)
+				)
+					noteEdit(path, ctx);
+			}
 			return undefined;
 		});
 

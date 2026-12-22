@@ -68,7 +68,7 @@ tau 为一种文件启动语言服务器，要同时满足三件事。它们是�
 
 几条规则：
 
-- **校验是整份文件一起的**。任何一个服务器有不认识的字段或类型不对的值，整份文件都不加载。原因在 `/lsp` 里显示，形如 `Invalid LSP server config for "<文件>": server "<名字>" unknown field "<字段>"`。会话在当前进程里运行时（`-p`、`--repl`、`--no-daemon` 等），启动时也会打印这一行，以 `lsp:` 开头；默认的 TUI 会话在常驻服务（daemon）里运行，这一行写进 `~/.tau/daemon/serve.log`，终端里看不到，所以以 `/lsp` 为准。
+- **校验是整份文件一起的**。任何一个服务器有不认识的字段或类型不对的值，整份文件都不加载。原因在 `/lsp` 里显示，形如 `Invalid LSP server config for "<文件>": server "<名字>" unknown field "<字段>"`。会话在当前进程里运行时（`-p`、`--repl`、`--no-daemon` 等），启动时也会打印这一行，以 `lsp:` 开头；会话在常驻服务（daemon）里运行时，这一行作为提示显示在打开会话的客户端里。
 - **一个扩展名只归一个服务器**。两个服务器声明了同一个扩展名时，先出现的生效，`/lsp` 里会列出冲突。匹配扩展名时不区分大小写。
 - **值里可以用变量**。`command`、`args`、`env`、`workspaceFolder`、`initializationOptions`、`settings` 里的字符串可以写 `${VAR}`、`${VAR:-默认值}`、`${cred:名字}`，含义与 `mcp.json` 相同，见 [connectors.md](connectors.md)。项目文件里不能用 `${cred:…}`，也不能引用密钥类环境变量；用了的服务器被跳过，`/lsp` 里有一行 `server "<名字>" skipped: <原因>`。
 - **环境变量**。服务器进程的环境去掉了密钥类变量（规则与 MCP 的本机服务器相同），另外加上 `TAU_PROJECT_DIR` 和 `CLAUDE_PROJECT_DIR`，值都是会话的工作目录。`${VAR}` 和 `PATH` 取自运行会话的那个进程：默认的 TUI 会话在常驻服务里运行，用的是服务启动时的环境变量，在终端里改了环境变量或 `PATH` 之后要执行 `tau serve restart`。常驻服务见 [daemon.md](daemon.md)。
@@ -82,7 +82,7 @@ tau 为一种文件启动语言服务器，要同时满足三件事。它们是�
 - 这一轮工具调用结束时，tau 等待这些文件的新诊断：最后一次收到诊断后再等 150 毫秒，总共最多等 5 秒。然后把新问题作为一条消息交给模型。TUI 里显示一行 `Found N new diagnostic issues in M files`，按 Ctrl+O 展开全文。
 - 来得更晚的诊断在下一轮工具调用结束时送出；这次回复已经没有工具调用了的话，随你的下一条消息送出。
 - 同一个问题在这个文件下次被修改之前不会重复报告。错误、警告、信息、提示四个级别都会送给模型。
-- 只有 `edit` 和 `write` 两个工具的改动会同步给服务器。用 `apply_patch`、`bash` 或 git 改动的文件不会同步，tau 下次用 `edit`、`write` 修改它，或者用 `lsp` 工具查询它时才同步。
+- 只有 `edit`、`write` 和 `apply_patch` 三个工具的改动会同步给服务器。用 `bash` 或 git 改动的文件不会同步，tau 下次用这三个工具修改它，或者用 `lsp` 工具查询它时才同步。
 
 ### `lsp` 工具
 
@@ -175,10 +175,10 @@ TypeScript 要装 6.x：`typescript` 7.x 是原生编译器，不带 `typescript
 | 改了 `lsp.json` 没有变化 | 配置在会话加载时读取。输入 `/reload` 或开一个新会话 |
 | 提示 `"command" must not contain spaces; put arguments in "args"` | 把参数从 `command` 挪到 `args` |
 | `/lsp` 显示 `LSP server "x" is not used for .ts files` | 这个扩展名已经归另一个服务器。删掉其中一处声明 |
-| 改了文件但模型没有收到诊断 | 用 `/lsp` 确认服务器是 `running`、没有标 `diagnostics off`；确认文件是用 `edit` 或 `write` 改的（`apply_patch` 和 `bash` 的改动不同步）；诊断超过 5 秒才到的话，在下一轮工具调用结束时或随下一条消息送出 |
+| 改了文件但模型没有收到诊断 | 用 `/lsp` 确认服务器是 `running`、没有标 `diagnostics off`；确认文件是用 `edit`、`write` 或 `apply_patch` 改的（`bash` 的改动不同步）；诊断超过 5 秒才到的话，在下一轮工具调用结束时或随下一条消息送出 |
 | 查找引用的结果不全 | 服务器还在索引。等一会儿再查 |
 | 服务器反复崩溃后不再启动 | 达到了 `maxRestarts`。用 `/lsp` 看最后几行输出找原因；修好后重新开始会话 |
-| 项目的 `.tau/lsp.json` 没有生效 | 目录不受信任，或者文件里用了 `${cred:…}` 或密钥类环境变量 |
+| 项目的 `.tau/lsp.json` 没有生效 | 目录不受信任（`/lsp` 里会写明），或者文件里用了 `${cred:…}` 或密钥类环境变量 |
 
 ## 相关
 

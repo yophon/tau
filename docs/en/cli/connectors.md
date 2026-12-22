@@ -95,7 +95,7 @@ When a reference has no value, the server does not start, with a reason like `se
 
 Use `tau mcp list` to see skipped servers and the reasons: lines with problems start with `!`.
 
-When the session runs in the current process (`-p`, `--repl`, `--no-daemon` and so on), the same content is also printed at startup, with each line starting with `mcp:`. The default TUI session runs in the resident server, where these lines go to `~/.tau/daemon/serve.log` and do not appear in your terminal, so rely on `tau mcp list`.
+When the session runs in the current process (`-p`, `--repl`, `--no-daemon` and so on), the same content is also printed at startup, with each line starting with `mcp:`. When the session runs in the resident server, the client that opened it shows these lines as notices, and again after `/reload`.
 
 `mcp.json` and credentials are read once when the session loads. After you change the configuration or add a credential, type `/reload` in the TUI or open a new session for the new configuration to take effect.
 
@@ -146,7 +146,7 @@ If any server with `direct` tools is still connecting when the session starts, t
 `tau mcp list --check` differs from connections in a session in three ways:
 
 - It always waits at most 10 seconds per server and does not read `timeoutMs`. A server that starts slowly and only connects in a session because you raised `timeoutMs` is reported as failed here.
-- It carries no OAuth token, so servers with `"auth": "oauth"` usually fail here.
+- It connects to servers with `"auth": "oauth"` using the login saved by `tau mcp login`; without one they fail.
 - Connection failures do not affect the exit code. The exit code reflects only configuration problems (1 when there are `!` lines); even if no server connects, the exit code can still be 0. When you use it as a check in a script, look for `failed:` in the output yourself.
 
 MCP servers load in every way of running: the TUI, `-p`, `--mode json`, `--mode rpc`, `--mode acp` and the resident server (daemon). Servers that an editor brings over ACP are merged with those in the configuration files; when names clash, the editor's wins.
@@ -264,9 +264,9 @@ tau does three things to reduce the chances of keys leaking to the model. They r
 
    Commands you run yourself with `!` in the TUI are not affected. Put the keys a local MCP server needs in its `env`.
 
-2. **The model's tools cannot read tau's credential files.** `read`, `write`, `edit`, `grep`, `find`, `ls`, and `bash` and `powershell` commands are blocked when they touch `credentials.json`, `models.json`, `mcp.json` or `mcp-auth.json` under `~/.tau`, and the model receives a reason starting with `Blocked:`. File tools are judged by path. Commands are judged by text: a command is blocked whenever it contains `credentials.json`, `mcp-auth.json`, `.tau/models.json` or `.tau/mcp.json`, even if it refers to a file with the same name in another directory. In that case you can run the command yourself with `!` in the TUI.
+2. **The model's tools cannot read tau's credential files.** `read`, `write`, `edit`, `grep`, `find`, `ls`, and `bash` and `powershell` commands are blocked when they touch `credentials.json`, `models.json`, `mcp.json` or `mcp-auth.json` under `~/.tau`, and the model receives a reason starting with `Blocked:`. File tools are judged by path. Commands are judged by text: a command is blocked whenever it contains `credentials.json`, `mcp-auth.json`, `.tau/models.json` or `.tau/mcp.json`, even if it refers to a file with the same name in another directory. In that case let the model use the file tools such as `read` and `edit`, which look at the full path, or run the command yourself with `!` in the TUI.
 
-3. **Keys in output are masked.** tau records a set of key values, and when they appear in tool output, it replaces them with `[已隐藏:<name>]` (Chinese for "hidden") before handing the output to the model and writing it to the session file. Only recorded values are masked.
+3. **Keys in output are masked.** tau records a set of key values, and when they appear in tool output, it replaces them with `[hidden:<name>]` before handing the output to the model and writing it to the session file. Only recorded values are masked.
 
    | Recorded | Not recorded |
    |---|---|
@@ -286,7 +286,7 @@ tau does three things to reduce the chances of keys leaking to the model. They r
 | You set an environment variable in the terminal, but the server in the session still reports `${VAR} has no value` | The default TUI session runs in the resident server, which uses the environment from when it started. Run `tau serve restart` |
 | A local server reports `spawn … ENOENT` | The program cannot be found. Check that `command` holds only the program name, that the arguments are in `args`, and that the program is on `PATH` |
 | The reason is `MCP OAuth authorization requires user interaction` | You are not signed in, or the token is no longer valid. Run `tau mcp login x` |
-| `tau mcp list --check` reports failure for an OAuth server, but it connects in a session | `--check` carries no OAuth token. Use `/mcp` in a session to confirm the status |
+| `tau mcp list --check` reports failure for an OAuth server | There is no login yet, or it has expired. Run `tau mcp login <server>` |
 | A project's server does not appear | The directory is not trusted, or the project file uses `${cred:…}`, key-like environment variables or `auth`. Run `tau mcp list` and look at the lines starting with `!` |
 | A command fails because an environment variable is missing, and the result includes `tau removes … from the environment` | The variable was removed as a key. Add its name to `shell.envAllow` |
 | The model does not use a server's tools | Use `/mcp` to see whether it is connected and how many tools it has. With `exposure` set to `deferred`, tools load only through `tool_search`; with `hidden`, they are out of reach |

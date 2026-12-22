@@ -60,7 +60,7 @@ console.log(`model requests: ${transport.requests.length}`);
 
 | 导出 | 说明 |
 | --- | --- |
-| `createLoopDetectionExtension()` | 扩展本身。选项：`repetitions`（默认 5）、`warnAfter`（默认 3，设为 0 不提醒）、`disabled`（一开始就关闭） |
+| `createLoopDetectionExtension()` | 扩展本身。选项：`repetitions`（默认 5）、`warnAfter`（默认 3，设为 0 不提醒）、`disabled`（一开始就关闭，也可以是函数，每次调用时读） |
 | `LoopDetectionOptions` | 上述选项的类型 |
 | `endsInLoop()` | 判定函数：一串调用的键是否以一个长度 1 到 5 的循环重复 `repetitions` 次结尾 |
 | `stableStringify()` | 对象的键排过序的 JSON，相同的参数不论键的顺序都得到同一个键 |

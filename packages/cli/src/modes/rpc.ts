@@ -295,14 +295,20 @@ export async function runRpcMode(options: RpcModeOptions): Promise<void> {
 
 	const respond = (id: unknown, command: string, data?: unknown): void =>
 		out.write({
-			...(typeof id === "string" ? { id } : {}),
+			...(typeof id === "string" || typeof id === "number" ? { id } : {}),
 			type: "response",
 			command,
 			success: true,
 			...(data !== undefined ? { data } : {}),
 		});
 	const fail = (id: unknown, command: string, error: string): void =>
-		out.write({ ...(typeof id === "string" ? { id } : {}), type: "response", command, success: false, error });
+		out.write({
+			...(typeof id === "string" || typeof id === "number" ? { id } : {}),
+			type: "response",
+			command,
+			success: false,
+			error,
+		});
 	const messages = () => session.messages;
 	const cancelledBy = (error: unknown): boolean => (error as JsonRpcError).code === ERROR_CODES.cancelled;
 

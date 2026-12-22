@@ -99,7 +99,7 @@ describe("audit ledger", () => {
 		assert.equal(existsSync(join(dir, "2026-09-25.jsonl")), true);
 	});
 
-	it("groups runs, filters by trigger, schedule, tool and decision, and totals them", () => {
+	it("groups runs, filters by trigger, tool and decision, and totals them", () => {
 		const now = Date.now();
 		const runs = groupRuns(sample(now));
 		assert.deepEqual(
@@ -108,10 +108,6 @@ describe("audit ledger", () => {
 		);
 		assert.deepEqual(
 			filterRuns(runs, { trigger: "schedule" }).map((run) => run.runId),
-			["r2"],
-		);
-		assert.deepEqual(
-			filterRuns(runs, { schedule: "k3f9" }).map((run) => run.runId),
 			["r2"],
 		);
 		assert.deepEqual(
@@ -151,7 +147,7 @@ describe("audit ledger", () => {
 		registerSecret("sk-secret-1234567890", "OPENAI_API_KEY");
 		assert.equal(
 			summarizeToolArgs("bash", { command: "curl -H 'k: sk-secret-1234567890'  x" }),
-			"curl -H 'k: [已隐藏:OPENAI_API_KEY]' x",
+			"curl -H 'k: [hidden:OPENAI_API_KEY]' x",
 		);
 		assert.equal(summarizeToolArgs("read", { path: "src/a.ts" }), "src/a.ts");
 	});

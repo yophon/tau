@@ -35,7 +35,7 @@ Started the resident server in the background (`tau serve stop` stops it; settin
 |---|---|---|
 | `tau serve start [选项]` | 在后台启动服务，等它能应答后返回（最多等 15 秒）。已在运行时直接返回，这一次给的选项不生效 | `status`（`started` 或 `running`）、`address`、`version`、`pid` |
 | `tau serve stop` | 让服务退出 | `status`（`stopped` 或 `notRunning`）；停掉了服务时有 `pid`，被强制结束时有 `forced: true` |
-| `tau serve restart [选项]` | 先停再启动。升级 `tau` 或改了服务启动时读取的配置后用它 | 同 `start`，另有 `stopped: true \| false`（之前是否有服务被停掉） |
+| `tau serve restart [选项]` | 先停再启动。升级 `tau` 或改了服务启动时读取的配置后用它。不带选项时沿用服务上次启动时的选项，带了就只用新给的；要回到不带选项的状态，先 `tau serve stop` 再 `tau serve start` | 同 `start`，另有 `stopped: true \| false`（之前是否有服务被停掉） |
 | `tau serve status` | 报告服务的状态 | `status`（`running`、`notRunning` 或 `incompatible`）和 `address`，其余见下 |
 
 ```bash
@@ -114,14 +114,13 @@ Windows 上不用 socket 文件，用的是命名管道 `\\.\pipe\tau-<家目录
 | 带过去的 | 来自 | 作用 |
 |---|---|---|
 | 工作目录 | 运行 `tau` 时所在的目录 | 新会话在这个目录里工作；`-c` 和 `--session <id 或名字>` 在这个目录的存档里找会话 |
-| 模型 | `-m`；没有 `-m` 时取这个终端的环境变量 `TAU_MODEL` | 作为这次打开的会话的模型。打开存档会话时，它优先于会话上次使用的模型 |
+| 模型 | `-m` | 作为这次打开的会话的模型。打开存档会话时，它优先于会话上次使用的模型。这个终端的 `TAU_MODEL` 不带过去，服务用的是它启动时的 |
 | 权限档位 | `--permission-mode`；没有时取这个终端的环境变量 `TAU_PERMISSION_MODE` | 作为这次打开的会话的档位 |
 | 不存档 | `--no-session` | 新开的会话不写存档 |
 
-模型和权限档位只在**服务为这次请求新建会话，或者从磁盘加载会话**时应用。以下两种情况不应用，会话保持原样：
+模型和权限档位只在**服务为这次请求新建会话，或者从磁盘加载会话**时应用。接上一个已经在服务内存里的会话时不应用：
 
-- **接上一个已经在服务内存里的会话**。例如 `tau -c` 找到的最近会话正在另一个终端里开着，或者你刚退出、它还没有卸载。要改它的模型或档位，接上之后用 `/model`、`/mode`。
-- **`--session <文件路径>`**。按路径打开会话文件时，`-m`、`TAU_MODEL`、`--permission-mode`、`TAU_PERMISSION_MODE` 都不带过去，模型和档位按下面“没有带”的规则确定。用 `--session <id 或名字>` 打开同一个会话则会带过去。
+例如 `tau -c` 找到的最近会话正在另一个终端里开着，或者你刚退出、它还没有卸载。会话保持它现在的模型和档位，tau 用一行 `The session was already open and keeps …` 说明哪一项没有应用。要改，接上之后用 `/model`、`/mode`。
 
 TUI 打开第一个会话时带这两项。之后在 TUI 里 `/new`、`/resume` 开的会话不带模型，带的档位是 TUI 当时所在的档位，所以换了会话档位不变。`--mode acp` 对它打开的每个会话都带。`--no-session` 只对新开的会话有意义：和 `-c` 或 `--session` 一起用时，打开的仍然是那个存档会话，之后的对话照常写进它的文件。
 
@@ -154,7 +153,7 @@ TUI 打开第一个会话时带这两项。之后在 TUI 里 `/new`、`/resume` 
    tau serve remote on --listen ws://127.0.0.1:7700 # or pick the address
    ```
 
-   这条命令把地址写进全局设置的 `daemon.remote.listen`，并重启正在运行的服务；服务没有在运行时只写设置，不会把服务启动起来，下次启动时生效。重启时不带任何选项：如果服务当初是用 `tau serve start <选项>` 启动的，之后要再执行一次 `tau serve restart <选项>`。`--listen` 必须紧跟在 `on` 后面；地址只接受 `ws://HOST:PORT` 的形式，端口省略时为 7700。命令输出一行 JSON：`status`（`on` 或 `off`）、`listen`、`restarted`（是否重启了服务）和一句提醒未加密的 `note`。
+   这条命令把地址写进全局设置的 `daemon.remote.listen`，并重启正在运行的服务；服务没有在运行时只写设置，不会把服务启动起来，下次启动时生效。重启沿用服务上次启动时的选项。唯一的例外是 `--api-key`：密钥不写进文件，用它启动的服务在执行 `remote on`、`remote off` 或不带选项的 `restart` 时报错，请改用 `tau serve restart -k <密钥>` 加上其他选项。`--listen` 必须紧跟在 `on` 后面；地址只接受 `ws://HOST:PORT` 的形式，端口省略时为 7700。命令输出一行 JSON：`status`（`on` 或 `off`）、`listen`、`restarted`（是否重启了服务）和一句提醒未加密的 `note`。
 3. 配对一台设备：
 
    ```bash
@@ -287,8 +286,8 @@ tau serve --listen unix:// --remote ws://127.0.0.1:7700   # with remote access
 |---|---|
 | `thread/start` | `{ cwd?, model?, permissionMode?, ephemeral?, previousThreadId?, parentSession?, mcpServers? }` → 加入结果。开一个新会话并订阅它。`ephemeral` 的会话不存档；不给 `ephemeral` 而给了 `previousThreadId` 时，沿用那个会话是否存档。`parentSession` 记下新会话来自哪个会话（文件或 id） |
 | `thread/resume` | `{ threadId, afterSeq?, cwd?, model?, permissionMode?, previousThreadId?, mcpServers? }` → 加入结果。会话不在内存里时从 `cwd` 的存档打开；已在内存里（包括正在运行）时直接接上。`model`、`permissionMode`、`mcpServers` 只在这次从磁盘打开时生效，不改变已在内存里的会话 |
-| `thread/import` | `{ path, copy, cwd?, previousThreadId? }` → 加入结果。打开别处的会话文件：`copy` 为真时先复制进 `cwd` 的会话目录，否则就地打开。它没有 `model`、`permissionMode`、`mcpServers` 参数 |
-| `thread/fork` | `{ threadId, entryId?, position? }` → 加入结果。复制会话并转到副本。给了 `entryId` 时复制到该条目之前（`position` 默认 `"before"`），`position: "at"` 时包含该条目；不给时复制整个会话。源会话必须在内存里并且已存档 |
+| `thread/import` | `{ path, copy, cwd?, previousThreadId?, model?, permissionMode? }` → 加入结果。打开别处的会话文件：`copy` 为真时先复制进 `cwd` 的会话目录，否则就地打开。不给 `permissionMode` 时沿用 `previousThreadId` 那个会话的档位。它没有 `mcpServers` 参数 |
+| `thread/fork` | `{ threadId, entryId?, position?, model?, permissionMode? }` → 加入结果。复制会话并转到副本，不给 `permissionMode` 时沿用源会话的档位。给了 `entryId` 时复制到该条目之前（`position` 默认 `"before"`），`position: "at"` 时包含该条目；不给时复制整个会话。源会话必须在内存里并且已存档 |
 | `thread/unsubscribe` | `{ threadId }` → `{ status }`：`unsubscribed`、`notSubscribed` 或 `notLoaded` |
 | `thread/list` | `{ cwd?, allDirectories?, limit? }` → `{ threads }`。某个目录的存档会话，以及在这个目录里新开、还没写盘的会话。`allDirectories` 为真时列出各个目录的存档会话，从新到旧，最多 `limit` 条（默认 50）；存在 `~/.tau/sessions` 以外的不在其中。TUI、`--mode rpc` 在自己进程里启动的服务端不支持 `allDirectories`（`-32600`） |
 | `thread/loaded/list` | `{}` → `{ threads }`。服务内存里的全部会话，不分目录，带 `clients`、`waiting` 和 `preview` |
@@ -404,7 +403,7 @@ tau serve --listen unix:// --remote ws://127.0.0.1:7700   # with remote access
 
 `seq` 在一个会话内递增，每条带 `seq` 的通知也都带 `threadId`。客户端记住最后收到的 `seq`，断线后用 `thread/resume { afterSeq }` 补齐。服务端为每个内存里的会话保留最近 20000 条进日志的通知；`afterSeq` 已经不在这个范围里时，加入结果改为给整个对话的快照，见上文“加入结果”。不进日志的通知和只发给部分客户端的通知也占用编号，所以一个客户端看到的 `seq` 可能不连续，不要把不连续当成丢消息。
 
-`seq` 和日志只存在于内存里。会话从内存卸载后再次加载，或者服务重启之后，编号从 1 重新开始，旧的 `afterSeq` 对应的已经不是原来那条通知，协议里也没有字段标明会话被重新加载过。所以 `afterSeq` 只适合短暂断线（会话还在内存里）之后的补齐；断线超过 60 秒、或者知道服务重启过时，不要带 `afterSeq`，用加入结果里的快照重建对话。加入结果的 `seq` 比你记住的 `afterSeq` 小，说明编号已经重新开始。
+`seq` 和日志只存在于内存里。会话从内存卸载后再次加载，或者服务重启之后，编号从一个更大的数重新开始（起点取自当时的时间），所以旧的 `afterSeq` 一定不在新的日志里：你得到的是快照，不会漏掉通知。`seq` 的值只用来比较先后，不要假设它从 1 开始。
 
 服务端发来的**请求**（审批、对话框）不属于以上三种：仍在等回答的请求在客户端加入会话后重新发给它，见 [服务端发给客户端的请求](#服务端发给客户端的请求)。
 
@@ -544,7 +543,7 @@ await client.startTurn(thread.id, "hello");
 | 要做的事 | 用什么 |
 |---|---|
 | 发任意方法 | `client.call(method, params)`，参数和结果都有类型 |
-| 常用方法的简写 | `initialize(capabilities?)`、`startThread(params?)`、`resumeThread(threadId, afterSeq?)`、`unsubscribe(threadId)`、`listThreads(cwd?)`、`readThread(threadId)`、`startTurn(threadId, input)`、`steer(threadId, input)`、`interrupt(threadId)`。其余方法（包括带 `cwd`、`model` 的 `thread/resume`）用 `call` |
+| 常用方法的简写 | `initialize(capabilities?)`、`startThread(params?)`、`resumeThread(threadId, afterSeq?, cwd?)`、`unsubscribe(threadId)`、`listThreads(cwd?)`、`readThread(threadId, cwd?)`、`startTurn(threadId, input)`、`steer(threadId, input)`、`interrupt(threadId, turnId?)`。其余方法（包括带 `model` 的 `thread/resume`）用 `call` |
 | 收通知 | `client.on(method, handler)`；`client.on("*", (params, method) => …)` 收全部。返回值是取消订阅的函数 |
 | 回答服务端的请求 | `client.handle("item/tool/requestApproval" \| "ui/request", handler)`。每种请求只有一个处理器，再次调用会替换它 |
 | 连接关闭时得到通知 | `client.peer.onClose(handler)` |
@@ -584,11 +583,11 @@ await client.startTurn(thread.id, "hello");
 | 改了 `models.json`、密钥、环境变量，或者 `defaultModel`、`httpProxy` 这类全局设置后不生效 | 这些在服务启动时读取。执行 `tau serve restart` |
 | 改了别的设置、`mcp.json`、扩展或 `AGENTS.md` 后，已经开着的会话没有变化 | 这些在服务打开会话时读取，不需要重启服务。在 TUI 里执行 `/reload`，或者新开一个会话，见 [什么时候读取](#什么时候读取) |
 | 在当前终端里换了 `TAU_BASE_URL`、`TAU_API_KEY` 后请求仍然发往原来的地址 | 会话在服务里运行，用的是服务启动时的环境变量。在设好变量的终端里执行 `tau serve restart`，或者这一次带 `--no-daemon` |
-| `tau -c` 接回的会话换了模型，或者新会话没有用服务的默认模型 | 这个终端的环境变量里设了 `TAU_MODEL`（或者带了 `-m`），它会作为这次打开的会话的模型发给服务，并且优先于会话上次使用的模型。去掉这个变量，见 [这一次运行带给会话的东西](#这一次运行带给会话的东西) |
-| 带了 `-m` 或 `--permission-mode`，打开的会话却没有变 | 这个会话已经在服务内存里（别处开着，或者刚退出还没卸载），或者是用 `--session <文件路径>` 打开的。接上之后用 `/model`、`/mode` 改 |
+| `tau -c` 接回的会话换了模型 | 带了 `-m`，它优先于会话上次使用的模型。服务自己是用 `tau serve start -m …` 启动的时候，也以服务的为准。见 [这一次运行带给会话的东西](#这一次运行带给会话的东西) |
+| 带了 `-m` 或 `--permission-mode`，打开的会话却没有变 | 这个会话已经在服务内存里（别处开着，或者刚退出还没卸载），开头有一行 `The session was already open and keeps …`。接上之后用 `/model`、`/mode` 改 |
 | 新开的会话一开始就是 `bypass` 等不是你设置的档位 | 之前在另一个会话里换过档，它成了服务的默认档位。用 `/mode` 改回来；在全局设置里写 `permissions.defaultMode` 可以固定每个新会话的起始档位，见 [这一次运行带给会话的东西](#这一次运行带给会话的东西) |
 | `tau serve start <选项>` 之后选项没有生效，输出里 `status` 是 `running` | 服务已经在运行，`start` 直接返回。用 `tau serve restart <选项>` |
-| `--listen … is not supported (stdio, unix:// or unix://PATH; WebSocket comes later)` | `tau serve --listen` 只接受 `stdio` 和 `unix://`。给远程设备用的 WebSocket 端口不是用 `--listen` 开的：用 `tau serve remote on`，或者前台运行时加 `--remote ws://HOST:PORT` |
+| `--listen … is not supported (stdio, unix:// or unix://PATH; for other devices add --remote ws://HOST:PORT)` | `tau serve --listen` 只接受 `stdio` 和 `unix://`。给远程设备用的 WebSocket 端口不是用 `--listen` 开的：用 `tau serve remote on`，或者前台运行时加 `--remote ws://HOST:PORT` |
 | 提示 `Lost the connection to the resident server; reconnecting…` | 服务停了或在重启。TUI 在 60 秒内不断重连并接回会话；超时后退出并提示会话已保存，用 `tau -c` 继续 |
 | `tau serve pair` 输出 `The resident server is not running (tau serve start)` | 配对和设备管理需要服务在运行 |
 | `tau serve pair` 输出 `Remote access is off (tau serve remote on)` | 还没有开启远程访问 |

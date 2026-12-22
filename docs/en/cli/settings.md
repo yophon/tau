@@ -36,9 +36,9 @@ Besides these two files, permission rules are also read from `<project>/.tau/set
 
 ### Keys that only work in global settings
 
-The following keys have no effect in project settings. They are either needed before tau asks about project trust, or should be decided only by you:
+The following keys have no effect in project settings, and tau says so when a session opens. They are either needed before tau asks about project trust, or should be decided only by you:
 
-`httpProxy`, `httpIdleTimeoutMs`, `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `webSearch`, `shell.envAllow`, `audit.details`, `tui.*`, `worktree.*`, `daemon.*`, `loopDetection`.
+`httpProxy`, `httpIdleTimeoutMs`, `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `webSearch`, `shell.envAllow`, `audit.details`, `tui.*`, `worktree.*`, `daemon.*`.
 
 ## When changes take effect
 
@@ -85,7 +85,7 @@ So when the session runs in the resident server, only "Process start" keys keep 
 | `images.autoResize` | Scale images down to fit within 2000×2000 when reading them | `true` | Yes | Reload |
 | `images.blockImages` | Send no images to the model; replace them with the text `Image reading is disabled.` | `false` | Yes | Reload |
 | `codemode.mode`, `codemode.inlineBudget` | How other tools are listed to the model once the `codemode` tool is on: `mode` is `on` or `only`, and `inlineBudget` is the token budget for tool declarations. At most 2 scripts run at once; extra ones queue for up to 60 seconds. The environment variable `TAU_CODEMODE_MAX_WORKERS` changes the limit | `on`, 3000 | Yes | Reload |
-| `loopDetection` | When the model issues the same tool call (same name and arguments) 5 times in a row, or a sequence of 2 to 5 calls repeats 5 times in a row, tau stops it and ends the turn. On the 3rd identical call in a row, the model gets one warning first; repeated sequences get no warning and end on the 5th repetition. Identical calls in the same reply count once. `/loop-detection on` and `off` change only the current session | `false` | No | Reload |
+| `loopDetection` | When the model issues the same tool call (same name and arguments) 5 times in a row, or a sequence of 2 to 5 calls repeats 5 times in a row, tau stops it and ends the turn. On the 3rd identical call in a row, the model gets one warning first; repeated sequences get no warning and end on the 5th repetition. Identical calls in the same reply count once. `/loop-detection on` and `off` change only the current session | `false` | Yes | Reload |
 | `checkpoints` | Before the model changes a file with `write`, `edit` or `apply_patch`, back the file up. Backups are grouped by prompt, and `/rewind` can put files back to how they were before a given prompt. Backups live in `~/.tau/checkpoints/<session>`; those unchanged for 30 days are deleted at startup. Changes made by `bash` are not backed up | `true` | Yes | Reload |
 | `permissions` | Permission rules and the default mode; see [Permissions](permissions.md) | None | Yes (with limits) | Next tool call |
 | `hooks` | Hooks; see [Hooks](hooks.md) | None | Yes | Reload |
@@ -175,9 +175,9 @@ The following actions change the settings files. Other keys in the file are left
 
 **A setting I wrote has no effect.** Check in this order:
 
-1. Is the file valid JSON? Settings files are parsed as strict JSON, with no comments or trailing commas. If parsing fails, the whole file is treated as empty. tau prints only one line, a permission-rule diagnostic on standard error when a session opens, `permissions: <file>: not valid JSON (…); none of its rules are in force`, and gives no notice per key. When the session runs in the resident server, that line is printed by the server process and does not appear in your terminal; run `/permissions` in the TUI and the same message is listed under Problems. You can check with `node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" ~/.tau/settings.json`.
-2. Are the value's type and range correct? A key with the wrong type or an out-of-range value is ignored on its own, also without a notice. For example, `daemon.shutdownGraceSeconds` set to 500 or `retry.baseDelayMs` set to 0 has no effect.
-3. Is the key one that only works in global settings (see the list above)?
+1. Is the file valid JSON? Settings files are parsed as strict JSON, with no comments or trailing commas. If parsing fails, the whole file is treated as empty. When a session opens and on `/reload`, a line says `settings: <file>: not valid JSON (…); none of its settings are in force`; `/permissions` in the TUI also lists it under Problems. You can check with `node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" ~/.tau/settings.json`.
+2. Are the value's type and range correct? A key with the wrong type or an out-of-range value is ignored on its own, also with a line, for example `settings: <file>: retry.baseDelayMs must be a whole number of at least 1 (ignored)`. Misspelled key names are not reported.
+3. Is the key one that only works in global settings (see the list above)? In project settings it gets `<key> is read from ~/.tau/settings.json only (ignored here)`.
 4. Is the project the project settings belong to trusted? Ways of running where nobody can be asked (`-p` with standard input not a terminal, `--mode json`) do not ask about trust, and projects you have not agreed to before are treated as untrusted. In an untrusted project, only `permissions.deny` and `permissions.ask` in the project settings take effect.
 5. When is the key read (see "When changes take effect" above)? For "Process start" keys, run `tau serve restart` when the session runs in the resident server; for "Session open" keys, open a new session; for "UI start" keys, quit and run `tau` again.
 

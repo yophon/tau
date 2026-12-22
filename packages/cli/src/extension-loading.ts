@@ -18,6 +18,7 @@ import type { LspHost } from "./lsp.ts";
 import { isProjectTrusted, presentGatedResources } from "./project-trust.ts";
 import { stdioServer } from "./secrets.ts";
 import { readSettings } from "./settings.ts";
+import { settingsDiagnostics } from "./settings-check.ts";
 import { type CliExtension, createUiHost, uiOf } from "./ui-host.ts";
 import { CLI_VERSION, dim, userHome } from "./util.ts";
 
@@ -145,11 +146,14 @@ export function systemPromptSources(
 }
 
 /** settings.json extensions (P40c, pi): extension files and directories; a missing one is reported and skipped. */
-async function loadSettingsExtensions(paths: readonly string[]): Promise<InlineExtension[]> {
+async function loadSettingsExtensions(
+	paths: readonly string[],
+	report: (text: string) => void,
+): Promise<InlineExtension[]> {
 	const loaded: InlineExtension[] = [];
 	for (const path of paths) {
 		if (!existsSync(path)) {
-			console.log(dim(`Extension path not found: ${path}`));
+			report(`Extension path not found: ${path}`);
 			continue;
 		}
 		loaded.push(
@@ -182,6 +186,8 @@ export async function loadExtensionRegistry(
 	hookVoter?: PermissionVoter,
 	/** P46: how this workspace's isolated subagents get their worktrees. */
 	isolate?: BuiltinsOptions["isolate"],
+	/** P126: where what loading has to say goes. */
+	report: (text: string) => void = (text) => console.error(dim(text)),
 ): Promise<LoadedExtensions> {
 	// Built-ins first (tool prompt, tool_search, codemode, P24e), then the host's, then the user's extensions.
 	// P101: this load's own, read for the untrusted directory until the trust decision below.
@@ -200,8 +206,8 @@ export async function loadExtensionRegistry(
 	// The user's extension files are imported before anything loads (their modules' top-level code runs now).
 	const userExtensions = [
 		...(discovered ? await loadExtensionsFromDir(join(userHome(), ".tau", "extensions")) : []),
-		...(await loadSettingsExtensions(userSettingsExtensions)),
-		...(await loadSettingsExtensions(extensionFlags.paths)),
+		...(await loadSettingsExtensions(userSettingsExtensions, report)),
+		...(await loadSettingsExtensions(extensionFlags.paths, report)),
 	];
 	// P71: the CLI's interface extension points (shortcuts, widgets, renderers, flags, user_bash…).
 	// Audit sees even blocked calls. Project code is only imported after the trust decision below.
@@ -222,7 +228,19 @@ export async function loadExtensionRegistry(
 	// P99: a load that fails part-way (a required extension, the trust question, the MCP config)
 	// releases what it loaded so far; the caller keeps the registry it had (a /reload's old one).
 	try {
-		return await loadRest(registry, builtins, userExtensions, cwd, ui, mcp, hooks, recommendLsp, extraMcp, hookVoter);
+		return await loadRest(
+			registry,
+			builtins,
+			userExtensions,
+			cwd,
+			ui,
+			mcp,
+			hooks,
+			recommendLsp,
+			extraMcp,
+			report,
+			hookVoter,
+		);
 	} catch (error) {
 		await closeExtensions(registry).catch(() => undefined);
 		throw error;
@@ -240,6 +258,7 @@ async function loadRest(
 	hooks: HookRunner | undefined,
 	recommendLsp: boolean,
 	extraMcp: readonly ClientMcpServer[],
+	report: (text: string) => void,
 	hookVoter?: PermissionVoter,
 ): Promise<LoadedExtensions> {
 	const discovered = !extensionFlags.none;
@@ -262,15 +281,17 @@ async function loadRest(
 			if (projectFiles.length > 0) await appendExtensions(registry, await importExtensionFiles(projectFiles));
 			// P40c: the project's settings.json extensions, resolved against its .tau directory.
 			const listed = discovered ? (readSettings(join(cwd, ".tau", "settings.json")).extensions ?? []) : [];
-			if (listed.length > 0) await appendExtensions(registry, await loadSettingsExtensions(listed));
+			if (listed.length > 0) await appendExtensions(registry, await loadSettingsExtensions(listed, report));
 		} else {
 			if (projectFiles.length > 0) {
-				console.log(dim(`Skipped ${projectFiles.length} project extension(s): directory not trusted.`));
+				report(`Skipped ${projectFiles.length} project extension(s): directory not trusted.`);
 			}
 			const ignored = present.filter((relative) => relative !== ".tau/extensions");
-			if (ignored.length > 0) console.log(dim(`Ignored ${ignored.join(", ")}: directory not trusted.`));
+			if (ignored.length > 0) report(`Ignored ${ignored.join(", ")}: directory not trusted.`);
 		}
 	}
+	// P126: values of the wrong type and keys a project cannot set, once the trust is known.
+	for (const problem of settingsDiagnostics({ home: userHome(), cwd, projectTrusted })) report(`settings: ${problem}`);
 	// Project codemode settings count only for a trusted directory.
 	builtins.configure({ cwd, projectTrusted, home: userHome() });
 	// Connectors (P32b): MCP servers from ~/.tau/mcp.json and, when trusted, the project's.
@@ -282,7 +303,7 @@ async function loadRest(
 			projectTrusted,
 			envAllow: readSettings(join(userHome(), ".tau", "settings.json")).shellEnvAllow ?? [],
 		});
-		for (const diagnostic of loadedMcp.diagnostics) console.log(dim(`mcp: ${diagnostic}`));
+		for (const diagnostic of loadedMcp.diagnostics) report(`mcp: ${diagnostic}`);
 		// P60: an editor's servers (stdio ones from the environment without secrets, as ACP did, P32b).
 		const brought = extraMcp.map((server) => (server.command ? stdioServer(server) : server));
 		const names = new Set(brought.map((server) => server.name));
@@ -307,7 +328,7 @@ async function loadRest(
 					// servers are asked for MCP 2026-07-28 first.
 					cwd,
 					elicit: createElicitHandler(hooks, openUrl),
-					protocolNegotiation: mcpProtocolNegotiation(process.env, (message) => console.error(dim(`mcp: ${message}`))),
+					protocolNegotiation: mcpProtocolNegotiation(process.env, (message) => report(`mcp: ${message}`)),
 				}),
 			]);
 		}
@@ -322,18 +343,18 @@ async function loadRest(
 		envAllow: readSettings(join(userHome(), ".tau", "settings.json")).shellEnvAllow ?? [],
 		recommend: recommendLsp,
 	});
-	for (const error of lsp.errors) console.log(dim(`lsp: ${error}`));
+	for (const error of lsp.errors) report(`lsp: ${error}`);
 	requireLoaded((await appendExtensions(registry, [lsp.extension])).errors, "The language server extension");
 	// User hooks (P35): ~/.tau/settings.json and, when trusted, the project's.
 	if (hooks) {
 		hooks.configure(loadHookConfig({ home: userHome(), cwd, projectTrusted }));
-		for (const diagnostic of hooks.diagnostics) console.log(dim(`hooks: ${diagnostic}`));
+		for (const diagnostic of hooks.diagnostics) report(`hooks: ${diagnostic}`);
 		requireLoaded(
 			(await appendExtensions(registry, [createHooksExtension(hooks, { voter: hookVoter })])).errors,
 			"The hooks extension",
 		);
 	}
-	reportExtensionLoad(registry);
+	reportExtensionLoad(registry, report);
 	return { registry, projectTrusted, lsp, builtins };
 }
 
@@ -341,11 +362,11 @@ async function loadRest(
  * Extensions that failed to load were rolled back and skipped (pi); say which and
  * why, and name same-name registrations that lost to an earlier one (P23c).
  */
-function reportExtensionLoad(registry: ExtensionRegistry): void {
+function reportExtensionLoad(registry: ExtensionRegistry, report: (text: string) => void): void {
 	for (const { extension, error } of registry.loadErrors) {
-		process.stderr.write(`[extension failed to load, skipped] ${extension}: ${error.message}\n`);
+		report(`[extension failed to load, skipped] ${extension}: ${error.message}`);
 	}
-	for (const warning of registry.warnings) process.stderr.write(`[extension conflict] ${warning}\n`);
+	for (const warning of registry.warnings) report(`[extension conflict] ${warning}`);
 }
 
 export function defaultSystemPrompt(

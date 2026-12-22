@@ -111,14 +111,12 @@ frontmatter 只认一行一个的 `键: 值`，清单可以写成 `a, b` 或 `[a
 | `isolation` | | 写 `worktree` 让它总在自己的 worktree 里运行 |
 | `background` | | 写 `true` 让它总在后台运行 |
 
-缺少 `name` 或 `description` 的文件被忽略。`effort`、`autoCompactWindow`、`maxTurns` 写了不合法的值时，这个字段不生效，其余照常，`/agents` 里会用 `!` 标出原因。`mode`、`isolation`、`background` 写了不认识的值时同样不生效，但没有任何提示，写完用 `/agents` 核对一下那一行有没有出现 `mode: …`、`background`。
+缺少 `name` 或 `description` 的文件被忽略。`mode`、`isolation`、`background`、`effort`、`autoCompactWindow`、`maxTurns` 写了不合法的值时，这个字段不生效，其余照常，`/agents` 里会用 `!` 标出原因。
 
-**`model` 只换模型 ID，不换模型服务。** 子代理和主会话用同一个接口地址、同一把密钥，`model` 的值原样作为模型 ID 发过去。模型 ID 是服务方给模型起的名字（比如 `gpt-4o-mini`）；`models.json` 里的 `provider/id` 则是 tau 用来区分“哪个服务上的哪个模型”的写法，两者不是一回事。所以：
+`model` 有两种写法：
 
-- 主会话在某个服务上，`model` 写这个服务提供的另一个模型的 ID，可以用。
-- 写 `provider/id`，或者写另一个服务才有的模型 ID，不会切换到那个服务。整个字符串被当作模型 ID 发给主会话当前的服务，服务通常回一个“没有这个模型”的错误，子代理失败。
-
-需要让子代理跑在另一个模型服务上时，目前只能先把主会话切到那个服务（`/model`）再派子代理。
+- `provider/id`，和 `models.json` 里的一个模型对得上：子代理跑在那个模型自己的服务上，用它的地址、密钥、价格和上下文窗口，与主会话在哪个服务上无关。
+- 其他写法原样作为模型 ID，发给主会话当前的服务（比如 `gpt-4o-mini`）。那个服务没有这个模型时通常会报错，子代理失败。
 
 `/agents` 列出当前能用的子代理，以及每个来自哪里、带哪些工具和设置。在 TUI 里选中一个可以看它的系统提示词。
 
@@ -170,7 +168,7 @@ frontmatter 只认一行一个的 `键: 值`，清单可以写成 `a, b` 或 `[a
 
 恢复会话后有三点和恢复前不同：
 
-- **要用编号找它。** 恢复后的会话一开始不认识以前起的名字，`send_message` 的 `to` 要写 `sub-N`。用编号联系过一次之后，这个子代理的名字才重新可用。按名字找不到时，报错里列出的“可以发消息的子代理”也不包括还没用编号联系过的那些。编号可以在以前的工具结果里找到（`[agent id: sub-3]`），也可以看 `subagents/` 目录下的文件名。
+- **用编号或名字找它。** 恢复会话后，`send_message` 的 `to` 写 `sub-N` 或当时起的名字都行；几个子代理用过同一个名字时，名字指最新的那个。编号可以在以前的工具结果里找到（`[agent id: sub-3]`），也可以看 `subagents/` 目录下的文件名。
 - **只有结束了的子代理才有存盘。** 存盘发生在子代理结束的时候。正常退出 tau 时，还在后台运行的子代理会被停下并存盘，状态是已停止，恢复后可以继续。进程被强行结束（终端被直接关掉、被信号杀掉）时还在运行的子代理没有存盘；它是第一次运行的话，恢复后找不到它。
 - **你停掉的仍然不能继续。** 被你在 `/tasks` 里停掉的子代理，恢复会话后 `send_message` 同样拒绝。
 
@@ -189,14 +187,14 @@ frontmatter 只认一行一个的 `键: 值`，清单可以写成 `a, b` 或 `[a
 | 现象 | 原因和处理 |
 |---|---|
 | `Unknown agent "x". Available: …` | 没有这个名字的子代理。用 `/agents` 看可用的名字；自己的定义要有 `name` 和 `description` |
-| 项目里 `.tau/agents/` 的定义没有出现在 `/agents` 里 | 项目级定义只在受信任的项目里加载。tau 只在项目有设置、扩展、技能这类资源时才询问是否信任；只有 `.tau/agents/` 的项目不会被询问，它的定义也不会加载。给项目加一个 `.tau/settings.json`（内容可以是 `{}`），重新启动后选择信任。项目信任见 [skills.md](skills.md) |
+| 项目里 `.tau/agents/` 的定义没有出现在 `/agents` 里 | 项目级定义只在受信任的项目里加载。用 `/trust` 选择信任，再执行 `/reload`。项目信任见 [skills.md](skills.md) |
 | `Too many parallel tasks (N). Max is 8.` | 并行任务超过 8 个。分两次派，或改成链式 |
 | `/agents` 里某个子代理带 `!` | frontmatter 里有不合法的值，那个字段没有生效。按提示改 |
 | 子代理报 `--worktree needs a git repository` | 用了 `isolation: "worktree"`，但当前目录不在 git 仓库里 |
 | `… was cancelled by the user; it cannot be resumed.` | 这个子代理是你在 `/tasks` 里停掉的。让模型派一个新的 |
 | 带 `model` 的子代理一启动就失败，报模型不存在之类的错误 | `model` 只能写主会话当前这个模型服务上的模型 ID，写 `provider/id` 或别的服务的模型不会切换服务。见[定义自己的子代理](#定义自己的子代理) |
 | 定义里 `tools` 列了某个工具，子代理却没有它 | 这个名字在主会话里没有注册，被跳过了：名字写错，或者主会话以 `read-only` 启动所以没有写文件和运行命令的工具，或者对应的 MCP 服务器没连上 |
-| 恢复会话后 `send_message` 报 `No subagent "名字"` | 恢复后要先用编号（`sub-N`）联系一次，名字才可用。见[存盘与恢复](#存盘与恢复) |
+| 恢复会话后 `send_message` 报 `No subagent "名字"` | 这个会话里没有起过这个名字的子代理，或者它的存档被删了。见[存盘与恢复](#存盘与恢复) |
 | 子代理报 `Prompt exceeded N turns without completing` | 达到了定义里的 `maxTurns`。调大它，或者把任务拆小 |
 
 ## 相关
