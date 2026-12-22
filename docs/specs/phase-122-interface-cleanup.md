@@ -190,3 +190,5 @@ esbuild 压缩后的 ESM，括号内是 gzip，字节：
 - 内核新增的 38 条结局和早报错测试拿到改之前的提交上跑，32 条不过；其余 6 条防回归，改前改后都过。
 - `smoke:examples`（27 个入口）、`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:weapp`、`smoke:pack` 通过。
 - 全程没有向真实模型发请求。
+
+CI（提交 `d22fd6b`）：三个 gate（Ubuntu 上 Node 22、24，Windows 上 Node 22）、smoke、dialects 全部通过，网站部署成功。
