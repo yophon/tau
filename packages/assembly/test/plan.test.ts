@@ -355,7 +355,7 @@ test("P108: driver capabilities fail required entries and skip optional ones, wi
 	const lacks = 'the driver lacks event "agent_end", steering input, tools';
 	assert.throws(
 		() => planExtensions([audit], driver),
-		new RegExp(`^Error: Unsupported required extension: audit \\(${lacks}\\)$`),
+		new RegExp(`^TauError: Unsupported required extension: audit \\(${lacks}\\)$`),
 	);
 	assert.throws(
 		() => planExtensions([make("queue", { driver: { followUp: true } })], { followUp: false }),
@@ -372,7 +372,7 @@ test("P108: driver capabilities fail required entries and skip optional ones, wi
 	const optional = { ...audit, optional: true };
 	assert.throws(
 		() => planExtensions([make("report", { requires: ["audit"] }), optional], driver),
-		new RegExp(`^Error: Missing required extension: report -> audit \\(${lacks}\\)$`),
+		new RegExp(`^TauError: Missing required extension: report -> audit \\(${lacks}\\)$`),
 	);
 	const registry = await loadPlan(
 		[

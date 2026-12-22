@@ -4,7 +4,7 @@
 import { createAssembly } from "@yophon/tau-assembly";
 import { type Tool, textResult, toolResultText } from "@yophon/tau-kernel";
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
-import { type ApprovalHandler, createToolPermissions, type ToolPolicy } from "@yophon/tau-permissions";
+import type { ApprovalHandler, ToolPolicy } from "@yophon/tau-permissions";
 
 const sendEmail: Tool = {
 	name: "send_email",
@@ -30,12 +30,9 @@ const policy: ToolPolicy = {
 // #endregion
 
 // #region install
-// `permissions.policy` of createAssembly() wants a PermissionPolicy (the default policy's type, with
-// modes), not a plain ToolPolicy. Turn the standard approval step off and load your own instead.
-const assembly = createAssembly({ permissions: false });
-// Last in the list: it then decides after your other extensions have rewritten or blocked the call,
-// where the standard approval step would sit.
-const registry = await assembly.load([createToolPermissions({ policy, ask })], { strict: true });
+// The standard approval step decides with your policy, for this agent and for its subagents.
+const assembly = createAssembly({ permissions: { policy, ask } });
+const registry = await assembly.load([], { strict: true });
 // #endregion
 
 const agent = assembly.createAgent({

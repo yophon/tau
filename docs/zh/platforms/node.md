@@ -38,7 +38,7 @@ assert.deepEqual([...byName.keys()].sort(), ["apply_patch", "bash", "edit", "fin
 |---|---|
 | `NodeFileSystem` | 文件系统能力。`new NodeFileSystem(cwd)`，相对路径按 `cwd` 解析；`moveTo(cwd)` 换工作目录 |
 | `NodeShell` | Shell 能力。`new NodeShell(cwd, options?)`，`exec(command, { timeoutSeconds, signal, onStdout, onStderr })`。`options` 的字段都可选：`env`（命令的环境变量，不给就继承当前进程的）、`commandEnv`（每次执行命令前调用的函数，返回要追加或删除的变量）、`interpreter`（`"bash"` 或 `"powershell"`）、`shellPath`（bash 可执行文件的路径）、`commandPrefix`（加在每条 bash 命令前面的一行） |
-| `NodeBackgroundShell` | 后台命令能力：启动后立刻返回，输出写到文件，可以按编号停止。它作为 `createCodingTools({ shell, background })` 的 `background` 和 `shell` 一起给，`bash` 工具才有后台运行，才有 `task_stop` 工具；不给 `shell` 或者设了 `readOnly` 时，单给它不会多出任何工具 |
+| `NodeBackgroundShell` | 后台命令能力：启动后立刻返回，输出写到文件，可以按编号停止。它作为 `createCodingTools({ shell, background })` 的 `background` 和 `shell` 一起给，`bash` 工具才有后台运行，才有 `task_stop` 工具；不给 `shell` 时 `createCodingTools` 抛出 `invalid_options`，设了 `readOnly` 时不会多出任何工具 |
 | `NodeImageProcessor` | 图片处理能力。PNG、JPEG、GIF、WebP 四种格式原样保留，其他格式先转成 PNG；过大的图片缩小。这个判断只按这张固定的格式表，不看当前模型实际接受什么。转不了或缩不到限制以内时返回 `{ ok: false, message }`，调用方用那段文字代替图片 |
 | `convertImageToPng` | 把一张图片的字节转成 PNG 的字节；图片库加载不了或者解码失败时返回 `null` |
 | `loadExtensionsFromDir` | 加载一个目录下的扩展文件（`.ts`、`.js`、`.mjs`，每个文件默认导出一个扩展函数），结果交给 `ExtensionRegistry.load()` |

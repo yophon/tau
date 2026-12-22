@@ -447,8 +447,10 @@ The note says to ship the release on Friday.
 | `fs`（文件系统） | `read`、`grep`、`find`、`ls`，以及 `write`、`edit`、`apply_patch` |
 | `shell` | `bash` |
 | `shell` 加 `background` | 另有 `task_stop`，并且 `bash` 可以把命令放到后台 |
-| `shell` 加 `powershell` | 另有 `powershell`。只给 `powershell` 而不给 `shell` 时得不到这个工具 |
+| `shell` 加 `powershell` | 另有 `powershell` |
 | `images`（图片处理） | 不增加工具；`read` 读图片时用它缩小图片 |
+
+`background` 和 `powershell` 要和 `shell` 一起给，单独给时抛出 `TauError("invalid_options")`。
 
 第二个参数的 `readOnly: true` 去掉所有会改动东西的工具，只留下 `read`、`grep`、`find`、`ls`。只想要其中几个工具时，用各自的工厂函数，例如 `createReadTool(fs)`、`createBashTool(shell)`。
 

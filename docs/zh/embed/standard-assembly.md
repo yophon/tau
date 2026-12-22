@@ -62,13 +62,13 @@ const agent = assembly.createAgent({
 |---|---|---|
 | `compaction` | `false`，或压缩扩展的选项 | 选项见[重试与压缩](reliability.md#压缩扩展的选项) |
 | `retry` | `false`，或重试扩展的选项 | 选项见[重试与压缩](reliability.md#重试扩展的选项)。退避参数在里面一层：`retry: { retry: { maxRetries: 5 } }` |
-| `permissions` | `false`，或 `{ policy?, ask?, allowVotesFrom? }` | `ask` 是问用户的函数。`policy` 是一个返回 `PermissionPolicy` 的函数（`createDefaultPolicy()` 返回的就是这种策略），不给时用 `supervised` 档位的默认策略。只实现了 `assess` 的自己的策略不能放在这里，装法见[审批](approvals.md#自己写策略)。`false` 表示不装审批，所有调用都直接执行 |
+| `permissions` | `false`，或 `{ policy?, ask?, allowVotesFrom? }` | `ask` 是问用户的函数。`policy` 是权限策略，或者返回策略的函数（每次判定时调用）；不给时用 `supervised` 档位的默认策略。只实现了 `assess` 的自己的策略也可以，见[审批](approvals.md#自己写策略)。`false` 表示不装审批，所有调用都直接执行 |
 | `providerEvents` | `false` | 关掉协议事件 |
 | `navigation` | `false` | 关掉会话导航 |
 | `images` | 一个图片处理器 | Node.js 上用 `@yophon/tau-host-node` 的 `NodeImageProcessor` |
 | `subagents` | 子代理扩展的选项，可以是 `{}` | 见[子代理](#子代理) |
 
-`compaction` 和 `retry` 也可以给一个函数，每次用到时调用，适合设置会在运行中变化的宿主。`permissions` 也可以给函数，但它只在 `load()`（以及创建每个子代理）时被读取一次，`ask` 和 `allowVotesFrom` 在那一刻就定下来了；之后每次工具调用重新读取的只有其中的 `policy()`。所以运行中能换的是策略，换 `ask` 要重新 `load()`。
+`compaction` 和 `retry` 也可以给一个函数，每次用到时调用，适合设置会在运行中变化的宿主。`permissions` 只收对象，运行中能换的是其中的 `policy`：给一个函数，每次工具调用都重新读取。
 
 各部分都关掉的写法。这时它和直接构造 `Agent` 没有区别：
 
@@ -93,7 +93,7 @@ for await (const event of unguarded.prompt("Email Ada.")) {
 
 ```ts
 const policy = createDefaultPolicy({ mode: "supervised" });
-const assembly = createAssembly({ permissions: { policy: () => policy, ask } });
+const assembly = createAssembly({ permissions: { policy, ask } });
 // later, from the next tool call on:
 policy.setMode("autonomous");
 ```
@@ -121,7 +121,7 @@ const registry = await assembly.load(extensions, { strict: true });
 | | 结果 |
 |---|---|
 | 不带 `strict` | 这个扩展被跳过，其余的照常加载。失败记在 `registry.loadErrors` 里，每项是 `{ extension, error }`。`load()` 不抛错，所以要自己检查这个数组 |
-| `strict: true` | `load()` 抛出一个普通的 `Error`，文字是 `Required extension <名字> failed: <原因>`，已经加载的扩展被释放 |
+| `strict: true` | `load()` 抛出 `TauError("invalid_extension")`，文字是 `Required extension <名字> failed: <原因>`，已经加载的扩展被释放 |
 
 `strict` 只管数组里直接写的扩展。下面几种不受它影响：
 
@@ -178,7 +178,7 @@ await registry.close();
 | 选项 | 含义 |
 |---|---|
 | `pricing` | 模型的价格。给了之后，回复里的用量会带上费用 |
-| `policy` | 这个 Agent 单独使用的权限策略，优先于 `createAssembly()` 里的。类型同样是 `PermissionPolicy` |
+| `policy` | 这个 Agent 单独使用的权限策略，优先于 `createAssembly()` 里的。它是一个策略对象，同样只要求实现 `assess` |
 | `childExtensions` | 给这个 Agent 的子代理额外加扩展。它是一个函数 `(request) => Extension[]`，每创建一个子代理调用一次，`request` 里有这个子代理的定义名（`label`）、权限档位（`mode`）等 |
 
 **用哪个注册表。** 不传 `extensions` 时，`createAgent()` 使用这个标准组合最近一次 `load()` 返回的注册表。也可以显式传 `extensions: registry`，两种写法效果相同；显式传主要用于注册表是用别的方式建出来的情况（下文的 `first()` 和 `last()`）。
@@ -203,9 +203,9 @@ try {
   createAgent() needs the registry of this assembly: await assembly.load([...]) first, or pass { extensions } built from first() and last()
 ```
 
-这个检查是为了避免一种不报错的失误：Agent 建出来了，却没有接上注册表，于是没有审批也没有重试，高风险的调用直接执行。它只检查有没有注册表，不检查注册表的内容：显式传 `extensions` 时，里面有没有装标准扩展由你自己负责。
+这个检查是为了避免一种不报错的失误：Agent 建出来了，却没有接上注册表，于是没有审批也没有重试，高风险的调用直接执行。显式传 `extensions` 时，`createAgent()` 还会检查注册表里有没有这个标准组合的全部标准扩展：传入用别的方式建的注册表，或者另一个标准组合的注册表，同样抛出 `TauError("invalid_options")`，文字里列出缺了哪些。
 
-**一个注册表同一时间只服务一个 Agent。** 对同一个注册表创建第二个 Agent 会抛出 `TauError("busy")`，文字是 `Registry already bound. Use handover() while idle or create an independent registry.`。两种情况各有做法：
+**一个注册表同一时间只服务一个 Agent。** 对同一个注册表创建第二个 Agent 会抛出 `TauError("busy")`，文字里写明了换会话要用 `registry.handover(() => assembly.createAgent(…))`。两种情况各有做法：
 
 - 要同时运行多个 Agent（多个会话并行）：每个 Agent 用自己的注册表，最简单的是各自 `createAssembly()` 并 `load()`。
 - 要让同一个界面换到另一个会话（新建会话、打开历史会话）：在前一个 Agent 空闲时把注册表交接给新的 Agent。
@@ -233,7 +233,7 @@ await sharedRegistry.notifySessionStart("startup", secondAgent.extensionContext(
 
 ```text
 5. A second agent on the same registry
-  Registry already bound. Use handover() while idle or create an independent registry.
+  This registry already serves an agent. To move it on to another session, use registry.handover(() => assembly.createAgent(…)) while that agent is idle; for a second agent beside it, load() another assembly.
   second agent: Second session.
   first agent: This extension api/ctx is stale
 ```

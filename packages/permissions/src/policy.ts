@@ -35,9 +35,18 @@ export function stricterMode(a: PermissionMode, b: PermissionMode | undefined): 
  * for medium and high, autonomous asks only for high, bypass allows all.
  * accept-edits is supervised here; the default policy additionally allows file
  * edits inside the working directory in it (P26d, yo-agent / Claude Code). ci (P53c,
- * yo-agent's unattended mode) is accept-edits whose asks are denied instead (deniesAsks).
+ * yo-agent's unattended mode) is accept-edits with a denial where that asks.
  */
 export function resolvePolicyAction(mode: PermissionMode, risk: RiskLevel): PolicyAction {
+	const action = matrixAction(mode, risk);
+	return mode === "ci" && action === "ask" ? "deny" : action;
+}
+
+/**
+ * The matrix as the policy decides with it: ci asks here, and deniesAsks turns that into a denial
+ * after the votes, so a trusted "allow" vote still counts and the denial says ci never asks.
+ */
+function matrixAction(mode: PermissionMode, risk: RiskLevel): PolicyAction {
 	switch (mode) {
 		case "bypass":
 			return "allow";
@@ -240,23 +249,24 @@ export interface PermissionPolicy extends ToolPolicy {
 	forChild(mode?: PermissionMode): PermissionPolicy;
 }
 
-const permissionPolicies = new WeakSet<ToolPolicy>();
-
-/** Whether `policy` came from createDefaultPolicy (and so has modes). */
+/** Whether `policy` has modes: createDefaultPolicy's, or a host's own object with the same members (one wrapping it). */
 export function isPermissionPolicy(policy: ToolPolicy): policy is PermissionPolicy {
-	return permissionPolicies.has(policy);
+	const members = policy as Partial<Record<keyof PermissionPolicy, unknown>>;
+	return (["mode", "setMode", "deniesAsks", "forChild"] as const).every((name) => typeof members[name] === "function");
 }
 
 /**
  * The policy for a child an agent definition puts in `mode` (ext-subagents): the
  * parent's own forChild when it is a permission policy; otherwise the stricter
  * decision of the parent's policy and a default policy in that mode, so a foreign
- * policy keeps its say and the mode still holds.
+ * policy keeps its say and the mode still holds. Without a mode a foreign policy's
+ * child is its forChild(), or the policy itself.
  */
-export function childPolicy(parent: ToolPolicy, mode: PermissionMode): ToolPolicy {
+export function childPolicy(parent: ToolPolicy, mode?: PermissionMode): ToolPolicy {
 	if (isPermissionPolicy(parent)) return parent.forChild(mode);
-	const inMode = createDefaultPolicy({ mode });
 	const parentChild = parent.forChild?.() ?? parent;
+	if (mode === undefined) return parentChild;
+	const inMode = createDefaultPolicy({ mode });
 	const weight: Record<PolicyAction, number> = { allow: 0, ask: 1, deny: 2 };
 	return {
 		assess(call) {
@@ -265,7 +275,7 @@ export function childPolicy(parent: ToolPolicy, mode: PermissionMode): ToolPolic
 			return weight[b.action] > weight[a.action] ? b : a;
 		},
 		deniesTool: (toolName) => parentChild.deniesTool?.(toolName) ?? false,
-		deniesAsks: () => parentChild.deniesAsks?.(),
+		deniesAsks: () => parentChild.deniesAsks?.() ?? inMode.deniesAsks(),
 	};
 }
 
@@ -353,7 +363,7 @@ export function createDefaultPolicy(options?: DefaultPolicyOptions): PermissionP
 			}
 			return { ...base, action: "ask", reason: reason ?? "edit outside the working directory" };
 		}
-		return { ...base, action: resolvePolicyAction(mode, risk), reason };
+		return { ...base, action: matrixAction(mode, risk), reason };
 	};
 
 	const build = (start: PermissionMode): PermissionPolicy => {
@@ -375,7 +385,6 @@ export function createDefaultPolicy(options?: DefaultPolicyOptions): PermissionP
 			deniesAsks: () => (current === "ci" ? "ci mode never asks" : undefined),
 			forChild: (mode) => build(stricterMode(current, mode)),
 		};
-		permissionPolicies.add(policy);
 		return policy;
 	};
 	return build(options?.mode ?? "supervised");

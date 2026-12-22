@@ -201,7 +201,7 @@ strict load rejected: invalid_extension: 1 extension failed to load: broken: mis
 | `ExtensionRegistry.load(exts)` | Failed extensions go into `registry.loadErrors` (each item is `{ extension, error }`); the others load as usual |
 | `ExtensionRegistry.load(exts, { strict: true })` | After every extension has been tried, if any one failed, the extensions that did load are released and it throws `TauError("invalid_extension")`. The message lists each failed extension and its reason; `cause` is the first error |
 | `registry.add(exts)` | Adds extensions to an existing registry. Does not throw; returns `{ errors, warnings }` and also adds them to `registry.loadErrors` and `registry.warnings`. Called while another `add()` or `unload()` has not finished, it immediately returns a `busy` error for each extension; these errors do not go into `loadErrors` |
-| `assembly.load(exts, { strict: true })` | The option of the same name on [the standard assembly](built-in.md#yophontau-assembly); throws at the first failure |
+| `assembly.load(exts, { strict: true })` | The option of the same name on [the standard assembly](built-in.md#yophontau-assembly); throws at the first failure, with the same error code. The message names that one extension, and `cause` is its error |
 
 When you embed tau yourself and the extensions are part of your program, use `strict: true`. When you need to tolerate errors in extensions that users install themselves (as the CLI does), use the default and show `loadErrors` to the user.
 

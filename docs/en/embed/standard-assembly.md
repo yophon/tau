@@ -62,13 +62,13 @@ Compared with constructing `Agent` directly, the thing to watch most is approval
 |---|---|---|
 | `compaction` | `false`, or compaction extension options | For the options, see [Retries and compaction](reliability.md#compaction-extension-options) |
 | `retry` | `false`, or retry extension options | For the options, see [Retries and compaction](reliability.md#retry-extension-options). The backoff parameters sit one level down: `retry: { retry: { maxRetries: 5 } }` |
-| `permissions` | `false`, or `{ policy?, ask?, allowVotesFrom? }` | `ask` is the function that asks the user. `policy` is a function that returns a `PermissionPolicy` (the kind of policy `createDefaultPolicy()` returns); without it, the default policy of the `supervised` mode is used. A policy of your own that implements only `assess` cannot go here; see [Approvals](approvals.md#writing-your-own-policy) for how to install it. `false` means no approval step is installed, and every call runs directly |
+| `permissions` | `false`, or `{ policy?, ask?, allowVotesFrom? }` | `ask` is the function that asks the user. `policy` is a permission policy, or a function that returns one (called for each decision); without it, the default policy of the `supervised` mode is used. A policy of your own that implements only `assess` works too, see [Approvals](approvals.md#writing-your-own-policy). `false` means no approval step is installed, and every call runs directly |
 | `providerEvents` | `false` | Turns off provider events |
 | `navigation` | `false` | Turns off session navigation |
 | `images` | An image processor | On Node.js, use `NodeImageProcessor` from `@yophon/tau-host-node` |
 | `subagents` | Subagent extension options; can be `{}` | See [Subagents](#subagents) |
 
-`compaction` and `retry` can also be functions, called each time the options are needed. This suits hosts whose settings change while running. `permissions` can be a function too, but it is read only once, at `load()` (and when each subagent is created), so `ask` and `allowVotesFrom` are fixed at that moment; the only part read again on each tool call is its `policy()`. So what you can change while running is the policy; changing `ask` requires another `load()`.
+`compaction` and `retry` can also be functions, called each time the options are needed. This suits hosts whose settings change while running. `permissions` only takes an object. What you can change while running is its `policy`: give a function, and it is read again on every tool call.
 
 Turning every part off looks like this. The result is no different from constructing `Agent` directly:
 
@@ -93,7 +93,7 @@ To switch permission modes while running, create the policy yourself and keep a 
 
 ```ts
 const policy = createDefaultPolicy({ mode: "supervised" });
-const assembly = createAssembly({ permissions: { policy: () => policy, ask } });
+const assembly = createAssembly({ permissions: { policy, ask } });
 // later, from the next tool call on:
 policy.setMode("autonomous");
 ```
@@ -121,7 +121,7 @@ The items in the array are usually extensions themselves. An item can also be a 
 | | Result |
 |---|---|
 | Without `strict` | That extension is skipped and the rest load as usual. The failure is recorded in `registry.loadErrors`, each item being `{ extension, error }`. `load()` does not throw, so you have to check this array yourself |
-| `strict: true` | `load()` throws a plain `Error` with the text `Required extension <name> failed: <reason>`, and the extensions already loaded are released |
+| `strict: true` | `load()` throws `TauError("invalid_extension")` with the text `Required extension <name> failed: <reason>`, and the extensions already loaded are released |
 
 `strict` only covers extensions written directly in the array. The following are not affected by it:
 
@@ -178,7 +178,7 @@ The options of `createAgent(options)` are `AgentOptions` (`model`, `transport`, 
 | Option | Meaning |
 |---|---|
 | `pricing` | The model's prices. With it, the usage in replies includes cost |
-| `policy` | A permission policy for this agent alone; it takes precedence over the one in `createAssembly()`. Its type is also `PermissionPolicy` |
+| `policy` | A permission policy for this agent alone; it takes precedence over the one in `createAssembly()`. It is a policy object, and here too only `assess` is required |
 | `childExtensions` | Extra extensions for this agent's subagents. It is a function `(request) => Extension[]`, called once for each subagent created; `request` holds that subagent's definition name (`label`), permission mode (`mode`) and more |
 
 **Which registry it uses.** Without `extensions`, `createAgent()` uses the registry returned by this assembly's most recent `load()`. You can also pass `extensions: registry` explicitly; both have the same effect. Passing it explicitly is mainly for a registry built another way (with `first()` and `last()`, described below).
@@ -203,9 +203,9 @@ It throws `TauError("invalid_options")` with the text:
   createAgent() needs the registry of this assembly: await assembly.load([...]) first, or pass { extensions } built from first() and last()
 ```
 
-This check guards against a silent mistake: an agent that gets built without a registry, and so has no approval step and no retries, letting high-risk calls run directly. It only checks that there is a registry, not what is in it: when you pass `extensions` explicitly, whether it contains the standard extensions is your responsibility.
+This check guards against a silent mistake: an agent that gets built without a registry, and so has no approval step and no retries, letting high-risk calls run directly. When you pass `extensions` explicitly, `createAgent()` also checks that the registry has all the standard extensions of this assembly: a registry built some other way, or one that belongs to another assembly, throws `TauError("invalid_options")` too, and the text lists what is missing.
 
-**A registry serves only one agent at a time.** Creating a second agent over the same registry throws `TauError("busy")` with the text `Registry already bound. Use handover() while idle or create an independent registry.`. Each of the two situations has its own approach:
+**A registry serves only one agent at a time.** Creating a second agent over the same registry throws `TauError("busy")`, whose text says that switching sessions takes `registry.handover(() => assembly.createAgent(…))`. Each of the two situations has its own approach:
 
 - To run several agents at the same time (several sessions in parallel): give each agent its own registry. The simplest way is a separate `createAssembly()` and `load()` for each.
 - To switch the same UI to another session (a new session, or a past one): hand the registry over to the new agent while the previous agent is idle.
@@ -233,7 +233,7 @@ await sharedRegistry.notifySessionStart("startup", secondAgent.extensionContext(
 
 ```text
 5. A second agent on the same registry
-  Registry already bound. Use handover() while idle or create an independent registry.
+  This registry already serves an agent. To move it on to another session, use registry.handover(() => assembly.createAgent(…)) while that agent is idle; for a second agent beside it, load() another assembly.
   second agent: Second session.
   first agent: This extension api/ctx is stale
 ```

@@ -349,12 +349,15 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 		const assembly = createAssembly({
 			compaction: () => ({ ...compactionOptions(), onEvent: compactionEvents.emit }),
 			retry: () => ({ ...retryOptions(), onEvent: retryEvents.emit }),
-			// Before any agent: the mode the next one gets.
-			permissions: () => ({
+			permissions: {
+				// Before any agent: the mode the next one gets.
 				policy: () => policyFor(workspaceMode),
-				ask: onWorkspaceApproval,
+				// Known once the hooks are loaded, which is before last() installs the approval step.
+				get ask() {
+					return onWorkspaceApproval;
+				},
 				allowVotesFrom: hookVoter,
-			}),
+			},
 			images: imageProcessor,
 		});
 		return {
@@ -720,7 +723,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 			compaction,
 			retry: hostRetry,
 		} = assembled.get(agentExtensions) ?? {
-			assembly: createAssembly({ ...BARE, images: imageProcessor }),
+			assembly: createAssembly(BARE),
 		};
 		// P49, P74: read's allow_large reads up to the room compaction leaves in the context (the assembly's).
 		const codingTools = assembly.codingTools(
@@ -728,6 +731,7 @@ export async function openWorkspaceIn(context: WorkspaceContext, spec: Workspace
 				fs,
 				shell: toolShell,
 				background,
+				images: imageProcessor,
 				...(powershellShell && powershellAllowed()
 					? {
 							powershell: {

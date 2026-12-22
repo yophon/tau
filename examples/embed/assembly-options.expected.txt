@@ -9,6 +9,6 @@
 4. Subagents
   tools: send_email, subagent, send_message
 5. A second agent on the same registry
-  Registry already bound. Use handover() while idle or create an independent registry.
+  This registry already serves an agent. To move it on to another session, use registry.handover(() => assembly.createAgent(…)) while that agent is idle; for a second agent beside it, load() another assembly.
   second agent: Second session.
   first agent: This extension api/ctx is stale

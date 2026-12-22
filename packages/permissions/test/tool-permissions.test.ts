@@ -138,7 +138,7 @@ describe("P75 createToolPermissions", () => {
 
 	it("ci (P53c) allows what accept-edits allows and denies what would ask, without asking", async () => {
 		assert.equal(resolvePolicyAction("ci", "low"), "allow");
-		assert.equal(resolvePolicyAction("ci", "medium"), "ask");
+		assert.equal(resolvePolicyAction("ci", "medium"), "deny");
 		assert.equal(stricterMode("accept-edits", "ci"), "ci");
 		assert.equal(stricterMode("ci", "supervised"), "supervised");
 		const runs: string[] = [];

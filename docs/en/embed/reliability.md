@@ -136,7 +136,7 @@ The failed reply that was retried stays in the session record, but no longer app
 | Request exceeds the context window | No; the compaction extension handles it, see below |
 | Other errors (a malformed request returning 400, for example) | No |
 
-This table is a summary. The actual decision has two steps: if the transport attaches a classification to the failure, that is used; if not, the error text is matched against a fixed set of patterns (such as `rate limit`, `overloaded`, `fetch failed`, `timeout`, and a standalone `429` or `503`). So an error thrown by a transport you wrote is retried only if its text matches one of these patterns; an error that says only `ECONNRESET` does not. For the full set of patterns, see [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts).
+This table is a summary. The actual decision has two steps: if the transport attaches a classification to the failure, that is used; if not, the error text is matched against a fixed set of patterns (such as `rate limit`, `overloaded`, `fetch failed`, `timeout`, `ECONNRESET`, and a standalone `429` or `503`). So an error thrown by a transport you wrote is retried only if its text matches one of these patterns. For the full set of patterns, see [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts).
 
 **A failure that cannot be retried does not start retrying.** If it is the first failure of the prompt, the host receives no retry events: it gets a failed reply directly, and the run ends (or, with a fallback model configured, the agent may switch models instead; see below). If it comes after some retries, the host receives an `auto_retry_end` with `success` set to `false`.
 
@@ -190,7 +190,7 @@ The second turn of a run fails once: the first turn's text is kept
 | `retry.baseDelayMs` | `2000` | Milliseconds to wait before the first retry. Each later wait doubles: 2 s, 4 s, 8 s |
 | `retry.maxAgentDelayMs` | `60000` | The cap on a single wait |
 | `fallback.routes` | None | The list of fallback models, each `{ transport, model, label }`; see below. A switch happens only while this run has received no stream event from any model: once the model has answered one turn (by calling a tool, for example), a later failure never sends a single request to a fallback model |
-| `fallback.on` | All five | Which failure reasons switch to a fallback model: `"rate_limit"`, `"overloaded"`, `"network"`, `"auth"`, `"billing"`. A failure whose reason is not recognized never switches; HTTP 500 is one |
+| `fallback.on` | All five | Which failure reasons switch to a fallback model: `"rate_limit"`, `"overloaded"`, `"network"`, `"auth"`, `"billing"`. A failure whose reason is not recognized never switches, for example `HTTP 400` |
 | `fallback.onSwitch(event)` | None | Called on a switch; `event` is `{ from, to, reason, message }`. `from` is `<provider>/<model>`, for example `openai-compat/main-model`; `to` is the `label` of the fallback route |
 | `onEvent(event)` | None | Receives retry events; see below |
 
@@ -243,7 +243,7 @@ A later turn fails: the fallback model is not asked
   requests to the fallback model: 0
 ```
 
-The reason for the failure must also be recognized. The transport may attach it; otherwise it comes from the HTTP status code and the error text: 401 and 403 are `"auth"`, 402 and wording about billing are `"billing"`, 429 is `"rate_limit"`, 503 and 529 are `"overloaded"`, and 502, 504, failed connections and timeouts are `"network"`. HTTP 500 has no recognized reason, so a 500 does not switch to a fallback model even at the start of a run.
+The reason for the failure must also be recognized. The transport may attach it; otherwise the HTTP status code decides: 401 and 403 are `"auth"`, 402 is `"billing"`, 429 is `"rate_limit"` (`"billing"` when the body talks about billing), 500, 502, 503, 504, 520, 524 and 529 are `"overloaded"`, and any other status does not switch. Without a status code the error text decides, using the same table as retries: every text that is retried has a reason, with failed connections and timeouts being `"network"`; in addition, wording about an invalid key is `"auth"`, and wording about billing is `"billing"`.
 
 ```text
 The same, with a fallback model

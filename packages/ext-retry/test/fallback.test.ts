@@ -19,6 +19,7 @@ import {
 	type ToolCall,
 	type TransportRequest,
 } from "@yophon/tau-kernel";
+import { scriptedTransport } from "@yophon/tau-kernel/testing";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
 import { createFallbackChain, type FallbackSwitch, type RetryOptions } from "../src/index.ts";
 import { type AnyEvent, retryingAgent } from "./agents.ts";
@@ -259,4 +260,36 @@ describe("P70 createFallbackChain (moved from packages/providers/test/fallback.t
 		const second = createFallbackChain({ transport: answer, model: "m", label: "p/m" }, options);
 		assert.equal(second.fallBack(new HttpError(503, "busy")), true, "a new run starts on the primary again");
 	});
+});
+
+describe("server failures switch however they are reported", () => {
+	for (const [title, main] of [
+		["a real 500 response", () => route("main", () => new HttpError(500, "internal"), [])],
+		["a real 502 response", () => route("main", () => new HttpError(502, "bad gateway"), [])],
+		["a scripted HTTP 502", () => scriptedTransport([{ error: "HTTP 502: bad gateway" }])],
+		["a scripted HTTP 500", () => scriptedTransport([{ error: "HTTP 500: upstream down" }])],
+	] as const) {
+		it(title, async () => {
+			const switches: FallbackSwitch[] = [];
+			const spare = { transport: route("spare", () => reply("from spare"), []), model: "small", label: "q/small" };
+			const agent = await agentWith(main(), { routes: [spare], onSwitch: (event) => switches.push(event) });
+			await drain(agent, "hi");
+			assert.deepEqual(replies(agent), ["from spare"]);
+			assert.deepEqual(
+				switches.map((s) => s.reason),
+				["overloaded"],
+			);
+		});
+	}
+});
+
+it("a bare ECONNRESET is retried before it switches", async () => {
+	const seen: string[] = [];
+	const sleeps: number[] = [];
+	const spare = { transport: route("spare", () => reply("from spare"), seen), model: "small", label: "q/small" };
+	const main = route("main", () => new Error("ECONNRESET"), seen);
+	const agent = await agentWith(main, { routes: [spare] }, 1, sleeps);
+	await drain(agent, "hi");
+	assert.deepEqual(seen, ["main:big", "main:big", "spare:small"]);
+	assert.equal(sleeps.length, 1);
 });

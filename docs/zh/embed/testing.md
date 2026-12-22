@@ -310,18 +310,18 @@ test("a rate-limited request is retried and the question is answered", async (t)
 | 顺序 | 文字里含有 | 结果 |
 | --- | --- | --- |
 | 1 | 超出上下文窗口的写法，例如 `prompt is too long`、`exceeds the context window`、`maximum context length is 8192 tokens`、`context_length_exceeded`、`too many tokens`，或者以 `HTTP 413` 开头 | 不重试，交给压缩扩展处理。含 `rate limit`、`too many requests` 的不算这一类 |
-| 2 | 额度和账单：`GoUsageLimitError`、`FreeUsageLimitError`、`Monthly usage limit reached`、`available balance`、`insufficient_quota`、`out of budget`、`quota exceeded`、`billing`、`subscription_sharing_usage_limit_exceeded`、`subscription_sharing_workplace_individual_usage_limit_exceeded` | 不重试，即使同时含有下面的写法（例如 `HTTP 429: insufficient_quota`） |
-| 3 | 状态码，作为独立的数字出现：`429`、`500`、`502`、`503`、`504`、`520`、`524`。例如 `HTTP 500: upstream down`、`HTTP 502: bad gateway` | 重试 |
+| 2 | 额度和账单：`GoUsageLimitError`、`FreeUsageLimitError`、`Monthly usage limit reached`、`available balance`、`insufficient balance`（`quota`、`credit`、`funds` 同样）、`payment required`、`out of budget`、`quota exceeded`、`billing`、`subscription_sharing_usage_limit_exceeded`、`subscription_sharing_workplace_individual_usage_limit_exceeded` | 不重试，即使同时含有下面的写法（例如 `HTTP 429: insufficient_quota`） |
+| 3 | 状态码，作为独立的数字出现：`429`、`500`、`502`、`503`、`504`、`520`、`524`、`529`。例如 `HTTP 500: upstream down`、`HTTP 502: bad gateway` | 重试 |
 | 3 | 限流和过载：`rate limit`、`too many requests`、`overloaded`、`server_busy`、`servers are currently busy`、`currently experiencing high demand`、`model is at capacity`、`ResourceExhausted`、`subscription_sharing_usage_unavailable`、`subscription_sharing_user_unavailable` | 重试 |
-| 3 | 服务端出错：`service unavailable`（也包括 `service is temporarily unavailable`）、`server error`、`internal error`、`provider returned an error`、`unable to forward upstream`、`upstream request failed`、`upstream_stream_read_error`、`upstream connect`、`exceeded request buffer limit while retrying upstream` | 重试 |
-| 3 | 网络：`network error`、`connection error`、`connection refused`、`connection lost`、`other side closed`、`fetch failed`、`network request failed`、`getaddrinfo`、`ENOTFOUND`、`EAI_AGAIN`、`reset before headers`、`socket hang up`、`socket connection was closed`、`request to <地址> failed, reason:` | 重试 |
+| 3 | 服务端出错：`unavailable`（文字以 `HTTP 4xx` 开头时只认 `service unavailable` 和 `service is temporarily unavailable`）、`server error`、`internal error`、`provider returned an error`、`unable to forward upstream`、`upstream request failed`、`upstream_stream_read_error`、`exceeded request buffer limit while retrying upstream` | 重试 |
+| 3 | 网络：`network`（文字以 `HTTP 4xx` 开头时只认 `network error` 和 `network request failed`）、`upstream connect`、`connection error`、`connection refused`、`connection lost`、`other side closed`、`fetch failed`、`getaddrinfo`、`ECONNRESET`、`ECONNREFUSED`、`ENOTFOUND`、`EAI_AGAIN`、`reset before headers`、`socket hang up`、`socket connection was closed`、`request to <地址> failed, reason:` | 重试 |
 | 3 | 超时和流中断：`timeout`、`timed out`、`terminated`、`stream was interrupted`、`stream read failed`、`ended without`、`stream ended before message_stop`、`stream ended before a terminal response event`、`stream disconnected before completion`、`pending stream has been canceled`、`http2 stream failed`、`http/2 stream failed`、`http2 request did not get a response`、`websocket closed`、`websocket error` | 重试 |
 | 3 | 服务要求重试：`retry delay`、`you can retry your request`、`try your request again`、`please retry your request` | 重试 |
-| 4 | 都不含，例如 `HTTP 400: bad request`、`HTTP 401: invalid API key`、`HTTP 404: not found`、`HTTP 501: not implemented`、只写着 `ECONNRESET` | 不重试 |
+| 4 | 都不含，例如 `HTTP 400: bad request`、`HTTP 401: invalid API key`、`HTTP 404: not found`、`HTTP 501: not implemented` | 不重试 |
 
 “独立的数字”指前后不紧挨着字母或数字：`HTTP 500: …` 算，`request id a500b` 不算。第 1 类的完整写法见 [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts) 里的 `OVERFLOW_PATTERNS`。
 
-配了备用模型时，切不切换按另一套规则看失败的原因，见[备用模型](reliability.md#备用模型)。剧本的失败只有文字，原因从文字里认：`401`、`403`、`unauthorized`、`forbidden`、`invalid api key`、`authentication` 是 `"auth"`；`402`、`billing`、`payment required`、`insufficient balance`（`quota`、`credit`、`funds` 同样）、`quota exceeded` 是 `"billing"`；`429`、`rate limit`、`too many requests` 是 `"rate_limit"`；`503`、`529`、`overloaded`、`unavailable` 是 `"overloaded"`；`network`、`ECONNREFUSED`、`ECONNRESET`、`ENOTFOUND`、`fetch failed`、`timeout`、`timed out` 是 `"network"`。认不出原因的失败不会切换，`HTTP 500: …` 和 `HTTP 502: …` 这两种文字都是这样。真实的 HTTP 响应按状态码认，502 和 504 算 `"network"`，500 仍然认不出。
+配了备用模型时，切不切换看失败的原因，见[备用模型](reliability.md#备用模型)。文字以 `HTTP <状态码>` 开头时按状态码认，和收到真实的 HTTP 响应一样：`HTTP 500: …`、`HTTP 502: …` 都是 `"overloaded"`，`HTTP 400: …` 认不出原因、不切换。其他文字先看第 2 类和 `402`（`"billing"`），再看 `401`、`403`、`unauthorized`、`forbidden`、`invalid api key`、`authentication`（`"auth"`），最后看第 3 类：`429`、`rate limit`、`too many requests`、`ResourceExhausted`、`retry delay` 是 `"rate_limit"`，网络、超时和流中断的写法是 `"network"`，其余都是 `"overloaded"`。
 
 ## 测审批
 

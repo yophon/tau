@@ -136,7 +136,7 @@ The same kind of failure, read the wrong way
 | 请求超出上下文窗口 | 不重试，由压缩扩展处理，见下文 |
 | 其他错误（例如请求格式不对的 400） | 不重试 |
 
-这张表是概括。实际的判断分两步：模型通道给失败附带了分类时用它；没有分类时，用错误文字去匹配一组固定的写法（例如 `rate limit`、`overloaded`、`fetch failed`、`timeout`、独立出现的 `429` 或 `503`）。所以自己写的模型通道抛出的错误，文字要落在这些写法里才会被重试；一条只写着 `ECONNRESET` 的错误就不在其中。完整的写法见 [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts)。
+这张表是概括。实际的判断分两步：模型通道给失败附带了分类时用它；没有分类时，用错误文字去匹配一组固定的写法（例如 `rate limit`、`overloaded`、`fetch failed`、`timeout`、`ECONNRESET`、独立出现的 `429` 或 `503`）。所以自己写的模型通道抛出的错误，文字要落在这些写法里才会被重试。完整的写法见 [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts)。
 
 **一次不可重试的失败不会开始重试。** 如果它是这次提问遇到的第一个失败，宿主不会收到任何重试事件：直接收到一条出错的回复，然后运行结束（配了备用模型时可能改为切换模型，见下文）。如果它出现在几次重试之后，宿主会收到一个 `success` 为 `false` 的 `auto_retry_end`。
 
@@ -190,7 +190,7 @@ The second turn of a run fails once: the first turn's text is kept
 | `retry.baseDelayMs` | `2000` | 第一次重试前等待的毫秒数。之后每次翻倍：2 秒、4 秒、8 秒 |
 | `retry.maxAgentDelayMs` | `60000` | 单次等待的上限 |
 | `fallback.routes` | 无 | 备用模型的列表，每项是 `{ transport, model, label }`，见下文。只在这次运行还没有从任何模型收到过流事件时切换：模型已经回复过一轮（例如调用过工具）之后的失败，一次也不会请求备用模型 |
-| `fallback.on` | 全部五种 | 哪些原因的失败会切到备用模型：`"rate_limit"`、`"overloaded"`、`"network"`、`"auth"`、`"billing"`。认不出原因的失败不切换，HTTP 500 就是这样 |
+| `fallback.on` | 全部五种 | 哪些原因的失败会切到备用模型：`"rate_limit"`、`"overloaded"`、`"network"`、`"auth"`、`"billing"`。认不出原因的失败不切换，例如 `HTTP 400` |
 | `fallback.onSwitch(event)` | 无 | 切换时调用，`event` 是 `{ from, to, reason, message }`。`from` 是 `<provider>/<模型名>`，例如 `openai-compat/main-model`；`to` 是那条备用路线的 `label` |
 | `onEvent(event)` | 无 | 接收重试事件，见下文 |
 
@@ -243,7 +243,7 @@ A later turn fails: the fallback model is not asked
   requests to the fallback model: 0
 ```
 
-失败的原因还要能认出来。原因由模型通道附带，或者按 HTTP 状态码和错误文字判断：401、403 是 `"auth"`，402 和欠费的说法是 `"billing"`，429 是 `"rate_limit"`，503、529 是 `"overloaded"`，502、504 和连接失败、超时是 `"network"`。HTTP 500 认不出原因，所以即使在运行开头，500 也不会切到备用模型。
+失败的原因还要能认出来。原因由模型通道附带，或者按 HTTP 状态码判断：401、403 是 `"auth"`，402 是 `"billing"`，429 是 `"rate_limit"`（正文里是欠费的说法时是 `"billing"`），500、502、503、504、520、524、529 是 `"overloaded"`，其他状态码不切换。没有状态码时看错误文字，用的是和重试同一张表：会被重试的写法都有原因，连接失败和超时是 `"network"`；另外，密钥无效的说法是 `"auth"`，欠费的说法是 `"billing"`。
 
 ```text
 The same, with a fallback model
