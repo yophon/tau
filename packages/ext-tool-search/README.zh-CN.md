@@ -8,7 +8,7 @@
 
 Agent 的工具多到不想在每次请求里都描述一遍时用它，典型情况是连了好几个 MCP 服务器。注册时写了 `exposure: "deferred"` 或 `"codemode"` 的工具不会出现在请求里。模型用几个关键词调用 `tool_search`；扩展用 BM25 在这些未声明工具的名字、描述和参数描述上排序，并启用最匹配的几个。启用工具集的变化和其他变化一样记进会话，所以会话续接之后仍然有效。
 
-`tool_search` 自己注册时是未启用的。像下面的例子那样用 `agent.setActiveTools()` 打开它。MCP 扩展 [`@yophon/tau-ext-mcp-http`](../ext-mcp-http/README.zh-CN.md) 在某个服务器的工具被延后时会自动打开它。tau 的 CLI 已经装了这个扩展，在 CLI 里用 `--tools +tool_search` 启用这个工具。
+`tool_search` 自己在扩展加载后就是启用的。宿主用 `agent.setActiveTools()` 指定启用哪些工具时，要保留它就把 `tool_search` 写进列表。tau 的 CLI 已经装了这个扩展，但默认不开这个工具：用 `--tools +tool_search` 启用，或者在某个 MCP 服务器的工具被延后时自动启用。
 
 ## 适用环境
 
@@ -48,7 +48,6 @@ const tool: Tool = { name: "list_issues", description: "List open issues.", para
 const extensions = await ExtensionRegistry.load([createToolSearchExtension(), (api) => api.registerTool(tool)]);
 const transport = scriptedTransport([{ toolCalls: [{ name: "tool_search", arguments: { query: "issues" } }] }, "Yes."]);
 const agent = new Agent({ model: { id: "scripted" }, transport, extensions });
-agent.setActiveTools([...agent.getActiveTools(), "tool_search"]); // registered inactive: switch it on
 for await (const event of agent.prompt("Are there open issues?")) {
 	if (event.type === "tool_result") console.log(toolResultText(event.result));
 }
@@ -61,7 +60,7 @@ console.log(agent.getActiveTools());
 
 | 导出 | 说明 |
 | --- | --- |
-| `createToolSearchExtension()` | 扩展本身。没有选项，把 `tool_search` 注册成未启用，风险标记为 `low` |
+| `createToolSearchExtension()` | 扩展本身。没有选项，注册 `tool_search` 并启用它，风险标记为 `low` |
 | `createToolSearchTool()` | 单独的工具。它的 `tools` 选项是用来搜索和启用工具的对象，扩展的 `api` 就符合要求 |
 | `Bm25Ranker`、`ToolRanker` | 排序器和排序器的接口。`rank(query, documents, limit)` 返回工具名和分数 |
 | `createToolSearchDocument()` | 一个工具的检索字段：名字、描述连同参数结构里的描述、所属的命名空间 |

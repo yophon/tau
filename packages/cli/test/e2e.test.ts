@@ -1263,6 +1263,7 @@ test("--tools +codemode runs a script that reads files; codemode stays undeclare
 			const first = mock.requests[0] as { tools?: { function: { name: string } }[]; messages: { content: string }[] };
 			assert.ok((first.tools ?? []).some((tool) => tool.function.name === "codemode"));
 			assert.match(first.messages[0].content, /Use the available tools \([^)]*codemode[^)]*\)/);
+			assert.match(first.messages[0].content, /\n- codemode: Run JavaScript that calls other tools\n/);
 			assert.match(first.messages[0].content, /Use codemode to batch independent tool calls/);
 			const second = mock.requests[1] as { messages: { role: string; content: string }[] };
 			const toolMessage = second.messages.find((message) => message.role === "tool");
@@ -1278,6 +1279,8 @@ test("--tools +codemode runs a script that reads files; codemode stays undeclare
 			assert.equal(await cli.waitForExit(), 0, cli.output());
 			const request = mock.requests[0] as { tools?: { function: { name: string } }[] };
 			assert.ok(!(request.tools ?? []).some((tool) => ["codemode", "tool_search"].includes(tool.function.name)));
+			assert.match(JSON.stringify(request), /- read: Read file contents/);
+			assert.doesNotMatch(JSON.stringify(request), /- codemode: /);
 		} finally {
 			await mock.close();
 		}

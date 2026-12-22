@@ -756,7 +756,6 @@ export function createCodemodeTool(
 		},
 		// Scripts must not start other scripts.
 		exposure: "model-only",
-		defaultActive: false,
 		prepareLoadout: (loadout) => prepareCodemodeLoadout(loadout, options),
 		reachesTools: (input) => getScriptReach(input.code),
 		execute: async (args, signal, onUpdate, ctx) => {
@@ -776,9 +775,9 @@ export function createCodemodeTool(
 }
 
 /**
- * codemode as an extension. It registers inactive (pi): activate it with
- * `--tools +codemode` or setActiveTools(); MCP servers with `codemode` exposure
- * activate it. Its risk is low: a script has no ambient authority, and every
+ * codemode as an extension. Registering it activates it (P122; pi registers it inactive);
+ * a host's own setActiveTools() and a resumed session's recorded tools win, as for any
+ * tool. Its risk is low: a script has no ambient authority, and every
  * nested call passes the policy and approval gates on its own (D20).
  */
 export function createCodemodeExtension(options: CodemodeExtensionOptions): Extension {

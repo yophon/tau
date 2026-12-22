@@ -422,7 +422,7 @@ token 数是估计值：用最近一次回复里服务报告的用量，加上�
 | 成员 | 作用 |
 |---|---|
 | `extension` | 放进注册表的扩展 |
-| `compact(agent, options?)` | 现在就压缩。返回压缩结果；没有可压缩的内容时返回 `undefined`。`options` 可以给 `customInstructions`（对摘要的额外要求）和 `signal` |
+| `compact(agent, options?)` | 现在就压缩。返回压缩结果；没有可压缩的内容时返回 `undefined`。`options` 可以给 `customInstructions`（对摘要的额外要求）、`signal` 和 `onEvent`（这次压缩的事件，见下文） |
 | `request(customInstructions?)` | 在 Agent 的下一次请求之前压缩一次 |
 | `usage(agent)` | 上下文有多满：`{ tokens, contextWindow?, reserveTokens? }`，可以用来显示“上下文已用百分之几” |
 | `summarizer(agent)` | 返回一个生成分支摘要的函数，交给[会话导航](sessions.md#分支与回到之前的节点)用。换了 `policy` 而新策略不写分支摘要时返回 `undefined` |
@@ -430,8 +430,8 @@ token 数是估计值：用最近一次回复里服务报告的用量，加上�
 <!-- snippet: examples/embed/reliability-compaction.ts#manual -->
 ```ts
 // Compact now, between runs. Resolves to the result, or to undefined when there is nothing to
-// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() is not called
-// for it: that one reports the compactions the agent's runs make.
+// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() reports the
+// compactions the agent's runs make; to get the events of this one, pass an `onEvent` here.
 const result = await compaction.compact(agent, { customInstructions: "Keep it to one sentence." });
 console.log(`manual compaction: ${result ? `done, ${result.tokensBefore} tokens before` : "nothing to compact"}`);
 ```
@@ -440,7 +440,7 @@ console.log(`manual compaction: ${result ? `done, ${result.tokensBefore} tokens 
 
 ### 压缩事件
 
-和重试一样，压缩事件通过 `onEvent` 回调到达，不在 `agent.prompt()` 的事件里。`onEvent` 报告的是运行过程中发生的压缩（自动、`request()` 请求的、溢出恢复）。手动调用 `compact()` 的结果直接看它的返回值或抛出的错误。
+和重试一样，压缩事件通过 `onEvent` 回调到达，不在 `agent.prompt()` 的事件里。`onEvent` 报告的是运行过程中发生的压缩（自动、`request()` 请求的、溢出恢复）。手动调用 `compact()` 时，同样的事件在它返回或抛错之前发给它自己 `options` 里的 `onEvent`；返回值和抛出的错误说的是同一个结果。
 
 | 事件 | 字段 | 含义 |
 |---|---|---|

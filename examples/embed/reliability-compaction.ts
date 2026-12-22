@@ -79,8 +79,8 @@ console.log(context());
 
 // #region manual
 // Compact now, between runs. Resolves to the result, or to undefined when there is nothing to
-// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() is not called
-// for it: that one reports the compactions the agent's runs make.
+// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() reports the
+// compactions the agent's runs make; to get the events of this one, pass an `onEvent` here.
 const result = await compaction.compact(agent, { customInstructions: "Keep it to one sentence." });
 console.log(`manual compaction: ${result ? `done, ${result.tokensBefore} tokens before` : "nothing to compact"}`);
 // #endregion

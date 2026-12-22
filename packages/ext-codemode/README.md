@@ -8,7 +8,7 @@ English · [简体中文](README.zh-CN.md)
 
 Use it when one answer takes many tool calls: batching independent calls, chaining them, or filtering a large result before the model reads it. Without it every call is a round trip to the model and every result enters the context. It is an extension for an `Agent` from [`@yophon/tau-kernel`](../kernel/README.md). A script calls tools as `await tools.<name>({ ...args })`. It has no file system, network or timers of its own, and every call it makes passes argument validation, extension handlers and approvals exactly as a direct call does.
 
-The package has two entries. `@yophon/tau-ext-codemode/node` brings the sandbox with it and is the one to use on Node. The main entry takes a sandbox from you, for hosts that run QuickJS some other way. `codemode` is registered inactive; turn it on with `agent.setActiveTools()`. The tau CLI already loads this extension; there the tool is enabled with `--tools +codemode`.
+The package has two entries. `@yophon/tau-ext-codemode/node` brings the sandbox with it and is the one to use on Node. The main entry takes a sandbox from you, for hosts that run QuickJS some other way. `codemode` is active as soon as the extension is loaded; a host that sets the active tools with `agent.setActiveTools()` includes `codemode` in the list to keep it. The tau CLI already loads this extension but leaves the tool off; there it is enabled with `--tools +codemode`, or by an MCP server whose `exposure` is `codemode`.
 
 ## Runs on
 
@@ -49,7 +49,6 @@ const code = 'return (await Promise.all(["Oslo", "Rome"].map((city) => tools.wea
 const transport = scriptedTransport([{ toolCalls: [{ name: "codemode", arguments: { code } }] }, "Both are sunny."]);
 const extensions = await ExtensionRegistry.load([createNodeCodemodeExtension()], { strict: true });
 const agent = new Agent({ model: { id: "scripted" }, transport, extensions, tools: [weather] });
-agent.setActiveTools([...agent.getActiveTools(), "codemode"]); // registered inactive: switch it on
 for await (const event of agent.prompt("Weather in Oslo and Rome?")) {
 	if (event.type === "tool_result") console.log(toolResultText(event.result));
 }

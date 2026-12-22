@@ -56,7 +56,7 @@ api.registerTool({
 | `executionMode` | 否 | `"sequential"` 表示这个工具不能和别的工具同时执行，见[执行方式](#执行方式) |
 | `exposure` | 否 | 模型怎样接触到这个工具，默认 `"direct"`：声明给模型，模型直接调用。其余取值（`"model-only"`、`"codemode"`、`"deferred"`、`"hidden"`）用于工具搜索、脚本调用这类场景，见 [`tools.ts`](../../../packages/kernel/src/tools.ts) 里 `ToolExposure` 的说明 |
 | `outputSchema` | 否 | 结果里 `structuredContent` 的 JSON Schema |
-| `promptSnippet`、`promptGuidelines` | 否 | 留给宿主拼系统提示词用的一行简介和若干条使用建议。内核不读它们。CLI 的默认系统提示词会列出当前声明给模型的工具的 `promptGuidelines` |
+| `promptSnippet`、`promptGuidelines` | 否 | 留给宿主拼系统提示词用的一行简介和若干条使用建议。内核不读它们。CLI 的默认系统提示词会列出当前声明给模型的工具的 `promptSnippet`（每个工具一行，没有写的只列名字）和 `promptGuidelines`。用户替换了整个系统提示词时两者都不加 |
 
 ## 执行函数
 

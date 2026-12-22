@@ -422,7 +422,7 @@ When the window is very small, `reserveTokens` and `keepRecentTokens` are both c
 | Member | What it does |
 |---|---|
 | `extension` | The extension that goes into the registry |
-| `compact(agent, options?)` | Compacts now. Returns the compaction result, or `undefined` when there is nothing to compact. `options` can carry `customInstructions` (extra instructions for the summary) and `signal` |
+| `compact(agent, options?)` | Compacts now. Returns the compaction result, or `undefined` when there is nothing to compact. `options` can carry `customInstructions` (extra instructions for the summary), `signal`, and `onEvent` (the events of this compaction; see below) |
 | `request(customInstructions?)` | Compacts once before the agent's next request |
 | `usage(agent)` | How full the context is: `{ tokens, contextWindow?, reserveTokens? }`. You can use it to show what percentage of the context is used |
 | `summarizer(agent)` | Returns a function that writes branch summaries, for [session navigation](sessions.md#branches-and-going-back-to-an-earlier-entry). Returns `undefined` when you replaced `policy` and the new policy does not write branch summaries |
@@ -430,8 +430,8 @@ When the window is very small, `reserveTokens` and `keepRecentTokens` are both c
 <!-- snippet: examples/embed/reliability-compaction.ts#manual -->
 ```ts
 // Compact now, between runs. Resolves to the result, or to undefined when there is nothing to
-// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() is not called
-// for it: that one reports the compactions the agent's runs make.
+// compact yet; rejects when the compaction fails. The `onEvent` of createCompaction() reports the
+// compactions the agent's runs make; to get the events of this one, pass an `onEvent` here.
 const result = await compaction.compact(agent, { customInstructions: "Keep it to one sentence." });
 console.log(`manual compaction: ${result ? `done, ${result.tokensBefore} tokens before` : "nothing to compact"}`);
 ```
@@ -440,7 +440,7 @@ When `compact()` fails, it throws a `TauError`, distinguished by `code`: `"busy"
 
 ### Compaction events
 
-As with retries, compaction events arrive through the `onEvent` callback, not among the events of `agent.prompt()`. `onEvent` reports compactions that happen during a run (automatic, requested with `request()`, and overflow recovery). For a manual call to `compact()`, look at its return value or the error it throws.
+As with retries, compaction events arrive through the `onEvent` callback, not among the events of `agent.prompt()`. `onEvent` reports compactions that happen during a run (automatic, requested with `request()`, and overflow recovery). A manual call to `compact()` reports the same events to the `onEvent` in its own `options`, before it returns or throws; the return value and the error carry the same outcome.
 
 | Event | Fields | Meaning |
 |---|---|---|

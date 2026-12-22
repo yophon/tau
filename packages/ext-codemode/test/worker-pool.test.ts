@@ -109,7 +109,6 @@ test("a script that gets no worker fails without starting, saying why", async ()
 			extensions: registry,
 		}),
 	);
-	agent.setActiveTools([...agent.getActiveTools(), "codemode"]);
 	for await (const _event of agent.prompt("run") as AsyncGenerator<AgentEvent>) {
 		// drain
 	}

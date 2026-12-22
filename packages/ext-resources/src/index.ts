@@ -96,6 +96,9 @@ export interface ResourceDiagnostic {
 /** A list given as is, or read when the resources load (P41: hosts whose settings change on /reload). */
 type PathList = string[] | (() => string[]);
 
+/** A switch given as is, or read when the resources load, like {@link PathList}. */
+type Flag = boolean | (() => boolean);
+
 export interface ResourcesExtensionOptions {
 	/** Explicit skill paths (pi --skill): always loaded, last; a file or a directory. */
 	skillPaths?: PathList;
@@ -112,14 +115,15 @@ export interface ResourcesExtensionOptions {
 	/** P41: configured prompt paths (pi settings `prompts`). */
 	configuredPromptPaths?: () => string[];
 	/** P41 (pi -ns): only the explicit skill paths load. */
-	noSkills?: () => boolean;
+	noSkills?: Flag;
 	/** P41 (pi -np): only the explicit prompt paths load. */
-	noPrompts?: () => boolean;
+	noPrompts?: Flag;
 	/** P41 (pi enableSkillCommands): false keeps /skill:name out of command lists; typing it still works. */
 	skillCommands?: () => boolean;
 }
 
 const readList = (list: PathList | undefined): string[] => (typeof list === "function" ? list() : (list ?? []));
+const readFlag = (flag: Flag | undefined): boolean => (typeof flag === "function" ? flag() : flag) === true;
 
 /**
  * The registries a skills package already serves (P41): the CLI has it built in, and a user's
@@ -656,8 +660,8 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 				const projectTauDir = projectTrusted ? paths?.projectTauDir : undefined;
 				const projectPiDir = projectTrusted ? paths?.projectPiDir : undefined;
 				const discovered = await runResourcesDiscover(discover, ctx.cwd ?? "", reason, ctx);
-				const noSkills = options.noSkills?.() === true;
-				const noPrompts = options.noPrompts?.() === true;
+				const noSkills = readFlag(options.noSkills);
+				const noPrompts = readFlag(options.noPrompts);
 				// Conventional directories (the host's when it names them), configured, discovered; then explicit.
 				const defaultSkills = options.defaultSkillPaths
 					? options.defaultSkillPaths()

@@ -134,6 +134,28 @@ describe("P41a: the host's directories, flags and command lists", () => {
 		});
 	});
 
+	it("noSkills and noPrompts take a plain boolean too, true or false", async () => {
+		await withTempDir(async (dir) => {
+			await skill(join(dir, "user", "alpha"), "alpha");
+			await skill(join(dir, "cli", "gamma"), "gamma");
+			for (const name of ["shared", "extra"]) await mkdir(join(dir, name), { recursive: true });
+			await writeFile(join(dir, "shared", "review.md"), "Review\n");
+			await writeFile(join(dir, "extra", "ship.md"), "Ship\n");
+			const base = {
+				defaultSkillPaths: () => [join(dir, "user")],
+				skillPaths: [join(dir, "cli")],
+				defaultPromptPaths: () => [join(dir, "shared")],
+				promptPaths: [join(dir, "extra")],
+			};
+			const names = async (flag: boolean) => {
+				const { registry } = await load({ ...base, noSkills: flag, noPrompts: flag }, dir);
+				return [...commandsOf(registry).keys()].filter((name) => name !== "skills").sort();
+			};
+			assert.deepEqual(await names(true), ["ship", "skill:gamma"], "only the explicit paths load");
+			assert.deepEqual(await names(false), ["review", "ship", "skill:alpha", "skill:gamma"]);
+		});
+	});
+
 	it("enableSkillCommands off keeps /skill:name out of lists but registered; a second copy in the registry does nothing", async () => {
 		await withTempDir(async (dir) => {
 			await skill(join(dir, "user", "alpha"), "alpha");

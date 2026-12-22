@@ -149,7 +149,7 @@ Long-term memory. Gives the model three tools (`memory_write`, `memory_edit`, `m
 Skills and prompt templates. Reads skills (`SKILL.md`) and prompt templates from conventional directories and configured paths, and adds the list of skills to the system prompt.
 
 - **Factory function**: `createResourcesExtension(options?)`, returns the extension.
-- **Main options**: `skillPaths`, `promptPaths` (extra paths, as an array or a function that returns an array); `includeDefaults: false` skips the conventional directories; `noSkills` and `noPrompts` are functions that return a boolean (write `noSkills: () => true`; you cannot pass `true` directly), and when they return `true`, only explicitly given paths are loaded.
+- **Main options**: `skillPaths`, `promptPaths` (extra paths, as an array or a function that returns an array); `includeDefaults: false` skips the conventional directories; with `noSkills` or `noPrompts` set to `true` (a boolean, or a function that returns one), only explicitly given paths are loaded.
 - **The project directory must be trusted first**: skills and templates under the project directory are read only when `ctx.isProjectTrusted?.()` returns `true`. The host provides this method (the CLI returns `true` after the user confirms they trust the project). When the host does not provide it, content under the project directory is not loaded; the user directory and explicitly given paths are not affected.
 - **Events it defines**: `resources_discover`, which other extensions subscribe to in order to contribute their own skill and template directories.
 - **Environment**: pure ES. Files are read through `ctx.capabilities.fs`; when the host provides no file system, nothing is loaded. When the host provides slash commands, each skill and template registers one command.
@@ -176,7 +176,7 @@ When there are many tools (for example, from several connected MCP servers), you
 `tool_search` lets the model search these inactive tools by keyword and activates the ones it finds, so from the next request on, the model can call them directly.
 
 - **Factory function**: `createToolSearchExtension()`, returns the extension; it has no options.
-- **Note**: `tool_search` is inactive when registered. Activate it with `api.setActiveTools()`, or let the MCP extension activate it automatically when a server's tools are deferred.
+- **Note**: `tool_search` itself is active once registered; the deferred tools it searches are not. If the host sets the active tools with `setActiveTools()`, include `tool_search` in the list to keep it.
 
 ## @yophon/tau-ext-codemode
 
@@ -185,7 +185,7 @@ The `codemode` tool: the model writes some JavaScript, the script runs in a sand
 - **Factory function**: `createCodemodeExtension({ sandbox, … })` from the main entry point needs a sandbox implementation from you; `createNodeCodemodeExtension(options?)` from `@yophon/tau-ext-codemode/node` comes with a QuickJS-based sandbox.
 - **Main options**: `getMode()` returns `"on"` (the default) or `"only"`; `getInlineBudget()` is the budget for declaring other tools inline in the tool description.
 - **Environment**: the main entry point is pure ES; the `/node` entry point needs Node.
-- **Note**: like `tool_search`, it is inactive when registered.
+- **Note**: like `tool_search`, it is active once registered.
 
 ## @yophon/tau-ext-mcp-http
 

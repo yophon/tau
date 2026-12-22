@@ -270,7 +270,12 @@ test("a transient summary failure is retried under the agent's retry settings", 
 	assert.match(result.summary, /^SUMMARY/);
 	assert.deepEqual(
 		events.map((event) => event.type),
-		["summarization_retry_scheduled", "summarization_retry_attempt_start", "summarization_retry_finished"],
+		[
+			"summarization_retry_scheduled",
+			"summarization_retry_attempt_start",
+			"summarization_retry_finished",
+			"compaction",
+		],
 	);
 });
 

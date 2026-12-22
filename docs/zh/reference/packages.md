@@ -69,12 +69,12 @@ tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行�
 | `@yophon/tau-ext-memory` | 长期记忆：`memory_write`、`memory_edit`、`memory_read` 工具和 `/remember`、`/memory` 命令 | 纯 ES，需要宿主提供存储 | `tau-kernel`、`tau-host-ext` | `.` |
 | `@yophon/tau-ext-web` | `web_fetch`（把网页读成 Markdown）和 `web_search`（用你自己的搜索服务：Brave、Tavily、Exa 要密钥，SearXNG 要实例地址）。没有配置搜索服务时只有 `web_fetch` | 纯 ES；浏览器里受跨域限制 | `tau-kernel` | `.` |
 | `@yophon/tau-ext-checkpoint` | 检查点：每次提问开一个检查点，`write`、`edit`、`apply_patch` 第一次改动某个文件之前记下它原来的内容，之后可以整体恢复。通过 `bash` 等其他途径的改动不记录。要有会话，并且宿主的 `backendFor` 选项为这个会话给出了存储后端 | 纯 ES，需要 `FileSystem` 能力 | `tau-kernel`、`tau-tools` | `.` |
-| `@yophon/tau-ext-tool-search` | `tool_search` 工具：在还没有激活、且 `exposure` 是 `codemode` 或 `deferred` 的工具里按关键词检索，并激活命中的工具。这个工具自己注册后默认不激活 | 纯 ES | `tau-kernel` | `.` |
-| `@yophon/tau-ext-codemode` | `codemode` 工具：模型写一段 JavaScript 来调用其他工具，脚本在 QuickJS 沙箱里执行。这个工具自己注册后默认不激活 | `.` 是纯 ES（沙箱由宿主传入）；`./node` 需要 Node | `tau-kernel`、`tau-ext-tool-search` | `.`、`./node` |
+| `@yophon/tau-ext-tool-search` | `tool_search` 工具：在还没有激活、且 `exposure` 是 `codemode` 或 `deferred` 的工具里按关键词检索，并激活命中的工具。这个工具自己注册后就是激活的 | 纯 ES | `tau-kernel` | `.` |
+| `@yophon/tau-ext-codemode` | `codemode` 工具：模型写一段 JavaScript 来调用其他工具，脚本在 QuickJS 沙箱里执行。这个工具自己注册后就是激活的 | `.` 是纯 ES（沙箱由宿主传入）；`./node` 需要 Node | `tau-kernel`、`tau-ext-tool-search` | `.`、`./node` |
 | `@yophon/tau-ext-loop-detection` | 循环检测：模型连续发出同样的工具调用，第 3 次时提醒模型一次，第 5 次时拦下调用并结束运行（两个次数是默认值；同一条回复里重复的调用只算一次） | 纯 ES | `tau-kernel`、`tau-host-ext` | `.` |
 | `@yophon/tau-ext-lsp` | 语言服务器：`edit`、`write` 成功后把诊断信息带给模型，以及 `lsp` 导航工具 | `.` 是纯 ES；`./node` 负责启动语言服务器进程，需要 Node | `tau-kernel`、`tau-tools`、`tau-host-ext` | `.`、`./node` |
 
-关于“激活”：注册一个工具只是让内核知道它；每次请求只把**激活的**工具声明给模型，模型只能直接调用声明过的工具。工具的 `exposure` 决定注册时是否自动激活：不写时是 `direct`，自动激活；`codemode` 和 `deferred` 不自动激活，等 `codemode` 脚本去调用，或者被 `tool_search` 找到后激活。`tool_search` 和 `codemode` 这两个工具本身注册时带了 `defaultActive: false`，也不自动激活，要用 `api.setActiveTools([...])`（CLI 里是 `--tools +tool_search`）激活，或者由 MCP 扩展在有需要时激活。见[注册工具和命令](../extensions/tools-and-commands.md)。
+关于“激活”：注册一个工具只是让内核知道它；每次请求只把**激活的**工具声明给模型，模型只能直接调用声明过的工具。工具的 `exposure` 决定注册时是否自动激活：不写时是 `direct`，自动激活；`codemode` 和 `deferred` 不自动激活，等 `codemode` 脚本去调用，或者被 `tool_search` 找到后激活。`tool_search` 和 `codemode` 这两个工具本身是自动激活的。CLI 是例外：它内置了这两个工具但默认不开，用 `--tools +tool_search` 这样的写法打开，或者在 MCP 服务器需要时自动打开。见[注册工具和命令](../extensions/tools-and-commands.md)。
 
 ## 宿主适配器
 

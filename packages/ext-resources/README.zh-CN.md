@@ -72,7 +72,7 @@ console.log(getCurrentSystemPrompt(transport.requests[0].messages)); // what the
 | 导出 | 说明 |
 | --- | --- |
 | `createResourcesExtension()` | 扩展本身。同一个注册表里装两份时，第二份什么也不做 |
-| `ResourcesExtensionOptions` | `skillPaths` 和 `promptPaths`（显式给出的文件或目录，总会加载）、`includeDefaults`（设为 `false` 不读约定目录）、`defaultSkillPaths` 和 `defaultPromptPaths`（宿主自己的约定目录）、`configuredSkillPaths`、`configuredPromptPaths`、`noSkills`、`noPrompts`、`skillCommands` |
+| `ResourcesExtensionOptions` | `skillPaths` 和 `promptPaths`（显式给出的文件或目录，总会加载）、`includeDefaults`（设为 `false` 不读约定目录）、`defaultSkillPaths` 和 `defaultPromptPaths`（宿主自己的约定目录）、`configuredSkillPaths`、`configuredPromptPaths`、`noSkills` 和 `noPrompts`（设为 `true` 或返回 `true` 的函数时只加载显式给出的路径）、`skillCommands` |
 | `loadSkills()`、`loadPromptTemplates()` | 不装扩展，直接从一个 `FileSystem` 读取技能和模板；返回读到的条目和警告 |
 | `Skill`、`PromptTemplate`、`ResourceDiagnostic` | 加载到的条目，以及某个文件无法使用时的警告 |
 | `formatSkillsForSystemPrompt()` | 把一组技能写成系统提示词里的一段 |
