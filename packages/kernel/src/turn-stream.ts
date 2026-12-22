@@ -6,11 +6,14 @@
 // object: the transport's is not written to, so a transport may hand out a frozen or reused one.
 // P114: its content is the transport's, and is frozen with the reply when that is committed
 // (loop-commit.ts), so a transport hands out content it will not edit afterwards.
+import { consumerLeft } from "./abort.ts";
 import type { AgentEvent } from "./agent-core.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ExtensionContext } from "./extensions.ts";
 import type { AssistantMessage } from "./messages.ts";
+import type { TauAbortSignal } from "./platform.ts";
+import { isScriptFault } from "./script-faults.ts";
 import type { ChatStreamEvent } from "./transport.ts";
 
 /** What pulling a response reads of the agent: the one hook it calls (P100: a loop's hook port fits). */
@@ -29,6 +32,7 @@ export async function* pullResponse(
 	partial: AssistantMessage,
 	ctx: ExtensionContext,
 	requestStart: number,
+	signal: TauAbortSignal,
 ): AsyncGenerator<AgentEvent, StreamedResponse> {
 	// Pull manually so only stream failures are converted to error messages; what the host's hook
 	// throws inside the loop still propagates as a bug. (P117: the registry's notifyMessageUpdate
@@ -39,11 +43,14 @@ export async function* pullResponse(
 	let open = true;
 	try {
 		while (true) {
+			// P122: nobody reads on, so a channel that ignores the signal is closed, not waited for.
+			if (consumerLeft(signal)) return { failure: new TauError("aborted", "Request aborted") };
 			let iteration: IteratorResult<ChatStreamEvent>;
 			try {
 				iteration = await iterator.next();
 			} catch (error) {
 				open = false;
+				if (isScriptFault(error)) throw error;
 				return {
 					failure: error instanceof TauError ? error : new TauError("stream_error", toError(error).message, error),
 				};

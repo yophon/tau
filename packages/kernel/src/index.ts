@@ -69,6 +69,7 @@ export {
 	type ExtensionErrorSink,
 	type ExtensionEventMap,
 	type ExtensionHandler,
+	type ExtensionHandlerContext,
 	type ExtensionHostActions,
 	type ExtensionLoadError,
 	type ExtensionPaths,
@@ -102,6 +103,7 @@ export {
 	type SessionInfoChangedEvent,
 	type SessionShutdownEvent,
 	type SessionStartEvent,
+	type SubscribedHandler,
 	type ThinkingLevel,
 	type ToolCallEvent,
 	type ToolCallEventResult,
@@ -148,6 +150,7 @@ export {
 	type Usage,
 	type UsageCost,
 	type UserMessage,
+	type UserMessageOrigin,
 	userContentText,
 } from "./messages.ts";
 export type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";

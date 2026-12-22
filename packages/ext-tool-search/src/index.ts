@@ -19,15 +19,6 @@ import {
 	textResult,
 } from "@yophon/tau-kernel";
 
-// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
-// field, declared here the same way it declares it, so this package needs no dependency on it.
-declare module "@yophon/tau-kernel" {
-	interface Tool {
-		/** Self-declared risk for @yophon/tau-permissions' default policy. */
-		risk?: "low" | "medium" | "high";
-	}
-}
-
 export const TOOL_SEARCH_TOOL_NAME = "tool_search";
 export const DEFAULT_TOOL_SEARCH_LIMIT = 8;
 

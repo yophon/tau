@@ -110,8 +110,8 @@ export type ToolUpdateStream = "stdout" | "stderr";
 export type ToolExecutionMode = "sequential" | "parallel";
 
 /**
- * A tool the agent can run. Packages may add fields by declaration merging (P75:
- * @yophon/tau-permissions' `risk`); the kernel passes the object on as it is.
+ * A tool the agent can run. Packages may add fields by declaration merging; the kernel passes the
+ * object on as it is.
  */
 export interface Tool extends ToolDefinition {
 	/**
@@ -149,6 +149,11 @@ export interface Tool extends ToolDefinition {
 	 * orchestrate others list the callable tools in their own description.
 	 */
 	prepareLoadout?: (loadout: ToolLoadout) => ToolLoadoutChanges | undefined;
+	/**
+	 * How risky the tool says it is. The kernel does not read it; permission policies do
+	 * (@yophon/tau-permissions' default policy, for tools it does not classify itself).
+	 */
+	risk?: "low" | "medium" | "high";
 	/** One-line snippet for a host's tool list in the system prompt (pi). */
 	promptSnippet?: string;
 	/** Guideline bullets a host adds to the system prompt while the tool is declared (pi). */

@@ -4,6 +4,7 @@
 // execution come from the factories the entry passes (agent-parts.ts): agent.ts, the default entry,
 // passes the standard ones. A custom loop defaults to a session log and no tool execution (P110).
 // P113: the log is any AgentLog; an entry that needs an optional member the log lacks is refused (agent-log.ts).
+import { assertHostContext, buildExtensionContext, type ExtensionContextParts } from "./agent-context.ts";
 import type { AgentInternals } from "./agent-internals.ts";
 import { labelEntry, logWith, noteChange, recordConfirmed, usageEntry } from "./agent-log.ts";
 import type { AgentLog, AgentParts, ToolExecution } from "./agent-parts.ts";
@@ -24,22 +25,23 @@ import { LoopInput } from "./loop-input.ts";
 import { buildLoopPorts, loopRunsTools } from "./loop-ports.ts";
 import { requestMessages } from "./message-copy.ts";
 import { MessageDelivery } from "./message-delivery.ts";
-import type {
-	AgentMessage,
-	AssistantMessage,
-	CustomMessage,
-	ToolCall,
-	ToolResultMessage,
-	Usage,
-	UserContent,
-	UserMessage,
+import {
+	type AgentMessage,
+	type AssistantMessage,
+	type CustomMessage,
+	isSent,
+	type ToolCall,
+	type ToolResultMessage,
+	type Usage,
+	type UserContent,
+	type UserMessage,
 } from "./messages.ts";
 import type { LeafMove, LeafMoveResult, LeafMoveState } from "./navigation.ts";
 import type { ExecuteToolOptions, NestedToolCallRunner } from "./nested-calls.ts";
 import { noToolExecution } from "./no-tools.ts";
 import type { PendingMessageQueue, QueueMode } from "./pending-queue.ts";
 import { defaultPlatform, type Platform, type TauAbortSignal } from "./platform.ts";
-import { getCurrentSystemPrompt, normalizeMessageContent } from "./projection.ts";
+import { normalizeMessageContent } from "./projection.ts";
 import { RunLifecycle, startRun } from "./run-lifecycle.ts";
 import type {
 	CompactionResult,
@@ -115,7 +117,8 @@ export interface AgentOptions {
 	 * Members a host adds to every ExtensionContext this agent builds (P77b, D77b: the CLI's `ui` and
 	 * `isProjectTrusted`, with @yophon/tau-host-ext's hostUiContext). The kernel only passes them on.
 	 * `ctx` returns the context being built (a member may need it, e.g. to dispatch an event around a
-	 * dialog). A member named like a kernel member is a TauError("invalid_options").
+	 * dialog). A member named like a kernel member is a TauError("invalid_options"), when the agent is
+	 * built (P122: the function is called once then, to read the names).
 	 */
 	hostContext?: (ctx: () => ExtensionContext) => object;
 	/** Host capabilities exposed to extensions through ctx.capabilities. */
@@ -124,7 +127,8 @@ export interface AgentOptions {
 	 * Seed conversation. Without `session` the messages are appended to the
 	 * agent's in-memory log. With `session` the log is the session itself and
 	 * this only serves as the `messages` view until the session's projection is
-	 * loaded (hosts pass what restoreSession returned).
+	 * loaded (hosts pass what restoreSession returned). P122: without `session`, system messages at
+	 * the start are left out: the agent declares its own prompt and tools.
 	 */
 	initialMessages?: AgentMessage[];
 	/**
@@ -174,7 +178,9 @@ export interface AgentOptions {
 	 * ends the run after turn_end without draining the queues — e.g. a "done"
 	 * tool or a soft turn budget; messages already queued still get a
 	 * continuation run, as in pi. pi's "continue" is reserved (see docs/archive/2026-12-09/pi-parity.md).
-	 * Ignored when the turn errored or was aborted.
+	 * It is also called for a turn that errored or was aborted, with no tool results; what it returns is
+	 * ignored then. Ending the run overrides an extension's `continue` from turn_end, which is reported
+	 * to the error sink (P122).
 	 */
 	finishTurn?: (
 		turn: { message: AssistantMessage; toolResults: readonly ToolResultMessage[] },
@@ -190,10 +196,23 @@ export type AgentEvent =
 	| { type: "tool_call_delta"; index: number; name: string; argumentsText: string }
 	| { type: "assistant_message"; message: AssistantMessage }
 	| { type: "user_message"; message: UserMessage | CustomMessage }
-	| { type: "tool_start"; toolCall: ToolCall }
+	/**
+	 * A call the model made, before the approval step rules on it. `input` (P122): the arguments it runs
+	 * with, after the extensions' tool_call rewrites and validation (frozen); absent when the call was
+	 * refused before that. `toolCall.arguments` stays what the model wrote.
+	 */
+	| { type: "tool_start"; toolCall: ToolCall; input?: Readonly<Record<string, unknown>> }
 	| { type: "tool_update"; toolCall: ToolCall; partialOutput: string; stream?: ToolUpdateStream }
-	| { type: "tool_result"; toolCall: ToolCall; result: ToolResult; durationMs?: number }
+	/** `input` as on the call's tool_start. */
+	| {
+			type: "tool_result";
+			toolCall: ToolCall;
+			result: ToolResult;
+			input?: Readonly<Record<string, unknown>>;
+			durationMs?: number;
+	  }
 	| { type: "agent_end"; messages: readonly AgentMessage[] }
+	/** The last event of every prompt() and resume() that does not throw, once (P122). `aborted`: the run stopped because it was cancelled. */
 	| { type: "agent_settled"; aborted: boolean };
 
 /** No cap unless the host sets one (pi, Claude Code and Codex do not cap a prompt; Esc stops a run). */
@@ -235,6 +254,8 @@ export class AgentCore {
 	private readonly extensions: ExtensionRegistry | undefined;
 	private hostContext: AgentOptions["hostContext"];
 	private readonly capabilities: ExtensionCapabilities;
+	/** What extensionContext() is built from (agent-context.ts). */
+	private readonly contextParts: ExtensionContextParts;
 	/** Model of this agent's requests (Agent.setModel; starts as AgentOptions.model.id). */
 	private currentModel: string;
 	private currentThinkingLevel: ThinkingLevel | undefined;
@@ -265,10 +286,12 @@ export class AgentCore {
 		this.extensions = options.extensions;
 		this.hostContext = options.hostContext;
 		this.capabilities = { ...options.capabilities, platform: this.platform };
+		const seed = (options.initialMessages ?? []).map(normalizeMessageContent);
+		const start = options.session ? 0 : seed.findIndex((message) => message.role !== "system");
 		let early: boolean | undefined; // P113: a factory reported its branch before it returned the log
 		this.log = (parts.session ?? createSessionLog)({
 			session: options.session,
-			seed: (options.initialMessages ?? []).map(normalizeMessageContent),
+			seed: start < 0 ? [] : seed.slice(start),
 			platform: this.platform,
 			onBranchLoaded: (initial) => {
 				if (this.log) this.toolState.restoreToolsFromTranscript({ initial });
@@ -288,13 +311,19 @@ export class AgentCore {
 		const followUpMode = options.followUpMode ?? "one-at-a-time";
 		if (options.verifyTranscript) logWith(this.log, "assertTranscriptMatchesLog");
 		this.input = new LoopInput(
-			{ extensions: this.extensions, extensionContext: () => this.extensionContext() },
+			{
+				extensions: this.extensions,
+				extensionContext: () => this.extensionContext(),
+				running: () => this.lifecycle.running,
+			},
 			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
 		this.delivery = new MessageDelivery({
 			input: this.input,
 			lifecycle: this.lifecycle,
 			log: this.log,
+			commit: (message, stored) => committer.commitMessageWithId(message, this.extensionContext(), stored),
+			hooked: () => this.extensions?.handles("message_start", "message_end") ?? false,
 			current: () => this.binding?.current,
 			resumeTurn: () => this.hostAction("resumeTurn"),
 			report: (event, error) => this.extensions?.reportError(event, error),
@@ -331,6 +360,15 @@ export class AgentCore {
 			steeringMode,
 			followUpMode,
 		});
+		this.contextParts = {
+			agent: this,
+			log: this.log,
+			capabilities: this.capabilities,
+			extensions: this.extensions,
+			binding: () => this.binding,
+			hostAction: (name) => this.hostAction(name),
+		};
+		assertHostContext(this.contextParts, this.hostContext);
 		// P97: bound last, so a constructor that fails above leaves the registry with its earlier agent.
 		this.binding = options.extensions?.bindAgent(
 			{
@@ -478,6 +516,7 @@ export class AgentCore {
 	 */
 	async appendMessage(message: AgentMessage): Promise<void> {
 		if (this.lifecycle.looping) throw new TauError("busy", "appendMessage() while the agent loop is running");
+		await this.delivery.idle();
 		await this.log.flushWrites();
 		// P121: a message trySendMessage queued and clearQueue() returned settles its delivery here.
 		await this.delivery.settle(message, (stored) => this.log.record(normalizeMessageContent(message), stored));
@@ -495,6 +534,7 @@ export class AgentCore {
 	 * awaits this first. Rethrows a failed background write.
 	 */
 	async flush(): Promise<void> {
+		await this.delivery.idle();
 		await this.log.flushWrites();
 	}
 
@@ -505,92 +545,12 @@ export class AgentCore {
 
 	/** Context handed to extension handlers; also usable by hosts to dispatch extension commands. */
 	extensionContext(): ExtensionContext {
-		const agent = this;
-		const ctx: ExtensionContext = {
-			...(this.binding
-				? {
-						writer: this.binding.writer,
-						tasks: {
-							register: (label: string, cancel?: () => void) => {
-								this.binding?.check();
-								return this.extensions!.registerTask(label, cancel);
-							},
-						},
-					}
-				: {}),
-			declaredTools: () => this.getDeclaredTools(),
-			get messages() {
-				return agent.messages;
-			},
-			capabilities: this.capabilities,
-			// P73, P74: neutral reads and writes (the CLI's /btw, @yophon/tau-ext-compaction build on them).
-			nextRequest: (options) => this.nextRequest(options),
-			// P113: a write the log cannot take is absent, so an extension degrades before it spends a request.
-			appendUsage:
-				this.log.appendEntry &&
-				((entry) => {
-					this.binding?.check();
-					return this.appendUsage(entry);
-				}),
-			appendCompaction:
-				this.log.appendCompaction &&
-				((result) => {
-					this.binding?.check();
-					return this.appendCompaction(result);
-				}),
-			appendContextEdit:
-				this.log.appendContextEdit &&
-				((targetId, replacement) => {
-					this.binding?.check();
-					return this.appendContextEdit(targetId, replacement);
-				}),
-			get modelInfo() {
-				return agent.modelInfo;
-			},
-			abort: () => {
-				this.binding?.check();
-				const hostAbort = this.hostAction("abort");
-				if (hostAbort) hostAbort();
-				else this.abort("Aborted by extension");
-			},
-			isIdle: () => this.isIdle,
-			get signal() {
-				return agent.signal;
-			},
-			hasPendingMessages: () => this.hasQueuedMessages(),
-			shutdown: () => {
-				this.binding?.check();
-				this.hostAction("shutdown")?.();
-			},
-			cwd: this.capabilities.paths?.cwd ?? this.capabilities.fs?.cwd ?? "",
-			get model() {
-				return agent.currentModel;
-			},
-			get thinkingLevel() {
-				return agent.currentThinkingLevel;
-			},
-			sessionManager: this.log.sessionManager?.(),
-			getSystemPrompt: () => getCurrentSystemPrompt(this.messages),
-		};
-		// P77b (D77b): the host's members (the CLI's ui, isProjectTrusted), passed on as given.
-		const members = this.hostContext?.(() => ctx);
-		if (members) {
-			for (const key of Object.keys(members)) {
-				if (key in ctx) {
-					throw new TauError("invalid_options", `hostContext member "${key}" is named like a kernel member`);
-				}
-				Object.defineProperty(ctx, key, {
-					...Object.getOwnPropertyDescriptor(members, key),
-					enumerable: true,
-					configurable: true,
-				});
-			}
-		}
-		return ctx;
+		return buildExtensionContext(this.contextParts, this.hostContext);
 	}
 
 	/** Replace the host's context members (P77b; was setUi): the next extension context has them. */
 	setHostContext(hostContext: AgentOptions["hostContext"]): void {
+		assertHostContext(this.contextParts, hostContext);
 		this.hostContext = hostContext;
 	}
 
@@ -752,7 +712,7 @@ export class AgentCore {
 		let messages: AgentMessage[] = [];
 		if (options.context !== false) {
 			messages = await (this.extensions?.runContext(this.messages, ctx) ?? requestMessages(this.messages));
-			messages = withoutHiddenDeclarations(messages, this.input.hiddenDeclarations);
+			messages = withoutHiddenDeclarations(messages, this.input.hiddenDeclarations).filter(isSent);
 		}
 		const model = options.model ?? this.currentModel;
 		return {
@@ -804,7 +764,8 @@ export class AgentCore {
 	/**
 	 * Queue input for the running prompt: committed after the current turn, before
 	 * the next request. Input handlers see it first (pi 0.86.0, streamingBehavior
-	 * "steer") and may transform or consume it; the result says which (pi 0.99.0).
+	 * "steer") and may transform or consume it; the result says which (pi 0.99.0). Rejects when nothing
+	 * runs (TauError("not_running"), P122) or an input handler throws; the run is not affected.
 	 */
 	steer(content: UserContent): Promise<QueuedInputDisposition> {
 		return this.input.queueInput(content, "steer", "interactive");
@@ -854,12 +815,18 @@ export class AgentCore {
 		this.lifecycle.abort(reason);
 	}
 
-	clearSteeringQueue(): void {
-		this.delivery.discard(this.input.steering.clear());
+	/** clearQueue() for the steering queue alone. */
+	clearSteeringQueue(): (UserMessage | CustomMessage)[] {
+		const cleared = this.input.steering.clear();
+		this.delivery.release(cleared);
+		return cleared;
 	}
 
-	clearFollowUpQueue(): void {
-		this.delivery.discard(this.input.followUp.clear());
+	/** clearQueue() for the follow-up queue alone. */
+	clearFollowUpQueue(): (UserMessage | CustomMessage)[] {
+		const cleared = this.input.followUp.clear();
+		this.delivery.release(cleared);
+		return cleared;
 	}
 
 	/** Start immediately. Unsubscribing leaves the run active. */
@@ -887,8 +854,9 @@ export class AgentCore {
 	/**
 	 * Run the agent loop without committing new user input — the continuation
 	 * behind sendMessage({triggerTurn:true}) while idle (pi's _runAgentPrompt
-	 * for app messages). The conversation must already end in something the
-	 * model should answer (a user/custom message).
+	 * for app messages). The conversation must have something for the model to answer: an unanswered
+	 * message, a failed or aborted reply, tool results or an interrupted batch. P122: otherwise, unless
+	 * messages are queued or held for the next turn, TauError("invalid_state").
 	 */
 	resume(signal?: TauAbortSignal): AsyncGenerator<AgentEvent> {
 		return this.lifecycle.run("resume", signal, (local) => {
@@ -916,6 +884,7 @@ export class AgentCore {
 		const handle = this.lifecycle.claim("navigate", options?.signal);
 		this.delivery.dropReleased();
 		try {
+			await this.delivery.idle();
 			return await log.moveLeaf(plan, handle.signal);
 		} finally {
 			this.lifecycle.release();
@@ -953,6 +922,7 @@ export class AgentCore {
 			abort: () => this.abort(),
 			context: () => this.extensionContext(),
 			delivered: (message) => this.delivery.delivered(message),
+			written: () => this.delivery.idle(),
 		});
 	}
 

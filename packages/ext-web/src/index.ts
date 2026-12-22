@@ -17,15 +17,6 @@ import {
 } from "@yophon/tau-kernel";
 import { htmlToMarkdown } from "./html.ts";
 
-// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
-// field, declared here the same way it declares it, so this package needs no dependency on it.
-declare module "@yophon/tau-kernel" {
-	interface Tool {
-		/** Self-declared risk for @yophon/tau-permissions' default policy. */
-		risk?: "low" | "medium" | "high";
-	}
-}
-
 export { decodeEntities, type HtmlToMarkdownResult, htmlToMarkdown, resolveUrl } from "./html.ts";
 
 export type WebSearchProvider = "brave" | "tavily" | "exa" | "searxng";

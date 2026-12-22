@@ -141,7 +141,7 @@ describe("trySendMessage", () => {
 
 describe("messages the host takes out of the queue", () => {
 	/** An agent whose run is aborted while an extension's message waits in the steering queue. */
-	async function queuedAfterAbort() {
+	async function queuedAfterAbort(typed?: string) {
 		let delivery: ReturnType<NonNullable<ExtensionContext["writer"]>["trySendMessage"]> | undefined;
 		const registry = await ExtensionRegistry.load([
 			(api) => {
@@ -151,6 +151,7 @@ describe("messages the host takes out of the queue", () => {
 					parameters: { type: "object", properties: {} },
 					async execute(_args, _signal, _onUpdate, ctx) {
 						delivery = ctx!.writer!.trySendMessage({ customType: "build", content: "queued" });
+						if (typed) await agent.steer(typed);
 						ctx!.abort!();
 						return { content: [{ type: "text", text: "ok" }] };
 					},
@@ -170,8 +171,7 @@ describe("messages the host takes out of the queue", () => {
 	}
 
 	it("clearQueue(take) takes only what `take` accepts; the rest stays queued in order", async () => {
-		const { agent } = await queuedAfterAbort();
-		await agent.steer("typed");
+		const { agent } = await queuedAfterAbort("typed");
 		const taken = agent.clearQueue((message) => message.role === "user");
 		assert.deepEqual(
 			taken.steering.map((message) => message.role),

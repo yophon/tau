@@ -369,7 +369,14 @@ test("P114: the package exports ./loop and ./loop/tools, published from dist, wi
 	assert.deepEqual(published["./loop"], { types: "./dist/loop.d.ts", default: "./dist/loop.js" });
 	assert.deepEqual(published["./loop/tools"], { types: "./dist/loop-tools.d.ts", default: "./dist/loop-tools.js" });
 	// The committer and the tool port stay internal: a host gets LoopTools and passes it on.
-	assert.deepEqual(exportedNames("loop.ts"), ["LoopOptions", "LoopTools", "inspectHistory", "runLoop"]);
+	assert.deepEqual(exportedNames("loop.ts"), [
+		"HistoryState",
+		"LoopOptions",
+		"LoopTools",
+		"inspectHistory",
+		"runLoop",
+		"toolResultMessage",
+	]);
 	assert.deepEqual(exportedNames("loop-tools.ts"), ["fixedTools"]);
 });
 
@@ -422,9 +429,11 @@ test("P114: the loop entry has no value path to the agent, the session log, the 
  * 35,323 bytes; the reviews' correctness fixes took the entries to 22,721 and 35,467 (queued messages
  * going back after a failed write, the frozen reply and tool result, cancel-before-close with isolated
  * abort listeners, the call id and maxTurns checks — docs/specs/phase-114-loop-entry.md has the
- * breakdown). Growth past these is a decision.
+ * breakdown). P122 took them to 23,770 and 37,161: failed replies left out of requests, a run left early
+ * played to its end, toolResultMessage and the checks that say what is wrong with `tools` and `history`.
+ * Growth past these is a decision.
  */
-const LIMITS = { loop: 22_750, tools: 35_500 };
+const LIMITS = { loop: 23_800, tools: 37_200 };
 
 test("P114: bundled, the loop carries no agent, session log, registry or tool batch, within its size limits", async (t) => {
 	const sizes: Record<string, number> = {};
@@ -488,7 +497,7 @@ test("P114: a reply that uses one tool call id twice is refused before it is sto
 		async () => {
 			for await (const event of loop) seen.push(event.type);
 		},
-		{ code: "invalid_state" },
+		{ code: "invalid_response" },
 	);
 	assert.deepEqual(ran, []);
 	assert.deepEqual(stored, ["system", "user"]);

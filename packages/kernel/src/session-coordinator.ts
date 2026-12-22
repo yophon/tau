@@ -67,6 +67,8 @@ export class SessionCoordinator {
 	private allEntries: readonly SessionEntry[] = [];
 	private entriesById = new Map<string, SessionEntry>();
 	private sessionMetadata: SessionMetadata | undefined;
+	/** The latest session_info entry, on any branch (P122: the name does not depend on what the store keeps in its metadata). */
+	private info: Extract<SessionEntry, { type: "session_info" }> | undefined;
 	private readonlySessionManager: ReadonlySessionManager | undefined;
 	/**
 	 * The single writer: every log append (and the projection refresh after it) runs here in
@@ -215,9 +217,15 @@ export class SessionCoordinator {
 		this.activeProjection = projection;
 		this.projection = Object.freeze(projection.messages);
 		this.allEntries = entries;
+		this.info = undefined;
+		this.noteInfo(entries);
 		this.entriesById = new Map(entries.map((entry) => [entry.id, entry]));
 		this.usage = sumSessionUsage(entries);
 		this.sessionMetadata = await this.session.store.getMetadata();
+	}
+
+	private noteInfo(entries: readonly SessionEntry[]): void {
+		for (const entry of entries) if (entry.type === "session_info") this.info = entry;
 	}
 
 	/**
@@ -258,6 +266,7 @@ export class SessionCoordinator {
 		};
 		this.projection = Object.freeze(this.activeProjection.messages);
 		this.allEntries = entries;
+		this.noteInfo(added);
 		for (const entry of added) this.entriesById.set(entry.id, entry);
 		this.usage = combineUsage(this.usage, sumSessionUsage(added));
 		return true;
@@ -316,7 +325,7 @@ export class SessionCoordinator {
 			getSessionId: () => this.sessionMetadata?.id ?? "",
 			ready: () => this.ready(),
 			getSessionFile: () => this.sessionMetadata?.filePath,
-			getSessionName: () => this.sessionMetadata?.name,
+			getSessionName: () => (this.info ? this.info.name : this.sessionMetadata?.name),
 			getLeafId: () => this.session.currentLeafId,
 			getLeafEntry: () => {
 				const leafId = this.session.currentLeafId;

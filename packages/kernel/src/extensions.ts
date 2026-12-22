@@ -12,7 +12,6 @@ import type {
 	EventName,
 	EventOf,
 	ExtensionErrorSink,
-	ExtensionHandler,
 	InputSource,
 	ModelSelectEvent,
 	ModelSelectEventResult,
@@ -20,6 +19,7 @@ import type {
 	ResultOf,
 	SessionShutdownEvent,
 	SessionStartEvent,
+	SubscribedHandler,
 	ToolCallEvent,
 	ToolExecutionEndEvent,
 	ToolExecutionStartEvent,
@@ -29,7 +29,7 @@ import type {
 	TurnStartEvent,
 } from "./extension-events.ts";
 import { createEventBus, ExtensionScope, ownedBy, ownedContext, staleRegistryError } from "./extension-scope.ts";
-import { ExtensionTasks, type ExtensionTasksCloseOptions } from "./extension-tasks.ts";
+import { assertCloseDeadlines, ExtensionTasks, type ExtensionTasksCloseOptions } from "./extension-tasks.ts";
 import type {
 	Extension,
 	ExtensionAPI,
@@ -43,6 +43,7 @@ import type {
 	KernelExtensionAPI,
 	NoHostApi,
 } from "./extension-types.ts";
+import { checkedVerdict, type HandlerLists, isKernelEvent, KERNEL_EVENTS, sameMessages } from "./kernel-events.ts";
 import { copyMessages, requestMessages } from "./message-copy.ts";
 import type { AgentMessage, AssistantMessage, ImageContent } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
@@ -55,8 +56,8 @@ import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 export * from "./extension-events.ts";
 export * from "./extension-types.ts";
 export * from "./tracing.ts";
-
 export type { ToolInfo };
+export { isKernelEvent };
 
 /**
  * The extension API began as a mirror of pi's (pi-mono/packages/coding-agent/src/core/extensions/
@@ -65,9 +66,18 @@ export type { ToolInfo };
  * through HostExtensionPoints (the CLI's user interface ones live in @yophon/tau-host-ext).
  */
 
-/** Same list, element by element (pi sameMessages): detects in-place edits of a context list. */
-function sameMessages(left: readonly AgentMessage[], right: readonly AgentMessage[]): boolean {
-	return left.length === right.length && left.every((message, index) => message === right[index]);
+/** What the model reads when an extension blocks a call without a reason, whichever event it used (P122). */
+const BLOCKED = "Tool call blocked by extension";
+
+/** P122: say what is wrong with an entry that has no setup function. */
+function notAnExtension(entry: unknown): TauError {
+	const bundled = typeof entry === "object" && entry !== null && "extension" in entry;
+	return new TauError(
+		"invalid_extension",
+		bundled
+			? "Expected an extension, got an object that holds one: did you mean to pass its .extension?"
+			: "Expected an extension: a setup function or { name, factory }",
+	);
 }
 
 /** P95 (G5): a top-level write while another runs is refused, not queued. */
@@ -77,47 +87,6 @@ function busyError(write: "add" | "unload"): TauError {
 		`ExtensionRegistry.${write}() was called while another add() or unload() runs; the host submits one write at a time (a setup must not call add() on its own registry — use api.plugin)`,
 	);
 }
-
-/** The kernel's own events (P71): the registry dispatches these; any other name is a host's or a package's. */
-const KERNEL_EVENTS = [
-	"agent_start",
-	"agent_end",
-	"agent_before_settle",
-	"agent_settled",
-	"turn_start",
-	"turn_end",
-	"input",
-	"context",
-	"context_with_system",
-	"prepare_request",
-	"before_agent_start",
-	"message_start",
-	"message_update",
-	"message_end",
-	"tool_call",
-	"before_tool_execution",
-	"tool_execution_start",
-	"tool_execution_update",
-	"tool_execution_end",
-	"tool_result",
-	"model_select",
-	"session_start",
-	"session_shutdown",
-	"session_info_changed",
-] as const;
-type KernelEventName = (typeof KERNEL_EVENTS)[number];
-const KERNEL_EVENT_SET: ReadonlySet<string> = new Set(KERNEL_EVENTS);
-
-/** Whether `name` is one of the kernel's own events (P71). */
-export function isKernelEvent(name: string): boolean {
-	return KERNEL_EVENT_SET.has(name);
-}
-
-/** The kernel events' handler lists; other names (hosts', packages') are added by name. */
-type HandlerLists = { [K in KernelEventName]: ExtensionHandler<EventOf<K>, ResultOf<K>>[] } & Record<
-	string,
-	unknown[] | undefined
->;
 
 export class ExtensionRegistry<H extends object = NoHostApi> {
 	/** The published tools (P95: rebuilt from the live extensions' catalogs; the first claim of a name wins). */
@@ -238,7 +207,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		if (this.writing) {
 			return Promise.resolve({
 				errors: extensions.map((entry) => ({
-					extension: typeof entry === "function" ? "extension" : entry.name,
+					extension: typeof entry === "function" ? "extension" : (entry?.name ?? "extension"),
 					error: busyError("add"),
 				})),
 				warnings: [],
@@ -266,12 +235,20 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		const warnings: string[] = [];
 		for (const entry of extensions) {
 			this.extensionCount++;
-			const name = typeof entry === "function" ? `extension #${this.extensionCount}` : entry.name;
-			const factory = typeof entry === "function" ? entry : entry.factory;
+			const unnamed = `extension #${this.extensionCount}`;
+			const name = typeof entry === "function" ? unnamed : (entry?.name ?? unnamed);
+			const factory = typeof entry === "function" ? entry : entry?.factory;
 			const scope = this.createScope(name, factory);
 			this.pending.add(scope);
 			try {
 				scope.assertLive();
+				if (typeof factory !== "function") throw notAnExtension(entry);
+				// P122: a name is how a host unloads an extension and reads its errors, so it names one.
+				if (this.records.some((record) => record.name === name))
+					throw new TauError(
+						"invalid_extension",
+						`An extension named "${name}" is already loaded; give each its own name`,
+					);
 				if (typeof entry !== "function" && entry.requires?.length) {
 					const dependencies = [...entry.requires];
 					for (const id of dependencies) {
@@ -367,8 +344,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	}
 
 	/**
-	 * Unload one extension (P95): every published extension named `name` (the latest first) goes
-	 * stale, its registrations leave the views at once — tools, handlers, events it defined, bus
+	 * Unload one extension (P95): the published extension named `name` goes stale, its registrations leave the views at once — tools, handlers, events it defined, bus
 	 * subscriptions, host registrations, its children's too — and its resources are released,
 	 * children first. The others are left as if it had never loaded; one limitation: an event it
 	 * defined is undefined afterwards, even if a later extension had tried to define it too.
@@ -386,24 +362,20 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			return Promise.reject(
 				new TauError("invalid_options", `Cannot unload required extension: ${dependent.name} -> ${name}`),
 			);
-		const targets = this.records.filter((scope) => scope.name === name).reverse();
-		if (targets.length === 0) {
-			return Promise.reject(new TauError("invalid_options", `No loaded extension named "${name}"`));
-		}
+		const target = this.records.find((scope) => scope.name === name);
+		if (!target) return Promise.reject(new TauError("invalid_options", `No loaded extension named "${name}"`));
 		return this.write(async () => {
-			for (const scope of targets) {
-				this.records.splice(this.records.indexOf(scope), 1);
-				scope.close();
-				scope.revertAll((error) => this.reportError("extension_rollback", error));
-			}
-			const owns = (owner: object) => targets.some((scope) => ownedBy(owner, scope));
-			const drained = await this.tasks.cancelOwned(owns, options.drainDeadline);
+			assertCloseDeadlines(options);
+			this.records.splice(this.records.indexOf(target), 1);
+			target.close();
+			target.revertAll((error) => this.reportError("extension_rollback", error));
+			const drained = await this.tasks.cancelOwned((owner) => ownedBy(owner, target), options.drainDeadline);
 			for (const error of drained.errors) this.reportError("extension_unload", error);
 			if (drained.pending.length > 0) {
 				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources were not released: ${drained.pending.join(", ")}`;
 				return this.reportError("extension_unload", new TauError("timeout", message));
 			}
-			for (const scope of targets) await scope.dispose();
+			await target.dispose();
 		});
 	}
 
@@ -438,8 +410,12 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		return this.tasks.register(label, cancel);
 	}
 
-	/** P107: stop accepting writes synchronously. Cancellation alone does not release resources. */
+	/**
+	 * P107: stop accepting writes synchronously. Cancellation alone does not release resources.
+	 * P122: a deadline that is not a promise throws before anything is closed.
+	 */
 	close(options: ExtensionTasksCloseOptions = {}) {
+		assertCloseDeadlines(options);
 		this.invalidated = true;
 		return this.tasks.close(async () => {
 			await this.disposeAll();
@@ -496,6 +472,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		entry: ((api: never) => void | Promise<void>) | { name: string; factory: (api: never) => void | Promise<void> },
 		options: ExtensionPluginOptions | undefined,
 	): Promise<void> {
+		const optional = options?.optional === true;
 		parent.assertPreparing("plugin");
 		const factory = (typeof entry === "function" ? entry : entry?.factory) as Extension<H> | undefined;
 		if (typeof factory !== "function") {
@@ -513,7 +490,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				);
 			}
 		}
-		const child = this.createScope(name, factory, parent, options?.optional === true);
+		const child = this.createScope(name, factory, parent, optional);
 		let settled!: () => void;
 		parent.adopt(
 			child,
@@ -528,7 +505,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				const error = toError(cause);
 				parent.childFailed(child, error);
 				await this.discard(child);
-				throw error;
+				// P122: a parent that awaits an optional child goes on without it; the failure is in the load errors.
+				if (!optional) throw error;
 			} finally {
 				settled();
 			}
@@ -714,11 +692,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 
 	/** A non-kernel event's channel, owned or not yet published (P95: a defining extension gets it during setup). */
 	private channelOf<K extends EventName>(event: K): EventChannel<K> {
-		type Handler = ExtensionHandler<EventOf<K>, ResultOf<K>>;
+		type Handler = SubscribedHandler<EventOf<K>, ResultOf<K>>;
 		return {
 			handlers: () => [...(this.list(event) as Handler[])],
 			guarded: (run) => this.guarded(event, run),
-			notify: (payload, ctx) => this.dispatch(this.list(event) as ExtensionHandler<typeof payload>[], payload, ctx),
+			notify: (payload, ctx) => this.dispatch(this.list(event) as SubscribedHandler<typeof payload>[], payload, ctx),
 		};
 	}
 
@@ -773,6 +751,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	/** Flush the previous agent and synchronously construct its replacement. */
 	handover<T extends { readonly isIdle: boolean; flush(): Promise<void> }>(build: () => T): Promise<T> {
 		return this.bindings.handover(build);
+	}
+
+	/** Whether an extension handles any of these events (Agent-internal helper). */
+	handles(...events: string[]): boolean {
+		return events.some((event) => (this.handlers[event]?.length ?? 0) > 0);
 	}
 
 	/** Look up a host action if any host attached it (Agent-internal helper). */
@@ -861,7 +844,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * (reportError: the sink, else unhandledErrors) and changes nothing for the caller or the others.
 	 */
 	private async dispatch<E extends { type: string }>(
-		handlers: readonly ExtensionHandler<E>[],
+		handlers: readonly SubscribedHandler<E>[],
 		event: E,
 		ctx: ExtensionContext,
 	): Promise<void> {
@@ -905,7 +888,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	async runToolCall(
 		event: ToolCallEvent,
 		ctx: ExtensionContext,
-	): Promise<{ blocked: boolean; reason?: string; terminate?: boolean }> {
+	): Promise<{ blocked: false } | { blocked: true; reason: string; terminate: boolean }> {
 		const { toolCallId, toolName, parentToolCallId } = event;
 		this.trace((tracer) =>
 			tracer.toolStart({ toolCallId, toolName, ...(parentToolCallId !== undefined ? { parentToolCallId } : {}) }),
@@ -915,7 +898,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				const result = checkedVerdict("tool_call", await handler(event, ctx));
 				if (result?.block) {
 					this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { blocked: true }));
-					return { blocked: true, reason: result.reason, terminate: result.terminate === true };
+					return { blocked: true, reason: result.reason ?? BLOCKED, terminate: result.terminate === true };
 				}
 			}
 		} catch (error) {
@@ -936,7 +919,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 				const result = checkedVerdict("before_tool_execution", await handler(event, ctx));
 				if (result?.block) {
 					this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { blocked: true }));
-					return result.reason ?? "Tool call blocked by extension";
+					return result.reason ?? BLOCKED;
 				}
 			}
 		} catch (error) {
@@ -1158,11 +1141,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		await this.dispatch(this.handlers.agent_start, { type: "agent_start" }, ctx);
 	}
 
-	async notifyAgentEnd(messages: readonly AgentMessage[], ctx: ExtensionContext): Promise<void> {
+	async notifyAgentEnd(messages: readonly AgentMessage[], ctx: ExtensionContext, error?: Error): Promise<void> {
 		// Read before the handlers run: an abort during agent_end does not change how the run ended.
 		const aborted = this.tracer ? ctx.signal?.aborted === true : false;
 		try {
-			await this.dispatch(this.handlers.agent_end, { type: "agent_end", messages }, ctx);
+			await this.dispatch(this.handlers.agent_end, { type: "agent_end", messages, ...(error ? { error } : {}) }, ctx);
 		} finally {
 			this.trace((tracer) => tracer.agentEnd(aborted));
 		}
@@ -1202,7 +1185,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 	 * request. A handler that throws is reported like a notification's (P117) and counts as no result.
 	 */
 	private async runBoundary<E extends BoundaryState & { type: string }>(
-		handlers: readonly ExtensionHandler<E, BoundaryResult>[],
+		handlers: readonly SubscribedHandler<E, BoundaryResult>[],
 		event: E,
 		ctx: ExtensionContext,
 	): Promise<{ entries: BoundaryDraft[]; continue: boolean }> {
@@ -1251,9 +1234,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		);
 	}
 
-	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext): Promise<void> {
+	async notifyAgentSettled(aborted: boolean, ctx: ExtensionContext, error?: Error): Promise<void> {
 		try {
-			await this.dispatch(this.handlers.agent_settled, { type: "agent_settled", aborted }, ctx);
+			await this.dispatch(
+				this.handlers.agent_settled,
+				{ type: "agent_settled", aborted, ...(error ? { error } : {}) },
+				ctx,
+			);
 		} finally {
 			this.trace((tracer) => tracer.settled(aborted));
 		}
@@ -1268,25 +1255,4 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 			return undefined;
 		}
 	}
-}
-
-/**
- * P98: what a tool_call or before_tool_execution handler returned, checked: nothing, or an object
- * whose `block` is a boolean, `reason` a string and `terminate` a boolean when present. Anything
- * else throws, and the tool batch fails that call instead of running it on a verdict it cannot read.
- */
-function checkedVerdict(
-	event: "tool_call" | "before_tool_execution",
-	result: unknown,
-): { block?: boolean; reason?: string; terminate?: boolean } | undefined {
-	if (result === undefined || result === null) return undefined;
-	const verdict = result as { block?: unknown; reason?: unknown; terminate?: unknown };
-	const valid =
-		typeof result === "object" &&
-		!Array.isArray(result) &&
-		(verdict.block === undefined || typeof verdict.block === "boolean") &&
-		(verdict.reason === undefined || typeof verdict.reason === "string") &&
-		(verdict.terminate === undefined || typeof verdict.terminate === "boolean");
-	if (!valid) throw new TauError("invalid_extension", `A ${event} handler returned an invalid result`);
-	return verdict as { block?: boolean; reason?: string; terminate?: boolean };
 }

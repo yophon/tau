@@ -35,6 +35,8 @@ export interface LoopPortParts {
 	readonly extensions: ExtensionRegistry | undefined;
 	abort(): void;
 	context(): ExtensionContext;
+	/** P122: every message sent outside a run is written (or failed). */
+	written(): Promise<void>;
 	/** P121: a message the loop committed is in the log (the queued object, before handlers changed it). */
 	delivered(message: AgentMessage): void;
 }
@@ -117,7 +119,10 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 			get messages() {
 				return log.messages;
 			},
-			recoverInterruptedBatch: () => log.recoverInterruptedBatch?.() ?? recoverFromMessages(log),
+			recoverInterruptedBatch: async () => {
+				await parts.written();
+				await (log.recoverInterruptedBatch?.() ?? recoverFromMessages(log));
+			},
 			flushWrites: () => log.flushWrites(),
 			assertTranscriptMatchesLog: () =>
 				log.assertTranscriptMatchesLog?.() ?? Promise.reject(unsupportedByLog("assertTranscriptMatchesLog")),

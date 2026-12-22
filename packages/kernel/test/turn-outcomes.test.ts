@@ -6,6 +6,7 @@
 // and nothing it does on the way out replaces that message.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { AbortHandle } from "../src/abort.ts";
 import { Agent, type AgentEvent, type AgentOptions } from "../src/agent.ts";
 import { HttpError, TauError } from "../src/errors.ts";
 import { type Extension, ExtensionRegistry } from "../src/extensions.ts";
@@ -392,7 +393,15 @@ describe("P78a response_end is final; the transport is closed", () => {
 				},
 			},
 		};
-		const pull = pullResponse(host, transport({ messages: [] }), reply("", "pending"), { messages: [] }, Date.now());
+		const { signal } = new AbortHandle();
+		const pull = pullResponse(
+			host,
+			transport({ messages: [] }),
+			reply("", "pending"),
+			{ messages: [] },
+			Date.now(),
+			signal,
+		);
 		await assert.rejects(drain(pull), /hook broke/);
 		assert.deepEqual(calls, ["next", "return"]);
 	});

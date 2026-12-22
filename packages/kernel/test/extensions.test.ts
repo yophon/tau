@@ -74,7 +74,7 @@ test("input handlers can mark input as handled, skipping the model entirely", as
 	for await (const event of agent.prompt("!local command")) {
 		events.push(event.type);
 	}
-	assert.deepEqual(events, ["agent_end"]);
+	assert.deepEqual(events, ["agent_end", "agent_settled"]);
 	assert.equal(agent.messages.length, 0);
 });
 
@@ -136,7 +136,7 @@ test("tool_call can block or mutate input in place; tool_result can override fie
 	}
 
 	assert.deepEqual(toolResults, [
-		{ name: "danger", content: "Tool call blocked: not allowed", isError: true },
+		{ name: "danger", content: "not allowed", isError: true },
 		{ name: "echo", content: "rewritten!", isError: false },
 	]);
 	assert.deepEqual(executedWith, { text: "rewritten" });

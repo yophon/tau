@@ -95,32 +95,6 @@ describe("P107 ExtensionTasks: close() drains before it releases", () => {
 		assert.equal(tasks.state, "closed");
 	});
 
-	it("refuses new tasks from the call on, without running their cancel callback", async () => {
-		const tasks = new ExtensionTasks();
-		let cancelled = 0;
-		const late = () =>
-			tasks.register("late", () => {
-				cancelled++;
-			});
-		let fromCallback: unknown;
-		const running = tasks.register("running", () => {
-			try {
-				late();
-			} catch (error) {
-				fromCallback = error;
-			}
-		});
-		const closing = tasks.close(() => {});
-		assert.ok(isCode("stale_extension")(fromCallback), "already refused while the tasks are being cancelled");
-		assert.throws(late, (error) => isCode("stale_extension")(error) && /"late"/.test((error as Error).message));
-
-		running.finish();
-		await closing;
-		assert.throws(late, isCode("stale_extension"));
-		assert.equal(cancelled, 0);
-		assert.deepEqual(tasks.pending(), []);
-	});
-
 	it("asks the live tasks to cancel latest first, in the call, and releases only once all ended", async () => {
 		const tasks = new ExtensionTasks();
 		const order: string[] = [];

@@ -117,9 +117,24 @@ const INTERNAL = new Set([
 	"nested-calls.ts:NestedToolCallHost",
 	"nested-calls.ts:NestedToolCallRunner",
 	// Each event's handlers, kept by the registry (P62: with the events in extension-events.ts).
-	"extension-events.ts:HandlerLists",
-	// The kernel's abort check (P62); hosts pass signals.
+	"kernel-events.ts:HandlerLists",
+	"kernel-events.ts:KERNEL_EVENTS",
+	"kernel-events.ts:sameMessages",
+	"kernel-events.ts:checkedVerdict",
+	// The kernel's abort check (P62); hosts pass signals. P122: a run whose consumer left.
 	"abort.ts:throwIfAborted",
+	"abort.ts:consumerLeft",
+	"abort.ts:abandonRun",
+	// P122: what an agent's extensionContext() is built from; hosts call the method.
+	"agent-context.ts:ExtensionContextParts",
+	"agent-context.ts:buildExtensionContext",
+	"agent-context.ts:assertHostContext",
+	"extension-tasks.ts:assertCloseDeadlines",
+	// P122: which messages a request leaves out; the kernel applies it to every channel.
+	"messages.ts:isSent",
+	// P122: how scriptedTransport's reply functions fail a test (testing.ts is an entry of its own).
+	"script-faults.ts:markScriptFault",
+	"script-faults.ts:isScriptFault",
 	// Pieces of the agent loop (P62 split); hosts call agent.prompt. P100: a driver's, through ./compose.
 	"turn-stream.ts:TurnStreamHost",
 	"turn-stream.ts:StreamedResponse",

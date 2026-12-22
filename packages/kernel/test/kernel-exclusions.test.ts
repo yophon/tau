@@ -9,7 +9,7 @@ import { Agent } from "../src/agent.ts";
 import { ExtensionRegistry, isKernelEvent } from "../src/extensions.ts";
 import * as kernel from "../src/index.ts";
 import { withCompat } from "./compat.ts";
-import { fakePlatform } from "./helpers.ts";
+import { fakePlatform, makeSseResponse, textTurn } from "./helpers.ts";
 
 const MOVED_EVENTS = ["session_before_fork", "session_before_switch", "thinking_level_select"];
 
@@ -55,34 +55,33 @@ describe("P79: host events, MCP truncation and queue compatibility", () => {
 
 	it("can clear each queue independently or return both together", async () => {
 		const agent = new Agent(
-			withCompat({ config: { baseUrl: "https://fake.test/v1", model: "fake" }, platform: fakePlatform([]) }),
+			withCompat({
+				config: { baseUrl: "https://fake.test/v1", model: "fake" },
+				platform: fakePlatform([makeSseResponse(textTurn("ok"))]),
+			}),
 		);
-		await agent.steer("drop");
-		await agent.followUp("later");
-		agent.clearSteeringQueue();
-		const first = agent.clearQueue();
-		assert.deepEqual(first.steering, []);
-		assert.deepEqual(
-			first.followUp.map((message) => message.content),
-			["later"],
-		);
-		await agent.steer("now");
-		await agent.followUp("drop");
-		agent.clearFollowUpQueue();
-		const second = agent.clearQueue();
-		assert.deepEqual(second.followUp, []);
-		assert.deepEqual(
-			second.steering.map((message) => message.content),
-			["now"],
-		);
-		assert.equal(await agent.steer("steered"), "queued");
-		assert.equal(await agent.followUp("followed"), "queued");
-		assert.equal(agent.hasQueuedMessages(), true);
-		const { steering, followUp } = agent.clearQueue();
-		assert.deepEqual(
-			[steering.map((message) => message.content), followUp.map((message) => message.content)],
-			[["steered"], ["followed"]],
-		);
+		const texts = (messages: readonly { content: unknown }[]) => messages.map((message) => message.content);
+		let checked = false;
+		for await (const event of agent.prompt("go")) {
+			if (event.type !== "assistant_message" || checked) continue;
+			checked = true;
+			await agent.steer("drop");
+			await agent.followUp("later");
+			assert.deepEqual(texts(agent.clearSteeringQueue()), ["drop"]);
+			const first = agent.clearQueue();
+			assert.deepEqual([texts(first.steering), texts(first.followUp)], [[], ["later"]]);
+			await agent.steer("now");
+			await agent.followUp("drop");
+			assert.deepEqual(texts(agent.clearFollowUpQueue()), ["drop"]);
+			const second = agent.clearQueue();
+			assert.deepEqual([texts(second.steering), texts(second.followUp)], [["now"], []]);
+			assert.equal(await agent.steer("steered"), "queued");
+			assert.equal(await agent.followUp("followed"), "queued");
+			assert.equal(agent.hasQueuedMessages(), true);
+			const { steering, followUp } = agent.clearQueue();
+			assert.deepEqual([texts(steering), texts(followUp)], [["steered"], ["followed"]]);
+		}
+		assert.ok(checked);
 		assert.equal(agent.hasQueuedMessages(), false);
 	});
 });

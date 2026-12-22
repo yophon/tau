@@ -169,7 +169,7 @@ describe("P76 turn_end failure", () => {
 	});
 });
 
-describe("P76 an errored turn runs again only without its failed reply", () => {
+describe("P76 an errored turn runs again only with another request", () => {
 	it("continue with the failed reply still in context is refused; after the omit it runs again", async () => {
 		const requests: TransportRequest[] = [];
 		const errors: string[] = [];
@@ -187,7 +187,7 @@ describe("P76 an errored turn runs again only without its failed reply", () => {
 		});
 		await drain(keep.prompt("hi"));
 		assert.equal(requests.length, 1, "not run again with the failed reply in context");
-		assert.ok(errors.some((error) => error.includes("failed reply still in context")));
+		assert.ok(errors.some((error) => error.includes("without changing its request")));
 
 		// maxTurnsPerPrompt 1 below: the rerun does not count against the turn budget (P74).
 		const again: TransportRequest[] = [];

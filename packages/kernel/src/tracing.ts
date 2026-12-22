@@ -105,6 +105,7 @@ const KERNEL_CODES: Readonly<Record<TauErrorCode | FileErrorCode | SessionErrorC
 	no_host: true,
 	no_session: true,
 	busy: true,
+	not_running: true,
 	unsupported: true,
 	cancelled: true,
 	compaction_failed: true,
@@ -123,7 +124,6 @@ const KERNEL_CODES: Readonly<Record<TauErrorCode | FileErrorCode | SessionErrorC
 	invalid_session: true,
 	invalid_entry: true,
 	invalid_fork_target: true,
-	shell_unavailable: true,
 	spawn_error: true,
 };
 const SAFE_CODES = new Set(Object.keys(KERNEL_CODES));

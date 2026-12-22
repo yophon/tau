@@ -183,7 +183,7 @@ test("nested calls get the same tool_call and before_tool_execution hooks as mod
 	assert.deepEqual(ruled, [["danger", "call_1"]]);
 	assert.deepEqual(said, [
 		"danger:true:Denied by policy: approval declined (high-risk tool call)",
-		"guarded:true:Tool call blocked: not from scripts",
+		"guarded:true:not from scripts",
 	]);
 });
 

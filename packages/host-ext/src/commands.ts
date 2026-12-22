@@ -11,7 +11,7 @@
 // `@yophon/tau-host-ext/commands` and calls `registerCommand?.(…)`.
 import {
 	type ExtensionContext,
-	type ExtensionHandler,
+	type SubscribedHandler,
 	type ExtensionRegistryHandle,
 	type ImageContent,
 	TauError,
@@ -120,7 +120,7 @@ export interface CommandTable {
 	runCommand(name: string, args: string, ctx: ExtensionContext, options?: RunCommandOptions): Promise<CommandOutcome>;
 }
 
-type CommandPromptHandler = ExtensionHandler<CommandPromptEvent, CommandPromptEventResult>;
+type CommandPromptHandler = SubscribedHandler<CommandPromptEvent, CommandPromptEventResult>;
 
 /** The command_prompt channel as the table needs it (looked up by name by the host, #42). */
 export interface CommandPromptChannel {

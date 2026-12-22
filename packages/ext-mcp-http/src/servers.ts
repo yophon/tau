@@ -91,13 +91,6 @@ import { aborted, createWaitTool } from "./wait-tool.ts";
 
 /** A tool risk as @yophon/tau-permissions grades it (P32b; out of the kernel since P75). */
 type RiskLevel = "low" | "medium" | "high";
-// P75 (D75): the field @yophon/tau-permissions reads, declared as it declares it (no dependency on it).
-declare module "@yophon/tau-kernel" {
-	interface Tool {
-		risk?: RiskLevel;
-	}
-}
-
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 /** For calls made without a signal: an elicitation then waits for the user alone. */
 const neverAborted: TauAbortSignal = { aborted: false, addEventListener: () => {}, removeEventListener: () => {} };

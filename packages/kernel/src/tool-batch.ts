@@ -49,8 +49,9 @@ export type { ToolScheduling } from "./tool-scheduling.ts";
  */
 
 /**
- * FIFO lock held for a tool call's whole preflight — tool_call hooks, validation,
- * before_tool_execution hooks, tool_execution_start — never across execution. The hooks of
+ * FIFO lock held while the hooks of a tool call's preflight run — tool_call and validation, then
+ * before_tool_execution and tool_execution_start — never across execution, and (P122) not while the
+ * host reads the call's tool_start in between. The hooks of
  * nested calls from a script's Promise.all never run at once (one that asks the user never
  * opens two prompts), nor do those of agents a host gives the same lock
  * (AgentOptions.preflightLock; D22-2, P75: the hooks run one call at a time).
@@ -102,7 +103,16 @@ type PreparedToolCall = {
 	/** P84: the call's scheduling.resourceKey, computed for parallel batches only. */
 	resourceKey?: string;
 };
-type ToolCallPreparation = PreparedToolCall | { kind: "immediate"; toolCall: ToolCall; result: ToolResult };
+type ImmediateResult = { kind: "immediate"; toolCall: ToolCall; result: ToolOutcome };
+type ToolCallPreparation = PreparedToolCall | ImmediateResult;
+/** Arguments final and valid (P122: what tool_start shows); the guards have not ruled yet. */
+type CheckedToolCall = {
+	kind: "checked";
+	toolCall: ToolCall;
+	tool: Tool;
+	args: Record<string, unknown>;
+	call: ToolCallEvent | undefined;
+};
 
 export class ToolBatchRunner {
 	private readonly host: ToolBatchHost;
@@ -122,7 +132,8 @@ export class ToolBatchRunner {
 		batch: ToolBatch,
 	): AsyncGenerator<AgentEvent> {
 		for (const toolCall of toolCalls) {
-			yield { type: "tool_start", toolCall };
+			const checked = await this.checkToolCall(toolCall, tools, ctx, signal);
+			yield toolStart(checked);
 			const updates: ToolUpdate[] = [];
 			let wakeUpdate: (() => void) | undefined;
 			let executionDone = false;
@@ -130,7 +141,7 @@ export class ToolBatchRunner {
 				wakeUpdate?.();
 				wakeUpdate = undefined;
 			};
-			const execution = this.executeToolCall(toolCall, tools, ctx, signal, (update) => {
+			const execution = this.executeToolCall(checked, ctx, signal, (update) => {
 				pushBounded(updates, update, this.scheduling?.maxPendingUpdates);
 				wake();
 			});
@@ -149,8 +160,7 @@ export class ToolBatchRunner {
 					wakeUpdate = resolve;
 				});
 			}
-			const { result } = await execution;
-			yield await this.host.commit(toolCall, result, ctx, batch);
+			yield await this.host.commit(toolCall, withInput(await execution, checked), ctx, batch);
 		}
 	}
 
@@ -174,10 +184,13 @@ export class ToolBatchRunner {
 		signal: TauAbortSignal | undefined,
 		batch: ToolBatch,
 	): AsyncGenerator<AgentEvent> {
+		const checks: (CheckedToolCall | ImmediateResult)[] = [];
 		const preps: ToolCallPreparation[] = [];
 		for (const toolCall of toolCalls) {
-			yield { type: "tool_start", toolCall };
-			preps.push(await this.preflightToolCall(toolCall, tools, ctx, signal, undefined, true));
+			const checked = await this.checkToolCall(toolCall, tools, ctx, signal);
+			checks.push(checked);
+			yield toolStart(checked);
+			preps.push(await this.guardToolCall(checked, ctx, signal, true));
 		}
 
 		const pending: { toolCall: ToolCall; update: ToolUpdate }[] = [];
@@ -235,20 +248,18 @@ export class ToolBatchRunner {
 		}
 
 		for (let index = 0; index < preps.length; index++) {
-			yield await this.host.commit(preps[index].toolCall, outcomes[index], ctx, batch);
+			yield await this.host.commit(preps[index].toolCall, withInput(outcomes[index], checks[index]), ctx, batch);
 		}
 	}
 
 	private async executeToolCall(
-		toolCall: ToolCall,
-		tools: ReadonlyMap<string, Tool>,
+		checked: CheckedToolCall | ImmediateResult,
 		ctx: ExtensionContext,
 		signal?: TauAbortSignal,
 		onUpdate?: (update: ToolUpdate) => void,
-	): Promise<{ result: ToolOutcome }> {
-		const prep = await this.preflightToolCall(toolCall, tools, ctx, signal);
-		if (prep.kind === "immediate") return { result: prep.result };
-		return { result: await this.executePreparedToolCall(prep, ctx, signal, onUpdate) };
+	): Promise<ToolOutcome> {
+		const prep = await this.guardToolCall(checked, ctx, signal);
+		return prep.kind === "immediate" ? prep.result : this.executePreparedToolCall(prep, ctx, signal, onUpdate);
 	}
 
 	/**
@@ -263,7 +274,10 @@ export class ToolBatchRunner {
 		signal: TauAbortSignal | undefined,
 		onUpdate: ((partialOutput: string, stream?: ToolUpdateStream) => void) | undefined,
 	): Promise<ToolOutcome> {
-		const prep = await this.preflightToolCall(toolCall, tools, ctx, signal, parentToolCallId);
+		const prep = await this.preflight(toolCall, async () => {
+			const checked = await this.checkArguments(toolCall, tools, ctx, signal, parentToolCallId);
+			return checked.kind === "immediate" ? checked : this.guard(checked, ctx, signal, parentToolCallId, false);
+		});
 		if (prep.kind === "immediate") return prep.result;
 		return this.executePreparedToolCall(
 			prep,
@@ -274,22 +288,36 @@ export class ToolBatchRunner {
 	}
 
 	/**
-	 * Serial preflight of one tool call: tool_call hook (block/rewrite),
-	 * argument validation, before_tool_execution hook (block), and — for calls
-	 * that will execute — the tool_execution_start notification. Immediate outcomes
-	 * (unknown tool, block, invalid args) never see execution hooks.
+	 * Serial preflight of one tool call, in two steps: checkArguments — the tool_call hook
+	 * (block/rewrite) and argument validation — and guard — the before_tool_execution hook (block) and,
+	 * for calls that will execute, the tool_execution_start notification. P122: a model-issued call's
+	 * tool_start goes out between them, so it carries the final arguments and still comes before an
+	 * approval step asks. Immediate outcomes (unknown tool, block, invalid args) never see execution hooks.
 	 */
-	private preflightToolCall(
+	private checkToolCall(
 		toolCall: ToolCall,
 		tools: ReadonlyMap<string, Tool>,
 		ctx: ExtensionContext,
-		signal?: TauAbortSignal,
-		parentToolCallId?: string,
+		signal: TauAbortSignal | undefined,
+	): Promise<CheckedToolCall | ImmediateResult> {
+		return this.preflight(toolCall, () => this.checkArguments(toolCall, tools, ctx, signal, undefined));
+	}
+
+	private async guardToolCall(
+		checked: CheckedToolCall | ImmediateResult,
+		ctx: ExtensionContext,
+		signal: TauAbortSignal | undefined,
 		keyed = false,
 	): Promise<ToolCallPreparation> {
+		if (checked.kind === "immediate") return checked;
+		return this.preflight(checked.toolCall, () => this.guard(checked, ctx, signal, undefined, keyed));
+	}
+
+	/** Run one preflight step under the lock; a step that throws refuses its call. */
+	private preflight<T>(toolCall: ToolCall, step: () => Promise<T>): Promise<T | ImmediateResult> {
 		return this.host.preflightLock.run(async () => {
 			try {
-				return await this.preflightLocked(toolCall, tools, ctx, signal, parentToolCallId, keyed);
+				return await step();
 			} catch (cause) {
 				// P98: a preflight that fails fails its call, never the batch or the run, and never lets it run.
 				this.host.extensions?.reportError("tool_preflight", cause);
@@ -302,14 +330,13 @@ export class ToolBatchRunner {
 		});
 	}
 
-	private async preflightLocked(
+	private async checkArguments(
 		toolCall: ToolCall,
 		tools: ReadonlyMap<string, Tool>,
 		ctx: ExtensionContext,
 		signal: TauAbortSignal | undefined,
 		parentToolCallId: string | undefined,
-		keyed: boolean,
-	): Promise<ToolCallPreparation> {
+	): Promise<CheckedToolCall | ImmediateResult> {
 		const parent = parentToolCallId !== undefined ? { parentToolCallId } : {};
 		const tool = tools.get(toolCall.name);
 		if (!tool) {
@@ -350,7 +377,7 @@ export class ToolBatchRunner {
 				};
 			}
 			if (decision.blocked) {
-				const blocked = errorResult(`Tool call blocked: ${decision.reason ?? "blocked by extension"}`);
+				const blocked = errorResult(decision.reason);
 				return { kind: "immediate", toolCall, result: decision.terminate ? { ...blocked, terminate: true } : blocked };
 			}
 			// P98: the rewritten arguments are fixed here — a plain JSON object, copied away from anything a
@@ -390,8 +417,19 @@ export class ToolBatchRunner {
 
 		// P98: frozen from here on — guards, approval, the execution events, the resource key and the
 		// tool_result handlers all read this one value; the tool gets a copy of it (executePreparedToolCall).
-		args = deepFreeze(args);
+		return { kind: "checked", toolCall, tool, args: deepFreeze(args), call };
+	}
 
+	private async guard(
+		{ toolCall, tool, args, call }: CheckedToolCall,
+		ctx: ExtensionContext,
+		signal: TauAbortSignal | undefined,
+		parentToolCallId: string | undefined,
+		keyed: boolean,
+	): Promise<ToolCallPreparation> {
+		const parent = parentToolCallId !== undefined ? { parentToolCallId } : {};
+		// The run may have been aborted while the host read tool_start.
+		if (signal?.aborted) return { kind: "immediate", toolCall, result: abortedResult() };
 		// P75 (D75): the last word before a call runs, on its final, valid arguments — what a
 		// permission package decides on (pi's beforeToolCall). A block is a normal error tool
 		// result: the loop continues and the model can change course; tool_execution_start never
@@ -613,6 +651,17 @@ function deepFreeze<T>(value: T): T {
 		for (const nested of Object.values(value)) deepFreeze(nested);
 	}
 	return value;
+}
+
+/** The host event for a call whose arguments are settled (or that was refused). */
+function toolStart(checked: CheckedToolCall | ImmediateResult): AgentEvent {
+	const { toolCall } = checked;
+	return { type: "tool_start", toolCall, ...(checked.kind === "checked" ? { input: checked.args } : {}) };
+}
+
+/** P122: the tool_result event shows the arguments its tool_start showed. */
+function withInput(outcome: ToolOutcome, checked: CheckedToolCall | ImmediateResult): ToolOutcome {
+	return checked.kind === "checked" ? { ...outcome, input: checked.args } : outcome;
 }
 
 /** Result for a tool call that was never started because its run was aborted. */

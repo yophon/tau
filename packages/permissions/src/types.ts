@@ -77,12 +77,3 @@ export const ALLOW_ALL_POLICY: ToolPolicy = {
 	assess: (call) => ({ risk: call.declaredRisk ?? "medium", action: "allow" }),
 };
 
-declare module "@yophon/tau-kernel" {
-	interface Tool {
-		/**
-		 * Self-declared risk the default policy reads for tools it does not classify itself
-		 * (P15; was the kernel's Tool.risk and registerTool(tool, { risk }) until P75).
-		 */
-		risk?: RiskLevel;
-	}
-}

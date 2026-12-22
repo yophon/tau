@@ -204,7 +204,7 @@ test("P108: a run that entered the loop leaves it and settles once when its driv
 	await endless.appendMessage({ role: "user", content: "after", timestamp: 1 });
 	assert.equal(endless.isIdle, true);
 
-	// A run that never entered the loop (its input consumed elsewhere) does not settle, as before.
+	// P122: a run that never entered the loop (its input consumed elsewhere) settles too.
 	const quiet: boolean[] = [];
 	const lazy = new AgentCore(
 		{ model: { id: "m" }, transport: scripted([]), extensions: await settledRegistry(quiet) },
@@ -217,8 +217,8 @@ test("P108: a run that entered the loop leaves it and settles once when its driv
 			tools: noToolExecution,
 		},
 	);
-	assert.deepEqual(await collect(lazy.prompt("hi")), []);
-	assert.deepEqual(quiet, []);
+	assert.deepEqual(await collect(lazy.prompt("hi")), [{ type: "agent_settled", aborted: false }]);
+	assert.deepEqual(quiet, [false]);
 });
 
 test("P108: enterLoop() outside a prompt or resume is refused and leaves the agent idle", async () => {
@@ -320,6 +320,7 @@ test("P108: LoopInput refuses at every entry of a queue its loop does not consum
 			},
 		} as unknown as ExtensionRegistry,
 		extensionContext: () => ({}) as ExtensionContext,
+		running: () => true,
 	};
 	const message = { role: "custom", customType: "note", content: "x", display: true, timestamp: 1 } as const;
 	const input = new LoopInput(host, { steeringMode: "all", followUpMode: "all", steering: false });

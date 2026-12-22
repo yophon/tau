@@ -183,7 +183,7 @@ test("P111: incomplete history and turn exhaustion do not replay side effects", 
 	);
 	await assert.rejects(
 		collect(runLoop({ model: "m", input: "again", history, transport: script(["never"], requests) })),
-		{ code: "invalid_state" },
+		{ code: "invalid_options" },
 	);
 	assert.equal(requests.length, 1);
 });

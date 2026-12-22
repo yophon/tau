@@ -200,7 +200,7 @@ test("P94: MiniAgent resumes valid unfinished input and refuses what it does not
 	const seen: TransportRequest[] = [];
 	const agent = new MiniAgent({
 		model: { id: "mini-model" },
-		transport: scripted("mini", [{ text: "resumed answer" }], seen),
+		transport: scripted("mini", [{ text: "resumed answer" }, { text: "another answer" }], seen),
 	});
 	await agent.appendMessage({ role: "user", content: "pending question", timestamp: Date.now() });
 	const events = await collect(agent.resume());
@@ -221,7 +221,14 @@ test("P94: MiniAgent resumes valid unfinished input and refuses what it does not
 		collect(agent.prompt([{ type: "image", data: "AAAA", mimeType: "image/png" }])),
 		(error: unknown) => error instanceof TauError && error.code === "unsupported",
 	);
-	assert.equal(await agent.followUp("later"), "queued");
+	await agent.appendMessage({ role: "user", content: "another question", timestamp: Date.now() });
+	await assert.rejects(
+		async () => {
+			for await (const event of agent.resume())
+				if (event.type === "assistant_message") assert.equal(await agent.followUp("later"), "queued");
+		},
+		(error: unknown) => error instanceof TauError && error.code === "unsupported",
+	);
 	await assert.rejects(
 		collect(agent.prompt("now")),
 		(error: unknown) => error instanceof TauError && error.code === "unsupported" && /follow-up/.test(error.message),
@@ -232,7 +239,7 @@ test("P94: MiniAgent resumes valid unfinished input and refuses what it does not
 		() => new MiniAgent({ model: { id: "m" }, transport: scripted("mini", [], []), continueAfterLength: 1 }),
 		(error: unknown) => error instanceof TauError && error.code === "unsupported",
 	);
-	assert.equal(seen.length, 1, "nothing refused reached the transport");
+	assert.equal(seen.length, 2, "nothing refused reached the transport");
 });
 
 test("P94: cancelling a MiniAgent run mid-stream records the aborted reply and frees the slot", async () => {

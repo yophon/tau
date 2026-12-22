@@ -590,15 +590,18 @@ test("steer() and followUp() pass input handlers: handled is not queued, transfo
 			return undefined;
 		});
 	});
-	const agent = makeAgent(scripted([]), registry);
-	assert.equal(await agent.steer("/stop"), "handled");
-	assert.equal(agent.hasQueuedMessages(), false);
-	assert.equal(await agent.followUp("shout"), "queued");
-	assert.deepEqual(
-		agent.clearQueue().followUp.map((message) => message.content),
-		["SHOUT"],
-	);
-	assert.deepEqual(seen, ["interactive:steer:/stop", "interactive:followUp:shout"]);
+	const agent = makeAgent(scripted([answer("ok")]), registry);
+	for await (const event of agent.prompt("go")) {
+		if (event.type !== "assistant_message") continue;
+		assert.equal(await agent.steer("/stop"), "handled");
+		assert.equal(agent.hasQueuedMessages(), false);
+		assert.equal(await agent.followUp("shout"), "queued");
+		assert.deepEqual(
+			agent.clearQueue().followUp.map((message) => message.content),
+			["SHOUT"],
+		);
+	}
+	assert.deepEqual(seen, ["interactive:undefined:go", "interactive:steer:/stop", "interactive:followUp:shout"]);
 });
 
 test("queued extension input can await a session write without holding the writer", { timeout: 3000 }, async () => {
@@ -664,5 +667,5 @@ test("a subagent's tool calls pass the parent's tool_call guards, and no agent e
 	const agent = new Agent(options);
 	await drain(agent.prompt("go"));
 	assert.deepEqual(seen, ["agent_start", "echo"]);
-	assert.match(childResult, /Tool call blocked: guarded/);
+	assert.match(childResult, /guarded/);
 });

@@ -82,9 +82,10 @@ describe("P81 continuation runs", () => {
 			{ maxTurnsPerPrompt: 1 },
 		);
 		await assert.rejects(run(), { code: "max_turns" });
+		// One per agent_end: the first run's, and (P122) the second run's, which max_turns ended.
 		assert.deepEqual(
 			agent.clearQueue().followUp.map((m) => m.content),
-			["extension"],
+			["extension", "extension"],
 		);
 	});
 
@@ -145,10 +146,16 @@ describe("P81 continuation runs", () => {
 				await a.steer("S");
 				return "error";
 			},
-			[],
+			[
+				(api) => {
+					const off = api.on("agent_start", async () => {
+						off();
+						await agent.followUp("B");
+					});
+				},
+			],
 			{ followUpMode: "all" },
 		);
-		await agent.followUp("B");
 		assert.deepEqual(await run(), ["S", "B", "C"]);
 		assert.deepEqual(requests, [["A"], ["A", "S"], ["A", "S", "B", "C"]]);
 	});

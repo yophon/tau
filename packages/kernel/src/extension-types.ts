@@ -39,7 +39,8 @@ export interface ExtensionCapabilities {
 }
 
 /**
- * Context passed to every extension handler. A host adds members of its own through
+ * What code of an extension can read and do besides its api. Event handlers get it as
+ * ExtensionHandlerContext, tools as ExtensionToolContext. A host adds members of its own through
  * AgentOptions.hostContext (P77b, D77b: the CLI's `ui` and `isProjectTrusted`, typed by
  * @yophon/tau-host-ext's declaration merge); the kernel only passes them on.
  */
@@ -101,6 +102,15 @@ export interface ExtensionContext {
 	sessionManager?: ReadonlySessionManager;
 	/** The system prompt the model currently has: the transcript's system messages replayed (P22). */
 	getSystemPrompt?: () => string;
+}
+
+/**
+ * The context of an event handler. P122: handlers only run in a registry, whose agent provides
+ * `writer` and `tasks`; a tool may run without one, so there they stay optional.
+ */
+export interface ExtensionHandlerContext extends ExtensionContext {
+	readonly writer: SessionWriter;
+	readonly tasks: Pick<ExtensionTasks, "register">;
 }
 
 /**
@@ -247,7 +257,7 @@ export interface KernelExtensionAPI {
 	 * Register a tool the model can call. Across extensions the first registration of
 	 * a name wins (later ones become warnings); the same extension registering a name
 	 * again replaces its tool. Fields other packages add to Tool by declaration merging
-	 * (@yophon/tau-permissions' `risk`, P75) ride along as they are. P95: during setup the
+	 * ride along as they are. P95: during setup the
 	 * tool is staged and published with the extension; after that (an MCP server connecting)
 	 * it joins at once, from the next request. Unloading the extension takes its tools out.
 	 */
@@ -287,7 +297,8 @@ export interface KernelExtensionAPI {
 	 * Set up a child extension inside this one (P95, Cordis-style scope). Only during this
 	 * extension's setup; the child's registrations are published together with the parent's, in
 	 * call order, and it is disposed before the parent. A required child's failure fails the
-	 * parent even if the parent catches it (G1); an `optional` one is rolled back and reported.
+	 * parent even if the parent catches it (G1); an `optional` one is rolled back and reported,
+	 * and the promise returned for it resolves.
 	 * The parent's load waits for children it did not await. A child running an ancestor's setup
 	 * function is refused. Does not go through the registry's add() (G5: no top-level write). The
 	 * child gets an api like its parent's (the same host members); `A` only types it.

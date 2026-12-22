@@ -204,7 +204,7 @@ function oneShot(record: (ports: LoopPorts) => void): LoopFactory {
 					signal,
 					model: ports.model.model,
 				});
-				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp, signal);
 				const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
 				yield { type: "assistant_message", message } as AgentEvent;
 				await ports.session.appendCustom("one_shot", { done: true });

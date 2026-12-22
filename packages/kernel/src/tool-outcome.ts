@@ -3,8 +3,11 @@
 import type { ToolResultMessage } from "./messages.ts";
 import { errorResult, type ToolResult } from "./tools.ts";
 
-/** A tool result plus how long tool.execute took (absent when it never ran). */
-export type ToolOutcome = ToolResult & { durationMs?: number };
+/**
+ * A tool result plus how long tool.execute took (absent when it never ran) and the arguments the call
+ * ran with, for its tool_result event (P122; absent when it was refused before they were final).
+ */
+export type ToolOutcome = ToolResult & { durationMs?: number; input?: Readonly<Record<string, unknown>> };
 
 /** What a tool batch committed: result messages, their entry ids, and each result's terminate hint. */
 export interface ToolBatch {
@@ -28,5 +31,6 @@ export function normalizeToolOutcome(toolName: string, outcome: ToolOutcome): To
 				: `Tool ${toolName} returned an invalid result (expected { content })`,
 		),
 		...(outcome?.durationMs !== undefined ? { durationMs: outcome.durationMs } : {}),
+		...(outcome?.input ? { input: outcome.input } : {}),
 	};
 }

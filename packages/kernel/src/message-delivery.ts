@@ -4,11 +4,15 @@
 // accepted through trySendMessage, the promise that settles once the log has it. Such a message's
 // failed write rejects that promise and goes to the error sink; it is never held for the host's next
 // flush(), as a sendMessage write is (the log's own state is unchanged by a failed append).
+// P122: a message written outside a run passes message_start and message_end as one written in a run
+// does. Those handlers may await session writes, so they run in this module's own queue, never in the
+// log writer; whoever needs the messages written awaits idle() first.
 import { logWith, recordConfirmed } from "./agent-log.ts";
 import type { AgentLog } from "./agent-parts.ts";
 import { TauError, toError } from "./errors.ts";
 import { staleBindingError } from "./extension-scope.ts";
 import type { CustomMessageInput, SendMessageOptions } from "./extensions.ts";
+import type { LoopCommitter } from "./loop-commit.ts";
 import type { LoopInput } from "./loop-input.ts";
 import type { AgentMessage, CustomMessage } from "./messages.ts";
 import type { RunLifecycle } from "./run-lifecycle.ts";
@@ -33,6 +37,10 @@ export interface MessageDeliveryHost {
 	readonly input: LoopInput;
 	readonly lifecycle: RunLifecycle;
 	readonly log: AgentLog;
+	/** Write one message through the hooks (LoopCommitter.commitMessageWithId, with the agent's context). */
+	commit(message: CustomMessage, stored: () => void): ReturnType<LoopCommitter["commitMessageWithId"]>;
+	/** Whether an extension handles message_start or message_end; without one a write needs no queue of its own. */
+	hooked(): boolean;
 	/** False once another agent bound the registry (undefined: no registry). */
 	current(): boolean | undefined;
 	/** The host's resumeTurn, through this agent's binding. */
@@ -47,6 +55,8 @@ export class MessageDelivery {
 	private readonly pending = new Map<AgentMessage, Pending>();
 	/** Sent while a navigation holds the agent; appended when it ends. */
 	private readonly held: { message: CustomMessage; triggerTurn: boolean }[] = [];
+	/** Messages being written outside a run, one after the other; undefined when there are none. */
+	private writing: Promise<void> | undefined;
 
 	constructor(host: MessageDeliveryHost) {
 		this.host = host;
@@ -105,9 +115,28 @@ export class MessageDelivery {
 
 	/** Append one message outside a run: a tracked one settles by its own write, others are background writes. */
 	private write(message: CustomMessage): void {
-		const log = this.host.log;
-		if (this.pending.has(message)) void this.settle(message, (stored) => recordConfirmed(log, message, stored));
-		else logWith(log, "background").background(log.record(message));
+		const { log } = this.host;
+		const previous = this.writing;
+		const tracked = this.pending.has(message);
+		if (!previous && !this.host.hooked()) {
+			// The log's own promise, so its next flushWrites() knows of a failure.
+			if (tracked) void this.settle(message, (stored) => recordConfirmed(log, message, stored));
+			else logWith(log, "background").background(log.record(message));
+			return;
+		}
+		const commit = (stored: () => void): Promise<unknown> =>
+			Promise.resolve(previous).then(() => this.host.commit(message, stored));
+		const written = tracked ? this.settle(message, commit) : commit(ignore);
+		if (!tracked) logWith(log, "background").background(written);
+		const done: Promise<void> = written.then(ignore, ignore).then(() => {
+			if (this.writing === done) this.writing = undefined;
+		});
+		this.writing = done;
+	}
+
+	/** Wait until every message sent outside a run is written (or failed: the log keeps a background failure). */
+	async idle(): Promise<void> {
+		while (this.writing) await this.writing;
 	}
 
 	/** Messages held during a navigation land once it released the agent. */
@@ -160,12 +189,6 @@ export class MessageDelivery {
 			const pending = this.pending.get(message);
 			if (pending) pending.released = true;
 		}
-	}
-
-	/** Messages discarded outright (clearSteeringQueue, clearFollowUpQueue). */
-	discard(messages: readonly AgentMessage[]): void {
-		this.release(messages);
-		this.dropReleased();
 	}
 
 	/** An operation starts: what the host took out of the queues and did not write is lost. */

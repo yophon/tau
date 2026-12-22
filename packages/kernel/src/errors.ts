@@ -9,6 +9,8 @@ export type TauErrorCode =
 	| "no_host"
 	| "no_session"
 	| "busy"
+	/** steer() or followUp() while no prompt() or resume() runs (P122): start one with prompt(). */
+	| "not_running"
 	/** A seam was asked for something its implementation does not support (e.g. headers on a custom transport). */
 	| "unsupported"
 	/**
@@ -29,7 +31,10 @@ export type TauErrorCode =
 	 * (the message says which, P117).
 	 */
 	| "stale_extension"
-	/** Kernel invariant broken (e.g. the request diverged from the session log, P22): a bug, not a runtime condition. */
+	/**
+	 * A call the current state does not allow (resume() with nothing to answer), or a kernel invariant
+	 * broken (the request diverged from the session log, P22): a bug in the host or the kernel.
+	 */
 	| "invalid_state";
 
 export class TauError extends Error {
@@ -86,7 +91,7 @@ export class SessionError extends Error {
 	}
 }
 
-export type ShellErrorCode = "shell_unavailable" | "spawn_error" | "timeout" | "aborted";
+export type ShellErrorCode = "spawn_error" | "timeout" | "aborted";
 
 export class ShellError extends Error {
 	readonly code: ShellErrorCode;

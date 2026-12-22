@@ -6,6 +6,33 @@ export function throwIfAborted(signal: TauAbortSignal | undefined, message = "Ab
 	if (signal?.aborted) throw new TauError("aborted", message);
 }
 
+/** Signals of runs whose consumer stopped iterating (P122). */
+const abandoned = new WeakSet<TauAbortSignal>();
+
+/** Whether nobody reads this run's events any more: a stream is closed instead of read on. */
+export function consumerLeft(signal: TauAbortSignal): boolean {
+	return abandoned.has(signal);
+}
+
+/**
+ * P122: leaving a run early (break, return(), throw()) is abort() with nobody listening: the run is
+ * cancelled and its driver pulled to its end, so the reply being streamed is recorded as aborted, the
+ * batch in flight gets its results, and turn_end and agent_end run as after any abort. A driver (a host's
+ * own) that streams text on after the abort does not follow it and is closed where it stands.
+ */
+export async function abandonRun(
+	handle: AbortHandle,
+	driver: AsyncGenerator<{ type: string }, unknown>,
+): Promise<void> {
+	abandoned.add(handle.signal);
+	try {
+		handle.abort(new TauError("aborted", "The run's consumer stopped iterating"));
+	} finally {
+		for (let step = await driver.next(); !step.done; step = await driver.next())
+			if (step.value.type.endsWith("_delta")) await driver.return(undefined);
+	}
+}
+
 /**
  * Pure-ES abort handle over the structural TauAbortSignal. The kernel cannot
  * assume AbortController exists (bare engines), so it grows its own minimal

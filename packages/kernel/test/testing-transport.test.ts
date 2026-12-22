@@ -196,17 +196,29 @@ for (const driver of DRIVERS) {
 			assert.equal(messageText(run.reply as AssistantMessage), "echo: hi");
 		});
 
-		it("a reply function's throw is the request's failure, as thrown", async () => {
+		it("fails a request with an error of the test's own", async () => {
 			const failure = new TauError("http_error", "HTTP 429: slow down");
-			const run = await driver.run(
-				scriptedTransport([
-					() => {
-						throw failure;
-					},
-				]),
-			);
+			const run = await driver.run(scriptedTransport([() => ({ error: failure })]));
 			assert.equal(run.reply?.stopReason, "error");
 			assert.equal(run.reply?.errorMessage, "HTTP 429: slow down");
+		});
+
+		it("a reply function's throw rejects the run, as thrown, sync or async (P122)", async () => {
+			const failure = new Error("expected 2 messages, got 1");
+			const sync: ScriptedReply = () => {
+				throw failure;
+			};
+			for (const reply of [sync, async () => sync({ messages: [] })] as ScriptedReply[]) {
+				await assert.rejects(driver.run(scriptedTransport([reply])), (error: unknown) => error === failure);
+			}
+			const notAReply = (() => 42) as unknown as ScriptedReply;
+			await assert.rejects(driver.run(scriptedTransport([notAReply])), { code: "invalid_options" });
+		});
+
+		it("a reply the output limit cut off (P122)", async () => {
+			const run = await driver.run(scriptedTransport([{ text: "half of", stopReason: "length" }]));
+			assert.equal(run.reply?.stopReason, "length");
+			assert.equal(messageText(run.reply as AssistantMessage), "half of");
 		});
 
 		it("rejects the run when the script ran out, naming the request", async () => {

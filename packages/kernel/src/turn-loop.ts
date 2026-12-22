@@ -9,7 +9,7 @@
 // tool batches and every run event.
 
 import type { AgentEvent } from "./agent-core.ts";
-import { TauError } from "./errors.ts";
+import { TauError, toError } from "./errors.ts";
 import type { ActivityOutcome, BoundaryDraft, ExtensionContext } from "./extensions.ts";
 import type { LoopCapabilities, LoopDriver, LoopFactory, LoopPorts, TurnLoopSettings } from "./loop-contract.ts";
 import { rewrittenInput } from "./loop-input.ts";
@@ -19,6 +19,7 @@ import {
 	type AssistantMessage,
 	type CustomMessage,
 	emptyUsage,
+	isSent,
 	type SystemMessage,
 	type ToolCall,
 	type ToolResultMessage,
@@ -53,6 +54,8 @@ export class TurnLoop implements LoopDriver {
 	private readonly settings: TurnLoopSettings;
 	/** Custom messages boundary handlers appended, for the run loop to announce as user_message events. */
 	private readonly boundaryMessages: CustomMessage[] = [];
+	/** Whether the run in progress had its agent_end. */
+	private ended = false;
 
 	constructor(ports: LoopPorts, settings: TurnLoopSettings) {
 		this.ports = ports;
@@ -84,18 +87,27 @@ export class TurnLoop implements LoopDriver {
 		}
 
 		const systemPrompt = await this.applyBeforeAgentStart(userContentText(finalInput), ctx);
-		await this.ports.commit.commitMessage({ role: "user", content: finalInput, timestamp: Date.now() }, ctx);
+		await this.ports.commit.commitMessage(
+			{ role: "user", content: finalInput, timestamp: Date.now(), origin: "prompt" },
+			ctx,
+		);
 		await extensions?.notifyAgentStart(ctx);
 		return yield* this.runLoop(ctx, systemPrompt, signal);
 	}
 
 	/**
 	 * A resume's body: the loop without new user input — the continuation behind
-	 * sendMessage({triggerTurn:true}) while idle (pi's _runAgentPrompt for app messages).
+	 * sendMessage({triggerTurn:true}) while idle (pi's _runAgentPrompt for app messages). P122: refused
+	 * when the model has nothing to answer and no queued or held message brings something new.
 	 */
 	async *resume(signal: TauAbortSignal): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const { session, hooks } = this.ports;
+		const { session, hooks, input } = this.ports;
 		await session.recoverInterruptedBatch();
+		const held = input.takeNextTurn();
+		input.restoreNextTurn(held);
+		const last = lastContextMessage(session.messages.filter(isSent));
+		if ((!last || last.role === "assistant") && held.length === 0 && !input.hasQueuedMessages())
+			throw new TauError("invalid_state", "Nothing to resume: the conversation is empty or already answered");
 		const ctx = hooks.context();
 		const systemPrompt = await this.applyBeforeAgentStart(lastPromptText(session.messages), ctx);
 		await hooks.extensions?.notifyAgentStart(ctx);
@@ -195,22 +207,23 @@ export class TurnLoop implements LoopDriver {
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
 		const { input, hooks, commit, run: boundary } = this.ports;
 		const extensions = hooks.extensions;
-		// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
-		// enter the conversation before this run's first LLM call, as in pi. P113: each leaves `held` when
-		// the log confirms it; what a failed write left goes back to the front of its queue, as steering does (P81).
-		const held = input.takeNextTurn();
-		try {
-			while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
-		} finally {
-			input.restoreNextTurn(held);
-		}
-
 		boundary.enterLoop();
+		this.ended = false;
 		const state = { turnIndex: 0 };
 		let outcome: ActivityOutcome = "completed";
 		let queuedRun = false;
 		try {
+			// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
+			// enter the conversation before this run's first LLM call, as in pi. P113: each leaves `held` when
+			// the log confirms it; what a failed write left goes back to the front of its queue, as steering does (P81).
+			const held = input.takeNextTurn();
+			try {
+				while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
+			} finally {
+				input.restoreNextTurn(held);
+			}
 			for (let run = 0; ; run++) {
+				this.ended = false;
 				if (run > 0) await extensions?.notifyAgentStart(ctx);
 				// agent_start can withdraw the only reason for starting this run.
 				if (queuedRun && !input.hasQueuedMessages()) {
@@ -242,6 +255,11 @@ export class TurnLoop implements LoopDriver {
 					break;
 				}
 			}
+		} catch (error) {
+			// P122: a run that throws (a channel that threw before it returned a stream, max_turns, a failed
+			// write) still ends for the extensions; the error goes on to the host.
+			if (!this.ended) await extensions?.notifyAgentEnd(this.ports.session.messages, ctx, toError(error));
+			throw error;
 		} finally {
 			boundary.exitLoop();
 			// Custom messages held for after a turn (triggerTurn:false) still land (pi flushes them).
@@ -256,17 +274,8 @@ export class TurnLoop implements LoopDriver {
 	}
 
 	private hasRunnableContext(): boolean {
-		const last = this.lastContextMessage();
+		const last = lastContextMessage(this.ports.session.messages);
 		return last !== undefined && last.role !== "assistant";
-	}
-
-	/** The last message of the context that is not a system message. */
-	private lastContextMessage(): AgentMessage | undefined {
-		const messages = this.ports.session.messages;
-		for (let i = messages.length - 1; i >= 0; i--) {
-			if (messages[i].role !== "system") return messages[i];
-		}
-		return undefined;
 	}
 
 	/** Append a boundary handler's drafts in order (custom entries and custom messages). */
@@ -377,10 +386,12 @@ export class TurnLoop implements LoopDriver {
 				const toolSnapshot = tools.requestTools();
 				await log.flushWrites();
 				if (this.settings.verifyTranscript) await log.assertTranscriptMatchesLog();
+				const requested = log.messages;
 				let request: AgentMessage[] = extensions
 					? await extensions.runContext(log.messages, ctx)
 					: requestMessages(log.messages);
-				request = withoutHiddenDeclarations(request, input.hiddenDeclarations);
+				// P122: failed and aborted replies stay in the history and are never sent, whatever the channel.
+				request = withoutHiddenDeclarations(request, input.hiddenDeclarations).filter(isSent);
 				// P76 (pi prepareRequest): where this one request goes; the agent's model stays as it is.
 				const route = extensions
 					? await extensions.runPrepareRequest({ turnIndex, transport: runTransport, model: model.model, signal }, ctx)
@@ -410,7 +421,7 @@ export class TurnLoop implements LoopDriver {
 					model: route.model,
 					...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
 				});
-				const streamed = yield* pullResponse(hooks, stream, partial, ctx, requestStart);
+				const streamed = yield* pullResponse(hooks, stream, partial, ctx, requestStart, signal);
 				// P78a: the response_end message is final; without one the transport threw or the stream ran
 				// out, and that failure is what turn_end carries.
 				const streamFailure = streamed.failure;
@@ -426,25 +437,14 @@ export class TurnLoop implements LoopDriver {
 				const reply = await commit.commitReply(streamed.message ?? partial, ctx);
 				const assistantMessage = reply.message;
 				const messageEntryId = reply.entryId;
-				let received = false;
-				try {
-					yield { type: "assistant_message", message: assistantMessage };
-					received = true;
-				} finally {
-					if (!received && replyOutcome(assistantMessage, streamFailure) === "completed") {
-						const calls = toolCallsOf(assistantMessage);
-						if (calls.length) {
-							this.ports.run.abort();
-							await this.cancelUnstarted(calls, ctx);
-						}
-					}
-				}
+				yield { type: "assistant_message", message: assistantMessage };
 
 				// P78a: one path for a failed turn, whether the transport threw or handed back an error/aborted
 				// reply with response_end. Its tool calls never run (P76, pi agent-loop.ts); error/aborted are
 				// hard exits (D14): finishTurn's decision is ignored and no queue is polled — queued messages
 				// get a continuation run, or wait out an abort. Drafts still land. P74: a turn_end handler that
-				// fixed the context (the failed reply left it) may ask for an errored turn again, not counted
+				// took the failed reply out of the context, or (P122) changed what the request would say, may ask
+				// for an errored turn again, not counted
 				// against the turn budget — @yophon/tau-ext-compaction's overflow recovery, @yophon/tau-ext-retry's
 				// retries and model fallback (P76: the kernel retries nothing itself; turn_end gets the failure).
 				const outcome = replyOutcome(assistantMessage, streamFailure);
@@ -457,6 +457,7 @@ export class TurnLoop implements LoopDriver {
 						[],
 						[],
 						ctx,
+						requested,
 						streamFailure,
 					);
 					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
@@ -486,18 +487,16 @@ export class TurnLoop implements LoopDriver {
 					// A length stop may have cut the arguments off: fail every call instead of
 					// running possibly borked ones (pi 0.80.4). tau routes them through the
 					// immediate-result path, like any call that never executes.
-					yield* this.publishBatch(this.truncatedBatch(toolCalls, ctx, batch));
+					yield* this.truncatedBatch(toolCalls, ctx, batch);
 				} else {
 					// pi dispatch semantics (agent-loop.ts): global sequential config or any
 					// sequential-marked tool in the batch downgrades the whole batch.
 					const forceSequential =
 						this.settings.toolExecution === "sequential" ||
 						toolCalls.some((tc) => toolSnapshot.executionMode(tc.name) === "sequential");
-					const execution =
-						forceSequential || toolCalls.length <= 1
-							? tools.runSequential(toolCalls, toolSnapshot, ctx, signal, batch)
-							: tools.runParallel(toolCalls, toolSnapshot, ctx, signal, batch);
-					yield* this.publishBatch(execution);
+					yield* forceSequential || toolCalls.length <= 1
+						? tools.runSequential(toolCalls, toolSnapshot, ctx, signal, batch)
+						: tools.runParallel(toolCalls, toolSnapshot, ctx, signal, batch);
 				}
 				// Early termination needs every finalized result of the batch to ask for it (pi).
 				const terminate = batch.terminate.length > 0 && batch.terminate.every(Boolean);
@@ -512,6 +511,7 @@ export class TurnLoop implements LoopDriver {
 					toolResults,
 					batch.entryIds,
 					ctx,
+					requested,
 				);
 				for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 				state.turnIndex++;
@@ -522,6 +522,9 @@ export class TurnLoop implements LoopDriver {
 				// call; end the run instead of spinning to max_turns.
 				const truncatedOut = lengthStreak >= MAX_LENGTH_TRUNCATED_TURNS;
 				if (decision?.action === "end" || truncatedOut) {
+					// P122: the host has the last word, but a dropped request is said, not swallowed.
+					if (boundaryContinue && decision?.action === "end")
+						extensions?.reportError("turn_end", "turn_end asked to continue, but the host's finishTurn ended the run");
 					yield* this.announceEnd(ctx);
 					return "completed";
 				}
@@ -566,9 +569,9 @@ export class TurnLoop implements LoopDriver {
 
 	/**
 	 * Run the actionable turn_end boundary: drafts land in order, and a continue
-	 * request is honored for a completed turn with runnable context, or (P74) for an
-	 * errored turn whose failed reply has left the context (the last non-system message
-	 * is not the assistant's).
+	 * request is honored for a completed turn with runnable context, or (P74, P122) for an
+	 * errored turn, unless the failed reply is still in the history and nothing else changed:
+	 * that would send the same request again.
 	 */
 	private async runTurnEndBoundary(
 		turnIndex: number,
@@ -577,6 +580,7 @@ export class TurnLoop implements LoopDriver {
 		toolResults: ToolResultMessage[],
 		toolResultEntryIds: string[],
 		ctx: ExtensionContext,
+		requested: readonly AgentMessage[],
 		failure?: TauError,
 	): Promise<boolean> {
 		const extensions = this.ports.hooks.extensions;
@@ -589,10 +593,10 @@ export class TurnLoop implements LoopDriver {
 		await this.commitBoundaryDrafts(boundary.entries, "turn_end", ctx);
 		if (!boundary.continue || outcome === "aborted") return false;
 		if (outcome === "error") {
-			if (this.lastContextMessage()?.role !== "assistant") return true;
+			if (!repeatsRequest(requested, this.ports.session.messages)) return true;
 			extensions.reportError(
 				"turn_end",
-				"turn_end asked to run an errored turn again with the failed reply still in context",
+				"turn_end asked to run an errored turn again without changing its request: omit the failed reply or append a message",
 			);
 			return false;
 		}
@@ -608,6 +612,7 @@ export class TurnLoop implements LoopDriver {
 		const { input, session, hooks } = this.ports;
 		if (input.hasPendingInputs) await input.finishInputs();
 		await session.flushWrites();
+		this.ended = true;
 		await hooks.extensions?.notifyAgentEnd(session.messages, ctx);
 		yield { type: "agent_end", messages: session.messages };
 	}
@@ -616,33 +621,6 @@ export class TurnLoop implements LoopDriver {
 	private async *endRun(ctx: ExtensionContext): AsyncGenerator<AgentEvent> {
 		this.ports.tools.clearNested();
 		yield* this.announceEnd(ctx);
-	}
-
-	/** Closing a consumer must not close the producer before it records the batch. */
-	private async *publishBatch(execution: AsyncGenerator<AgentEvent>): AsyncGenerator<AgentEvent> {
-		for (;;) {
-			const next = await execution.next();
-			if (next.done) return;
-			let received = false;
-			try {
-				yield next.value;
-				received = true;
-			} finally {
-				if (!received) {
-					this.ports.run.abort();
-					for await (const _event of execution) {
-						// Drain in source order, including tools already running at cancellation.
-					}
-				}
-			}
-		}
-	}
-
-	private async cancelUnstarted(calls: ToolCall[], ctx: ExtensionContext): Promise<void> {
-		const batch: ToolBatch = { messages: [], entryIds: [], terminate: [] };
-		for (const call of calls) {
-			await this.ports.commit.commitToolResult(call, errorResult("Operation aborted"), ctx, batch);
-		}
 	}
 
 	private async *truncatedBatch(
@@ -700,6 +678,14 @@ export const createTurnLoop: LoopFactory = /* @__PURE__ */ Object.assign(
 	{ capabilities: STANDARD_CAPABILITIES },
 );
 
+/** The last message that is not a system message. */
+function lastContextMessage(messages: readonly AgentMessage[]): AgentMessage | undefined {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i].role !== "system") return messages[i];
+	}
+	return undefined;
+}
+
 /** Text of the latest user/custom message — the "prompt" a resumed run answers. */
 function lastPromptText(messages: readonly AgentMessage[]): string {
 	for (let i = messages.length - 1; i >= 0; i--) {
@@ -719,6 +705,20 @@ function lastPromptText(messages: readonly AgentMessage[]): string {
 function replyOutcome(message: AssistantMessage, failure: TauError | undefined): ActivityOutcome {
 	if (message.stopReason === "aborted") return "aborted";
 	return failure || message.stopReason === "error" ? "error" : "completed";
+}
+
+/**
+ * Whether running a failed turn again would send the request that just failed: its reply is still in the
+ * history (which leaves it out of requests) and every other message is the one that was sent.
+ */
+function repeatsRequest(requested: readonly AgentMessage[], now: readonly AgentMessage[]): boolean {
+	const before = requested.filter(isSent);
+	const after = now.filter(isSent);
+	return (
+		now.length - after.length > requested.length - before.length &&
+		after.length === before.length &&
+		after.every((message, index) => message === before[index])
+	);
 }
 
 /** Error text for a tool call of a length-truncated response, verbatim from pi 0.80.4. */

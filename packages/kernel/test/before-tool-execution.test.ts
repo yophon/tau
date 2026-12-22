@@ -108,7 +108,7 @@ describe("P75 before_tool_execution", () => {
 		const texts = results(await drain(agent));
 		assert.equal(fired, 0);
 		assert.match(texts[0] ?? "", /path/);
-		assert.equal(texts[1], "Tool call blocked: no");
+		assert.equal(texts[1], "no");
 	});
 
 	it("a block's reason is the error result as it is: no execution events, no terminate", async () => {

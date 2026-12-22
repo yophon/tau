@@ -81,12 +81,30 @@ describe("P77b: hostContext", () => {
 		assert.equal(marked(agent.extensionContext()).marker, undefined);
 	});
 
-	it("a member named like a kernel member is refused", () => {
-		const agent = new Agent({ model: { id: "m" }, transport: scripted(), hostContext: () => ({ cwd: "/elsewhere" }) });
-		assert.throws(
-			() => agent.extensionContext(),
-			(error) => error instanceof TauError && error.code === "invalid_options" && /"cwd"/.test(error.message),
-		);
+	it("a member named like a kernel member is refused when the agent is built, and by setHostContext (P122)", async () => {
+		const options = { model: { id: "m" }, transport: scripted() };
+		const refused = (name: string) => (error: unknown) =>
+			error instanceof TauError && error.code === "invalid_options" && error.message.includes(`"${name}"`);
+		const registry = await ExtensionRegistry.load([]);
+		for (const name of ["cwd", "writer", "tasks"]) {
+			assert.throws(
+				() => new Agent({ ...options, extensions: registry, hostContext: () => ({ [name]: "x" }) }),
+				refused(name),
+			);
+		}
+		// The registry was not bound by the agents that failed.
+		const agent = new Agent({ ...options, extensions: registry });
+		assert.throws(() => agent.setHostContext(() => ({ messages: [] })), refused("messages"));
+		assert.deepEqual(agent.extensionContext().messages, []);
+	});
+
+	it("a hostContext that needs the agent it belongs to can still be passed to its constructor", () => {
+		const agent: Agent = new Agent({
+			model: { id: "m" },
+			transport: scripted(),
+			hostContext: () => ({ hostModel: agent.model }),
+		});
+		assert.equal((agent.extensionContext() as { hostModel?: string }).hostModel, "m");
 	});
 
 	it("getters stay getters: a member is read when an extension reads it", () => {

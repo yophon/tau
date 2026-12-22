@@ -2,7 +2,7 @@
 // mirror pi's extension events (pi coding-agent core/extensions/types.ts); see extensions.ts.
 
 import type { TauError } from "./errors.ts";
-import type { ExtensionContext } from "./extension-types.ts";
+import type { ExtensionContext, ExtensionHandlerContext } from "./extension-types.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -18,8 +18,18 @@ import type { Tool, ToolResult } from "./tools.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
 /** Handler signature, as in pi: returning undefined/void means "no opinion". */
-// biome-ignore lint/suspicious/noConfusingVoidType: void keeps side-effect-only handlers assignable, matching pi's signature
-export type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContext) => Promise<R | void> | R | void;
+export type ExtensionHandler<E, R = undefined> = (
+	event: E,
+	ctx: ExtensionHandlerContext,
+	// biome-ignore lint/suspicious/noConfusingVoidType: void keeps side-effect-only handlers assignable, matching pi's signature
+) => Promise<R | void> | R | void;
+
+/** A subscribed handler as whoever dispatches the event calls it: with the agent's extensionContext(). */
+export type SubscribedHandler<E, R = undefined> = (
+	event: E,
+	ctx: ExtensionContext,
+	// biome-ignore lint/suspicious/noConfusingVoidType: as ExtensionHandler
+) => Promise<R | void> | R | void;
 
 /** Fired when an agent loop starts (one prompt() call). */
 export interface AgentStartEvent {
@@ -30,6 +40,8 @@ export interface AgentStartEvent {
 export interface AgentEndEvent {
 	type: "agent_end";
 	messages: readonly AgentMessage[];
+	/** P122: what prompt() or resume() is about to throw, when the run ends that way (max_turns, a channel that threw before it returned a stream). */
+	error?: Error;
 }
 
 /** Fired at the start of each turn. */
@@ -74,9 +86,10 @@ export interface BoundaryState {
  * Fired at the end of each turn, after the turn's tool calls completed. An
  * actionable boundary (pi 0.87.0): handlers may append drafts, committed in
  * order before the loop decides, and ask for one more request with
- * `continue` (ignored when the turn errored or was aborted, and when nothing
- * would make a request valid — the context ends with the assistant and nothing
- * is queued).
+ * `continue`. It is ignored when the turn was aborted, when nothing would make a
+ * request valid (the context ends with the assistant and nothing is queued), when an
+ * errored turn would send the same request again, and when the host's finishTurn
+ * ended the run (reported to the error sink, except for an abort).
  */
 export interface TurnEndEvent extends BoundaryState {
 	type: "turn_end";
@@ -103,13 +116,16 @@ export interface AgentBeforeSettleEvent extends BoundaryState {
 
 /**
  * Fired once a prompt has fully settled — retries, compaction, follow-ups and
- * continuations are over and the agent is idle (pi 0.80.4/1.1.0). Runs started
- * from its handlers begin after every handler returned.
+ * continuations are over and the agent is idle (pi 0.80.4/1.1.0). P122: also for a prompt whose
+ * input a handler took over (no agent_start or agent_end then). Runs started from its handlers
+ * begin after every handler returned.
  */
 export interface AgentSettledEvent {
 	type: "agent_settled";
-	/** Whether the prompt ended because it was aborted. */
+	/** Whether the run stopped because it was cancelled. The last reply may still be complete (stopReason "stop"). */
 	aborted: boolean;
+	/** P122: what prompt() or resume() throws, when the run ended that way. */
+	error?: Error;
 }
 
 /**
@@ -310,6 +326,7 @@ export interface ToolCallEvent {
 export interface ToolCallEventResult {
 	/** Block tool execution. To modify arguments, mutate `event.input` in place instead. */
 	block?: boolean;
+	/** The call's error result, as it is; without one it is "Tool call blocked by extension". */
 	reason?: string;
 	/**
 	 * With `block`: hint that the agent should stop after the current tool batch
@@ -350,8 +367,11 @@ export interface BeforeToolExecutionEvent {
 	inherited?: boolean;
 }
 
-/** A block: `reason` becomes the call's error result as it is (no terminate, no execution events). */
-export type BeforeToolExecutionEventResult = { block: true; reason: string } | undefined;
+/**
+ * A block: `reason` becomes the call's error result as it is (no terminate, no execution events);
+ * without one the result is "Tool call blocked by extension".
+ */
+export type BeforeToolExecutionEventResult = { block: true; reason?: string } | undefined;
 
 /** Fired after a tool executed, before the result enters the conversation. */
 export interface ToolResultEvent {
@@ -459,7 +479,7 @@ export type ResultOf<K extends EventName> = ExtensionEventMap[K]["result"];
  */
 export interface EventChannel<K extends EventName> {
 	/** A snapshot of the handlers, in subscription order. */
-	handlers(): readonly ExtensionHandler<EventOf<K>, ResultOf<K>>[];
+	handlers(): readonly SubscribedHandler<EventOf<K>, ResultOf<K>>[];
 	/** Run one handler; its failure is reported (the error sink, else unhandledErrors) and counts as no result. */
 	guarded<R>(run: () => R | Promise<R>): Promise<R | undefined>;
 	/** A notification: every handler in order; one failing is reported and does not stop the rest. */

@@ -89,6 +89,12 @@ function assertDeadline(name: string, deadline: unknown): void {
 	);
 }
 
+/** P122: checked before the owner closes or unloads anything. */
+export function assertCloseDeadlines(options: ExtensionTasksCloseOptions): void {
+	assertDeadline("drainDeadline", options.drainDeadline);
+	assertDeadline("disposeDeadline", options.disposeDeadline);
+}
+
 const ignore = () => {};
 
 export class ExtensionTasks {
@@ -113,8 +119,8 @@ export class ExtensionTasks {
 
 	/**
 	 * Register a task before starting its work. `cancel` asks the work to stop (synchronously; a
-	 * promise it returns is not awaited, its rejection is kept for the close report). Throws
-	 * stale_extension once close() was called: the work must not start.
+	 * promise it returns is not awaited, its rejection is kept for the close report). The registry
+	 * refuses new tasks once it was closed (stale_extension), so none arrives here after close().
 	 */
 	register(label: string, cancel?: () => void): ExtensionTaskHandle {
 		if (typeof label !== "string" || label.trim() === "") {
@@ -125,12 +131,6 @@ export class ExtensionTasks {
 		}
 		if (cancel !== undefined && typeof cancel !== "function") {
 			throw new TauError("invalid_extension", `The cancel callback of task "${label}" must be a function`);
-		}
-		if (this.phase !== "open") {
-			throw new TauError(
-				"stale_extension",
-				`Task "${label}" was refused: its extension instance is closing or closed. Do not start its work.`,
-			);
 		}
 		const task: Task = { label, cancel, cancelled: false, owner: this.owner };
 		this.live.add(task);
@@ -209,8 +209,7 @@ export class ExtensionTasks {
 		if (typeof dispose !== "function") {
 			throw new TauError("invalid_options", "ExtensionTasks.close() needs the function that releases the resources");
 		}
-		assertDeadline("drainDeadline", options.drainDeadline);
-		assertDeadline("disposeDeadline", options.disposeDeadline);
+		assertCloseDeadlines(options);
 		// A deadline is not always waited for (nothing pending, dispose skipped): its rejection is handled here.
 		options.drainDeadline?.then(undefined, ignore);
 		options.disposeDeadline?.then(undefined, ignore);

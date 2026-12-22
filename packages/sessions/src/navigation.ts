@@ -18,7 +18,7 @@ import {
 	type EventName,
 	type ExtensionAPI,
 	type ExtensionContext,
-	type ExtensionHandler,
+	type SubscribedHandler,
 	type InlineExtension,
 	type SessionEntry,
 	SessionError,
@@ -232,7 +232,7 @@ export interface TreeNavigation {
 }
 
 type Channel<E, R> = {
-	handlers(): readonly ExtensionHandler<E, R>[];
+	handlers(): readonly SubscribedHandler<E, R>[];
 	notify(event: E, ctx: ExtensionContext): Promise<void>;
 };
 

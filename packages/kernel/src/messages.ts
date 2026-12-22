@@ -84,6 +84,11 @@ export interface Usage {
 	cost: UsageCost;
 }
 
+/** Whether a message goes to the model: failed and aborted replies stay in the history only (P122). */
+export function isSent(message: { role: string; stopReason?: string }): boolean {
+	return message.role !== "assistant" || (message.stopReason !== "error" && message.stopReason !== "aborted");
+}
+
 /** "pending" marks a streaming partial; the final message always carries one of the others (pi 0.83.0). */
 export type StopReason = "pending" | "stop" | "length" | "toolUse" | "error" | "aborted";
 
@@ -115,10 +120,18 @@ export interface SystemMessage {
 	timestamp: number;
 }
 
+/**
+ * How a user message entered the conversation (P122): the input of a prompt() (or of /loop's run), a
+ * steer() or followUp() of the host, or a message an extension queued with sendUserMessage().
+ */
+export type UserMessageOrigin = "prompt" | "steer" | "followUp" | "extension";
+
 export interface UserMessage {
 	role: "user";
 	content: string | (TextContent | ImageContent)[];
 	timestamp: number;
+	/** Set by the kernel when it takes the input, kept in the log, never sent to the model. Absent on messages a host wrote itself. */
+	origin?: UserMessageOrigin;
 }
 
 export interface AssistantMessage {

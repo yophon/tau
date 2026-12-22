@@ -60,5 +60,5 @@ export function fixedTools(
 			runParallel: (calls, _view, ctx, signal, batch) => runner.runParallel(calls, active, ctx, signal, batch),
 		};
 	};
-	return source as unknown as LoopTools;
+	return Object.assign(source, { [Symbol.for("@yophon/tau-kernel/loop/tools")]: true }) as unknown as LoopTools;
 }

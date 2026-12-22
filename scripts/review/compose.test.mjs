@@ -82,7 +82,7 @@ const twoPass = (ports) => {
 				const partial = { role: "assistant", content: [], api, provider, model: ports.model.model };
 				Object.assign(partial, { usage: emptyUsage(), stopReason: "pending", timestamp: Date.now() });
 				const stream = ports.model.transport({ messages: [...ports.session.messages], signal, model: "m" });
-				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp, signal);
 				const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
 				yield { type: "assistant_message", message };
 			}

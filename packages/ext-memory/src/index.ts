@@ -22,15 +22,6 @@ import { type Extension, type ExtensionAPI, type FileSystem, utf8ByteLength } fr
 /** P78 (D78): commands are a host's (@yophon/tau-host-ext's CommandHostApi); a host without them gets none. */
 const commandsOf = (api: ExtensionAPI): Partial<CommandHostApi> => api as ExtensionAPI & Partial<CommandHostApi>;
 
-// P75 (D75): the kernel's Tool has no risk any more; @yophon/tau-permissions' policy reads this
-// field, declared here the same way it declares it, so this package needs no dependency on it.
-declare module "@yophon/tau-kernel" {
-	interface Tool {
-		/** Self-declared risk for @yophon/tau-permissions' default policy. */
-		risk?: "low" | "medium" | "high";
-	}
-}
-
 /**
  * Where the memory files are kept. A file is a string the host chooses (an absolute
  * path in the terminal, a name like "USER.md" elsewhere); it also shows in tool

@@ -134,7 +134,7 @@ const oneShot = (ports) => ({
 		try {
 			const partial = { role: "assistant", content: [], api: "fake", provider: "fake", model: ports.model.model, usage: emptyUsage(), stopReason: "pending", timestamp: Date.now() };
 			const stream = ports.model.transport({ messages: [...ports.session.messages], signal, model: ports.model.model });
-			const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+			const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp, signal);
 			const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
 			yield { type: "assistant_message", message };
 			yield { type: "agent_end", messages: ports.session.messages };
@@ -212,7 +212,7 @@ const toolLoop = (ports) => ({
 				const view = ports.tools.requestTools();
 				const partial = { role: "assistant", content: [], api: "fake", provider: "fake", model: ports.model.model, usage: emptyUsage(), stopReason: "pending", timestamp: Date.now() };
 				const stream = ports.model.transport({ messages: [...ports.session.messages], tools: ports.tools.computeLoadout().declared, signal, model: ports.model.model });
-				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp);
+				const streamed = yield* pullResponse(ports.hooks, stream, partial, ctx, partial.timestamp, signal);
 				const { message } = await ports.commit.commitReply(streamed.message ?? partial, ctx);
 				yield { type: "assistant_message", message };
 				const calls = message.content.filter((block) => block.type === "toolCall");

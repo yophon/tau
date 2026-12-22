@@ -96,7 +96,7 @@ export class LoopCommitter {
 		ctx: ExtensionContext,
 		batch: ToolBatch,
 	): Promise<AgentEvent> {
-		const { durationMs, usage: ownUsage, terminate, ...result } = normalizeToolOutcome(toolCall.name, outcome);
+		const { durationMs, usage: ownUsage, terminate, input, ...result } = normalizeToolOutcome(toolCall.name, outcome);
 		// The calls this tool made through ctx.executeTool() and their usage (pi).
 		const nested = this.host.nested.take(toolCall.id);
 		const usage = nested?.usage ? (ownUsage ? combineUsage(ownUsage, nested.usage) : nested.usage) : ownUsage;
@@ -132,6 +132,7 @@ export class LoopCommitter {
 			type: "tool_result",
 			toolCall,
 			result: terminate ? { ...shown, terminate } : shown,
+			...(input ? { input } : {}),
 			...(durationMs !== undefined ? { durationMs } : {}),
 		};
 	}

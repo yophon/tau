@@ -4,8 +4,6 @@
 // a sink no longer changes what a run does. Events whose handlers the run needs an answer from keep
 // their own rule: a transform's failure leaves prompt(), a tool guard's failure denies its call.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
 	Agent,
@@ -19,6 +17,7 @@ import {
 	type Tool,
 	textResult,
 } from "../src/index.ts";
+import { KERNEL_EVENTS } from "../src/kernel-events.ts";
 import { scriptedTransport } from "../src/testing.ts";
 
 const TOOL: Tool = {
@@ -252,9 +251,7 @@ describe("a throwing handler, for every kernel event", () => {
 	}
 
 	it("covers every kernel event", () => {
-		const source = readFileSync(join(import.meta.dirname, "..", "src", "extensions.ts"), "utf8");
-		const list = /const KERNEL_EVENTS = \[([^\]]*)\] as const;/.exec(source)?.[1] ?? "";
-		const kernel = [...list.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]).sort();
+		const kernel = [...KERNEL_EVENTS].sort();
 		assert.ok(kernel.length > 0 && kernel.every(isKernelEvent));
 		assert.deepEqual([...new Set(ROWS.map((row) => row.event))].sort(), kernel);
 	});

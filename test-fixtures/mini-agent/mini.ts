@@ -118,7 +118,7 @@ class MiniLoop implements LoopDriver {
 				model: model.model,
 				...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
 			});
-			const streamed = yield* pullResponse(hooks, stream, partial, ctx, requestStart);
+			const streamed = yield* pullResponse(hooks, stream, partial, ctx, requestStart, signal);
 			if (streamed.failure) {
 				partial.stopReason = streamed.failure.code === "aborted" ? "aborted" : "error";
 				partial.errorMessage = streamed.failure.message;

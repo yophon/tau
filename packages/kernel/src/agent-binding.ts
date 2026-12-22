@@ -107,6 +107,15 @@ export class AgentBindings {
 			if (!old.isIdle) throw new TauError("busy", "Agent started during handover");
 			this.accepting = true;
 			next = build();
+			// P122: an async callback. Its agent, if it still builds one, finds the registry bound (busy).
+			const later = next as unknown as PromiseLike<unknown> | undefined;
+			if (typeof later?.then === "function") {
+				later.then(undefined, () => {});
+				throw new TauError(
+					"invalid_options",
+					"The handover callback must build the agent synchronously: await what it needs before calling handover()",
+				);
+			}
 			if (this.owner !== next || next === old)
 				throw new TauError("invalid_state", "Handover must build one agent on this registry");
 		} catch (error) {

@@ -1,4 +1,4 @@
-import { SessionError } from "./errors.ts";
+import { SessionError, TauError } from "./errors.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -134,7 +134,11 @@ export interface SessionMetadata {
 	parentSession?: string;
 	/** Text of the first user message, at most 500 characters (pi SessionInfo.firstMessage); absent when there is none. */
 	firstMessage?: string;
-	/** Message entries in the file, every branch included (pi SessionInfo.messageCount). */
+	/**
+	 * `message` entries in the log (pi SessionInfo.messageCount): user messages, replies, tool results and
+	 * the system messages the agent records for its prompt and tools, on every branch. Not the number of
+	 * messages in the conversation; extensions' custom messages are entries of another type and not counted.
+	 */
 	messageCount?: number;
 }
 
@@ -143,15 +147,35 @@ export interface SessionMetadata {
  * the agent's projection shares their messages, so a store does not change an entry it handed out
  * (InMemorySessionStore deep-freezes them). A store that keeps them mutable stays correct, only slower:
  * every request then copies them (P109, message-copy.ts).
+ *
+ * Return the same object for an entry every time, from getEntry, getPathToRoot and getEntries alike:
+ * the agent tells by identity that the log only grew and extends its view in place, and that a message
+ * is the one it already checked. A store that makes new objects on each read stays correct too, and
+ * has the whole conversation rebuilt after every write.
  */
 export interface SessionStore {
+	/**
+	 * Read when the agent loads the session and after every write. `id` must not be empty. The session's
+	 * name is not needed here: the agent takes it from the latest session_info entry, and `name` only
+	 * counts while there is none.
+	 */
 	getMetadata(): Promise<SessionMetadata>;
+	/** The active leaf: the last entry appended, or where setLeafId moved it. Read when a recorder opens and by moveLeaf. */
 	getLeafId(): Promise<string | null>;
+	/** Move the active leaf (session tree navigation); the next entry hangs under it. */
 	setLeafId(leafId: string | null): Promise<void>;
+	/** An id no entry of this session has; called before each append. */
 	createEntryId(): Promise<string>;
+	/** Store one entry and make it the leaf; it is stored once this resolves. Calls come one at a time from one recorder. */
 	appendEntry(entry: SessionEntry): Promise<void>;
+	/** One entry by id; read before a move or a leaf entry, to check its target. */
 	getEntry(id: string): Promise<SessionEntry | undefined>;
+	/**
+	 * The entries from the root to `leafId`, in order. Read when the session loads, after a move, a
+	 * compaction or a context edit, and before every request (AgentOptions.verifyTranscript).
+	 */
 	getPathToRoot(leafId: string | null): Promise<SessionEntry[]>;
+	/** Every entry of every branch, in append order. Read when the session loads and after every write. */
 	getEntries(): Promise<SessionEntry[]>;
 }
 
@@ -246,6 +270,13 @@ export class InMemorySessionStore implements SessionStore {
 	private readonly randomBytes: Platform["randomBytes"];
 
 	constructor(metadata: SessionMetadata, randomBytes: Platform["randomBytes"]) {
+		// P122: said here rather than as a TypeError when the first agent loads the session.
+		if (!metadata || typeof randomBytes !== "function") {
+			throw new TauError(
+				"invalid_options",
+				"InMemorySessionStore needs its metadata and randomBytes: new InMemorySessionStore({ id, cwd, timestamp }, platform.randomBytes)",
+			);
+		}
 		this.metadata = metadata;
 		this.randomBytes = randomBytes;
 	}

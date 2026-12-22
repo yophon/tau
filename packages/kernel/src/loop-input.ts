@@ -2,10 +2,11 @@
 // the steering and follow-up queues, input extensions queue while a run is in flight, custom messages
 // held for the next run or until the current turn ends, and the declarations the last loadout hid
 // from requests. The agent writes it (steer, followUp, sendMessage); the loop decides when it is
-// consumed. Input handlers that fail while queued fail the run that consumes them (finishInputs).
+// consumed. P122: an input handler that throws on queued input refuses that input alone: it goes to the
+// error sink and, for steer()/followUp(), to the caller; the run in flight goes on.
 // P108: input the loop declared it does not take (LoopCapabilities) is refused before an input
 // handler sees it or a queue holds it, so nothing waits for a loop that never consumes it.
-import { TauError, toError } from "./errors.ts";
+import { TauError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, InputSource, QueuedInputDisposition } from "./extensions.ts";
 import type { LoopCapabilities } from "./loop-contract.ts";
 import {
@@ -21,6 +22,8 @@ import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 export interface LoopInputHost {
 	readonly extensions: ExtensionRegistry | undefined;
 	extensionContext(): ExtensionContext;
+	/** Whether a run is there to take queued input. */
+	running(): boolean;
 }
 
 /** A queue the loop never consumes (P108): enqueueing is refused, so no input waits there for nothing. */
@@ -50,7 +53,6 @@ export class LoopInput {
 	/** Custom messages sent with triggerTurn:false while the loop runs; committed after the current turn_end (pi 0.84.4). */
 	private readonly afterTurn: CustomMessage[] = [];
 	private extensionInputs: Promise<void> | undefined;
-	private inputFailure: Error | undefined;
 	/** Declared tools that prepareLoadout hooks leave out of requests (pi _hiddenDeclarations). */
 	private hidden: ReadonlySet<string> = new Set();
 
@@ -129,24 +131,28 @@ export class LoopInput {
 		this.extensionInputs = previous.then(async () => {
 			try {
 				await this.queueInput(content, behavior, "extension");
-			} catch (error) {
-				this.inputFailure ??= toError(error);
+			} catch {
+				// Reported by queueInput; only this input is lost.
 			}
 		});
 	}
 
-	/** Wait for input from extensions to be queued; rethrow the first input handler failure. */
+	/** Wait for input from extensions to be queued (or refused). */
 	async finishInputs(): Promise<void> {
 		while (this.extensionInputs) {
 			const pending = this.extensionInputs;
 			await pending;
 			if (pending === this.extensionInputs) this.extensionInputs = undefined;
 		}
-		if (this.inputFailure) {
-			const error = this.inputFailure;
-			this.inputFailure = undefined;
-			throw error;
-		}
+	}
+
+	/** P122: input queued while nothing runs would slip into the next prompt unnoticed. */
+	private assertRunning(behavior: "steer" | "followUp"): void {
+		if (this.host.running()) return;
+		throw new TauError(
+			"not_running",
+			`${behavior}() needs a run in flight; nothing was queued. Start one with prompt()`,
+		);
 	}
 
 	/** Run input handlers on queued input, then enqueue what survives (pi _queueUserInput). */
@@ -156,22 +162,32 @@ export class LoopInput {
 		source: InputSource,
 	): Promise<QueuedInputDisposition> {
 		this.assertTakes(behavior);
+		this.assertRunning(behavior);
 		const queue = behavior === "steer" ? this.steering : this.followUp;
-		const extensions = this.host.extensions;
-		if (!extensions) {
-			queue.enqueue({ role: "user", content, timestamp: Date.now() } satisfies UserMessage);
+		const enqueue = (content: UserContent): "queued" => {
+			const origin = source === "extension" ? source : behavior;
+			queue.enqueue({ role: "user", content, timestamp: Date.now(), origin } satisfies UserMessage);
 			return "queued";
-		}
+		};
+		const extensions = this.host.extensions;
+		if (!extensions) return enqueue(content);
 		const text = userContentText(content);
 		const images = typeof content === "string" ? undefined : content.filter((block) => block.type === "image");
-		const result = await extensions.runInput(text, this.host.extensionContext(), {
-			source,
-			streamingBehavior: behavior,
-			...(images && images.length > 0 ? { images } : {}),
-		});
+		let result: Awaited<ReturnType<ExtensionRegistry["runInput"]>>;
+		try {
+			result = await extensions.runInput(text, this.host.extensionContext(), {
+				source,
+				streamingBehavior: behavior,
+				...(images && images.length > 0 ? { images } : {}),
+			});
+		} catch (error) {
+			extensions.reportError("input", error);
+			throw error;
+		}
 		if (result.handled) return "handled";
-		queue.enqueue({ role: "user", content: rewrittenInput(content, text, result), timestamp: Date.now() });
-		return "queued";
+		// The run may have ended while the handlers worked.
+		this.assertRunning(behavior);
+		return enqueue(rewrittenInput(content, text, result));
 	}
 }
 
