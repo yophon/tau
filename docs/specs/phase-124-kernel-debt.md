@@ -161,3 +161,4 @@
 - 整套测试 2,508 项：2,504 过，4 项跳过，0 失败。内核 725 项。
 - `smoke:examples`（28 个入口）、`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:quickjs:mcp`、`smoke:weapp`、`smoke:browser`、`smoke:browser:runtime`（用 Edge）、`smoke:site-playground`、`smoke:pack` 通过。
 - `smoke:dialects` 没有凭据，全部跳过。没有向真实模型发请求。
+- CI（提交 `4cf5ce5`）的 ci 和 pages 全部通过。
