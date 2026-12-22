@@ -27,6 +27,8 @@ const INTERNAL = new Set([
 	"tool-scheduling.ts:CallTimeout",
 	// The agent's parts (P88 split); hosts use Agent and AgentRun.
 	// P95: one extension's record (scope, staged contributions); hosts use the registry and api.
+	// P124: the event half of ExtensionRegistry, its base class.
+	"extension-dispatch.ts:ExtensionDispatch",
 	"extension-scope.ts:ExtensionScope",
 	"extension-scope.ts:Contribution",
 	"extension-scope.ts:ScopeState",

@@ -26,7 +26,6 @@ const LIMITS = {
 	// P62 split the files near their limits; one still above the default kept its size after the
 	// split plus 200, rounded up to 50. P88 split kernel/src/agent.ts below the default, so it has
 	// no exception any more.
-	"packages/kernel/src/extensions.ts": 1300,
 	// Above the default when the gate was added (2026-10-23): no further growth.
 	// P58: the session commands moved to tui/session-commands.ts (technical debt #32).
 	"packages/cli/src/tui/commands.ts": 1200,
