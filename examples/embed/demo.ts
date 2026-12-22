@@ -122,13 +122,13 @@ const cancelSteps: Step[] = [
 		title: "After a cancelled answer",
 		say: "Did you finish reading them?",
 		replies: [
-			// The cut-off reply is kept in the session, marked "aborted". The transports of the providers
-			// package leave replies marked "aborted" or "error" out of what they send, so a real model
-			// does not see the half answer; the request handed to a transport still lists them.
+			// The cut-off reply is kept in the session, marked "aborted", for the UI to show. The kernel
+			// leaves replies marked "aborted" or "error" out of the request, so the model does not see its
+			// half answer: it reads the cancelled question followed directly by this one.
 			(request) => {
-				const cutOff = request.messages.findLast((message) => message.role === "assistant");
-				const mark = cutOff?.role === "assistant" ? cutOff.stopReason : "missing";
-				return `No. My last reply is on record as "${mark}", after ${messageText(cutOff ?? request.messages[0]).length} characters.`;
+				const lastReply = request.messages.findLastIndex((message) => message.role === "assistant");
+				const unanswered = request.messages.slice(lastReply + 1).filter((message) => message.role === "user");
+				return `I see no answer of mine to your last ${unanswered.length} messages. Shall I start again?`;
 			},
 		],
 	},

@@ -11,6 +11,8 @@ import { test } from "node:test";
 import {
 	Agent,
 	type AgentEvent,
+	type AssistantMessage,
+	type ChatTransport,
 	defaultPlatform,
 	errorResult,
 	messageText,
@@ -112,21 +114,25 @@ The example uses Node's built-in test runner (`node:test`) and assertion library
 ```ts
 function scriptedTransport(replies: readonly ScriptedReply[], options?: ScriptedTransportOptions): ScriptedTransport;
 
-type ScriptedMessage = string | { text?: string; toolCalls?: readonly ScriptedToolCall[] } | { error: string };
+type ScriptedMessage =
+	| string
+	| { text?: string; toolCalls?: readonly ScriptedToolCall[]; stopReason?: "length" }
+	| { error: string | Error };
 type ScriptedReply = ScriptedMessage | ((request: TransportRequest) => ScriptedReply | Promise<ScriptedReply>);
 
 interface ScriptedToolCall { name: string; arguments?: Record<string, unknown>; id?: string }
 interface ScriptedTransportOptions { chunkSize?: number }
 ```
 
-The n-th model request gets the n-th item of `replies`. Each item takes one of four forms:
+The n-th model request gets the n-th item of `replies`. Each item takes one of five forms:
 
 | Form | The model's reply |
 | --- | --- |
 | `"some text"` | A text reply with `stopReason` `"stop"` |
 | `{ toolCalls: [{ name, arguments?, id? }] }`, optionally with `text` | Calls tools, with `stopReason` `"toolUse"`. With `text`, the text comes before the calls. Without `arguments`, the arguments are an empty object. Calls without an `id` get `call_1`, `call_2`, and so on, from one counter shared by the whole script; calls with an `id` of their own do not use up a number |
-| `{ error: "…" }` | This request fails. The kernel records it as a reply with `stopReason` `"error"`, and `errorMessage` is this text |
-| `(request) => any of the above` | Computed when the request arrives. It can be an async function, and it can return another function |
+| `{ text, stopReason: "length" }`, optionally with `toolCalls` | A reply cut off by the output limit, with `stopReason` `"length"`. Tool calls in it are not run |
+| `{ error: "…" }` | This request fails. The kernel records it as a reply with `stopReason` `"error"`, and `errorMessage` is this text. You can also give an `Error` object, which the transport throws unchanged, to test logic that looks at error codes |
+| `(request) => any of the above` | Computed when the request arrives. It can be an async function, and it can return another function. An error thrown in the function is thrown from `prompt()` unchanged; see "Asserting inside a reply function" below |
 
 Normally, after the model calls a tool, the kernel sends the tool results in another request, so one tool call needs two items: the call itself and the reply after the model sees the result. There is no second request when the run ends right after this batch of tools: **every** result in the batch carries `terminate: true`, or the host's `finishTurn` asks to end, and no steering or follow-up messages are queued. When the number of items in the script does not match the number of requests actually made, the test fails; see "When the script runs out" below.
 
@@ -230,7 +236,7 @@ For cancelling a running tool and for the queue after a cancel, see [Run control
 
 ## Testing failed requests and retries
 
-`{ error }` makes a request fail. `prompt()` does not throw; the outcome is in the last reply:
+`{ error }` makes a request fail. `prompt()` does not throw; the outcome is in the last reply. The failed reply stays in `agent.messages` but does not appear in the next request:
 
 <!-- snippet: examples/embed/testing-host.test.ts#test-failed-request -->
 ```ts
@@ -244,11 +250,14 @@ test("a failed request ends the run with an error reply", async () => {
 	assert.equal(failed.errorMessage, "HTTP 500: upstream down");
 
 	await ask(agent, "Try again.");
-	// The scripted channel is handed the conversation as the kernel keeps it, the failed reply
-	// included. A real channel drops failed and cancelled replies when it converts the request, so
-	// this shows what was stored, not what a model would read.
-	const sent = transport.requests[1].messages;
-	assert.ok(sent.some((message) => message.role === "assistant" && message.stopReason === "error"));
+	// The failed reply stays in the conversation for the UI to show. The kernel leaves it out of the
+	// next request: the model reads the two questions and nothing between them.
+	assert.ok(agent.messages.includes(failed));
+	const sent = transport.requests[1].messages.map((message) => message.role);
+	assert.deepEqual(
+		sent.filter((role) => role !== "system"),
+		["user", "user"],
+	);
 });
 ```
 
@@ -383,62 +392,62 @@ test("a conversation can start from earlier messages", async () => {
 });
 ```
 
-The second is writing your own transport that returns replies a script cannot express. A `scriptedTransport` reply only ever ends with `"stop"` or `"toolUse"`, so to test "a reply cut off by the output limit" you have to supply the whole message yourself.
+The second is writing your own transport that returns replies a script cannot express. The usage of a scripted reply is all zeros, so to test code that reads token usage you have to supply the whole message yourself.
 
 The type of a transport is `ChatTransport` (imported from `@yophon/tau-kernel`): a function that receives a request and returns an async generator. The generator yields **transport events**, which are not the same set as the events the host reads from `agent.prompt()`: `text_delta`, `reasoning_delta`, `tool_call_delta`, and `tool_call` carry the content as it streams, and there must be a final `response_end` carrying the whole `AssistantMessage`. The simplest transport yields only a `response_end`:
 
-<!-- snippet: examples/embed/errors-outcomes.ts#whole-messages -->
+<!-- snippet: examples/embed/testing-host.test.ts#test-own-transport -->
 ```ts
-/**
- * A channel that answers with whole messages. scriptedTransport() always ends a reply with "stop"
- * or "toolUse"; this one can return any stopReason. assistantMessage() fills in the required fields.
- */
-function replyWith(...replies: AssistantMessage[]): ChatTransport {
-	let next = 0;
-	return async function* () {
-		yield { type: "response_end", message: replies[next++] };
+test("a channel of your own can return what a script cannot", async () => {
+	// A script reports no token usage. Fill it in on a whole message to test code that reads it.
+	const reply: AssistantMessage = assistantMessage("Order 1001 has shipped.");
+	reply.usage = { ...reply.usage, input: 1200, output: 34, totalTokens: 1234 };
+	const transport: ChatTransport = async function* () {
+		yield { type: "response_end", message: reply };
 	};
-}
-
-const cutOffText: AssistantMessage = { ...assistantMessage("The release brings faster"), stopReason: "length" };
-const cutOffCall: AssistantMessage = {
-	...assistantMessage({ toolCalls: [{ id: "c1", name: "read_notes", arguments: {} }] }),
-	stopReason: "length",
-};
-```
-
-## Differences from a real transport
-
-`scriptedTransport` replaces the model and network layer. The points below differ from a run against a real model, and you need to know them when you write assertions:
-
-- **It sees failed and cancelled replies.** The transports in `@yophon/tau-providers` drop assistant messages whose `stopReason` is `"error"` or `"aborted"` when they convert the conversation to each provider's format, so the model does not see them. `scriptedTransport` does no format conversion: the `request.messages` it receives are exactly the messages the kernel is about to send (already processed by extensions' `context` handlers), and they include these replies. The exception is a failed attempt that a retry extension ran again, which the extension has already taken out of the context. When you assert what the model saw, do not count failed and cancelled replies.
-- **An exception thrown in a reply function is a failed request.** That includes a failed assertion. The kernel records it as a failed reply, the run ends normally, and the test still passes:
-
-<!-- snippet: examples/embed/testing-host.test.ts#test-assert-in-reply -->
-```ts
-test("an assertion inside a reply function does not fail the test", async () => {
-	const { agent } = start([
-		(request) => {
-			// This assertion fails. What a reply function throws is the request's failure, so the
-			// kernel records it as a reply with stopReason "error" and the run ends normally.
-			assert.equal(request.messages.length, 99);
-			return "not reached";
-		},
-	]);
+	const agent = new Agent({ platform: defaultPlatform(), model: { id: "scripted" }, transport });
 
 	await ask(agent, "Where is order 1001?");
 
 	const last = agent.messages.at(-1);
-	assert.ok(last?.role === "assistant" && last.stopReason === "error");
-	assert.match(last.errorMessage ?? "", /Expected values to be strictly equal/);
-	// Assert on transport.requests after the run instead, as the tests above do.
+	assert.ok(last?.role === "assistant");
+	assert.equal(last.usage.totalTokens, 1234);
 });
 ```
 
-- **Usage is all zeros.** Logic that depends on real token usage (cost tracking, for example) gets no meaningful numbers in tests.
-- **It skips the wire format.** How the request body is built, how the stream is parsed, and what each service's errors look like are not tested.
+Three rules apply when you write a transport:
 
-To test the wire format layer, use a real transport from `@yophon/tau-providers` and point it at a fake HTTP server started on your machine, or give it a `Platform` whose `fetch` is replaced. Neither needs a real key; where `apiKey` is a required field in the transport configuration, fill in any string.
+- Report a failed request by throwing during iteration, or by ending with a reply whose `stopReason` is `"error"`. An error thrown as soon as the transport is called is thrown from `prompt()` and does not become a reply.
+- The request carries an abort signal; stop when it fires.
+- `request.messages` contains no failed or cancelled replies. The kernel has already left them out, so the transport does not need to filter.
+
+## Asserting inside a reply function
+
+A reply function receives the request and can check it on the spot. An error thrown in the function, a failed assertion included, is thrown from `prompt()` unchanged, so the test fails; it is not taken for a failed request:
+
+<!-- snippet: examples/embed/testing-host.test.ts#test-assert-in-reply -->
+```ts
+test("an assertion inside a reply function fails the test", async () => {
+	const { agent } = start([
+		(request) => {
+			// This assertion fails. prompt() throws what a reply function throws, unchanged. Without
+			// the assert.rejects() below, this test would fail with the assertion's own message.
+			assert.equal(messageText(request.messages.at(-1)!), "Where is order 1002?");
+			return "not reached";
+		},
+	]);
+
+	await assert.rejects(ask(agent, "Where is order 1001?"), assert.AssertionError);
+});
+```
+
+To simulate a failed request, return `{ error }` instead of throwing. When the function returns something that is none of the forms in the table above, `prompt()` throws a `TauError` with `code` `"invalid_options"`.
+
+## Testing the wire format
+
+`scriptedTransport` replaces the model and network layer and skips the wire format: how the request body is built, how the stream is parsed, and what each service's errors look like are not tested.
+
+To test this layer, use a real transport from `@yophon/tau-providers` and point it at a fake HTTP server started on your machine, or give it a `Platform` whose `fetch` is replaced. Neither needs a real key; where `apiKey` is a required field in the transport configuration, fill in any string.
 
 ### A fake HTTP server on your machine
 

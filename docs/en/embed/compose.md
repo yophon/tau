@@ -64,7 +64,6 @@ class TableSessionStore implements SessionStore {
 	private readonly entries: SessionEntry[] = [];
 	private readonly byId = new Map<string, SessionEntry>();
 	private leafId: string | null = null;
-	private name: string | undefined;
 
 	constructor(table: Table, sessionId: string) {
 		this.table = table;
@@ -80,12 +79,10 @@ class TableSessionStore implements SessionStore {
 		// The leaf is the end of the branch in use. A new entry becomes the leaf; an entry of type
 		// "leaf" is a pointer that moves it to another entry (or to null, before the first entry).
 		this.leafId = entry.type === "leaf" ? entry.leafId : entry.id;
-		// The session's name is read from the metadata, so the store keeps track of the entries that set it.
-		if (entry.type === "session_info") this.name = entry.name;
 	}
 
 	async getMetadata(): Promise<SessionMetadata> {
-		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z", name: this.name };
+		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" };
 	}
 
 	async getLeafId(): Promise<string | null> {
@@ -180,7 +177,7 @@ What each method has to do:
 
 | Method | Requirement |
 | --- | --- |
-| `getMetadata()` | Returns the session's `id`, `cwd` (working directory; give a fixed string if there is none), and `timestamp` (creation time, an ISO string). The session name is also read from here: `name` must equal the `name` of the latest entry whose `type` is `"session_info"`; otherwise `agent.setSessionName()` writes the name but `sessionManager().getSessionName()` still cannot read it. The other fields are optional |
+| `getMetadata()` | Returns the session's `id`, `cwd` (working directory; give a fixed string if there is none), and `timestamp` (creation time, an ISO string). The other fields are optional. You do not need to maintain the session name here: the kernel reads it from the latest entry that set it, and the `name` given here counts only while there is no such entry |
 | `getLeafId()` | The id of the leaf entry of the current branch. Returns `null` for an empty session |
 | `setLeafId(leafId)` | Moves the leaf to another entry. The kernel calls it directly when the session switches branches. This is the second write method, and the new leaf must be persisted. The example records it as an entry of `type` `"leaf"`, so a reload ends up on the same branch |
 | `createEntryId()` | Returns an id not yet used in this session |
@@ -191,10 +188,10 @@ What each method has to do:
 
 Things to watch when you implement it:
 
-- **Reads must be fast.** The standard log calls `getEntries()` and `getMetadata()` after each write, and `getPathToRoot()` before each model request, to check that `agent.messages` matches the conversation rebuilt from the store. That is why the example keeps a copy in memory and the database only handles writes and loading at startup.
+- **Reads must be fast.** The standard log calls `getEntries()` and `getMetadata()` after each write, and `getPathToRoot()` before each model request and after loading, switching branches and compaction, to check that `agent.messages` matches the conversation rebuilt from the store. That is why the example keeps a copy in memory and the database only handles writes and loading at startup.
 - **Return the same entry objects each time, and do not change them after handing them out.** The log tells "only a few entries were added at the end" by whether the objects are the same, and then updates incrementally. Returning newly parsed objects each time is still correct, but every write then rebuilds everything.
 - **A failed write makes the prompt throw.** When `appendEntry` rejects, `prompt()` rejects with the same error, and that message does not count as part of the conversation. See [When things fail](errors.md#when-prompt-throws).
-- Entries are plain JSON data, so you can pass them to `JSON.stringify` directly. A message entry has `type` `"message"`; other types include labels, model switches, and compaction records. The store only needs to recognize two: `"leaf"`, which moves the leaf, and `"session_info"`, which carries the session name. Store and return the rest as they are.
+- Entries are plain JSON data, so you can pass them to `JSON.stringify` directly. A message entry has `type` `"message"`; other types include labels, model switches, and compaction records. The store only needs to recognize `"leaf"`, which moves the leaf. Store and return the rest as they are.
 - **Loading is asynchronous.** After the Agent is constructed, it loads the session from the store in the background. Reading `agent.sessionManager()` right after construction may give an empty view; `await agent.flush()` first.
 - Once `session` is given, what the model sees comes entirely from the entries in the store. `initialMessages` only decides what `agent.messages` shows before the stored session finishes loading.
 
@@ -353,7 +350,11 @@ These two rarely need replacing. This section only says that you can and where t
 
 **The tool executor** is a `ToolExecutionFactory`: it receives the platform, the extension registry, the scheduling options, and a function that commits results, and returns three methods, `runSequential`, `runParallel`, and `runNested`, plus a `runsTools` flag. An executor whose `runsTools` is `true` must also bring `createNestedCalls` (imported from `/compose`); otherwise constructing the Agent throws `invalid_options`. The types are defined in [`agent-parts.ts`](../../../packages/kernel/src/agent-parts.ts), and the standard implementation is [`batch-tools.ts`](../../../packages/kernel/src/batch-tools.ts).
 
-**The loop** is a `LoopFactory`: `(ports, settings) => LoopDriver`. A `LoopDriver` has two methods, `prompt(input, signal)` and `resume(signal)`, each an async generator that yields `AgentEvent`s. `ports` is a set of narrow interfaces the kernel hands the loop (input queue, session, commit, model, tools, extension hooks, run boundaries); claiming and releasing the Agent, cancellation, and wrap-up remain the job of `AgentCore`. The loop is trusted host code, and the kernel does not isolate it. The contract is in [`loop-contract.ts`](../../../packages/kernel/src/loop-contract.ts), the standard loop is [`turn-loop.ts`](../../../packages/kernel/src/turn-loop.ts), and a small loop that does only one round of question and answer is in [`test-fixtures/mini-agent/mini.ts`](../../../test-fixtures/mini-agent/mini.ts).
+**The loop** is a `LoopFactory`: `(ports, settings) => LoopDriver`. A `LoopDriver` has two methods, `prompt(input, signal)` and `resume(signal)`, each an async generator that yields `AgentEvent`s. `ports` is a set of narrow interfaces the kernel hands the loop (input queue, session, commit, model, tools, extension hooks, run boundaries); claiming and releasing the Agent, cancellation, and wrap-up remain the job of `AgentCore`.
+
+**After a cancel, the loop must end on its own.** Once `signal` fires, the generator has to stop requesting the model, settle the tool calls it has already started, and return. When the host leaves the `for await` early, the kernel fires the same signal and then reads the generator to its end, with nobody watching the events it yields; a loop that still yields text deltas (`text_delta` and so on) after the cancel is closed on the spot. When you read the model's stream with `pullResponse()`, exported from `/compose`, pass `signal` as its last argument so that a cancel reaches the stream.
+
+The loop is trusted host code, and the kernel does not isolate it. The contract is in [`loop-contract.ts`](../../../packages/kernel/src/loop-contract.ts), the standard loop is [`turn-loop.ts`](../../../packages/kernel/src/turn-loop.ts), and a small loop that does only one round of question and answer is in [`test-fixtures/mini-agent/mini.ts`](../../../test-fixtures/mini-agent/mini.ts).
 
 A loop factory can carry a `capabilities` property that declares what the loop supports:
 
@@ -372,9 +373,9 @@ For the size of each entry point bundled into one file, see [Choosing an entry p
 
 | Composition | Minified | Minified and gzipped |
 | --- | ---: | ---: |
-| `AgentCore` with a minimal loop of your own, the standard log, no tool execution | 46,867 | 14,583 |
-| `AgentCore` with the standard loop, the standard log, no tool execution | 61,065 | 18,845 |
-| The default `Agent` (for comparison) | 77,189 | 23,842 |
+| `AgentCore` with a minimal loop of your own, the standard log, no tool execution | 51,316 | 16,015 |
+| `AgentCore` with the standard loop, the standard log, no tool execution | 63,256 | 19,586 |
+| The default `Agent` (for comparison) | 79,949 | 24,815 |
 
 Sizes are in bytes. The numbers change between versions; run `node scripts/review/kernel-size.mjs` from the repository root to measure them again.
 

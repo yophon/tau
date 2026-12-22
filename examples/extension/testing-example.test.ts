@@ -84,11 +84,8 @@ test("a reply can be a function that checks the request it answers", async () =>
 			return "Noted.";
 		},
 	]);
-	const events = await ask(agent, "Remind me to buy milk.");
-	// A failed assertion inside a reply fails that request: the run ends with an error reply, so check
-	// the last reply the host received.
-	const last = events.filter((event) => event.type === "assistant_message").at(-1);
-	assert.equal(last?.message.stopReason, "stop");
+	// A failed assertion inside the function rejects the run, and so fails this test.
+	await ask(agent, "Remind me to buy milk.");
 });
 // #endregion test-reply-function
 

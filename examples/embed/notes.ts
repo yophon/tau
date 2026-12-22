@@ -1,9 +1,6 @@
 // The notes the assistant manages, and the three tools the model reaches them through.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { errorResult, type Tool, textResult } from "@yophon/tau-kernel";
-// `risk` on a tool is declared by the permissions package: it extends the kernel's Tool type, so
-// the field only type-checks in a program that imports the package somewhere.
-import type {} from "@yophon/tau-permissions";
 
 export interface Note {
 	id: string;

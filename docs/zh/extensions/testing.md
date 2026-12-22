@@ -151,7 +151,8 @@ function scriptedTransport(replies: readonly ScriptedReply[], options?: { chunkS
 | `"一段文字"` | 一条文字回复，运行到此结束（`stopReason` 是 `"stop"`） |
 | `{ toolCalls: [{ name, arguments?, id? }] }` | 调用工具。不写 `id` 时按出现顺序编号为 `call_1`、`call_2`…… |
 | `{ text: "…", toolCalls: [...] }` | 先说一段话，再调用工具 |
-| `{ error: "…" }` | 这次请求失败。运行以一条 `stopReason` 为 `"error"` 的回复结束 |
+| `{ text: "…", stopReason: "length" }` | 一条因为到达输出上限而被截断的回复 |
+| `{ error: "…" }` | 这次请求失败，也可以给一个 `Error` 对象。运行以一条 `stopReason` 为 `"error"` 的回复结束 |
 | `(request) => 上面任意一种` | 根据收到的请求现算，可以是异步函数 |
 
 模型调用了工具，内核通常会带着工具结果再请求一次，所以一次工具调用一般要配两项：调用本身，和看到结果之后的回复。例外是运行在工具执行完就结束的情况：这一批工具结果都带 `terminate`，或者宿主给 Agent 配的 `finishTurn` 决定结束。这时不会有下一次请求。
@@ -234,15 +235,12 @@ test("a reply can be a function that checks the request it answers", async () =>
 			return "Noted.";
 		},
 	]);
-	const events = await ask(agent, "Remind me to buy milk.");
-	// A failed assertion inside a reply fails that request: the run ends with an error reply, so check
-	// the last reply the host received.
-	const last = events.filter((event) => event.type === "assistant_message").at(-1);
-	assert.equal(last?.message.stopReason, "stop");
+	// A failed assertion inside the function rejects the run, and so fails this test.
+	await ask(agent, "Remind me to buy milk.");
 });
 ```
 
-函数里抛出的异常（包括断言失败）会被当成这次请求失败，运行以一条出错的回复正常结束，测试不会因此失败。所以用了这种写法，就要像上面那样再断言宿主收到的最后一个 `assistant_message` 的 `stopReason` 不是 `"error"`。事后检查 `transport.requests` 没有这个问题，一般优先用它。
+函数里抛出的异常（包括断言失败）原样从 `prompt()` 抛出，所以断言不成立时测试直接失败。要让函数模拟一次失败的请求，返回 `{ error: "…" }`，不要抛错。
 
 ## 测工具
 

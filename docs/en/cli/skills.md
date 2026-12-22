@@ -49,7 +49,7 @@ Instruction files are appended after tau's built-in system prompt. To change the
 
 | File | Effect | Matching command-line option |
 |---|---|---|
-| `SYSTEM.md` | Replaces tau's built-in system prompt entirely | `-s`, `--system-prompt <text or file>` |
+| `SYSTEM.md` | Replaces tau's built-in system prompt entirely, including its `Tool summaries` section, which introduces each tool | `-s`, `--system-prompt <text or file>` |
 | `APPEND_SYSTEM.md` | Appended after the system prompt | `--append-system-prompt <text or file>`, can be repeated |
 
 For both files, tau looks first in the project's `.tau/` directory (when the project is trusted) and then in `~/.tau/`. Project and personal files are not merged: once the project's file is found, the personal one is not read. When the command-line option is given, the matching file is not read.

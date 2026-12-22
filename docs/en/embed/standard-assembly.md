@@ -229,7 +229,7 @@ const secondAgent = await sharedRegistry.handover(() =>
 await sharedRegistry.notifySessionStart("startup", secondAgent.extensionContext());
 ```
 
-`registry.handover(build)` returns a Promise: it first waits for the old agent to finish its pending writes, then calls `build`. `build` must be a synchronous function that returns the new agent directly. After the handover the old agent can no longer be used; prompting it throws `TauError("stale_extension")`. Then send a `session_start` so that the extensions know the session changed (see the next section); the handover itself triggers no event, and `session_shutdown` is sent only before the program exits.
+`registry.handover(build)` returns a Promise: it first waits for the old agent to finish its pending writes, then calls `build`. `build` must be a synchronous function that returns the new agent directly; if it returns a Promise, `handover()` rejects with `TauError("invalid_options")`. Finish anything you have to await, such as opening a session file, before you call `handover()`. After the handover the old agent can no longer be used; prompting it throws `TauError("stale_extension")`. Then send a `session_start` so that the extensions know the session changed (see the next section); the handover itself triggers no event, and `session_shutdown` is sent only before the program exits.
 
 ```text
 5. A second agent on the same registry

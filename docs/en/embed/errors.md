@@ -83,11 +83,11 @@ recorded: stopReason "error", errorMessage "HTTP 400: unknown model"
 
 One more case takes the same path: the transport delivers a final message normally, but the message itself is marked `stopReason: "error"`. The kernel then uses that message as the transport gave it. The transport decides what `content` and `errorMessage` contain, and `errorMessage` may be missing.
 
-A transport that throws as soon as it is called, before it returns a stream, is not a failed model request. It makes `prompt()` throw; see "When `prompt()` throws" below.
+A transport that throws as soon as it is called, before it returns a stream, does not count as a failed model request. The error is thrown from `prompt()`; see "When `prompt()` throws" below.
 
 For the common shapes of `errorMessage` (`HTTP 401: …`, `Network request failed: …`, and so on), see [Error codes](../reference/errors.md#error-messages-when-a-model-request-fails).
 
-To have the model answer again after a failure, call `agent.resume()`. It adds no new message and sends another request over the existing conversation.
+To have the model answer again after a failure, call `agent.resume()`. It adds no new message and sends another request over the existing conversation. When the conversation is empty, or its last reply finished normally, there is nothing to resume, and it throws a `TauError` with `code` `"invalid_state"`.
 
 ## Why you wait for the loop to end
 
@@ -100,7 +100,7 @@ For the full event order in these cases, what to do with the partial text a fail
 
 ## The `stopReason` of the last reply
 
-After the loop ends, check `agent_settled.aborted` first. If it is `true`, the prompt was cancelled, whether that happened while the model was answering or while a tool was running. If it was not cancelled, the `stopReason` of the last reply tells the cases apart:
+After the loop ends, check `agent_settled.aborted` first. If it is `true`, the run stopped because it was cancelled, whether that happened while the model was answering or while a tool was running. It describes the run, not the last reply: if a transport you wrote ignores the abort signal and returns a complete reply as usual, that reply has `stopReason` `"stop"` and `aborted` is still `true`. If it was not cancelled, the `stopReason` of the last reply tells the cases apart:
 
 | `stopReason` | Meaning | What the host does |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ outcome: {"status":"ended_after_tools"}
 `"toolUse"` normally appears only on replies in the middle of a run: after the tools run, the kernel sends their results to the model in a new request. It becomes the last reply in these cases:
 
 - Every tool result in the batch carries `terminate: true` (see [Custom tools](tools.md#return-values)).
-- The host's `finishTurn` option asks to end. `finishTurn(turn, signal)` is an `Agent` constructor option. The kernel calls it after the reply and tool results of each turn are settled and before the extensions' `turn_end`; `turn` is `{ message, toolResults }`. When it returns `{ action: "end" }`, the run ends after this turn.
+- The host's `finishTurn` option asks to end. `finishTurn(turn, signal)` is an `Agent` constructor option. The kernel calls it after the reply and tool results of each turn are settled and before the extensions' `turn_end`; `turn` is `{ message, toolResults }`. When it returns `{ action: "end" }`, the run ends after this turn. If an extension's `turn_end` handler asks to continue at the same time, the host's decision wins, and that request is ignored and reported to the [error sink](../extensions/handler-errors.md). `finishTurn` is also called for failed and cancelled turns, but its return value is not used there: the run ends by the rules for failure or cancellation.
 - The transport delivers a reply marked `"toolUse"` that contains no tool calls. There is nothing to run and no tool result, so the run ends right there.
 
 When a run is cancelled while tools are running, the last reply is also `"toolUse"`, but `aborted` is `true`, so the first check already caught it.
@@ -162,10 +162,13 @@ There is also the case where the prompt gets no reply at all:
 ```text
 == 10. An extension takes the input: the model is never asked ==
   agent_end         last message: none
+  agent_settled     aborted: false
 outcome: {"status":"no_reply"}
 ```
 
-An extension's `input` handler took over the input (for example, it handled it as a command), so the model was never asked. The host then receives a single `agent_end` and **no `agent_settled`**. So do not treat "received `agent_settled`" as the only signal that a prompt is over; the end of the iteration is.
+An extension's `input` handler took over the input (for example, it handled it as a command), so the model was never asked. The host then receives only `agent_end` and `agent_settled`, with no `assistant_message` in between. So the host has to be ready for a prompt that has no reply.
+
+As long as the iteration does not throw, its last event is always `agent_settled`, and there is exactly one.
 
 ## Replies cut off by the output limit
 
@@ -194,9 +197,9 @@ A tool whose `execute` throws does not make the run fail. The kernel turns the e
 
 Failed replies and the partial replies of cancelled runs are both recorded in the session, and the host can show them as usual. They are normally in `agent.messages` too. The exception is a failed attempt that a retry extension ran again: the extension takes it out of the context before retrying, so it stays only in the session record.
 
-The four transports in `@yophon/tau-providers` drop assistant messages whose `stopReason` is `"error"` or `"aborted"` when they convert the conversation to each provider's format. So with these transports, the next request shows the model neither the error nor its own half-finished answer: it sees one user message followed directly by the next. If the model needs to know that its previous answer was interrupted, the host has to say so in the text of the next prompt.
+The kernel leaves out assistant messages whose `stopReason` is `"error"` or `"aborted"` when it builds a request, whichever transport you use. So the next request contains neither the error nor the model's half-finished answer: one user message is followed directly by the next. The same holds for the `request.messages` that a transport you write yourself, or the `scriptedTransport` used in tests, receives; they do not need to filter anything.
 
-The transports do this, not the kernel. A transport you write yourself, and the `scriptedTransport` used in tests, still receive these replies in `request.messages`; see [Testing your host without a key](testing.md#differences-from-a-real-transport).
+If the model needs to know that its previous answer was interrupted, the host has to say so in the text of the next prompt.
 
 ## When `prompt()` throws
 
@@ -206,14 +209,14 @@ The cases below are not failed model requests. They are usage errors or problems
 | --- | --- | --- |
 | The previous prompt has not finished | `TauError` with `code` `"busy"` | The original run is unaffected and still holds the Agent. See [Run control](control.md#only-one-run-at-a-time) |
 | `maxTurnsPerPrompt` is exceeded | `TauError` with `code` `"max_turns"` | The messages before the limit are all in the conversation, and you can call `resume()`. See [Run control](control.md#turn-limit-maxturnsperprompt) |
-| The transport throws as soon as it is called, before it returns a stream | The transport's error, unchanged | The user message is already in the conversation, with no reply |
+| The transport throws as soon as it is called, before it returns a stream | The transport's error, unchanged | The user message is already in the conversation, with no reply. You can call `resume()` |
 | A write to the session store fails | The store's error, unchanged | The message that failed to write is not in the conversation, even if its content already streamed to the host |
 | The host's `finishTurn` throws or returns a rejected Promise | Its error, unchanged | The turn's reply and tool results are already in the conversation |
-| A member given by the `hostContext` option has the same name as a kernel member | `TauError` with `code` `"invalid_options"` | Constructing the Agent does not fail; the first prompt throws. Rename the member |
+| `resume()` has nothing to resume: the conversation is empty or already answered | `TauError` with `code` `"invalid_state"` | The conversation is unchanged. Ask a new question with `prompt()` |
 | An extension's `input`, `before_agent_start`, `context`, `context_with_system`, `prepare_request`, or `message_end` handler throws | The handler's error, unchanged | See [When a handler throws](../extensions/handler-errors.md) |
 | This Agent's extension registry has been handed over to another Agent | `TauError` with `code` `"stale_extension"` | This Agent can no longer be used; use the new Agent |
 
-Except for the `busy` and `stale_extension` rows, the Agent returns to idle after the throw and can take another prompt. The host receives no `agent_settled` for that prompt.
+Except for the `busy` and `stale_extension` rows, the Agent returns to idle after the throw and can take another prompt. The host receives no `agent_settled` for that prompt. When the error is thrown after the turn loop has started (the turn limit, a transport that throws when called, or a failed store write, for example), the extensions' `agent_end` and `agent_settled` handlers still run, with that error in the event's `error`, so they can clean up.
 
 So wrap the loop that reads the run in a `try`:
 
@@ -270,16 +273,23 @@ try {
 } catch (error) {
 	console.log(describe(error));
 }
+try {
+	// What the host adds to the extension context may not be named like something the kernel puts there.
+	new Agent({ platform, model, transport: scriptedTransport([]), hostContext: () => ({ messages: [] }) });
+} catch (error) {
+	console.log(describe(error));
+}
 ```
 
 ```text
 invalid_options: AgentOptions.transport is required: the kernel speaks no protocol itself (use a transport from @yophon/tau-providers or your own)
 invalid_tool: Tool "ping" must declare a JSON Schema object in `parameters`
+invalid_options: hostContext member "messages" is named like a kernel member
 ```
 
 | Problem at construction | `code` |
 | --- | --- |
-| No `transport` was passed; `toolScheduling` has an invalid value | `"invalid_options"` |
+| No `transport` was passed; `toolScheduling` has an invalid value; a member given by `hostContext` has the same name as a kernel member | `"invalid_options"` |
 | A tool's `parameters` is not a JSON Schema object | `"invalid_tool"` |
 | Tools were given to a composition that does not run tools (see [Composing your own parts](compose.md)) | `"unsupported"` |
 

@@ -81,7 +81,7 @@ The kernel takes care of the loop, tool calls and the record of the conversation
 
 | Your case | Use | Bundled (gzip) |
 | --- | --- | --- |
-| Not sure | `Agent`, with sessions and tool scheduling; about 33 KB with extensions | about 24 KB |
+| Not sure | `Agent`, with sessions and tool scheduling; about 34 KB with extensions | about 25 KB |
 | You store the messages and only want the loop | [`runLoop()`](docs/en/embed/loop.md) | about 8 KB, 12 KB with tools |
 | You want to replace the kernel's own parts | [`AgentCore`](docs/en/embed/compose.md) | depends on the parts |
 

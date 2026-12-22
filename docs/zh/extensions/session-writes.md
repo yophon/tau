@@ -35,11 +35,11 @@ function deliver(finished: Build[], writer: SessionWriter): void {
 
 ```ts
 api.on("turn_end", (_event, ctx) => {
-	ctx.writer?.appendEntry("my-extension", { seenAt: Date.now() });
+	ctx.writer.appendEntry("my-extension", { seenAt: Date.now() });
 });
 ```
 
-`ctx.writer` 在类型上是可选的。Agent 带着注册表运行时，它分发给处理器和工具的 `ctx` 上一定有 `writer`；只有宿主或测试绕过 Agent 自己构造上下文、或者直接调用 `tool.execute(args)` 时才没有。
+处理器的 `ctx` 上一定有 `writer`，类型上也不是可选的。工具执行函数的 `ctx.writer` 在类型上是可选的：Agent 带着注册表运行时一定有，宿主或测试绕过 Agent 直接调用 `tool.execute(args)` 时没有。
 
 ## 为什么要用这一次调用的写入口
 
@@ -145,7 +145,7 @@ what the model received in that request:
 
 | 调用时的状态 | `options` | 结果 |
 | --- | --- | --- |
-| 空闲 | 不给 | 消息立刻写进会话。不发起模型请求，模型在下一次提问时看到它 |
+| 空闲 | 不给 | 消息经过 `message_start`、`message_end` 处理器后写进会话。不发起模型请求，模型在下一次提问时看到它 |
 | 空闲 | `{ triggerTurn: true }` | 消息写进会话，然后请宿主开始一次运行，让模型立刻回应。这需要宿主提供“继续运行”的动作（`resumeTurn`）；宿主没有提供时，消息照常写入但不会开始运行，内核把一条 `TauError("no_host")` 交给宿主的错误接收器，说明宿主缺 `resumeTurn` |
 | 正在运行 | 不给，或 `{ deliverAs: "steer" }` | 消息排队，在当前这一轮结束后写入，模型随即再回复一次。运行在此之前被取消时，消息留在队列里 |
 | 正在运行 | `{ deliverAs: "followUp" }` | 消息排队，等这次运行本来要结束时再写入，运行因此继续，模型再回复一次 |

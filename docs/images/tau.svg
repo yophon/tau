@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
 <title id="title">tau: an agent kernel for any JavaScript program</title>
-<desc id="desc">Four traits of tau. The loop is 8 KB gzipped, the full Agent 24 KB, 33 KB with extensions, with no dependencies. It runs in Node.js, browsers and QuickJS; for React Native and WeChat mini-programs only the adapters are tested. The model, tools, approvals, retries, compaction, storage and the loop can each be replaced with your own. A conversation can go back to an earlier message and branch, keeping the original.</desc>
+<desc id="desc">Four traits of tau. The loop is 8 KB gzipped, the full Agent 25 KB, 34 KB with extensions, with no dependencies. It runs in Node.js, browsers and QuickJS; for React Native and WeChat mini-programs only the adapters are tested. The model, tools, approvals, retries, compaction, storage and the loop can each be replaced with your own. A conversation can go back to an earlier message and branch, keeping the original.</desc>
 <g font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
 <rect x="0" y="0" width="1280" height="640" rx="0" fill="#fff9ef"/>
 <rect x="0" y="0" width="360" height="640" rx="0" fill="#cf4a27"/>
@@ -14,15 +14,15 @@
 <text x="860" y="70" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">Runs anywhere JS runs</text>
 <text x="400" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">Every part can be swapped</text>
 <text x="860" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">Go back and branch a chat</text>
-<rect x="400" y="104" width="55.4" height="44" rx="4" fill="#cf4a27"/>
-<text x="467.38" y="125" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB</text>
-<text x="467.38" y="146" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">loop only</text>
-<rect x="400" y="166" width="169.0" height="44" rx="4" fill="#1f1b1e"/>
-<text x="580.98" y="187" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">24 KB</text>
-<text x="580.98" y="208" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">full Agent</text>
-<rect x="400" y="228" width="231.5" height="44" rx="4" fill="#1f1b1e"/>
-<text x="643.46" y="249" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">33 KB</text>
-<text x="643.46" y="270" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">+ extensions</text>
+<rect x="400" y="104" width="58.2" height="44" rx="4" fill="#cf4a27"/>
+<text x="470.18" y="125" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB</text>
+<text x="470.18" y="146" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">loop only</text>
+<rect x="400" y="166" width="176.2" height="44" rx="4" fill="#1f1b1e"/>
+<text x="588.18" y="187" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">25 KB</text>
+<text x="588.18" y="208" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">full Agent</text>
+<rect x="400" y="228" width="240.2" height="44" rx="4" fill="#1f1b1e"/>
+<text x="652.18" y="249" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">34 KB</text>
+<text x="652.18" y="270" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">+ extensions</text>
 <circle cx="869" cy="111" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>
 <text x="890" y="118" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">Node.js</text>
 <circle cx="869" cy="144" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>

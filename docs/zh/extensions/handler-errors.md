@@ -73,12 +73,12 @@ unhandledErrors: 0
 | `tool_call`、`before_tool_execution` | 运行继续。这次工具调用不执行，后面的处理器不再运行 | 报告。模型收到错误结果 `Tool call blocked: a <事件名> handler failed (<异常消息>)` |
 | `tool_result` | 工具已经执行过一次，不会重跑。运行继续，后面的处理器不再运行 | 报告。模型收到一条错误结果，说明工具已运行、输出因处理失败被隐去，不带原输出和异常消息 |
 | `input`（`agent.prompt()` 的输入）、`before_agent_start` | `prompt()` 抛出这个异常。这次提问什么都没写进会话，Agent 回到空闲 | 从 `prompt()` 抛出，不报告 |
-| `input`（运行中排队的输入） | 宿主调用的 `agent.steer()`、`agent.followUp()` 返回的 Promise 被拒绝，这条输入不入队，运行照常继续。扩展用 `sendUserMessage()` 发的输入则让正在进行的 `prompt()` 稍后抛出，此前已写入会话的内容保留 | 从对应的调用抛出，不报告 |
+| `input`（运行中排队的输入） | 运行照常继续，只有这条输入不入队。宿主调用的 `agent.steer()`、`agent.followUp()` 返回的 Promise 被拒绝；扩展用 `sendUserMessage()` 发的输入没有返回值，只有报告 | 报告。宿主发的输入同时从对应的调用抛出 |
 | `context`、`context_with_system`、`prepare_request` | `prompt()` 抛出这个异常。用户消息已经写入会话，没有回复。Agent 回到空闲 | 从 `prompt()` 抛出，不报告 |
-| `message_end` | `prompt()` 抛出这个异常。正在写入的那条消息不进会话 | 从 `prompt()` 抛出，不报告 |
+| `message_end` | `prompt()` 抛出这个异常。正在写入的那条消息不进会话。Agent 空闲时扩展发的消息也不进会话，和写入失败一样处理 | 从 `prompt()` 抛出，不报告。空闲时：`sendMessage()` 发的在宿主下一次 `prompt()` 或 `flush()` 时抛出；`trySendMessage()` 发的让 `recorded` 被拒绝，并以 `trySendMessage` 为事件名报告 |
 | `model_select`（切换之前） | `setModel()` 抛出这个异常，模型不变 | 从 `setModel()` 抛出，不报告 |
 
-表里说的“`prompt()` 抛出”不是指调用 `prompt()` 的那一刻。`prompt()` 返回一个异步迭代器，异常是在宿主用 `for await` 读取事件的过程中抛出的，所以要把整个 `for await` 循环放进 `try`。
+表里说的“`prompt()` 抛出”不是指调用 `prompt()` 的那一刻。`prompt()` 返回一个异步迭代器，异常是在宿主用 `for await` 读取事件的过程中抛出的，所以要把整个 `for await` 循环放进 `try`。运行已经开始（触发过 `agent_start`）时，抛出之前扩展还会收到 `agent_end` 和 `agent_settled`，两个事件的 `error` 就是这个异常，所以收尾的处理器照样运行。
 
 自定义事件（[`api.defineEvent`](events.md#自定义事件)）的通道方法 `notify` 和 `guarded` 与第一行相同：抛错的处理器被报告，`guarded` 把它算作没有结果。事件的定义方自己调用 `handlers()` 里的处理器时，异常直接抛给定义方。
 
@@ -159,7 +159,7 @@ for (const failure of quiet.unhandledErrors) console.log(`unhandled: ${failure.e
 | `tool_execution_update` | 接收工具进度的回调抛错，工具结果不受影响 |
 | `setSessionName` | 扩展调用 `api.setSessionName()` 时会话名写入失败。它返回的 Promise 同时被拒绝；通过 `ctx.writer.setSessionName()` 调用时只有 Promise 被拒绝，不报告 |
 | `sendMessage` | 扩展在会话树导航期间发的、要求引出回复的消息，等到导航结束时 Agent 已经被换走，回复没有启动 |
-| `turn_end`、`agent_before_settle` | 除处理器抛错外，还包括两种情况：处理器要求继续，但模型没有新内容可回应；处理器返回的 `entries` 里有类型不认识的项 |
+| `turn_end`、`agent_before_settle` | 除处理器抛错外，还包括几种情况：处理器要求继续，但模型没有新内容可回应；`turn_end` 处理器要求重跑失败的一轮，但请求和刚失败的那次完全相同；`turn_end` 处理器要求继续，但宿主的 `finishTurn` 结束了运行；处理器返回的 `entries` 里有类型不认识的项 |
 | `context_with_system` | 处理器返回的内容删掉了开头的系统消息。请求仍按返回的内容发出。这个事件的处理器抛错不在此列，那会让 `prompt()` 抛出 |
 
 ## 扩展加载失败怎么发现
@@ -210,10 +210,12 @@ strict load rejected: invalid_extension: 1 extension failed to load: broken: mis
 - 用 `api.provide` 提供一个已经有人提供的[服务](services.md)。即使初始化函数自己捕获了这个异常，扩展仍然加载失败。
 - 用 `api.plugin` 装的子扩展失败，而且没有标 `optional: true`。
 - `{ name, factory, requires }` 里的 `requires` 指向一个还没加载的扩展。
+- 名字和一个已经加载的扩展相同。先加载的那个不受影响。
+- 传进来的不是扩展，比如忘了取 `createRetry()` 返回值的 `.extension`。报错会问是不是要传 `.extension`。
 
 还有一种常见的初始化错误：在初始化函数里调用写会话的动作（`api.sendMessage` 等）。这些动作要等扩展加载完成才能用，调用时抛出 `api.sendMessage() is not available while "<扩展名>" is being set up; call it from a handler`。初始化函数没有捕获它，扩展就加载失败。
 
-`registry.warnings` 记录的是不算失败的冲突：两个扩展登记了同名工具（保留先登记的）、定义了同名事件。
+`registry.warnings` 记录的是不算失败的冲突：两个扩展登记了同名工具（保留先登记的）、定义了同名事件，或者注册了[同名命令](tools-and-commands.md#命令)（后注册的那个改用带序号的名字）。
 
 ## stale_extension 的四种情况
 

@@ -7,6 +7,8 @@ import { test } from "node:test";
 import {
 	Agent,
 	type AgentEvent,
+	type AssistantMessage,
+	type ChatTransport,
 	defaultPlatform,
 	errorResult,
 	messageText,
@@ -135,11 +137,14 @@ test("a failed request ends the run with an error reply", async () => {
 	assert.equal(failed.errorMessage, "HTTP 500: upstream down");
 
 	await ask(agent, "Try again.");
-	// The scripted channel is handed the conversation as the kernel keeps it, the failed reply
-	// included. A real channel drops failed and cancelled replies when it converts the request, so
-	// this shows what was stored, not what a model would read.
-	const sent = transport.requests[1].messages;
-	assert.ok(sent.some((message) => message.role === "assistant" && message.stopReason === "error"));
+	// The failed reply stays in the conversation for the UI to show. The kernel leaves it out of the
+	// next request: the model reads the two questions and nothing between them.
+	assert.ok(agent.messages.includes(failed));
+	const sent = transport.requests[1].messages.map((message) => message.role);
+	assert.deepEqual(
+		sent.filter((role) => role !== "system"),
+		["user", "user"],
+	);
 });
 // #endregion
 
@@ -164,6 +169,24 @@ test("a conversation can start from earlier messages", async () => {
 });
 // #endregion
 
+// #region test-own-transport
+test("a channel of your own can return what a script cannot", async () => {
+	// A script reports no token usage. Fill it in on a whole message to test code that reads it.
+	const reply: AssistantMessage = assistantMessage("Order 1001 has shipped.");
+	reply.usage = { ...reply.usage, input: 1200, output: 34, totalTokens: 1234 };
+	const transport: ChatTransport = async function* () {
+		yield { type: "response_end", message: reply };
+	};
+	const agent = new Agent({ platform: defaultPlatform(), model: { id: "scripted" }, transport });
+
+	await ask(agent, "Where is order 1001?");
+
+	const last = agent.messages.at(-1);
+	assert.ok(last?.role === "assistant");
+	assert.equal(last.usage.totalTokens, 1234);
+});
+// #endregion
+
 // #region test-script-end
 test("a script that is too short rejects the run", async () => {
 	// The tool call needs a second request, and the script has no reply for it.
@@ -174,21 +197,16 @@ test("a script that is too short rejects the run", async () => {
 // #endregion
 
 // #region test-assert-in-reply
-test("an assertion inside a reply function does not fail the test", async () => {
+test("an assertion inside a reply function fails the test", async () => {
 	const { agent } = start([
 		(request) => {
-			// This assertion fails. What a reply function throws is the request's failure, so the
-			// kernel records it as a reply with stopReason "error" and the run ends normally.
-			assert.equal(request.messages.length, 99);
+			// This assertion fails. prompt() throws what a reply function throws, unchanged. Without
+			// the assert.rejects() below, this test would fail with the assertion's own message.
+			assert.equal(messageText(request.messages.at(-1)!), "Where is order 1002?");
 			return "not reached";
 		},
 	]);
 
-	await ask(agent, "Where is order 1001?");
-
-	const last = agent.messages.at(-1);
-	assert.ok(last?.role === "assistant" && last.stopReason === "error");
-	assert.match(last.errorMessage ?? "", /Expected values to be strictly equal/);
-	// Assert on transport.requests after the run instead, as the tests above do.
+	await assert.rejects(ask(agent, "Where is order 1001?"), assert.AssertionError);
 });
 // #endregion

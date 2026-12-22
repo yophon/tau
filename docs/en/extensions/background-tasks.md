@@ -17,8 +17,6 @@ import {
 	type SessionWriter,
 	textResult,
 } from "@yophon/tau-kernel";
-// Types only: this import adds the optional `risk` field to Tool. The approval step reads it.
-import type {} from "@yophon/tau-permissions";
 ```
 
 `build-watch` registers the tool `start_build`. It registers a task, starts the build and returns without waiting for the build to end:
@@ -233,7 +231,7 @@ The kernel does not forward the result anywhere else for you: it does not write 
 // session_start: the host started or resumed a session, and ctx is that session's. Results that
 // could not be written to it before are sent now, so the model sees them in the next run.
 api.on("session_start", async (_event, ctx) => {
-	if (!ctx.writer || !ctx.sessionManager) return;
+	if (!ctx.sessionManager) return;
 	// ready(): the session's id once it is loaded. getSessionId() may still be "" here.
 	const { id } = await ctx.sessionManager.ready();
 	const waiting = [...builds.values()].filter(

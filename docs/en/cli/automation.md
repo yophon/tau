@@ -133,7 +133,7 @@ Commands use three kinds of identifiers. They serve different purposes and are n
 | Identifier | Where it comes from | Where it is used |
 |---|---|---|
 | Session ID | `sessionId` from `get_state` | Identifies a session; `--session <id>` on the command line |
-| Session file path | `sessionFile` from `get_state` (absent with `--no-session`; a new session's file is written to disk only after the first message) | `sessionPath` of `switch_session`; `--session <path>` on the command line |
+| Session file path | `sessionFile` from `get_state` (absent with `--no-session`; a new session's file is created on disk with its first entry, such as a name or the first message) | `sessionPath` of `switch_session`; `--session <path>` on the command line |
 | Entry ID | The `id` of each entry returned by `get_entries` or `get_tree` | `entryId` of `fork`. An entry is one record in the session file, such as a message |
 
 ### Commands

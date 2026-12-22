@@ -35,11 +35,11 @@ A handler's second argument and a tool execute function's fourth argument are bo
 
 ```ts
 api.on("turn_end", (_event, ctx) => {
-	ctx.writer?.appendEntry("my-extension", { seenAt: Date.now() });
+	ctx.writer.appendEntry("my-extension", { seenAt: Date.now() });
 });
 ```
 
-`ctx.writer` is optional in the type. When an Agent runs with a registry, the `ctx` it hands to handlers and tools always has `writer`. It is missing only when a host or test bypasses the Agent and builds a context itself, or calls `tool.execute(args)` directly.
+A handler's `ctx` always has `writer`, and the type says so. On the `ctx` of a tool's execute function, `writer` is optional in the type: it is always there when an Agent runs with a registry, and missing when a host or test bypasses the Agent and calls `tool.execute(args)` directly.
 
 ## Why you use the writer from this call
 
@@ -145,7 +145,7 @@ That depends on whether the Agent is running when you call, and on `options`:
 
 | State when called | `options` | Result |
 | --- | --- | --- |
-| Idle | None | The message is written to the session right away. No model request is made; the model sees it at the next prompt |
+| Idle | None | The message goes through the `message_start` and `message_end` handlers and is then written to the session. No model request is made; the model sees it at the next prompt |
 | Idle | `{ triggerTurn: true }` | The message is written to the session, and then the host is asked to start a run so the model responds right away. This needs the host to provide a "resume" action (`resumeTurn`); without it, the message is still written but no run starts, and the kernel hands a `TauError("no_host")` to the host's error sink saying the host lacks `resumeTurn` |
 | Running | None, or `{ deliverAs: "steer" }` | The message is queued and written after the current turn ends, and the model then replies once more. If the run is cancelled before that, the message stays in the queue |
 | Running | `{ deliverAs: "followUp" }` | The message is queued and written when the run would otherwise end, so the run continues and the model replies once more |

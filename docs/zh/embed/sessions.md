@@ -70,7 +70,7 @@ const repo = new JsonlSessionRepo(new NodeFileSystem(dataDir), platform, session
 | 方法 | 作用 |
 |---|---|
 | `list()` | 目录里的全部会话，按最近活动时间从新到旧排列。目录不存在时返回空数组，读不了的文件被跳过 |
-| `create(options?)` | 新建一个会话，返回它的存储。**这时还没有文件**：文件在第一条消息写入时才出现，在那之前写的条目（例如起名）先留在内存里，随第一条消息一起落盘。所以一个从未提过问的新会话不会留下文件，进程这时退出，之前起的名字也就没有了 |
+| `create(options?)` | 新建一个会话，返回它的存储。**这时还没有文件**：文件在第一个条目写入时出现，提问和起名都会写入条目。所以一个什么都没写过的新会话不会留下文件 |
 | `open(metadata)` | 打开 `list()` 返回的某一项，返回它的存储 |
 | `delete(metadata)` | 删除会话文件 |
 | `fork(source, options?)` | 把一个会话复制成新的独立会话。不给选项时复制全部条目，包括所有分支。给 `entryId` 时只复制一条路径：默认（`position: "before"`）要求这个条目是一条用户消息，复制到它之前为止，不含这条消息；`position: "at"` 复制到这个条目为止，包含它 |
@@ -108,7 +108,7 @@ async function agentOver(store: Awaited<ReturnType<typeof repo.create>>, replies
 
 <!-- snippet: examples/embed/sessions-resume.ts#create -->
 ```ts
-// create() makes a store but no file: the file appears when the first message is written.
+// create() makes a store but no file: the file appears when the first entry is written.
 const created = await repo.create();
 console.log(`files after create(): ${filesOnDisk()}`);
 const first = await agentOver(created, ["Paris.", "About two million."]);
@@ -180,7 +180,7 @@ after delete: 1 session
 
 - **给了 `session` 时，发给模型的内容只来自会话。** 每次请求都从存储里当前分支的条目重建，`initialMessages` 不参与。不传它，模型照样能看到之前的对话。
 - **`initialMessages` 这时只决定一件事**：Agent 刚构造出来的那一刻，`agent.messages` 里有没有内容。Agent 构造之后会在后台从会话装入消息，这是异步的，所以不传 `initialMessages` 时，紧接着读 `agent.messages` 得到的是空数组；等 `await agent.flush()` 完成，或者第一次运行开始之后，里面才是会话里的消息。宿主如果要在启动时立刻把历史对话显示出来，就把 `restoreSession()` 返回的消息传进去，或者先 `await agent.flush()` 再读。
-- **没有给 `session` 时**，`initialMessages` 是内存会话的起始内容，会被写进那份内存日志。这时传的应该是普通的对话消息；把 `restoreSession()` 的结果原样传进来，会让其中的系统消息和之后运行时新记的系统消息同时存在。
+- **没有给 `session` 时**，`initialMessages` 是内存会话的起始内容，会被写进那份内存日志。开头的系统消息会被忽略，因为内核会按这个 Agent 的提示词和工具自己记一条，所以 `restoreSession()` 返回的消息可以原样传进来。
 
 ## 四个层次
 
@@ -191,7 +191,7 @@ after delete: 1 session
 | 会话的全部条目 | 存储里的每一个条目：所有分支上的消息，以及起名、压缩、当前节点移动等记录 | `agent.sessionManager().getEntries()` |
 | 当前分支 | 从第一个条目到当前节点这一条路径上的条目 | `agent.sessionManager().getBranch()` |
 | 当前分支的消息 | 把当前分支重放成消息列表：被压缩的部分由摘要代替，系统消息以及失败、被取消的回复都在里面 | `agent.messages`，或 `restoreSession(store).messages` |
-| 发给模型服务的请求 | 模型通道把上一层转成协议要求的格式，其间会略过失败和被取消的回复 | 宿主一般不需要读 |
+| 发给模型服务的请求 | 内核从上一层去掉失败和被取消的回复，经过扩展的处理，再由模型通道转成协议要求的格式 | 宿主一般不需要读 |
 
 渲染对话界面用第三层。做“历史记录”“分支树”这类功能用前两层。
 
@@ -203,7 +203,7 @@ after delete: 1 session
 - 渲染历史对话时跳过 `role` 为 `"system"` 的消息。
 - 取一条消息的文字用内核导出的 `messageText(message)`。
 
-还有一种会留在会话里、但模型看不到的消息：被取消或者失败的回复。它们的 `stopReason` 是 `"aborted"` 或 `"error"`，保留在记录里供界面和日志使用；`@yophon/tau-providers` 的模型通道在发送请求时会略过它们。所以用户取消了一段回答之后再问“你刚才说到哪了”，模型并不知道自己说过半截话。
+还有一种会留在会话里、但模型看不到的消息：被取消或者失败的回复。它们的 `stopReason` 是 `"aborted"` 或 `"error"`，保留在记录里供界面和日志使用；内核组装请求时会去掉它们。所以用户取消了一段回答之后再问“你刚才说到哪了”，模型并不知道自己说过半截话。
 
 ## 什么时候写入
 
@@ -298,55 +298,29 @@ Yes: two questions.
 
 ### 撤销上一次提问
 
-“撤销上一次提问”要回到那次提问之前。不要用“对话里最后一条用户消息”去找那次提问：插话（`steer()`）和后续消息（`followUp()`）进入对话后也是 `role` 为 `"user"` 的消息。下面的对话里，用户在第二次提问的工具执行期间插了一句话，最后一条用户消息就是这句插话：
-
-<!-- snippet: examples/embed/sessions-branch.ts#undo-wrong -->
-```ts
-// Wrong: the last user message is not always the last prompt. A steering message (and a follow-up
-// message) enters the conversation as a user message too.
-const lastUserMessage = other.messages.filter((message) => message.role === "user").at(-1);
-const wrongTarget = lastUserMessage && other.entryIdOf(lastUserMessage);
-if (wrongTarget) await navigation.navigate(other, wrongTarget, { summarize: false });
-console.log(`back before the last user message: ${otherBranch()}`);
-```
-
-导航到它，当前节点退到插话之前：第二次提问还在，分支末尾留着一条工具结果，而且不报错：
-
-```text
-branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
-back before the last user message: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million
-```
-
-可靠的做法是宿主在每次提问之前自己记下当前节点，撤销时用 `moveLeaf()` 回到那里：
+“撤销上一次提问”要回到那次提问之前。用户消息的 `origin` 字段说明它是怎么进来的：`"prompt"` 是提问，`"steer"` 是插话，`"followUp"` 是后续消息，`"extension"` 是扩展发的。所以撤销要找最后一条 `origin` 为 `"prompt"` 的用户消息，再导航到它。下面的对话里，用户在第二次提问的工具执行期间插了一句话，这句插话也是用户消息，但不会被当成提问：
 
 <!-- snippet: examples/embed/sessions-branch.ts#undo -->
 ```ts
-/** Where the conversation stood before each prompt, the latest last. Undo goes back there. */
-const undoPoints: (string | null)[] = [];
-
-async function send(input: string): Promise<void> {
-	// The session view is empty until the agent has loaded the session; flush() waits for that.
+/** Undoes the last prompt and all that followed it. Returns its text, for the user to edit and send again. */
+async function undo(): Promise<string | undefined> {
+	// Messages have no entry id until the agent has loaded the session; flush() waits for that.
 	await other.flush();
-	undoPoints.push(other.sessionManager().getLeafId());
-	for await (const event of other.prompt(input)) {
-		// The user adds a remark while the tool runs.
-		if (event.type === "tool_update") await other.steer("Count the suburbs too.");
-	}
-}
-
-async function undo(): Promise<void> {
-	const point = undoPoints.pop();
-	// null: the prompt was the first of the session; the conversation goes back to empty.
-	if (point !== undefined) await other.moveLeaf(() => ({ leafId: point }));
+	// The remark made with steer() is a user message too. `origin` says how each one came in.
+	const lastPrompt = other.messages.findLast((message) => message.role === "user" && message.origin === "prompt");
+	const promptId = lastPrompt && other.entryIdOf(lastPrompt);
+	if (!promptId) return undefined;
+	return (await navigation.navigate(other, promptId, { summarize: false })).editorText;
 }
 ```
 
 ```text
-after undo(): user: What is the capital of France? / assistant: Paris.
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
+undone: "How many people live there?"
+branch: user: What is the capital of France? / assistant: Paris.
 ```
 
-`getLeafId()` 要在会话装入之后读，所以先 `await agent.flush()`；会话还是空的时它返回 `null`，回到 `null` 就是回到空对话。被撤销的提问的文字由宿主自己保存，`moveLeaf()` 不像 `navigate()` 那样交还 `editorText`。这份记录只在内存里，程序重启后就没有了。
-
+`origin` 随消息存进会话，所以程序重启之后照样能撤销。没有这个字段的用户消息是宿主自己构造的，不是内核收下的输入。
 ## 进程在工具执行中途退出之后
 
 进程可能在工具已经产生副作用、结果还没有写进会话的那一刻退出。这时会话文件的结尾是一次没有结果的工具调用。下面的例子让第一个进程在工具内部直接退出，再重新打开会话，取自 `examples/embed/sessions-interrupted.ts`：

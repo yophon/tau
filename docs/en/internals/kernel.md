@@ -84,7 +84,7 @@ The turn uses the snapshot of tools taken before the request was sent. Tools reg
 
 A failing extension does not change what a tool has done (P92). Errors thrown by `tool_execution_*` handlers and progress callbacks are only reported, and the call's result stands. When a `tool_result` handler throws, the model sees an error result saying "the tool ran, processing its output failed so the output is hidden, and there is no need to call it again to see the output". It does not see the unprocessed output or the exception text, and the tool is not rerun.
 
-The same goes for other events that only observe: errors thrown by handlers for `agent_start`, `turn_start`, `turn_end`, `agent_end`, `agent_settled`, and so on are only reported, and the run continues. The host receives these diagnostics with `registry.setErrorSink(sink)`; without a sink they are kept in `registry.unhandledErrors` (the most recent 100). Installing a sink or not does not change how the run proceeds. Events that need the handler's return value to continue (`input`, `before_agent_start`, `context`, `prepare_request`, `message_end`) throw from `prompt()` when a handler throws. For the full classification, see "Error isolation" in the [architecture reference](architecture.md).
+The same goes for other events that only observe: errors thrown by handlers for `agent_start`, `turn_start`, `turn_end`, `agent_end`, `agent_settled`, and so on are only reported, and the run continues. The host receives these diagnostics with `registry.setErrorSink(sink)`; without a sink they are kept in `registry.unhandledErrors` (the most recent 100). Installing a sink or not does not change how the run proceeds. Events that need the handler's return value to continue (the `input` of `prompt()` itself, `before_agent_start`, `context`, `prepare_request`, `message_end`) throw from `prompt()` when a handler throws. For input queued during a run, a throwing `input` handler only rejects that one message and is reported; the run is not affected. For the full classification, see "Error isolation" in the [architecture reference](architecture.md).
 
 The host can set limits through `AgentOptions.toolScheduling`. By default the existing parallel behavior is kept.
 
@@ -97,7 +97,7 @@ The host can set limits through `AgentOptions.toolScheduling`. By default the ex
 
 ### When the host can stop listening
 
-When you read events one by one with `prompt()` or `resume()`, leaving the iteration early ends the run. If a tool batch has already started, the kernel cancels the tools that have not started yet, waits for running tools to exit, writes all results in call order, and then releases the agent. Tools need to respond to the abort signal, especially long-running ones.
+When you read events one by one with `prompt()` or `resume()`, leaving the iteration early is the same as calling `abort()`. A half-streamed reply is recorded in the session as `aborted`, and extensions get `turn_end`, `agent_end`, and `agent_settled` as usual. If a tool batch has already started, the kernel cancels the tools that have not started yet, waits for running tools to exit, writes all results in call order, and then releases the agent. Tools need to respond to the abort signal, especially long-running ones.
 
 When the run has to keep going after a window closes, use `startPrompt()` or `startResume()`. Both start immediately and return an `AgentRun`. Call `subscribe(listener)` to receive later events, and call the returned function to stop listening. The host can call `abort()` on its own to cancel the run, and wait for `done` to confirm it has wrapped up. A listener that throws synchronously or returns a rejected Promise is removed, and the other listeners keep receiving events. The run does not wait for listeners. `done` waits until all returned Promises have settled, then reports the run error or the first listener error. An async listener that never settles keeps `done` waiting forever.
 
@@ -105,12 +105,12 @@ When the run has to keep going after a window closes, use `startPrompt()` or `st
 
 | Operation | What happens next |
 | --- | --- |
-| `agent.steer("only look at Windows")` | Taken out the next time the steering queue is checked. If tools are running, the current batch finishes first |
+| `agent.steer("only look at Windows")` | Taken out the next time the steering queue is checked. If tools are running, the current batch finishes first. While idle it rejects with `not_running`, and so does `followUp()` |
 | `agent.followUp("also check the test command")` | Taken out when the current task would otherwise stop, and the model is asked again |
 | `agent.abort()` | Tells the running operation to cancel. Queued messages that were not committed stay in their original queue |
 | `agent.clearQueue()` | Takes back and empties both queues, so the host can put text that was not sent back into the editor |
 
-To withdraw only one kind of message, use `clearSteeringQueue()` or `clearFollowUpQueue()`. The difference between steering and follow-up messages also affects automatic continuation. When the CLI has continuation enabled and a text-only answer is truncated, existing steering messages go to the model first, while ordinary follow-up tasks wait until the continuation is done.
+To withdraw only one kind of message, use `clearSteeringQueue()` or `clearFollowUpQueue()`; they return the messages they withdrew. The difference between steering and follow-up messages also affects automatic continuation. When the CLI has continuation enabled and a text-only answer is truncated, existing steering messages go to the model first, while ordinary follow-up tasks wait until the continuation is done.
 
 ## What the model sees next time
 
@@ -280,7 +280,7 @@ When an edit cannot be parsed, the original copy is kept, the file is rewritten,
 | The final message is marked `error` | The turn ends as failed and tool calls are skipped. An error reported only by the message has no separate `failure` |
 | The final message is marked `aborted` | Keeps queued input and ends the run; `agent_settled.aborted` is reported even if the external signal never fired |
 
-The [retry extension](../../../packages/ext-retry/src/control.ts) decides from the error the transport threw whether to back off, retry, or switch to a fallback model. The [compaction extension](../../../packages/ext-compaction/src/) can handle context overflow. An extension that wants to rerun a failed turn must first deal with the failed reply in the context, then ask to continue through `turn_end`. An approved rerun does not use up additional turn budget.
+The [retry extension](../../../packages/ext-retry/src/control.ts) decides from the error the transport threw whether to back off, retry, or switch to a fallback model. The [compaction extension](../../../packages/ext-compaction/src/) can handle context overflow. Failed and cancelled replies stay in the conversation, but the kernel leaves them out when it builds a request. When an extension asks through `turn_end` to rerun a failed turn, the rerun must not repeat the request that just failed: either append a message, or first remove the failed reply with a context edit, which says that it really should be sent again. An approved rerun does not use up additional turn budget.
 
 To check these boundaries, run the [failure and cancellation tests](../../../packages/kernel/test/turn-outcomes.test.ts) and the [request routing tests](../../../packages/kernel/test/retry-seams.test.ts).
 
@@ -302,13 +302,13 @@ The kernel package has three kinds of entry points. First decide who stores the 
 
 | Entry point | For whom | What you get, and what you don't | Minified size |
 | --- | --- | --- | ---: |
-| The lightweight loop `@yophon/tau-kernel/loop` | Hosts that already have message storage, such as their own database or business backend, and only want tau to run one question and answer or one stretch of tool loop | The same turn loop and events as the default Agent. No session log, extensions, approval, nested calls, dynamic tool sets, or steering and follow-up queues | 22,721 (35,467 with fixed tools) |
-| The default `Agent` `@yophon/tau-kernel` | Hosts that let tau manage sessions, such as chat windows, coding assistants, and applications that install extensions | Session log and branches, extensions, tool scheduling, message queues, recovery after interruption | 74,387 |
-| Advanced entry points `@yophon/tau-kernel/compose`, `/standard` | Hosts that need to replace the loop driver, the session log, or the tool executor | Parts you choose; whatever you don't choose stays out of the bundle. The driver is trusted host code, and you test the assembly yourself | From 46,706 (custom loop, no tools) |
+| The lightweight loop `@yophon/tau-kernel/loop` | Hosts that already have message storage, such as their own database or business backend, and only want tau to run one question and answer or one stretch of tool loop | The same turn loop and events as the default Agent. No session log, extensions, approval, nested calls, dynamic tool sets, or steering and follow-up queues | 23,770 (37,161 with fixed tools) |
+| The default `Agent` `@yophon/tau-kernel` | Hosts that let tau manage sessions, such as chat windows, coding assistants, and applications that install extensions | Session log and branches, extensions, tool scheduling, message queues, recovery after interruption | 79,949 |
+| Advanced entry points `@yophon/tau-kernel/compose`, `/standard` | Hosts that need to replace the loop driver, the session log, or the tool executor | Parts you choose; whatever you don't choose stays out of the bundle. The driver is trusted host code, and you test the assembly yourself | From 51,316 (custom loop, no tools) |
 
-The sizes are byte counts from 2026-12-15, bundled with esbuild as neutral ESM, ES2020, minified. With gzip level 9 they are 7,785, 22,942, and 14,511 bytes respectively. See [`kernel-size.mjs`](../../../scripts/review/kernel-size.mjs) for how they are measured.
+The sizes are byte counts from 2026-12-22, bundled with esbuild as neutral ESM, ES2020, minified. With gzip level 9 they are 8,200, 24,815, and 16,015 bytes respectively. See [`kernel-size.mjs`](../../../scripts/review/kernel-size.mjs) for how they are measured.
 
-**Using the lightweight loop.** Every call to `runLoop` gets the history, model, and transport from the host. Omitting `input` means continuing a history that has not been answered yet. When the history contains tool calls without results, `runLoop` refuses to run and does not fill them in. The host first finds these calls with `inspectHistory()`, checks the external state, records the results, and then continues.
+**Using the lightweight loop.** Every call to `runLoop` gets the history, model, and transport from the host. Omitting `input` means continuing a history that has not been answered yet. When the history contains tool calls without results, `runLoop` refuses to run with `invalid_options` and does not fill them in. The host first finds these calls with `inspectHistory()` (`pending`), checks the external state, records the results with `toolResultMessage()`, and then continues. When the `ended` it returns is true, the history already ends with a complete reply and there is nothing to continue.
 
 Each message is passed to `append(message, { final })` before its events are published and before tools start; if the callback rejects, the run stops there. `final` being true means that once this message is stored, the run will not request the model again. The host writes it in the same transaction as the message, so after a restart, reading `final` tells it that the run had ended. `final` describes the history, not how the run ended: when every tool in the batch asks to end, the last result is still final even if the run was cancelled at the same time. In every other case the last message is not final and the history can be continued, for example after hitting the turn limit, after a rejected write, or when a cancelled batch leaves abort error results.
 

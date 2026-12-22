@@ -11,6 +11,8 @@ import { test } from "node:test";
 import {
 	Agent,
 	type AgentEvent,
+	type AssistantMessage,
+	type ChatTransport,
 	defaultPlatform,
 	errorResult,
 	messageText,
@@ -112,21 +114,25 @@ node --test examples/embed/testing-host.test.ts
 ```ts
 function scriptedTransport(replies: readonly ScriptedReply[], options?: ScriptedTransportOptions): ScriptedTransport;
 
-type ScriptedMessage = string | { text?: string; toolCalls?: readonly ScriptedToolCall[] } | { error: string };
+type ScriptedMessage =
+	| string
+	| { text?: string; toolCalls?: readonly ScriptedToolCall[]; stopReason?: "length" }
+	| { error: string | Error };
 type ScriptedReply = ScriptedMessage | ((request: TransportRequest) => ScriptedReply | Promise<ScriptedReply>);
 
 interface ScriptedToolCall { name: string; arguments?: Record<string, unknown>; id?: string }
 interface ScriptedTransportOptions { chunkSize?: number }
 ```
 
-第 n 次模型请求得到 `replies` 的第 n 项。每一项有四种写法：
+第 n 次模型请求得到 `replies` 的第 n 项。每一项有五种写法：
 
 | 写法 | 模型的回复 |
 | --- | --- |
 | `"一段文字"` | 一条文字回复，`stopReason` 是 `"stop"` |
 | `{ toolCalls: [{ name, arguments?, id? }] }`，可以再带 `text` | 调用工具，`stopReason` 是 `"toolUse"`。带 `text` 时文字排在调用前面。不写 `arguments` 是空对象。不写 `id` 的调用依次得到 `call_1`、`call_2`……，整个剧本共用一个计数，自己写了 `id` 的调用不占号 |
-| `{ error: "…" }` | 这次请求失败。内核把它记成一条 `stopReason` 为 `"error"` 的回复，`errorMessage` 是这段文字 |
-| `(request) => 上面任意一种` | 收到请求之后现算。可以是异步函数，也可以返回另一个函数 |
+| `{ text, stopReason: "length" }`，也可以带 `toolCalls` | 被输出上限截断的回复，`stopReason` 是 `"length"`。里面的工具调用不会执行 |
+| `{ error: "…" }` | 这次请求失败。内核把它记成一条 `stopReason` 为 `"error"` 的回复，`errorMessage` 是这段文字。也可以给一个 `Error` 对象，通道把它原样抛出，用来测按错误码判断的逻辑 |
+| `(request) => 上面任意一种` | 收到请求之后现算。可以是异步函数，也可以返回另一个函数。函数里抛出的错误从 `prompt()` 原样抛出，见下文“在回复函数里断言” |
 
 通常模型调用工具之后，内核会带着工具结果再请求一次，所以一次工具调用要配两项：调用本身，和看到结果之后的回复。运行在这批工具之后直接结束时没有这第二次请求：这一批的**每个**结果都带 `terminate: true`，或者宿主的 `finishTurn` 要求结束，并且队列里没有排着的插话或后续消息。剧本的项数和实际请求数对不上时，测试会失败，见下文“剧本用完之后”。
 
@@ -230,7 +236,7 @@ test("cancelling while the model answers keeps what had streamed", async () => {
 
 ## 测失败的请求和重试
 
-`{ error }` 让一次请求失败。`prompt()` 不抛出，结果在最后一条回复里：
+`{ error }` 让一次请求失败。`prompt()` 不抛出，结果在最后一条回复里。出错的回复留在 `agent.messages` 里，但不会出现在下一次请求里：
 
 <!-- snippet: examples/embed/testing-host.test.ts#test-failed-request -->
 ```ts
@@ -244,11 +250,14 @@ test("a failed request ends the run with an error reply", async () => {
 	assert.equal(failed.errorMessage, "HTTP 500: upstream down");
 
 	await ask(agent, "Try again.");
-	// The scripted channel is handed the conversation as the kernel keeps it, the failed reply
-	// included. A real channel drops failed and cancelled replies when it converts the request, so
-	// this shows what was stored, not what a model would read.
-	const sent = transport.requests[1].messages;
-	assert.ok(sent.some((message) => message.role === "assistant" && message.stopReason === "error"));
+	// The failed reply stays in the conversation for the UI to show. The kernel leaves it out of the
+	// next request: the model reads the two questions and nothing between them.
+	assert.ok(agent.messages.includes(failed));
+	const sent = transport.requests[1].messages.map((message) => message.role);
+	assert.deepEqual(
+		sent.filter((role) => role !== "system"),
+		["user", "user"],
+	);
 });
 ```
 
@@ -383,62 +392,62 @@ test("a conversation can start from earlier messages", async () => {
 });
 ```
 
-二是自己写一个通道，返回剧本表达不了的回复。`scriptedTransport` 的回复只会以 `"stop"` 或 `"toolUse"` 结束，要测“回复被输出上限截断”，就得自己给出整条消息。
+二是自己写一个通道，返回剧本表达不了的回复。剧本的回复用量全为 0，要测读取 token 用量的代码，就得自己给出整条消息。
 
 模型通道的类型是 `ChatTransport`（从 `@yophon/tau-kernel` 导入）：一个收到请求、返回异步生成器的函数。生成器产出的是**通道事件**，和宿主从 `agent.prompt()` 读到的事件不是同一套：`text_delta`、`reasoning_delta`、`tool_call_delta`、`tool_call` 表示流出的内容，最后必须有一个 `response_end`，带着整条 `AssistantMessage`。最简单的通道只产出一个 `response_end`：
 
-<!-- snippet: examples/embed/errors-outcomes.ts#whole-messages -->
+<!-- snippet: examples/embed/testing-host.test.ts#test-own-transport -->
 ```ts
-/**
- * A channel that answers with whole messages. scriptedTransport() always ends a reply with "stop"
- * or "toolUse"; this one can return any stopReason. assistantMessage() fills in the required fields.
- */
-function replyWith(...replies: AssistantMessage[]): ChatTransport {
-	let next = 0;
-	return async function* () {
-		yield { type: "response_end", message: replies[next++] };
+test("a channel of your own can return what a script cannot", async () => {
+	// A script reports no token usage. Fill it in on a whole message to test code that reads it.
+	const reply: AssistantMessage = assistantMessage("Order 1001 has shipped.");
+	reply.usage = { ...reply.usage, input: 1200, output: 34, totalTokens: 1234 };
+	const transport: ChatTransport = async function* () {
+		yield { type: "response_end", message: reply };
 	};
-}
-
-const cutOffText: AssistantMessage = { ...assistantMessage("The release brings faster"), stopReason: "length" };
-const cutOffCall: AssistantMessage = {
-	...assistantMessage({ toolCalls: [{ id: "c1", name: "read_notes", arguments: {} }] }),
-	stopReason: "length",
-};
-```
-
-## 和真实通道的差别
-
-`scriptedTransport` 替换的是模型和网络这一层。下面几点和接真实模型时不同，写断言时要知道：
-
-- **它看得到出错和被取消的回复。** `@yophon/tau-providers` 的通道在把对话转换成各家接口的格式时，会丢掉 `stopReason` 为 `"error"` 或 `"aborted"` 的助手消息，模型看不到它们。`scriptedTransport` 不做格式转换，它收到的 `request.messages` 就是内核这次要发出去的消息（已经经过扩展的 `context` 处理器），其中包含这些回复。被重试扩展重新执行的那次失败尝试是例外，扩展已经把它移出了上下文。断言“模型看到了什么”时不要把出错和被取消的回复算进去。
-- **回复函数里抛出的异常是一次请求失败。** 这包括断言失败。内核把它记成一条出错的回复，运行正常结束，测试照样通过：
-
-<!-- snippet: examples/embed/testing-host.test.ts#test-assert-in-reply -->
-```ts
-test("an assertion inside a reply function does not fail the test", async () => {
-	const { agent } = start([
-		(request) => {
-			// This assertion fails. What a reply function throws is the request's failure, so the
-			// kernel records it as a reply with stopReason "error" and the run ends normally.
-			assert.equal(request.messages.length, 99);
-			return "not reached";
-		},
-	]);
+	const agent = new Agent({ platform: defaultPlatform(), model: { id: "scripted" }, transport });
 
 	await ask(agent, "Where is order 1001?");
 
 	const last = agent.messages.at(-1);
-	assert.ok(last?.role === "assistant" && last.stopReason === "error");
-	assert.match(last.errorMessage ?? "", /Expected values to be strictly equal/);
-	// Assert on transport.requests after the run instead, as the tests above do.
+	assert.ok(last?.role === "assistant");
+	assert.equal(last.usage.totalTokens, 1234);
 });
 ```
 
-- **用量全为 0。** 依赖真实 token 用量的逻辑（比如费用统计）在测试里得不到有意义的数字。
-- **它不经过线上格式。** 请求体怎么拼、流怎么解析、各家服务的错误长什么样，都没有被测到。
+自己写通道时有三条约定：
 
-要测线上格式这一层，用 `@yophon/tau-providers` 的真实通道，把它指向本机启动的一个假 HTTP 服务，或者给它一个 `fetch` 被替换掉的 `Platform`。这两种做法都不需要真实的密钥；通道配置里的 `apiKey` 是必填字段时，随便填一个字符串。
+- 请求失败要在迭代过程中抛出，或者以一条 `stopReason` 为 `"error"` 的回复收尾。在被调用时就直接抛出的错误从 `prompt()` 抛出，不会变成一条回复。
+- 请求带着取消信号，触发后应当停下。
+- `request.messages` 里没有出错和被取消的回复，内核已经去掉了，通道不用再过滤。
+
+## 在回复函数里断言
+
+回复函数收到这次请求，可以当场检查它。函数里抛出的错误，包括断言失败，会从 `prompt()` 原样抛出，所以测试会失败，不会被当成一次请求失败：
+
+<!-- snippet: examples/embed/testing-host.test.ts#test-assert-in-reply -->
+```ts
+test("an assertion inside a reply function fails the test", async () => {
+	const { agent } = start([
+		(request) => {
+			// This assertion fails. prompt() throws what a reply function throws, unchanged. Without
+			// the assert.rejects() below, this test would fail with the assertion's own message.
+			assert.equal(messageText(request.messages.at(-1)!), "Where is order 1002?");
+			return "not reached";
+		},
+	]);
+
+	await assert.rejects(ask(agent, "Where is order 1001?"), assert.AssertionError);
+});
+```
+
+要模拟一次请求失败，返回 `{ error }`，不要抛错。函数返回的不是上面表里的任何一种写法时，`prompt()` 抛出 `TauError`，`code` 为 `"invalid_options"`。
+
+## 测线上格式
+
+`scriptedTransport` 替换的是模型和网络这一层，不经过线上格式：请求体怎么拼、流怎么解析、各家服务的错误长什么样，都没有被测到。
+
+要测这一层，用 `@yophon/tau-providers` 的真实通道，把它指向本机启动的一个假 HTTP 服务，或者给它一个 `fetch` 被替换掉的 `Platform`。这两种做法都不需要真实的密钥；通道配置里的 `apiKey` 是必填字段时，随便填一个字符串。
 
 ### 用本机的假 HTTP 服务
 

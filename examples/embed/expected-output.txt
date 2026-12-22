@@ -65,7 +65,7 @@ Here is every note in full. Note n1 says: buy milk and eggs. Note n3 say^C
 
 == 10. After a cancelled answer ==
 > Did you finish reading them?
-No. My last reply is on record as "aborted", after 72 characters.
+I see no answer of mine to your last 2 messages. Shall I start again?
 
 == 11. Ctrl+C while a tool is running ==
 > Search my notes for passport.

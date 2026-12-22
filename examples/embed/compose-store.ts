@@ -25,7 +25,6 @@ class TableSessionStore implements SessionStore {
 	private readonly entries: SessionEntry[] = [];
 	private readonly byId = new Map<string, SessionEntry>();
 	private leafId: string | null = null;
-	private name: string | undefined;
 
 	constructor(table: Table, sessionId: string) {
 		this.table = table;
@@ -41,12 +40,10 @@ class TableSessionStore implements SessionStore {
 		// The leaf is the end of the branch in use. A new entry becomes the leaf; an entry of type
 		// "leaf" is a pointer that moves it to another entry (or to null, before the first entry).
 		this.leafId = entry.type === "leaf" ? entry.leafId : entry.id;
-		// The session's name is read from the metadata, so the store keeps track of the entries that set it.
-		if (entry.type === "session_info") this.name = entry.name;
 	}
 
 	async getMetadata(): Promise<SessionMetadata> {
-		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z", name: this.name };
+		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" };
 	}
 
 	async getLeafId(): Promise<string | null> {

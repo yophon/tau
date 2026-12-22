@@ -63,6 +63,7 @@ outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
 
 == 10. An extension takes the input: the model is never asked ==
   agent_end         last message: none
+  agent_settled     aborted: false
 outcome: {"status":"no_reply"}
 
 == 11. "length" inside a tool call: the call is not run, the model is told and tries again ==

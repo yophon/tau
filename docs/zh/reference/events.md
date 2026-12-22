@@ -5,9 +5,9 @@
 - **宿主事件**是宿主（嵌入 tau 的程序）读到的 `AgentEvent`。宿主创建 `Agent` 对象，调用 `agent.prompt(输入)` 得到一个事件流，用 `for await` 逐个读出来，用来刷新界面和判断结果。宿主只能读，不能改。
 - **扩展事件**是扩展订阅的生命周期事件。扩展是一个函数，加载时收到一个 `api` 对象，用 `api.on(名字, 处理器)` 订阅。处理器在内核里运行，其中一部分事件允许处理器改写内容、拦截工具调用或要求继续运行。
 
-消息和工具结果先经过扩展、再交给宿主，所以宿主在 `assistant_message`、`tool_result` 里看到的是扩展改写之后的内容。例外是工具调用的参数：`tool_start` 在扩展的 `tool_call` 处理器之前发出，它和 `tool_result` 事件里的 `toolCall.arguments` 始终是模型给出的原始参数，扩展改写后的参数只有工具自己收到。
+消息和工具结果先经过扩展、再交给宿主，所以宿主在 `assistant_message`、`tool_result` 里看到的是扩展改写之后的内容。工具调用的参数两份都有：`tool_start` 和 `tool_result` 事件里的 `toolCall.arguments` 始终是模型给出的原始参数，`input` 是扩展改写、内核校验之后工具实际使用的参数。
 
-`agent_end`、`agent_settled`、`tool_result` 三个名字在两套事件里都有。前两个的字段相同，只是接收方不同；`tool_result` 的字段不一样。查表时先确认查的是哪一套。
+`agent_end`、`agent_settled`、`tool_result` 三个名字在两套事件里都有。前两个只差一个字段：运行因抛错而结束时，扩展收到的那份多一个 `error`，宿主则从 `for await` 收到这个异常；`tool_result` 的字段不一样。查表时先确认查的是哪一套。
 
 ## 三个层次：提问、运行、轮
 
@@ -61,18 +61,18 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 | `tool_call_delta` | `index: number`、`name: string`、`argumentsText: string` | 模型正在写一个工具调用。`argumentsText` 是到目前为止的全部参数文本，不是增量；`index` 区分同一条回复里的多个调用 |
 | `assistant_message` | `message: AssistantMessage` | 一条模型回复已经写完并存进会话。请求失败时也会有这个事件，`message.stopReason` 是 `"error"` 或 `"aborted"`，`message.errorMessage` 是原因 |
 | `user_message` | `message: UserMessage \| CustomMessage` | 运行中途有一条消息进入了对话：插话（`steer`）、后续消息（`followUp`）、扩展在运行中用 `sendMessage()` 或 `trySendMessage()` 排队送达的自定义消息、`turn_end` 和 `agent_before_settle` 处理器追加的自定义消息。不产出这个事件的有：`prompt()` 自己的输入、`before_agent_start` 处理器注入的消息、用 `deliverAs: "nextTurn"` 或 `triggerTurn: false` 暂存后直接写入的自定义消息 |
-| `tool_start` | `toolCall: ToolCall` | 一个工具调用开始处理。此时扩展还没有看到它，被拦下的调用也有这个事件 |
+| `tool_start` | `toolCall: ToolCall`、`input?: Readonly<Record<string, unknown>>` | 一个工具调用即将交给审批。扩展的 `tool_call` 处理器和参数校验已经跑完，`input` 是工具将要使用的参数。在这一步之前就被拦下、工具不存在或参数不合法的调用也有这个事件，但没有 `input` |
 | `tool_update` | `toolCall: ToolCall`、`partialOutput: string`、`stream?: "stdout" \| "stderr"` | 工具执行中途报告的一段输出 |
-| `tool_result` | `toolCall: ToolCall`、`result: ToolResult`、`durationMs?: number` | 一个工具调用的结果已经存进会话。被拦截、参数不合法、执行出错的调用也有结果，`result.isError` 为 `true`。`durationMs` 是工具 `execute` 本身用的毫秒数，不含之前的扩展拦截、参数校验和等用户回答审批的时间；执行过的调用（包括执行出错的）才有这个字段，没有执行的调用（被拦下、被拒绝、参数不合法、取消时还没开始）没有 |
+| `tool_result` | `toolCall: ToolCall`、`result: ToolResult`、`input?: Readonly<Record<string, unknown>>`、`durationMs?: number` | 一个工具调用的结果已经存进会话。被拦截、参数不合法、执行出错的调用也有结果，`result.isError` 为 `true`。`input` 同 `tool_start`。`durationMs` 是工具 `execute` 本身用的毫秒数，不含之前的扩展拦截、参数校验和等用户回答审批的时间；执行过的调用（包括执行出错的）才有这个字段，没有执行的调用（被拦下、被拒绝、参数不合法、取消时还没开始）没有 |
 | `agent_end` | `messages: readonly AgentMessage[]` | 一次运行结束，`messages` 是此刻的完整对话。一次提问有几次运行就有几个 |
-| `agent_settled` | `aborted: boolean` | 这次提问彻底结束，Agent 回到空闲。每次提问最多一次，出现时是最后一个事件 |
+| `agent_settled` | `aborted: boolean` | 这次提问彻底结束，Agent 回到空闲。`prompt()` 和 `resume()` 只要没有抛错，最后一个事件一定是它，而且只有一个。`aborted` 表示运行因为取消而停下，不表示最后一条回复被截断：不理会取消信号的模型通道仍可能交回完整的回复 |
 
 读这张表时要注意四点：
 
 - **判断一次提问的最终结果**：在循环里记下最后一个 `assistant_message`，事件流读完之后看它的 `stopReason`；是否被取消看 `agent_settled.aborted`。上面的 `show` 就是这样做的。不要在收到出错的 `assistant_message` 时就下结论：装了重试扩展时，一次可重试的失败会先作为出错的回复到达宿主，随后这一轮被重新执行，后面的回复会取代它。也不要看 `agent_end.messages` 的最后一条：它可能是工具结果或自定义消息，一次提问也可能有多个 `agent_end`。见[失败时怎么办](../embed/errors.md)。
-- **提问抛出异常时**（比如超过轮次上限的 `max_turns`），异常从 `for await` 抛出，抛出的那次运行没有 `agent_end`，这次提问也没有 `agent_settled`。同一次提问里在它之前已经结束的运行，它们的 `agent_end` 宿主已经收到了。
-- **新的提问被扩展接管时**（`input` 处理器对 `prompt()` 的输入返回 `{ action: "handled" }`），不会请求模型，宿主只收到一个 `agent_end`，没有 `agent_settled`。所以不要把 `agent_settled` 当作每次提问必到的信号，`for await` 正常结束才是。运行中的插话和后续消息被接管时只是那条消息不进队列，正在进行的运行不受影响。
-- **`tool_start` 不代表工具已经在执行**：它之后调用还要经过扩展的拦截、参数校验和审批。所以也不要用 `tool_start` 到 `tool_result` 的间隔给工具计时，这段时间包括等用户回答审批的时间；工具本身的耗时读 `tool_result` 的 `durationMs`。
+- **提问抛出异常时**（比如超过轮次上限的 `max_turns`），异常从 `for await` 抛出，宿主收不到抛出的那次运行的 `agent_end`，也收不到这次提问的 `agent_settled`。同一次提问里在它之前已经结束的运行，它们的 `agent_end` 宿主已经收到了。
+- **新的提问被扩展接管时**（`input` 处理器对 `prompt()` 的输入返回 `{ action: "handled" }`），不会请求模型，宿主依次收到 `agent_end` 和 `agent_settled`，对话不变。运行中的插话和后续消息被接管时只是那条消息不进队列，正在进行的运行不受影响。
+- **`tool_start` 不代表工具已经在执行**：它之后调用还要经过审批，有并发上限时还要排队；被拦下的调用也有它。所以也不要用 `tool_start` 到 `tool_result` 的间隔给工具计时，这段时间包括等用户回答审批的时间；工具本身的耗时读 `tool_result` 的 `durationMs`。
 
 ### 轻量循环的事件
 
@@ -80,7 +80,7 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 
 - 轻量循环没有插话队列和扩展，所以不会产出 `user_message`，也没有任何扩展事件。
 - `agent_end` 的 `messages` 是整段历史的冻结副本。
-- 运行抛错或者宿主提前退出 `for await` 时没有 `agent_end`。要拿到每一条消息，用 `append` 回调，不要依赖事件。见[轻量循环](../embed/loop.md)。
+- 运行抛错或者宿主提前退出 `for await` 时没有 `agent_end`。要拿到每一条消息，用 `append` 回调，不要依赖事件；提前退出时流出一半的回复也会以 `stopReason` 为 `"aborted"` 交给它。见[轻量循环](../embed/loop.md)。
 
 ### 扩展包交给宿主的事件
 
@@ -101,15 +101,15 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 
 | 事件 | 字段 | 含义 |
 |---|---|---|
-| `compaction` | `result: CompactionResult`、`reason?` | 循环里的一次压缩完成 |
-| `compaction_failed` | `reason`、`errorMessage?`、`aborted: boolean` | 循环里的一次压缩失败或被取消 |
+| `compaction` | `result: CompactionResult`、`reason?` | 一次压缩完成 |
+| `compaction_failed` | `reason`、`errorMessage?`、`aborted: boolean` | 一次压缩失败或被取消 |
 | `summarization_retry_scheduled` | `attempt`、`maxAttempts`、`delayMs`、`errorMessage` | 写摘要的请求失败，准备重试 |
 | `summarization_retry_attempt_start` | `source: "compaction" \| "branchSummary"`、`reason?` | 摘要请求的一次重试开始 |
 | `summarization_retry_finished` | 无 | 摘要请求的重试结束 |
 
 `reason` 是 `"manual"`、`"threshold"`（上下文接近上限）或 `"overflow"`（请求因上下文超限失败后的恢复）。
 
-`compaction` 和 `compaction_failed` 只报告循环自己发起的压缩（接近上限、排了队的请求、超限后的恢复）。手动调用 `compaction.compact(agent, { onEvent })` 时，结果通过返回值和抛出的异常交付，这里传的 `onEvent` 只会收到三个 `summarization_retry_*` 事件；分支摘要 `compaction.summarizer(agent, { onEvent })` 同样。
+`createCompaction({ onEvent })` 收到的是循环自己发起的压缩（接近上限、排了队的请求、超限后的恢复）。手动调用 `compaction.compact(agent, { onEvent })` 时，这次压缩的事件交给这里传的 `onEvent`，结果同时通过返回值和抛出的异常交付。分支摘要 `compaction.summarizer(agent, { onEvent })` 不是压缩，它的 `onEvent` 只会收到三个 `summarization_retry_*` 事件。
 
 子代理扩展（`@yophon/tau-ext-subagents`）的 `runSubagent` 选项里也有 `onEvent`，收到的是子 Agent 自己的 `AgentEvent`。
 
@@ -149,19 +149,19 @@ const echoGuard: Extension = (api) => {
 | `context` | 每次请求模型之前，带即将发送的对话（不含系统消息） | `{ messages? }`，也可以原地改 `event.messages` |
 | `context_with_system` | 所有 `context` 处理器之后，带含系统消息的完整内容 | `{ messages? }` |
 | `prepare_request` | 每次请求一次，在上面两个事件之后 | `{ transport?, model? }`，只影响这一次请求 |
-| `message_start` | 运行期间每条写入会话的消息各一次：用户消息、自定义消息、工具结果（紧接着是它的 `message_end`），以及模型回复（在向模型通道发出请求之前，此时回复还是空的） | 无 |
+| `message_start` | 每条写入会话的消息各一次：用户消息、自定义消息、工具结果（紧接着是它的 `message_end`），以及模型回复（在向模型通道发出请求之前，此时回复还是空的） | 无 |
 | `message_update` | 模型回复流式输出的每个增量：正文、思考、工具调用。最终消息到达时不触发 | 无 |
-| `message_end` | 运行期间每条消息定稿、写入会话之前 | `{ message? }`，替换这条消息，角色必须相同 |
+| `message_end` | 每条消息定稿、写入会话之前 | `{ message? }`，替换这条消息，角色必须相同 |
 | `tool_call` | 模型发起的工具调用，在参数校验之前 | `{ block?, reason?, terminate? }`；改参数要原地改 `event.input` |
-| `before_tool_execution` | 全部 `tool_call` 处理器跑完、参数通过校验之后，工具执行之前 | `{ block: true, reason }`；权限扩展在这里做审批 |
+| `before_tool_execution` | 全部 `tool_call` 处理器跑完、参数通过校验之后，工具执行之前 | `{ block?, reason? }`；权限扩展在这里做审批 |
 | `tool_execution_start` | 调用通过了拦截和校验，即将执行。被拦下的调用没有这个事件 | 无 |
 | `tool_execution_update` | 工具报告中途输出 | 无 |
 | `tool_execution_end` | 工具的 `execute` 返回或抛错，结果还没进入对话 | 无 |
 | `tool_result` | 工具执行之后，结果写入会话之前。被拦下的调用没有这个事件 | `{ content?, details?, structuredContent?, isError?, usage? }` |
 | `turn_end` | 每一轮结束，这一轮的工具结果都已写入会话。请求失败的那一轮也触发 | `{ entries?, continue? }` |
-| `agent_end` | 一次运行结束，包括失败和取消 | 无 |
+| `agent_end` | 一次运行结束，包括失败、取消和抛错。因抛错而结束时带 `error` | 无 |
 | `agent_before_settle` | `agent_end` 之后、没有排队的消息时。被取消的运行不触发 | `{ entries?, continue? }` |
-| `agent_settled` | 提问彻底结束，Agent 空闲。开始过运行的提问触发一次 | 无 |
+| `agent_settled` | 提问彻底结束，Agent 空闲。每次提问一次，被 `input` 处理器接管的也算；因抛错而结束时带 `error`。提问在运行开始之前就抛错（例如 `input` 处理器抛错）时不触发 | 无 |
 | `model_select` | 扩展调用 `api.setModel()` 时；宿主调用 `registry.runModelSelectBefore()` 和 `registry.notifyModelSelected()` 时。`event.phase` 是 `"before"` 或 `"after"` | `{ cancel?, reason?, model? }`，只在 `before` 阶段有效 |
 | `session_start` | 宿主调用 `registry.notifySessionStart(reason, ctx)` 时 | 无 |
 | `session_shutdown` | 宿主调用 `registry.notifySessionShutdown(reason, ctx)` 时 | 无 |
@@ -169,10 +169,10 @@ const echoGuard: Extension = (api) => {
 
 几条容易看错的地方：
 
-- **`message_start` 和 `message_end` 不只对模型回复触发。** 运行期间写入会话的每条消息都经过它们，用 `event.message.role` 区分。Agent 空闲时扩展用 `sendMessage()` 或 `trySendMessage()` 发的自定义消息、宿主用 `agent.appendMessage()` 写入的消息直接写入会话，不触发这两个事件。
+- **`message_start` 和 `message_end` 不只对模型回复触发。** 写入会话的每条消息都经过它们，用 `event.message.role` 区分。Agent 空闲时扩展用 `sendMessage()` 或 `trySendMessage()` 发的自定义消息也经过它们。宿主用 `agent.appendMessage()` 写入的消息不触发这两个事件。
 - **`terminate` 只和 `block: true` 一起有效**，意思是希望这批工具调用之后不再请求模型。同一批的每个结果都这样要求，运行才会在这一批之后结束。
 - **`tool_execution_start` 不等于工具已经开始跑。** 一条回复里有多个工具调用时，内核先对每个调用依次做完拦截、校验并发出这个事件，然后才让它们同时执行。配置了并发上限时调用还要排队；运行在这期间被取消的话，`execute` 可能根本没有被调用。
-- **`continue: true` 不保证会继续。** 被取消的那一轮不继续。正常结束的一轮只有在模型有新内容可回应（对话的最后一条不是模型回复，或者有排队的消息）时才继续。失败的一轮只有在失败的回复已经从上下文里拿掉之后才会重跑。不满足条件的要求被忽略，并作为一条错误报告给宿主。
+- **`continue: true` 不保证会继续。** 被取消的那一轮不继续。正常结束的一轮只有在模型有新内容可回应（对话的最后一条不是模型回复，或者有排队的消息）时才继续。失败的一轮在重跑会原样再发一次刚失败的请求时不重跑：先追加一条消息，或者把失败的回复从对话里拿掉。宿主的 `finishTurn` 结束了运行时也不继续。不满足条件的要求被忽略，并作为一条错误报告给宿主（被取消的那一轮不报告）。
 - **`session_start` 和 `session_shutdown` 不是内核自动发出的。** 命令行程序会发；自己嵌入时要由宿主调用上表里的方法，否则依赖这两个事件的扩展收不到通知。见[扩展的生命周期](../extensions/lifecycle.md)。
 - **宿主直接调用 `agent.setModel()` 不触发 `model_select`。**
 

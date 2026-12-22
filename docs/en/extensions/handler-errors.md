@@ -73,12 +73,12 @@ All three errors reached the sink, and the run finished normally. `risky` did no
 | `tool_call`, `before_tool_execution` | The run continues. This tool call does not run, and later handlers do not run | Reported. The model gets the error result `Tool call blocked: a <event name> handler failed (<exception message>)` |
 | `tool_result` | The tool has already run once and does not run again. The run continues, and later handlers do not run | Reported. The model gets an error result saying the tool ran and its output was withheld because processing failed, without the original output or the exception message |
 | `input` (input from `agent.prompt()`), `before_agent_start` | `prompt()` throws the exception. Nothing from this prompt is written to the session, and the Agent is idle again | Thrown from `prompt()`, not reported |
-| `input` (input queued during a run) | The Promise returned by the host's `agent.steer()` or `agent.followUp()` rejects, the input is not queued, and the run goes on as usual. Input an extension sends with `sendUserMessage()` instead makes the ongoing `prompt()` throw a little later; what was already written to the session stays | Thrown from the corresponding call, not reported |
+| `input` (input queued during a run) | The run goes on as usual, and only this input is not queued. The Promise returned by the host's `agent.steer()` or `agent.followUp()` rejects; input an extension sends with `sendUserMessage()` has no return value, so there is only the report | Reported. For input the host sent, also thrown from the corresponding call |
 | `context`, `context_with_system`, `prepare_request` | `prompt()` throws the exception. The user message is already in the session, with no reply. The Agent is idle again | Thrown from `prompt()`, not reported |
-| `message_end` | `prompt()` throws the exception. The message being written does not enter the session | Thrown from `prompt()`, not reported |
+| `message_end` | `prompt()` throws the exception. The message being written does not enter the session. A message an extension sends while the Agent is idle does not enter it either, and is treated like a failed write | Thrown from `prompt()`, not reported. While idle: for `sendMessage()`, thrown at the host's next `prompt()` or `flush()`; for `trySendMessage()`, `recorded` rejects and the error is reported under the event name `trySendMessage` |
 | `model_select` (before the switch) | `setModel()` throws the exception, and the model does not change | Thrown from `setModel()`, not reported |
 
-"`prompt()` throws" in the table does not mean at the moment you call `prompt()`. `prompt()` returns an async iterator, and the exception is thrown while the host reads events with `for await`, so put the whole `for await` loop inside the `try`.
+"`prompt()` throws" in the table does not mean at the moment you call `prompt()`. `prompt()` returns an async iterator, and the exception is thrown while the host reads events with `for await`, so put the whole `for await` loop inside the `try`. When the run has already started (`agent_start` has fired), extensions still get `agent_end` and `agent_settled` before the exception is thrown, and `error` on both events is that exception, so cleanup handlers run all the same.
 
 For custom events ([`api.defineEvent`](events.md#custom-events)), the channel methods `notify` and `guarded` behave like the first row: a throwing handler is reported, and `guarded` counts it as returning no result. When the event's owner calls the handlers from `handlers()` itself, the exception propagates straight to the owner.
 
@@ -159,7 +159,7 @@ The `event` field is usually the name of the event the throwing handler subscrib
 | `tool_execution_update` | The callback that receives tool progress threw. The tool result is not affected |
 | `setSessionName` | Writing the session name failed when an extension called `api.setSessionName()`. The Promise it returned also rejects. When called through `ctx.writer.setSessionName()`, only the Promise rejects, and nothing is reported |
 | `sendMessage` | An extension sent a message that asks for a reply during session tree navigation, and by the time navigation finished, the Agent had been replaced, so the reply did not start |
-| `turn_end`, `agent_before_settle` | Besides handlers throwing, this covers two cases: a handler asked to continue but the model has nothing new to respond to; the `entries` a handler returned contain an item of an unknown type |
+| `turn_end`, `agent_before_settle` | Besides handlers throwing, this covers several cases: a handler asked to continue but the model has nothing new to respond to; a `turn_end` handler asked to run a failed turn again but the request would be exactly the one that failed; a `turn_end` handler asked to continue but the host's `finishTurn` ended the run; the `entries` a handler returned contain an item of an unknown type |
 | `context_with_system` | What a handler returned removed the leading system message. The request is still sent as returned. A handler of this event throwing is not in this category; that makes `prompt()` throw |
 
 ## Detecting extension load failures
@@ -210,10 +210,12 @@ Besides the setup function throwing, these also count as load failures:
 - Calling `api.provide` for a [service](services.md) that someone already provides. The extension fails to load even if its setup function catches this exception.
 - A child extension installed with `api.plugin` fails and is not marked `optional: true`.
 - `requires` in `{ name, factory, requires }` points to an extension that has not been loaded yet.
+- The name is the same as that of an extension already loaded. The one loaded first is not affected.
+- What was passed is not an extension, for example because `.extension` was left off the return value of `createRetry()`. The error asks whether you meant to pass `.extension`.
 
 Another common setup error is calling an action that writes to the session (`api.sendMessage` and so on) in the setup function. These actions are only available after the extension has loaded; calling one throws `api.sendMessage() is not available while "<extension name>" is being set up; call it from a handler`. If the setup function does not catch it, the extension fails to load.
 
-`registry.warnings` records conflicts that do not count as failures: two extensions registering tools with the same name (the first one registered is kept), or defining events with the same name.
+`registry.warnings` records conflicts that do not count as failures: two extensions registering tools with the same name (the first one registered is kept), defining events with the same name, or registering [commands with the same name](tools-and-commands.md#commands) (the later one gets a numbered name).
 
 ## The four cases of stale_extension
 

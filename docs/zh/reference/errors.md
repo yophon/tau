@@ -37,7 +37,7 @@ console.log(`answer: ${messageText(agent.messages.at(-1)!)}`);
 
 ## `TauError` 的错误码
 
-`TauError` 定义在 [`errors.ts`](../../../packages/kernel/src/errors.ts)，`code` 的类型是 `TauErrorCode`，一共 19 个取值。
+`TauError` 定义在 [`errors.ts`](../../../packages/kernel/src/errors.ts)，`code` 的类型是 `TauErrorCode`，一共 20 个取值。
 
 | 错误码 | 含义 | 什么操作会抛 | 调用方怎么办 |
 |---|---|---|---|
@@ -54,12 +54,13 @@ console.log(`answer: ${messageText(agent.messages.at(-1)!)}`);
 | `unsupported` | 某个可替换的部件不支持被要求的功能 | 模型请求事件（`before_provider_headers` 等）有处理器，而被包装的模型通道没有声明支持，这时错误出在请求过程里，成为一条出错的模型回复，不从 `prompt()` 抛出；自定义会话日志缺少被用到的成员；自定义循环不接受插话或后续消息；轻量循环里调用需要会话日志的 `ctx` 方法；没有 Agent 上下文时请求压缩或摘要 | 换用支持该功能的部件，或者不使用这个功能。见[替换内核部件](../embed/compose.md) |
 | `cancelled` | 扩展的处理器取消了这个操作，或者宿主丢掉了扩展排队的消息 | `compaction.compact()`：`session_before_compact` 的处理器返回了 `{ cancel: true }`；扩展用 `trySendMessage` 排队的消息被宿主用 `agent.clearQueue()` 取走，宿主没有用 `agent.appendMessage()` 把它写回会话就开始了下一次提问，这条消息的 `recorded` 以它被拒绝（同时交给错误接收器） | 压缩被取消时当作正常结果处理，不是故障。消息被丢掉时，扩展留着结果，之后补送，见[后台任务](../extensions/background-tasks.md#结果送不回去的情况) |
 | `compaction_failed` | 压缩或摘要请求失败 | `compaction.compact()`（先触发 `session_compact_failed` 事件）；`completeText()` 这类对话之外的单次请求失败或被截断 | 手动压缩时提示用户。循环里自动发起的压缩失败不抛出：接近上限时的压缩失败，这一轮不压缩照常请求；上下文超限后的恢复压缩失败，这一轮不再重跑，运行以那条出错的回复结束 |
-| `invalid_response` | 模型服务返回了无法解析的内容 | 模型通道：流里的数据不是合法 JSON（`Failed to parse stream event: …`，OpenAI 兼容协议是 `Failed to parse stream chunk: …`）；Anthropic 和 OpenAI Responses 协议遇到不认识的结束原因 | 不会从 `prompt()` 抛出，见下文。多半是接口地址或协议选错了 |
+| `not_running` | 要插话或追加消息，但没有正在进行的运行 | Agent 空闲时调用 `agent.steer()`、`agent.followUp()`（`steer() needs a run in flight; nothing was queued. Start one with prompt()`）；调用时还在运行、等 `input` 处理器的过程中运行结束了也算 | 消息没有入队，改用 `agent.prompt()` 发送。见[取消与插话](../embed/control.md) |
+| `invalid_response` | 模型服务返回了无法解析或不成立的内容 | 模型通道：流里的数据不是合法 JSON（`Failed to parse stream event: …`，OpenAI 兼容协议是 `Failed to parse stream chunk: …`）；Anthropic 和 OpenAI Responses 协议遇到不认识的结束原因。`runLoop()`：模型的一条回复里有两个编号相同的工具调用（`Invalid reply: duplicate tool call …`） | 模型通道的不会从 `prompt()` 抛出，见下文，多半是接口地址或协议选错了。`runLoop()` 的从 `for await` 抛出，那条回复不会交给 `append` |
 | `invalid_tool` | 工具定义不合法 | `new Agent()`、`api.registerTool()`、`fixedTools()`：工具的 `parameters` 不是 JSON Schema 对象 | 修正工具定义。见[自定义工具](../embed/tools.md) |
-| `invalid_options` | 传入的选项不合法 | 构造 `Agent` 时没有 `transport`；`hostContext` 返回的成员和内核成员重名（在创建扩展上下文时抛出，实际表现为第一次 `prompt()` 抛出，不是构造时）；`runLoop()` 的 `maxTurns` 或 `tools` 不合法；`toolScheduling` 取值不合法或需要 `Platform.sleep` 而平台没有；`createServiceKey()` 的名字为空；`createCodingTools()` 只给了 `background` 或 `powershell`、没给 `shell`；`assembly.createAgent()` 没有注册表可用，或者传入的注册表里没有这个标准组合的扩展；`registry.unload()` 的目标不存在或被别的扩展依赖；`scriptedTransport` 的脚本写错 | 修正调用代码。`message` 说明了是哪个选项 |
-| `invalid_extension` | 扩展注册了不合法的东西，或者扩展没能加载 | `ExtensionRegistry.load(exts, { strict: true })` 有扩展加载失败；`assembly.load()` 有必需的扩展加载失败；扩展声明依赖的扩展不存在；`api.onDispose()` 收到的不是函数；`ctx.tasks.register(label, cancel)` 的 `label` 不是非空字符串，或者给了 `cancel` 却不是函数；`api.provide()` 没有给值；命令没有处理函数 | 修正扩展。不带 `strict` 时加载失败不抛出，记在 `registry.loadErrors` 里。`tool_call`、`before_tool_execution` 处理器返回了不合法的结果时内核内部也用这个码，但它不会抛给调用方：那次工具调用被拦下，错误交给宿主的错误接收器 |
+| `invalid_options` | 传入的选项不合法 | 构造 `Agent` 时没有 `transport`；`hostContext` 的成员和内核成员重名（构造 `Agent` 或调用 `setHostContext()` 时抛出）；`runLoop()` 的 `maxTurns` 不合法，或 `tools` 不是 `fixedTools()` 的返回值；`runLoop()` 收到的历史里有工具调用缺结果（`Invalid history: missing tool result`）；`runLoop()`、`inspectHistory()` 收到的历史不成立：结果找不到对应的调用（`unpaired tool result`）、两个都还没有结果的调用用了同一个编号（`duplicate tool call`）；`toolScheduling` 取值不合法或需要 `Platform.sleep` 而平台没有；`createServiceKey()` 的名字为空；`createCodingTools()` 只给了 `background` 或 `powershell`、没给 `shell`；`assembly.createAgent()` 没有注册表可用，或者传入的注册表里没有这个标准组合的扩展；`registry.unload()` 的目标不存在或被别的扩展依赖；`registry.close()`、`registry.unload()` 的期限不是 Promise；`registry.handover()` 的回调返回了 Promise；`scriptedTransport` 的脚本写错 | 修正调用代码。`message` 说明了是哪个选项 |
+| `invalid_extension` | 扩展注册了不合法的东西，或者扩展没能加载 | `ExtensionRegistry.load(exts, { strict: true })` 有扩展加载失败；`assembly.load()` 有必需的扩展加载失败；扩展声明依赖的扩展不存在；扩展和已加载的扩展同名；传进来的不是扩展，比如漏写了 `.extension`；`api.onDispose()` 收到的不是函数；`ctx.tasks.register(label, cancel)` 的 `label` 不是非空字符串，或者给了 `cancel` 却不是函数；`api.provide()` 没有给值；命令没有处理函数 | 修正扩展。不带 `strict` 时加载失败不抛出，记在 `registry.loadErrors` 里。`tool_call`、`before_tool_execution` 处理器返回了不合法的结果时内核内部也用这个码，但它不会抛给调用方：那次工具调用被拦下，错误交给宿主的错误接收器 |
 | `stale_extension` | 用了一个已经失效的 `api` 或 `ctx` | 扩展把初始化时收到的 `api` 或某次处理器收到的 `ctx` 存了下来，在它失效之后继续使用 | 见表后的说明 |
-| `invalid_state` | 状态和约定不符 | `runLoop()` 收到的历史不成立：有工具调用缺结果（`Missing tool result`）、结果找不到对应的调用（`Unpaired tool result`）、两个都还没有结果的调用用了同一个编号（`Duplicate tool call`）、没有可以续跑的内容（`Nothing to resume`）；`scriptedTransport` 的脚本用完后还有请求；内核发现请求内容和会话日志不一致 | 前几种修正传入的历史或测试脚本。最后一种是内核缺陷，请报告 |
+| `invalid_state` | 当前状态做不了这个操作 | `agent.resume()` 时没有要回答的内容（`Nothing to resume: the conversation is empty or already answered`）；`scriptedTransport` 的脚本用完后还有请求；`registry.handover()` 的回调没有在这个注册表上恰好创建一个 Agent；写入压缩结果时，`firstKeptEntryId` 不在当前分支上；自定义循环在提问之外调用 `enterLoop()`；内核发现请求内容和会话日志不一致 | 前几种修正调用代码或测试脚本。最后一种是内核缺陷，请报告 |
 
 `stale_extension` 的背景：`api` 和 `ctx` 都绑定在“这个注册表上的当前 Agent”上，不是永久有效的。四种情况会让存下来的引用失效：注册表被关闭或被新的注册表替换（比如重新加载扩展）；这个扩展被卸载；这个扩展初始化失败；宿主把注册表交接给了另一个 Agent（`registry.handover()`，宿主新建、恢复或分叉会话时会这样做，注册表和扩展都还在，只是换了 Agent）。`message` 会说明是哪一种。避免的办法是在处理器里只用这次调用收到的 `ctx`；其中的 `ctx.writer` 是写会话的入口，始终指向当前的 Agent。后台工作晚些才写时，用 `ctx.writer.trySendMessage`：写入端失效时它不抛 `stale_extension`，而是返回 `{ status: "stale" }`。见[写会话](../extensions/session-writes.md)和[处理器抛错](../extensions/handler-errors.md)。
 
@@ -68,7 +69,7 @@ console.log(`answer: ${messageText(agent.messages.at(-1)!)}`);
 模型通道是一个函数：被调用时返回一个事件流，内核边读边产出事件。失败在哪一步发生，结果不同：
 
 - **读取流的过程中抛错**，或者流结束了却没有最终消息：内核接住，转成一条出错的模型回复，`prompt()` 不抛出。下表讲的是这种情况。
-- **通道函数被调用时直接抛错**，还没有返回流：异常原样从 `prompt()` 抛出。`@yophon/tau-providers` 的四种通道不会这样；`scriptedTransport` 的脚本用完时属于这种。
+- **通道函数被调用时直接抛错**，还没有返回流：异常原样从 `prompt()` 抛出，用户消息留在会话里；扩展在此之前收到带 `error` 的 `agent_end` 和 `agent_settled`。`@yophon/tau-providers` 的四种通道不会这样；`scriptedTransport` 的脚本用完或脚本里的函数抛错时属于这种。
 
 | 位置 | 内容 |
 |---|---|
@@ -143,8 +144,8 @@ interface FailureInfo {
 
 | 文字 | 情况 |
 |---|---|
-| `Tool call blocked: <原因>` | 扩展的 `tool_call` 处理器返回了 `{ block: true, reason }`。没给 `reason` 时是 `Tool call blocked: blocked by extension` |
-| 处理器给的 `reason`，原样，没有前缀 | 扩展的 `before_tool_execution` 处理器返回了 `{ block: true, reason }`。上面 `Denied by policy:` 的那些就是权限扩展从这里给出的。没给 `reason` 时是 `Tool call blocked by extension` |
+| 处理器给的 `reason`，原样，没有前缀 | 扩展的 `tool_call` 或 `before_tool_execution` 处理器返回了 `{ block: true, reason }`。上面 `Denied by policy:` 的那些就是权限扩展从 `before_tool_execution` 给出的 |
+| `Tool call blocked by extension` | 同上，处理器没给 `reason` |
 | `Tool call blocked: a tool_call handler failed (<错误文字>)` | `tool_call` 处理器抛了错或返回了不合法的结果，调用按拦截处理 |
 | `Tool call blocked: a before_tool_execution handler failed (<错误文字>)` | `before_tool_execution` 处理器抛了错或返回了不合法的结果 |
 | `Operation aborted` | 模型回复里的工具调用还没开始，运行就被取消了 |
@@ -157,7 +158,7 @@ interface FailureInfo {
 |---|---|---|
 | `FileError` | `not_found`、`permission_denied`、`is_directory`、`not_directory`、`invalid`、`unknown` | 文件系统能力的实现（`NodeFileSystem`、`OpfsFileSystem` 等）。多一个 `path` 字段 |
 | `SessionError` | `invalid_session`、`invalid_entry`、`invalid_fork_target`、`not_found` | 会话存储和会话仓库：会话文件损坏、条目不合法、分叉的目标不是用户消息、找不到条目 |
-| `ShellError` | `shell_unavailable`、`spawn_error`、`timeout`、`aborted` | Shell 能力的实现（`NodeShell`）：进程起不来、命令超时、被取消。`shell_unavailable` 是保留值，当前没有代码抛出它 |
+| `ShellError` | `spawn_error`、`timeout`、`aborted` | Shell 能力的实现（`NodeShell`）：进程起不来、命令超时、被取消 |
 
 内置的文件和命令工具会接住这些错误，转成出错的工具结果交给模型；宿主直接调用这些能力时要自己捕获。
 

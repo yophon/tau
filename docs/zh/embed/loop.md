@@ -80,7 +80,7 @@ function runLoop(options: LoopOptions): AsyncGenerator<AgentEvent>;
 | `input` | `UserContent`：字符串，或文字块加图片块的数组 | 这次的用户输入。省略表示不加新输入，续接 `history` |
 | `history` | `readonly AgentMessage[]` | 之前保存的消息，按顺序。省略表示空历史 |
 | `systemPrompt` | `string` | 系统提示词 |
-| `tools` | `LoopTools` | 只能是 `fixedTools()` 的返回值，内核不检查它的来历，传别的东西行为没有定义。省略表示不向模型声明任何工具 |
+| `tools` | `LoopTools` | 只能是 `fixedTools()` 的返回值，传别的东西（包括 `null`）抛出 `invalid_options`。省略表示不向模型声明任何工具 |
 | `append` | `(message, info) => void \| Promise<void>` | 每产生一条消息调用一次，宿主在这里保存。见下文 |
 | `signal` | 取消信号 | 触发后取消这次运行。标准的 `AbortSignal` 可以直接传 |
 | `maxTurns` | `number` | 模型请求次数的上限，至少为 1。省略表示不限 |
@@ -266,7 +266,7 @@ stored: assistant (final)
 | 用户消息 | `false` | 等回复 |
 | system 消息 | `false` | 不说明什么，看它前面那条消息 |
 
-`final` 描述的是历史，不是这次调用怎么结束的。出错和被取消的回复也是 `final: true`，要区分它们看消息的 `stopReason`。
+`final` 描述的是历史，不是这次调用怎么结束的。出错和被取消的回复也是 `final: true`，要区分它们看消息的 `stopReason`。它们也可以续接，见下文“失败、取消和上限”。
 
 ### `history` 是副本
 
@@ -274,13 +274,20 @@ stored: assistant (final)
 
 ## 重启之后：`inspectHistory`
 
-进程可能在任何时刻退出。如果退出发生在“回复已保存、工具结果还没保存”之间，存储里就留下一个没有结果的工具调用。`runLoop` 拒绝这样的历史（`TauError`，`code` 为 `"invalid_state"`，消息 `Missing tool result`），也**不替你重跑工具**：工具当时有没有执行、执行到哪一步，只有宿主能查清。
+进程可能在任何时刻退出。如果退出发生在“回复已保存、工具结果还没保存”之间，存储里就留下一个没有结果的工具调用。`runLoop` 拒绝这样的历史（`TauError`，`code` 为 `"invalid_options"`，消息 `Invalid history: missing tool result`），也**不替你重跑工具**：工具当时有没有执行、执行到哪一步，只有宿主能查清。
 
 ```ts
-function inspectHistory(history: readonly AgentMessage[]): { last?: AgentMessage; pending: ToolCall[] };
+function inspectHistory(history: readonly AgentMessage[]): HistoryState;
+function toolResultMessage(
+	call: ToolCall,
+	content: string | ToolResultMessage["content"],
+	options?: { isError?: boolean },
+): ToolResultMessage;
+
+interface HistoryState { last?: AgentMessage; pending: ToolCall[]; ended: boolean }
 ```
 
-`pending` 是还缺结果的工具调用，按调用顺序；`last` 是最后一条非 system 的消息。宿主对 `pending` 里的每个调用做出决定，补存一条结果，再续接：
+`pending` 是还缺结果的工具调用，按调用顺序；`last` 是最后一条非 system 的消息；`ended` 为 `true` 表示 `last` 是一条完整的回复（没有出错、没有被取消），并且没有缺结果的调用。宿主对 `pending` 里的每个调用做出决定，用 `toolResultMessage()` 构造一条结果补存进去，再续接：
 
 <!-- snippet: examples/loop/main.ts#resume -->
 ```ts
@@ -297,15 +304,8 @@ function recover(file: string): boolean {
 		console.log(`[recover] ${call.name} (${call.id}) has no stored result; storing an error result`);
 		// Whether the tool ran is unknown here. This tool only reads, so asking the model to call it again
 		// is harmless. For a tool with side effects, find out what happened before you answer for it.
-		const interrupted: ToolResultMessage = {
-			role: "toolResult",
-			toolCallId: call.id,
-			toolName: call.name,
-			content: [{ type: "text", text: "Interrupted before the result was stored. Call the tool again." }],
-			isError: true,
-			timestamp: Date.now(),
-		};
-		appendRow(file, interrupted, false);
+		const text = "Interrupted before the result was stored. Call the tool again.";
+		appendRow(file, toolResultMessage(call, text, { isError: true }), false);
 	}
 	// A system message can be stored on its own (the prompt or the tools changed), so skip those.
 	const last = rows.findLast((row) => row.message.role !== "system");
@@ -356,12 +356,12 @@ needs recovery now: false
 
 要点：
 
-- 结果消息要自己拼，六个字段都必须有：`role`、`toolCallId`、`toolName`、`content`、`isError`、`timestamp`。`toolCallId` 和 `toolName` 取自 `pending` 里的调用。
+- `toolResultMessage(call, content, { isError })` 用 `pending` 里的调用构造结果消息，`content` 是一个字符串，或者内容块的数组。`isError` 默认是 `false`。
 - 只读的工具可以像例子里那样告诉模型“再调用一次”。有副作用的工具（付款、发消息）先去查实际发生了什么，再把查到的结果写进去。
-- `inspectHistory` 不告诉你上次调用是否结束，只做配对。是否结束看你自己存的 `final`。
-- `pending` 只包含历史**末尾**那一批还缺结果的调用。如果缺结果的调用后面已经跟着别的用户消息或助手消息，这段历史无法修补，`inspectHistory` 自己就抛出 `invalid_state`，消息 `Missing tool result`。
-- 省略 `input` 调用 `runLoop` 就是续接。历史为空，或者最后一条非 system 的消息是助手回复时，没有可续接的内容，抛出 `invalid_state`，消息 `Nothing to resume`。
-- 历史里有找不到对应调用的结果（`Unpaired tool result`），或者两个还没等到结果的调用用了同一个编号（`Duplicate tool call`）时，`inspectHistory` 和 `runLoop` 都抛出 `invalid_state`。已经配对的调用编号可以在后面的轮次里再次出现。
+- 没有存 `final` 时，可以用 `ended` 判断上次调用有没有得到完整的回答。两者有两处不同：出错或被取消的回复 `final` 是 `true`，`ended` 是 `false`；每条结果都带 `terminate: true` 的一批工具也是这样，历史里看不出工具要求过结束。
+- `pending` 只包含历史**末尾**那一批还缺结果的调用。如果缺结果的调用后面已经跟着别的用户消息或助手消息，这段历史无法修补，`inspectHistory` 自己就抛出 `invalid_options`，消息 `Invalid history: missing tool result`。
+- 省略 `input` 调用 `runLoop` 就是续接。历史为空，或者 `ended` 为 `true` 时，没有可续接的内容，抛出 `invalid_state`，消息以 `Nothing to resume` 开头。
+- 历史里有找不到对应调用的结果（`unpaired tool result`），或者两个还没等到结果的调用用了同一个编号（`duplicate tool call`）时，`inspectHistory` 和 `runLoop` 都抛出 `invalid_options`。已经配对的调用编号可以在后面的轮次里再次出现。
 
 ## 失败、取消和上限
 
@@ -371,14 +371,15 @@ needs recovery now: false
 | 模型通道在被调用时直接抛错，还没有返回流 | 抛出通道的错误，没有出错的回复，也没有收尾事件。详见[出错时](errors.md#哪些情况-prompt-会抛出) | 抛错之前保存的那一条（第一轮就抛错时是用户消息） |
 | `signal` 触发，模型正在回答 | 不抛出。`agent_settled` 的 `aborted` 为 `true` | 已流出的部分，`stopReason` 为 `"aborted"`，`final: true` |
 | `signal` 触发，工具正在执行 | 不抛出。工具收到信号，内核等它返回并保存结果 | 工具结果，通常是 `final: false`。这一批的每条结果都带 `terminate: true` 时仍是 `true` |
-| 宿主提前退出 `for await` | 运行被取消。工具结果照常保存；正在流出的回复不保存 | 取决于退出的时刻 |
+| 宿主提前退出 `for await` | 和 `signal` 触发一样被取消，只是收不到之后的事件 | 退出时模型正在回答：已流出的部分，`stopReason` 为 `"aborted"`，`final: true`。工具正在执行：工具结果 |
+| 模型的一条回复里两个工具调用用了同一个编号 | 抛出 `TauError`，`code` 为 `"invalid_response"`。工具不执行 | 这条回复之前保存的那一条 |
 | 超过 `maxTurns` | 抛出 `TauError`，`code` 为 `"max_turns"` | 工具结果，`final: false`，可以续接 |
 | `append` 失败 | 抛出 `append` 的错误 | 上一条成功保存的消息 |
-| `maxTurns` 不是一个不小于 1 的数字 | 抛出 `TauError`，`code` 为 `"invalid_options"` | 无 |
+| `maxTurns` 不是一个不小于 1 的数字，或者 `tools` 不是 `fixedTools()` 的返回值 | 抛出 `TauError`，`code` 为 `"invalid_options"` | 无 |
 
-轻量循环不重试。出错的回复是 `final: true`，带着它续接会得到 `Nothing to resume`。想重试，把那条出错的回复从传入的 `history` 里去掉，省略 `input` 再调用一次：历史这时以用户消息或工具结果结尾，模型会重新回答。
+轻量循环不重试。想重试，带着完整的历史、省略 `input` 再调用一次，模型会重新回答。历史以出错或被取消的回复结尾时都可以这样续接，不需要先把那条回复去掉。
 
-`@yophon/tau-providers` 的模型通道在转换请求时会丢掉出错和被取消的回复，模型看不到它们，所以可以把它们留在存储里用于显示。详见[出错时](errors.md#出错和被取消的回复模型看不到)。
+出错和被取消的回复不会发给模型，所以可以把它们留在存储里用于显示。详见[出错时](errors.md#出错和被取消的回复模型看不到)。
 
 ## 它没有什么
 

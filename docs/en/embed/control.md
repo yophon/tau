@@ -85,13 +85,13 @@ These three words come up again and again in the rest of this page and in event 
 
 | Concept | Scope | Boundary the host sees |
 | --- | --- | --- |
-| Prompt | One call to `prompt()` or `resume()`, until all the work it leads to is over | The end of iteration. A prompt that entered a run ends with `agent_settled` |
+| Prompt | One call to `prompt()` or `resume()`, until all the work it leads to is over | `agent_settled`, the last event of the iteration |
 | Run | A continuous stretch of work within a prompt, ending with `agent_end` | `agent_end` |
 | Turn | One model request, plus the whole batch of tool calls that reply asks for | One `assistant_message`, followed by that batch's `tool_start` and `tool_result` events |
 
 A prompt usually has one run, and a run has one or more turns: each time the model calls a batch of tools, the kernel sends another request with the results, until the model stops calling tools.
 
-A prompt can also have several runs. If the queue has messages again at the moment a run ends (the host called `followUp()` when it received `agent_end`, for example, or an extension sent a message at that point), the kernel starts the next run within the same prompt. So the host may receive more than one `agent_end` in a prompt, but at most one `agent_settled`. When an extension's `input` handler takes over the input, the prompt never enters a run, and the host receives only one `agent_end` and no `agent_settled`. For how to determine the outcome of a prompt from this, see [When things fail](errors.md).
+A prompt can also have several runs. If the queue has messages again at the moment a run ends (the host called `followUp()` when it received `agent_end`, for example, or an extension sent a message at that point), the kernel starts the next run within the same prompt. So the host may receive more than one `agent_end` in a prompt. There is exactly one `agent_settled`: as long as the iteration does not throw, it is the last event. That also holds when an extension's `input` handler takes over the input; the host then receives only `agent_end` and `agent_settled`. For how to determine the outcome of a prompt from this, see [When things fail](errors.md).
 
 ## Leaving the loop early cancels the run
 
@@ -120,12 +120,12 @@ conversation: user, assistant, toolResult "Stopped at page 1 of 3."
 
 The tool `crawl` receives the abort signal after the first page and returns. Its return value is recorded as the result of the call as usual, and only then does the `for await` statement end. By the time the loop exits, the wrap-up is done and the agent is idle. The second model request is never sent.
 
-Leaving this way differs from calling `agent.abort()` in two ways:
+Leaving this way has the same effect as calling `agent.abort()`:
 
-- The host receives no `agent_end` or `agent_settled`, because it is no longer reading.
-- If the model's reply is streaming when you leave, the unfinished reply does **not** enter the conversation, which stops at the user message. When you cancel with `abort()`, the part already streamed is kept as a cancelled reply.
+- If the model's reply is streaming when you leave, the part already streamed stays in the conversation as a reply with `stopReason` `"aborted"`.
+- Extensions receive `turn_end`, `agent_end` and `agent_settled` as usual and can finish their own cleanup.
 
-If you need to keep a partial answer, or need to read the wrap-up events, call `agent.abort()` and keep reading until iteration ends instead of using `break`.
+The only difference is that the host receives none of the later events, because it is no longer reading. If you need the wrap-up events, call `agent.abort()` and keep reading until iteration ends.
 
 Tools must respond to the abort signal themselves. A tool that ignores the signal makes the `for await` wait until the tool finishes on its own.
 
@@ -222,7 +222,7 @@ Where each part ends up after cancelling:
 
 | State at cancellation | Result |
 | --- | --- |
-| A model request is in progress | The transport (the function that sends a request to the model and streams the reply back) receives the signal. The transports in `@yophon/tau-providers` and `scriptedTransport` stop there and report that the request was cancelled; the kernel keeps what has already streamed as a reply with `stopReason` `"aborted"`. If a transport you wrote ignores the signal and returns a complete reply as usual, that reply is recorded as returned |
+| A model request is in progress | The transport (the function that sends a request to the model and streams the reply back) receives the signal. The transports in `@yophon/tau-providers` and `scriptedTransport` stop there and report that the request was cancelled; the kernel keeps what has already streamed as a reply with `stopReason` `"aborted"`. If a transport you wrote ignores the signal and returns a complete reply as usual, that reply is recorded as returned, and `aborted` on `agent_settled` is still `true` |
 | A tool is running | The tool receives the signal through the second argument of `execute`. The kernel waits for it to return and records whatever it returns. The kernel never forcibly stops a tool |
 | A tool call has not started yet | It is not run. The host still receives its `tool_start`, followed by an error result, usually `Operation aborted`. Calls that would not have run anyway (the tool does not exist, the arguments cannot be parsed, an extension blocked it) still get their own error results |
 | An approval question is waiting for the user's answer | The ask function receives the signal through its second argument, and the host uses it to withdraw the prompt. See [Approvals](approvals.md) |
@@ -232,13 +232,13 @@ Three more points:
 
 - Every tool call in a reply that completed normally has a result, written in the order the model issued the calls. Cancelled or failed replies are the exception: even if they already contain tool calls, those calls are not run and have no results.
 - After cancelling, no further model request is sent.
-- `aborted` on `agent_settled` is `true`. Check this field to tell whether the prompt was cancelled.
+- `aborted` on `agent_settled` is `true`. Check this field, not the `stopReason` of the last reply, to tell whether the prompt was cancelled.
 
 Calling `abort()` while the agent is idle has no effect.
 
 You can also use your own signal: the last argument of `prompt()`, `resume()`, `startPrompt()` and `startResume()` is an abort signal. You can pass a standard `AbortSignal` directly, and firing it has the same effect as calling `agent.abort()`.
 
-The cancelled partial reply stays in `agent.messages`, and the host can show it as usual. With the transports in `@yophon/tau-providers`, the model does not see it in the next request; for why, see [When things fail](errors.md#the-model-does-not-see-failed-or-cancelled-replies).
+The cancelled partial reply stays in `agent.messages`, and the host can show it as usual. The kernel leaves it out of the next request, so the model does not see it; see [When things fail](errors.md#the-model-does-not-see-failed-or-cancelled-replies).
 
 ## Adding messages during a run: `steer()` and `followUp()`
 
@@ -288,7 +288,9 @@ What the two methods have in common:
 - They take the same input as `prompt()`: a string, or an array of text and image blocks.
 - They return `Promise<"queued" | "handled">`. `"queued"` means the message was queued; `"handled"` means an extension's `input` handler took over the input and it was not queued.
 - When a message actually enters the conversation, the host receives a `user_message` event. Queuing produces no event.
-- They only queue; they do not start a run. Called while the agent is idle, the message stays in the queue until the next `prompt()`: a steering message is sent to the model right after that prompt's user message, and a follow-up message is delivered after that prompt has been answered.
+- They only work while a run is in progress. Called while the agent is idle, or just as the run has ended, they reject with a `TauError` whose `code` is `"not_running"`, and nothing is queued. Use `prompt()` instead.
+- If an extension's `input` handler throws, only that one call rejects with the error; the run in progress is not affected.
+- A message that enters the conversation carries an `origin` field with the value `"steer"` or `"followUp"`; a message submitted by `prompt()` has `"prompt"`. It is stored in the session with the message and is not sent to the model.
 - When both queues have messages, steering messages go first.
 
 How many queued messages are delivered at once is set by two constructor options:
@@ -338,10 +340,10 @@ queued: false
 | --- | --- |
 | `agent.hasQueuedMessages()` | Whether either queue still has messages |
 | `agent.clearQueue(take?)` | Empties both queues and returns `{ steering, followUp }`, each an array of messages. Given `take` (a predicate), it takes out only the messages `take` accepts; the rest stay queued in their original order |
-| `agent.clearSteeringQueue()` | Empties only the steering queue, returning nothing |
-| `agent.clearFollowUpQueue()` | Empties only the follow-up queue, returning nothing |
+| `agent.clearSteeringQueue()` | Empties only the steering queue and returns the removed messages as an array |
+| `agent.clearFollowUpQueue()` | Empties only the follow-up queue and returns the removed messages as an array |
 
-Besides the user's steering and follow-up messages, the queues may hold custom messages an extension queued (`role: "custom"`), such as the result of a background task that ended during the run. The user did not type them, so do not put them back in the input box, and do not drop them either: first take out only the user's with `agent.clearQueue((message) => message.role === "user")`; once the run has ended, take out the rest with `agent.clearQueue()` and write each one into the session as it is with `await agent.appendMessage(message)`, so the model sees them in the next run. While a run is still going, leave them queued for that run. When the host takes out a message an extension queued with `trySendMessage` and does not write it back before the next prompt, the extension gets `TauError("cancelled")`; the same happens to one cleared with the last two methods.
+Besides the user's steering and follow-up messages, the queues may hold custom messages an extension queued (`role: "custom"`), such as the result of a background task that ended during the run. The user did not type them, so do not put them back in the input box, and do not drop them either: first take out only the user's with `agent.clearQueue((message) => message.role === "user")`; once the run has ended, take out the rest with `agent.clearQueue()` and write each one into the session as it is with `await agent.appendMessage(message)`, so the model sees them in the next run. While a run is still going, leave them queued for that run. When the host takes out a message an extension queued with `trySendMessage` and does not write it back before the next prompt, the extension gets `TauError("cancelled")`; the same happens to one taken out with the last two methods.
 
 ## Only one run at a time
 
@@ -409,13 +411,13 @@ conversation: user, assistant, toolResult "3 pages fetched.", assistant, toolRes
 answer: The docs have 3 pages.
 ```
 
-- The error is thrown from `for await` (with `startPrompt()`, `done` rejects). The run cut off this way has no `agent_end`, and the host receives no `agent_settled` either.
+- The error is thrown from `for await` (with `startPrompt()`, `done` rejects). The host receives neither `agent_end` nor `agent_settled` for this run; extensions receive both, with this error in the event's `error`.
 - The messages produced before the limit are all in the conversation, and the agent is idle again.
 - Queued steering and follow-up messages stay in the queue.
 - When a prompt has several runs, they share this limit.
 - It counts turns, not requests. A turn that an extension reruns after a failure (retries, compaction after overflow) is not counted again, so the actual number of model requests can exceed the limit.
 
-`agent.resume()` submits no new user message and requests the model again on the existing conversation, with the turn count starting from zero. It suits a conversation that ends in a state waiting for the model to answer: a tool result cut off by the limit, as above, or retrying after a failed request. The kernel does not check what the conversation ends with; if you call it on a conversation that has already been answered, the model receives a request with nothing new.
+`agent.resume()` submits no new user message and requests the model again on the existing conversation, with the turn count starting from zero. It suits a conversation that ends in a state waiting for the model to answer: a tool result cut off by the limit, as above, or retrying after a failed or cancelled request. When the conversation is empty, or its last reply finished normally, and no message is queued either, there is nothing to resume: it throws a `TauError` with `code` `"invalid_state"` and sends no request.
 
 ## Ctrl+C in a command-line program
 
@@ -477,20 +479,32 @@ const ask: ApprovalHandler = (request, signal) =>
 		userTypes("approval");
 	});
 
+/** The run may be over while its last events are still being shown: the line is then the next prompt. */
+async function steer(line: string, shown: Promise<void>): Promise<void> {
+	try {
+		await agent.steer(line);
+	} catch (error) {
+		if (!(error instanceof TauError && error.code === "not_running")) throw error;
+		await shown;
+		onLine(line);
+	}
+}
+
 /** Called with every line the user enters. */
 function onLine(line: string): void {
 	// An open approval question takes the line as its answer.
 	if (answerApproval) answerApproval(line);
 	// During a run the line steers it: the model reads it before its next request.
-	else if (running) void agent.steer(line);
+	else if (running) void steer(line, running);
 	// Otherwise it is a new prompt. Do not await the run here: lines keep coming while it runs.
 	else running = show(agent.prompt(line)).finally(() => (running = undefined));
 }
 ```
 
-Two things to note:
+Three things to note:
 
 - To tell whether a run is in progress, use the host's own `running`, which is cleared only after the event loop has been read to the end. `agent.isIdle` is already `true` before the last event, `agent_settled`, is emitted. If you check that instead, a line that arrives before the event loop has been read to the end is taken as a new prompt and interleaves with the prompt that is still finishing.
+- For a line that arrives after the run has ended but before `running` is cleared, `steer()` rejects with `not_running`. The `steer` function waits until the event loop has been read to the end and then hands the line back to `onLine`, which makes it the next prompt.
 - Do not `await` the new prompt inside `onLine`. The loop that reads input has to keep going, so that what the user types during a run can become steering messages.
 
 When a run ends, the queue may still hold steering and follow-up messages that were never sent: when the run was cancelled, they do not enter the conversation (see "The queues after cancelling" above). After the event loop of each prompt has been read to the end, the example takes them out and shows them to the user, who decides whether to type them again:

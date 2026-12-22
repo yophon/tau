@@ -12,8 +12,8 @@ message_start (assistant)
 message_update (tool_call)
 message_end (assistant)
     host: assistant_message
-    host: tool_start
 tool_call (clock)
+    host: tool_start
 before_tool_execution (clock)
 tool_execution_start (clock)
 tool_execution_update (clock)

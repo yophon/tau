@@ -133,7 +133,7 @@ tau --mode rpc --no-session
 | 标识 | 从哪里得到 | 用在哪里 |
 |---|---|---|
 | 会话 ID | `get_state` 的 `sessionId` | 标识一个会话；命令行的 `--session <id>` |
-| 会话文件路径 | `get_state` 的 `sessionFile`（用了 `--no-session` 时没有这个字段；新会话的文件在第一条消息之后才写到磁盘） | `switch_session` 的 `sessionPath`；命令行的 `--session <路径>` |
+| 会话文件路径 | `get_state` 的 `sessionFile`（用了 `--no-session` 时没有这个字段；新会话的文件在写入第一个条目时才建到磁盘上，条目包括起名和第一条消息） | `switch_session` 的 `sessionPath`；命令行的 `--session <路径>` |
 | 条目 ID | `get_entries` 或 `get_tree` 返回的每个条目的 `id` | `fork` 的 `entryId`。条目是会话文件里的一条记录，例如一条消息 |
 
 ### 命令

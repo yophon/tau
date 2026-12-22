@@ -131,6 +131,7 @@ the model was asked: "Count the words in this text: the quick brown fox"
 | 加载顺序 | 按数组顺序逐个初始化。同一个事件的处理器按这个顺序运行 |
 | `strict` | 默认情况下，初始化函数抛错不会让 `load()` 失败：这个扩展被跳过，错误记在 `registry.loadErrors`，其余扩展照常加载。传 `{ strict: true }` 后，只要有扩展失败，`load()` 就释放已经装上的扩展并抛出 `TauError("invalid_extension")`。详见[扩展加载失败怎么发现](handler-errors.md#扩展加载失败怎么发现) |
 | 同名工具 | 两个扩展注册了同名工具时，先登记的那个生效，冲突记在 `registry.warnings`。初始化期间登记的工具按扩展的加载顺序算先后 |
+| 同名扩展 | `name` 在一个注册表里不能重复，第二个加载失败 |
 | 一个注册表对应一个 Agent | 同一时间一个注册表只服务一个 Agent。把它交给第二个 Agent 会抛 `TauError("busy")`；要换会话，用 `registry.handover`，见[生命周期](lifecycle.md) |
 | 关闭 | 宿主结束时调用 `await registry.close()`，它取消扩展的后台任务并运行清理函数，见[生命周期](lifecycle.md#关闭注册表) |
 
@@ -230,7 +231,7 @@ Node.js 运行 `.ts` 文件时只是去掉类型标注，**不做类型检查**�
 
 之后用 `npx tsc` 做类型检查，用 `node 你的宿主文件.ts` 运行。
 
-扩展用到别的包的类型时，用同样的方式再装：给工具写 `risk` 需要 `@yophon/tau-permissions`（`npm install ../tau/packages/permissions`），注册命令需要 `@yophon/tau-host-ext`，两处都只用到类型，见[注册工具和命令](tools-and-commands.md)。
+扩展用到别的包的类型时，用同样的方式再装：注册命令需要 `@yophon/tau-host-ext`（`npm install ../tau/packages/host-ext`），只用到类型，见[注册工具和命令](tools-and-commands.md)。
 
 ## 容易踩的坑
 

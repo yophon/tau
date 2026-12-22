@@ -4,6 +4,47 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P122: interface cleanup)
+How a prompt ends:
+- An iteration of `prompt()`/`resume()` that does not throw ends with exactly one `agent_settled`, also when an `input` handler took the input over.
+- Leaving the iteration early (`break`) is `abort()`: the half reply stays as `aborted`, and extensions get `turn_end`, `agent_end` and `agent_settled`. The same for `runLoop()`.
+- When a transport throws before it returns a stream, or `max_turns` is reached, extensions get `agent_end` and `agent_settled` with the new `error` field before `prompt()` throws.
+- The kernel leaves failed and aborted replies out of requests, for every transport; the filters in `@yophon/tau-providers` are gone. A failed turn may run again when its request differs from the last one.
+- A `turn_end` handler's `continue` that the host's `finishTurn` overrides is reported to the error sink.
+- An `input` handler that throws for queued input (`steer()`, `followUp()`, an extension's `sendUserMessage()`) loses that input alone; it is reported and the run goes on.
+
+Queues and resuming:
+- `steer()` and `followUp()` reject with the new code `not_running` while nothing runs.
+- `clearSteeringQueue()` and `clearFollowUpQueue()` return what they removed.
+- `resume()` rejects with `invalid_state` (`Nothing to resume …`) on an empty or answered conversation.
+- `UserMessage.origin` (`prompt`, `steer`, `followUp`, `extension`), written by the kernel and kept in the log.
+
+Sessions:
+- `JsonlSessionRepo` writes the file at a session's first entry, so a name given before the first message survives.
+- The session name comes from the newest `session_info` entry, not from the store's metadata. System messages at the start of `initialMessages` are ignored.
+- `@yophon/tau-kernel/loop`: `toolResultMessage(call, content, { isError? })`; `inspectHistory()` also returns `ended`.
+
+Mistakes are reported where they are made:
+- `InMemorySessionStore` checks its arguments; `hostContext` name clashes throw in the `Agent` constructor; `registry.close()` and `unload()` check their deadline before anything closes; an async `handover` callback is named as the mistake; `runLoop({ tools })` takes only what `fixedTools()` returned; `load()` recognizes an object whose `.extension` was meant; a second top-level extension of the same name fails to load.
+- `createCodingTools` refuses `background` or `powershell` without `shell`. `createAssembly()`: `createAgent({ extensions })` refuses a registry without the assembly's standard extensions, a second agent on one registry is told to use `handover()`, and load failures are `TauError("invalid_extension")`.
+- `runLoop()` with a broken `history` throws `invalid_options`; a reply that uses one call id twice throws `invalid_response` (both were `invalid_state`). `ShellErrorCode` no longer has `shell_unavailable`, which nothing threw.
+
+Extensions and tools:
+- `api.plugin(child, { optional: true })` resolves to `undefined` when the child fails to load.
+- Messages an extension sends while the agent is idle pass `message_start` and `message_end`.
+- The host events `tool_start` and `tool_result` carry `input`, the arguments the call runs with after extensions changed them. `tool_start` now comes after those changes and the argument check, still before approval.
+- The reason a `tool_call` handler gives is the result text as it is, without the prefix `Tool call blocked: `; `reason` is optional for `before_tool_execution` too.
+- `ctx.writer` and `ctx.tasks` are always there in event handlers (`ExtensionHandlerContext`). `risk` is part of the kernel's `Tool` type.
+- Two extensions with a command of the same name: the first keeps the name, later ones are `name:1`, `name:2`, with one warning.
+- `tool_search` and `codemode` are active once registered (the CLI still has them off by default). `ext-resources`: `noSkills` and `noPrompts` also take booleans. `compact(agent, { onEvent })` also reports `compaction` and `compaction_failed`.
+- `scriptedTransport`: what a reply function throws leaves `prompt()` as it is, so a failed assertion fails the test; `{ error }` takes an `Error`; `{ text, stopReason: "length" }`.
+
+Assembly, permissions and providers:
+- `createAssembly({ permissions })` takes an object or `false`, not a function; `policy` in it is a `ToolPolicy` or a function read at each decision. A policy with only `assess` works, also for subagents.
+- `resolvePolicyAction("ci", "medium" | "high")` returns `"deny"`, which is what happens.
+- Retrying and switching to a fallback model use one table of failures: 500, 502, 503, 504, 520, 524 and 529 switch as `overloaded` (502 and 504 were `network`); `ECONNRESET` and `ECONNREFUSED` are retried.
+- CLI: the system prompt lists the tools that have a `promptSnippet` under `Tool summaries:`; `bash` has one.
+
 ### Changed (documentation)
 - Both READMEs and the site's home page are rewritten. One picture of what tau offers (`docs/images/tau.svg`) and one of its architecture (`docs/images/architecture.svg`) replace the kernel and tool-order diagrams, the section on tool order and the feature cards; a table says what happens when the approval, retry, compaction or session package is not installed. Bundle sizes in the documentation are measured again.
 

@@ -76,13 +76,13 @@ test("input: transforms chain, and handled ends the prompt before any request", 
 	const handled = await run([commands], [], "/ping");
 	assert.equal(handled.transport.requests.length, 0);
 	assert.deepEqual(roles(handled.agent.messages), []);
-	// The host sees the prompt end at once; no agent_settled follows, because no run started.
+	// The host sees the prompt end at once, with agent_settled as its last event like any other prompt.
 	assert.deepEqual(
 		handled.events.map((event) => event.type),
-		["agent_end"],
+		["agent_end", "agent_settled"],
 	);
-	// No run started, so the extensions' agent_end and agent_settled handlers did not run either.
-	assert.deepEqual(fired, []);
+	// No run started, so extensions get no agent_start and no agent_end: only agent_settled.
+	assert.deepEqual(fired, ["agent_settled"]);
 });
 
 test("before_agent_start: system prompt replacements chain, injected messages accumulate and are logged", async () => {
@@ -205,10 +205,7 @@ test("tool_call: edits to event.input reach the tool, a block becomes the tool r
 	];
 	const { echo, transport } = await run([echoGuard], script);
 	assert.deepEqual(echo.runs, ["padded"]);
-	assert.deepEqual(texts(transport.requests[1].messages, "toolResult"), [
-		"padded",
-		"echo needs some text",
-	]);
+	assert.deepEqual(texts(transport.requests[1].messages, "toolResult"), ["padded", "echo needs some text"]);
 });
 test("tool_call: the first block wins; a blocked call skips the execution events and tool_result", async () => {
 	const fired: string[] = [];
@@ -313,7 +310,7 @@ test("turn_end: drafts are appended to the session and continue asks for one mor
 	assert.equal(events.filter((event) => event.type === "user_message").length, 1);
 });
 
-test("turn_end: when the host's finishTurn ends the run, continue is dropped and nothing is reported", async () => {
+test("turn_end: when the host's finishTurn ends the run, continue is dropped and reported", async () => {
 	const registry = await ExtensionRegistry.load([secondLook], { strict: true });
 	const transport = scriptedTransport(["4"]);
 	const agent = new Agent({
@@ -328,7 +325,9 @@ test("turn_end: when the host's finishTurn ends the run, continue is dropped and
 	assert.equal(transport.requests.length, 1);
 	// The entries were still written.
 	assert.deepEqual(roles(agent.messages), ["user", "assistant", "custom"]);
-	assert.deepEqual(reported(registry), []);
+	assert.deepEqual(reported(registry), [
+		"turn_end: turn_end asked to continue, but the host's finishTurn ended the run",
+	]);
 });
 
 test("turn_end: in a turn with tool results, continue changes nothing: the next request is made anyway", async () => {
@@ -390,7 +389,7 @@ test("turn_end: continue without anything new for the model to answer is refused
 	assert.deepEqual(reported(registry), ["turn_end: turn_end requested continuation without runnable model context"]);
 });
 
-test("turn_end: a failed turn runs again once the context no longer ends with the failed reply", async () => {
+test("turn_end: a failed turn runs again once its request would be a different one", async () => {
 	// The usual way: take the failed reply out of the model context, then ask for the turn again.
 	let retried = false;
 	const retryOnce: Extension = (api) => {
@@ -406,7 +405,7 @@ test("turn_end: a failed turn runs again once the context no longer ends with th
 	// The failed reply stays in the session log; only the model context leaves it out.
 	assert.deepEqual(texts(clean.agent.messages, "assistant"), ["ok"]);
 
-	// Appending a message also satisfies the check, but then the failed reply is sent along.
+	// Appending a message also changes the request. A failed reply is never sent, wherever it is.
 	let nudged = false;
 	const nudge: Extension = (api) => {
 		api.on("turn_end", (event) => {
@@ -416,7 +415,8 @@ test("turn_end: a failed turn runs again once the context no longer ends with th
 		});
 	};
 	const kept = await run([nudge], [{ error: "503" }, "ok"]);
-	assert.deepEqual(roles(kept.transport.requests[1].messages), ["system", "user", "assistant", "custom"]);
+	assert.deepEqual(roles(kept.transport.requests[1].messages), ["system", "user", "custom"]);
+	assert.deepEqual(roles(kept.agent.messages), ["system", "user", "assistant", "custom", "assistant"]);
 
 	// With neither, the request to run again is refused and reported.
 	const bare: Extension = (api) => {
@@ -425,7 +425,7 @@ test("turn_end: a failed turn runs again once the context no longer ends with th
 	const refused = await run([bare], [{ error: "503" }]);
 	assert.equal(refused.transport.requests.length, 1);
 	assert.deepEqual(reported(refused.registry), [
-		"turn_end: turn_end asked to run an errored turn again with the failed reply still in context",
+		"turn_end: turn_end asked to run an errored turn again without changing its request: omit the failed reply or append a message",
 	]);
 });
 
@@ -497,7 +497,7 @@ test("a model channel that throws before it returns a stream rejects prompt(); a
 	assert.equal(last?.message.stopReason, "error");
 });
 
-test("message_start and message_end: not fired for a message an extension sends while the agent is idle", async () => {
+test("message_start and message_end: fired for a message an extension sends while the agent is idle, too", async () => {
 	let api!: ExtensionAPI;
 	const seen: string[] = [];
 	const watch: Extension = (extensionApi) => {
@@ -506,11 +506,11 @@ test("message_start and message_end: not fired for a message an extension sends 
 	};
 	const { agent } = await run([watch], ["ok"]);
 	assert.deepEqual(seen, ["user", "assistant"]);
-	// Idle: the message is written to the session directly.
+	// Idle: the handlers see the message, then it is written to the session.
 	api.sendMessage({ customType: "note", content: "written while idle" });
 	await agent.flush();
 	assert.deepEqual(texts(agent.messages, "custom"), ["written while idle"]);
-	assert.deepEqual(seen, ["user", "assistant"]);
+	assert.deepEqual(seen, ["user", "assistant", "custom"]);
 });
 
 test("turn_end: a later handler's entries replace the earlier one's unless it starts from event.entries", async () => {
@@ -534,7 +534,7 @@ test("turn_end: a later handler's entries replace the earlier one's unless it st
 test("ctx.writer.appendEntry during a run lands at once, where the log is; turn_end entries after the turn", async () => {
 	const audit: Extension = (api) => {
 		api.on("tool_call", (event, ctx) => {
-			ctx.writer?.appendEntry("seen-call", { toolName: event.toolName });
+			ctx.writer.appendEntry("seen-call", { toolName: event.toolName });
 		});
 		api.on("turn_end", (event) =>
 			event.toolResults.length > 0 ? { entries: [{ type: "custom", customType: "turn-summary" }] } : undefined,
@@ -596,7 +596,7 @@ test("agent_end: a message sent from the handler starts another run, so send it 
 		api.on("agent_end", (_event, ctx) => {
 			// Without this condition every run would queue a message that starts the next run.
 			if (++runs > 1) return;
-			ctx.writer?.sendMessage({ customType: "summary", content: "Summarize in one line." }, { deliverAs: "followUp" });
+			ctx.writer.sendMessage({ customType: "summary", content: "Summarize in one line." }, { deliverAs: "followUp" });
 		});
 	};
 	const { transport } = await run([summary], ["answer", "summary"]);

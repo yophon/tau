@@ -84,7 +84,7 @@ sequenceDiagram
 
 扩展的失败不改变工具做过的事（P92）。`tool_execution_*` 处理器和进度回调抛错只报告，调用结果照旧。`tool_result` 处理器抛错时，模型看到的是“工具已运行、输出处理失败已隐去、不必为看输出重复调用”的错误结果，不会看到未经处理的输出或异常文字，也不会重跑工具。
 
-其他只用来观察的事件同理：`agent_start`、`turn_start`、`turn_end`、`agent_end`、`agent_settled` 等处理器抛错只报告，运行照常。宿主用 `registry.setErrorSink(sink)` 接收这些诊断；没装时记在 `registry.unhandledErrors`（最近 100 条）。装不装接收器不改变运行的走向。要处理器的返回值才能往下走的事件（`input`、`before_agent_start`、`context`、`prepare_request`、`message_end`）抛错时从 `prompt()` 抛出。完整的分类见[架构参考](architecture.md)的“错误隔离”。
+其他只用来观察的事件同理：`agent_start`、`turn_start`、`turn_end`、`agent_end`、`agent_settled` 等处理器抛错只报告，运行照常。宿主用 `registry.setErrorSink(sink)` 接收这些诊断；没装时记在 `registry.unhandledErrors`（最近 100 条）。装不装接收器不改变运行的走向。要处理器的返回值才能往下走的事件（`prompt()` 自己的 `input`，以及 `before_agent_start`、`context`、`prepare_request`、`message_end`）抛错时从 `prompt()` 抛出。运行中排队的输入，`input` 处理器抛错只拒绝那一条并报告，运行不受影响。完整的分类见[架构参考](architecture.md)的“错误隔离”。
 
 宿主可以通过 `AgentOptions.toolScheduling` 设置限制。默认保持原有并行行为。
 
@@ -97,7 +97,7 @@ sequenceDiagram
 
 ### 宿主何时可以停止监听
 
-用 `prompt()` 或 `resume()` 逐条读取事件时，提前退出迭代会结束本次运行。若工具批次已经开始，内核会取消尚未执行的工具，等待运行中的工具退出，按调用顺序写完结果，再释放 Agent。工具需要响应取消信号，尤其是执行时间较长的工具。
+用 `prompt()` 或 `resume()` 逐条读取事件时，提前退出迭代等同于调用 `abort()`。流到一半的回复以 `aborted` 记入会话，扩展照常收到 `turn_end`、`agent_end`、`agent_settled`。若工具批次已经开始，内核会取消尚未执行的工具，等待运行中的工具退出，按调用顺序写完结果，再释放 Agent。工具需要响应取消信号，尤其是执行时间较长的工具。
 
 窗口关闭后仍要继续运行时，用 `startPrompt()` 或 `startResume()`。两者立即启动并返回 `AgentRun`。调用 `subscribe(listener)` 接收后续事件，调用返回的函数停止监听。宿主可以单独调用 `abort()` 取消本次运行，等待 `done` 确认收尾。监听器同步抛错或返回被拒绝的 Promise 时会被移除，其他监听器继续接收事件。运行不等待监听器。`done` 等已返回的 Promise 全部落定，再报告运行错误或第一个监听器错误。永不落定的异步监听器会让 `done` 一直等待。
 
@@ -105,12 +105,12 @@ sequenceDiagram
 
 | 操作 | 下一步 |
 | --- | --- |
-| `agent.steer("只看 Windows")` | 在下一次检查插话队列时取出。若工具正在执行，会先完成当前批次 |
+| `agent.steer("只看 Windows")` | 在下一次检查插话队列时取出。若工具正在执行，会先完成当前批次。空闲时以 `not_running` 拒绝，`followUp()` 同样 |
 | `agent.followUp("再看看测试命令")` | 等当前任务本来要停下时再取出，继续请求模型 |
 | `agent.abort()` | 通知正在运行的操作取消，未提交的排队消息保留在原队列 |
 | `agent.clearQueue()` | 同时取回并清空两队，宿主可把尚未发送的文字放回编辑器 |
 
-只想撤掉一种消息，可以用 `clearSteeringQueue()` 或 `clearFollowUpQueue()`。插话与后续消息的区别也会影响自动续写。CLI 开启续写后，如果纯文本回答被截断，已有插话会优先送给模型，普通的后续任务则等续写结束再处理。
+只想撤掉一种消息，可以用 `clearSteeringQueue()` 或 `clearFollowUpQueue()`，它们返回撤掉的消息。插话与后续消息的区别也会影响自动续写。CLI 开启续写后，如果纯文本回答被截断，已有插话会优先送给模型，普通的后续任务则等续写结束再处理。
 
 ## 模型下次能看到什么
 
@@ -280,7 +280,7 @@ await editable.store.write(id, serializeItems(items.slice(-20)));
 | 最终消息标明 `error` | 本轮以失败结束，跳过工具调用。仅由消息报告的错误没有额外的 `failure` |
 | 最终消息标明 `aborted` | 保留排队输入，结束运行，即使外部信号未触发也会报告 `agent_settled.aborted` |
 
-[重试扩展](../../../packages/ext-retry/src/control.ts) 根据通道抛出的错误判断是否退避、重试或切换备用模型。[压缩扩展](../../../packages/ext-compaction/src/) 可以处理上下文溢出。扩展要重新执行失败的一轮，需要先处理上下文中的失败回复，再通过 `turn_end` 请求继续。获准重跑的尝试不额外占用轮次预算。
+[重试扩展](../../../packages/ext-retry/src/control.ts) 根据通道抛出的错误判断是否退避、重试或切换备用模型。[压缩扩展](../../../packages/ext-compaction/src/) 可以处理上下文溢出。失败和取消的回复留在对话里，但内核组请求时去掉它们。扩展通过 `turn_end` 请求重跑失败的一轮时，重跑不能原样重复刚失败的请求：要么追加一条消息，要么先用上下文编辑拿掉失败的回复，后者表示确实要再发一次。获准重跑的尝试不额外占用轮次预算。
 
 要验证这些边界，可以运行[失败与取消测试](../../../packages/kernel/test/turn-outcomes.test.ts)和[请求路由测试](../../../packages/kernel/test/retry-seams.test.ts)。
 
@@ -302,13 +302,13 @@ span 带 traceId、父 span、耗时和结局，结局分为 `ok`、`error`、`c
 
 | 入口 | 适合谁 | 得到什么，没有什么 | 压缩体积 |
 | --- | --- | --- | ---: |
-| 轻量循环 `@yophon/tau-kernel/loop` | 已经有消息存储的宿主，例如自己的数据库或业务后端，只想让 tau 跑一次问答或一段工具循环 | 与默认 Agent 相同的轮次循环和事件。没有会话日志、扩展、审批、嵌套调用、动态工具集、插话和后续消息队列 | 22,721（带固定工具 35,467） |
-| 默认 `Agent` `@yophon/tau-kernel` | 让 tau 管理会话的宿主，例如对话窗口、编码助手、要装扩展的应用 | 会话日志与分支、扩展、工具调度、消息队列、中断恢复 | 74,387 |
-| 高级入口 `@yophon/tau-kernel/compose`、`/standard` | 要替换循环驱动、会话日志或工具执行器的宿主 | 自选部件，没选的不进打包产物。驱动是受信任的宿主代码，组合要自己测试 | 46,706 起（自定义循环、无工具） |
+| 轻量循环 `@yophon/tau-kernel/loop` | 已经有消息存储的宿主，例如自己的数据库或业务后端，只想让 tau 跑一次问答或一段工具循环 | 与默认 Agent 相同的轮次循环和事件。没有会话日志、扩展、审批、嵌套调用、动态工具集、插话和后续消息队列 | 23,770（带固定工具 37,161） |
+| 默认 `Agent` `@yophon/tau-kernel` | 让 tau 管理会话的宿主，例如对话窗口、编码助手、要装扩展的应用 | 会话日志与分支、扩展、工具调度、消息队列、中断恢复 | 79,949 |
+| 高级入口 `@yophon/tau-kernel/compose`、`/standard` | 要替换循环驱动、会话日志或工具执行器的宿主 | 自选部件，没选的不进打包产物。驱动是受信任的宿主代码，组合要自己测试 | 51,316 起（自定义循环、无工具） |
 
-体积是 2026-12-15 用 esbuild 打成 neutral ESM、ES2020、minify 后的字节数，gzip 9 后依次为 7,785、22,942、14,511 字节。量法见 [`kernel-size.mjs`](../../../scripts/review/kernel-size.mjs)。
+体积是 2026-12-22 用 esbuild 打成 neutral ESM、ES2020、minify 后的字节数，gzip 9 后依次为 8,200、24,815、16,015 字节。量法见 [`kernel-size.mjs`](../../../scripts/review/kernel-size.mjs)。
 
-**轻量循环怎么用。** 每次调用 `runLoop` 都由宿主传入历史、模型和通道。省略 `input` 表示续接一段还没回答的历史。历史里有缺结果的工具调用时，`runLoop` 拒绝运行，也不自动补。宿主先用 `inspectHistory()` 找出这些调用，核对外部状态后补录结果，再续接。
+**轻量循环怎么用。** 每次调用 `runLoop` 都由宿主传入历史、模型和通道。省略 `input` 表示续接一段还没回答的历史。历史里有缺结果的工具调用时，`runLoop` 以 `invalid_options` 拒绝运行，也不自动补。宿主先用 `inspectHistory()` 找出这些调用（`pending`），核对外部状态后用 `toolResultMessage()` 补录结果，再续接。它返回的 `ended` 为真时，历史已经以完整的回复结束，没有可续接的内容。
 
 每条消息在发布事件和启动工具之前交给 `append(message, { final })`，回调拒绝则运行在此停止。`final` 为真表示这条消息落盘后，本次运行不会再请求模型。宿主把它和消息写进同一事务，重启后读到 `final` 就知道这次运行已经结束。`final` 说的是这段历史，不是运行怎么结束的：整批工具都要求结束时，即使运行同时被取消，最后一条结果仍是 final。其余情况下最后一条消息不是 final，这段历史可以续接，例如撞到轮次上限、写入被拒，或批次被取消后留下的是中止错误结果。
 

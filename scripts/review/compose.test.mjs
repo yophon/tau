@@ -124,8 +124,9 @@ test("custom loop + third-party plugin: plugin hooks fire only where the driver 
 		{ model: { id: "m" }, transport, extensions: reg },
 		{ loop: lazy, session: createSessionLog, tools: noToolExecution },
 	);
-	assert.deepEqual(await drain(idle.prompt("hi")), []); // never entered: no agent_settled at all
-	assert.deepEqual(quiet, []);
+	// Never entered the loop: settled all the same (P122).
+	assert.deepEqual(await drain(idle.prompt("hi")), ["agent_settled"]);
+	assert.deepEqual(quiet, ["agent_settled"]);
 });
 
 test("hook port identity and a host adapter exposing only the loop methods", async () => {

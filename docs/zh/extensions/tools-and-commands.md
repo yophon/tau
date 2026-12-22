@@ -142,7 +142,7 @@ api.registerTool({
 
 ## 风险标记
 
-`risk` 取 `"low"`、`"medium"` 或 `"high"`，不写时按 `"medium"` 处理。内核本身不读这个字段，读它的是审批步骤（`@yophon/tau-permissions`，[标准组合](../embed/standard-assembly.md)和 CLI 都装了它）。没有装审批步骤的 Agent 里，所有工具调用都直接执行。
+`risk` 取 `"low"`、`"medium"` 或 `"high"`，不写时按 `"medium"` 处理。它是内核 `Tool` 类型里的字段，但内核本身不读，读它的是审批步骤（`@yophon/tau-permissions`，[标准组合](../embed/standard-assembly.md)和 CLI 都装了它）。没有装审批步骤的 Agent 里，所有工具调用都直接执行。
 
 默认的审批策略只对它不认识的工具读 `risk`，扩展注册的工具一般属于这一类。对内置的几个工具名，策略自己判定风险，不看工具上的 `risk`：`read`、`listDir`、`grep`、`find`、`ls` 固定为低风险；`write`、`edit`、`apply_patch` 和 `bash`、`powershell` 按名字和参数判定为中或高风险。所以给一个叫 `bash` 的工具写 `risk: "low"` 不起作用。
 
@@ -155,19 +155,13 @@ api.registerTool({
 
 所以只读、没有副作用的工具应当声明 `risk: "low"`，否则在没有审批界面的宿主里它一次都执行不了。其余档位和规则见[审批](../embed/approvals.md)。
 
-内核的 `Tool` 类型里没有 `risk`。`@yophon/tau-permissions` 用 TypeScript 的声明合并（`declare module "@yophon/tau-kernel" { interface Tool { risk?: RiskLevel } }`）把这个字段补到 `Tool` 上，但只有类型检查时读到了这个包，补充才生效。所以用到 `risk` 的文件里要有一行导入。下面这行什么都不导入，只是让 TypeScript 读这个包，运行时不产生任何代码；没有它，类型检查会报 `'risk' does not exist in type 'Tool'`：
-
-```ts
-import type {} from "@yophon/tau-permissions";
-```
-
 ## 执行方式
 
 模型在一次回复里调用多个工具时，内核默认并行执行它们。工具标了 `executionMode: "sequential"` 时，只要这一批调用里有它，整批就改成逐个执行。会修改共享状态、不能和别的调用交错的工具用这个标记。
 
 ## 工具的上下文
 
-`execute` 的第四个参数 `ctx` 是这次调用的上下文。它包含处理器收到的上下文的全部成员，另外多两个：
+`execute` 的第四个参数 `ctx` 是这次调用的上下文。它和处理器收到的上下文成员相同，另外多两个（`executeTool` 和 `tools`）：
 
 | 成员 | 说明 |
 | --- | --- |
@@ -248,7 +242,7 @@ commandsOf(api).registerCommand?.("builds", {
 | `hidden` | `true` 时不出现在命令列表里，但输入后仍然执行 |
 | `getArgumentCompletions(prefix)` | 给参数提供补全项 |
 
-两个扩展注册了同名命令时，两个命令的调用名都带上序号：先注册的变成 `名字:1`，后注册的是 `名字:2`。同一个扩展重复注册同一个名字则替换原来的命令。
+两个扩展注册了同名命令时，先注册的保留原名，后注册的改用带序号的名字：`名字:1`，再有就是 `名字:2`。冲突在 `registry.warnings` 里记一条。同一个扩展重复注册同一个名字则替换原来的命令。
 
 ### 在自己的宿主里支持命令
 

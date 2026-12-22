@@ -19,7 +19,7 @@ import {
 	textResult,
 	toolResultText,
 } from "@yophon/tau-kernel";
-import { assistantMessage, scriptedTransport } from "@yophon/tau-kernel/testing";
+import { scriptedTransport } from "@yophon/tau-kernel/testing";
 
 // #region outcome
 /** How one prompt ended, as a host would tell its user. */
@@ -113,30 +113,11 @@ function newAgent(transport: ChatTransport, options: Partial<AgentOptions> = {})
 	return new Agent({ platform: defaultPlatform(), model: { id: "scripted" }, transport, ...options });
 }
 
-// #region whole-messages
-/**
- * A channel that answers with whole messages. scriptedTransport() always ends a reply with "stop"
- * or "toolUse"; this one can return any stopReason. assistantMessage() fills in the required fields.
- */
-function replyWith(...replies: AssistantMessage[]): ChatTransport {
-	let next = 0;
-	return async function* () {
-		yield { type: "response_end", message: replies[next++] };
-	};
-}
-
-const cutOffText: AssistantMessage = { ...assistantMessage("The release brings faster"), stopReason: "length" };
-const cutOffCall: AssistantMessage = {
-	...assistantMessage({ toolCalls: [{ id: "c1", name: "read_notes", arguments: {} }] }),
-	stopReason: "length",
-};
-// #endregion
-
 console.log('== 1. "stop": the model finished its answer ==');
 await report(newAgent(scriptedTransport(["Faster startup and two bug fixes."])));
 
 console.log('\n== 2. "length": the output limit cut the answer off ==');
-await report(newAgent(replyWith(cutOffText)));
+await report(newAgent(scriptedTransport([{ text: "The release brings faster", stopReason: "length" }])));
 
 console.log('\n== 3. "error": the model request failed ==');
 // #region failed-request
@@ -220,11 +201,11 @@ console.log("\n== 10. An extension takes the input: the model is never asked =="
 console.log('\n== 11. "length" inside a tool call: the call is not run, the model is told and tries again ==');
 await report(
 	newAgent(
-		replyWith(
-			cutOffCall,
-			assistantMessage({ toolCalls: [{ id: "c2", name: "read_notes", arguments: { version: "2.0" } }] }),
-			assistantMessage("Faster startup and two bug fixes."),
-		),
+		scriptedTransport([
+			{ toolCalls: [{ name: "read_notes" }], stopReason: "length" },
+			readVersion("2.0"),
+			"Faster startup and two bug fixes.",
+		]),
 		{ tools: [readNotes] },
 	),
 );

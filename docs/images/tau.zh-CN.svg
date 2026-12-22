@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
 <title id="title">tau：可以嵌进任何 JavaScript 程序的 Agent 内核</title>
-<desc id="desc">tau 的四个特点。循环 gzip 后 8 KB，完整 Agent 24 KB，加扩展 33 KB，没有依赖。能在 Node.js、浏览器、QuickJS 里跑，React Native 和微信小程序只测过适配器。模型、工具、审批、重试、压缩、存储和循环都能换成自己的。对话可以回到之前的一句分叉，原来的分支保留。</desc>
+<desc id="desc">tau 的四个特点。循环 gzip 后 8 KB，完整 Agent 25 KB，加扩展 34 KB，没有依赖。能在 Node.js、浏览器、QuickJS 里跑，React Native 和微信小程序只测过适配器。模型、工具、审批、重试、压缩、存储和循环都能换成自己的。对话可以回到之前的一句分叉，原来的分支保留。</desc>
 <g font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif">
 <rect x="0" y="0" width="1280" height="640" rx="0" fill="#fff9ef"/>
 <rect x="0" y="0" width="360" height="640" rx="0" fill="#cf4a27"/>
@@ -14,15 +14,15 @@
 <text x="860" y="70" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">有 JavaScript 就能跑</text>
 <text x="400" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">每个部件都能换</text>
 <text x="860" y="372" font-size="27" font-weight="750" fill="#1f1b1e" text-anchor="start">对话能回头，也能分叉</text>
-<rect x="400" y="104" width="55.4" height="44" rx="4" fill="#cf4a27"/>
-<text x="467.38" y="125" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB</text>
-<text x="467.38" y="146" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">只要循环</text>
-<rect x="400" y="166" width="169.0" height="44" rx="4" fill="#1f1b1e"/>
-<text x="580.98" y="187" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">24 KB</text>
-<text x="580.98" y="208" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">完整 Agent</text>
-<rect x="400" y="228" width="231.5" height="44" rx="4" fill="#1f1b1e"/>
-<text x="643.46" y="249" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">33 KB</text>
-<text x="643.46" y="270" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">再加扩展</text>
+<rect x="400" y="104" width="58.2" height="44" rx="4" fill="#cf4a27"/>
+<text x="470.18" y="125" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">8 KB</text>
+<text x="470.18" y="146" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">只要循环</text>
+<rect x="400" y="166" width="176.2" height="44" rx="4" fill="#1f1b1e"/>
+<text x="588.18" y="187" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">25 KB</text>
+<text x="588.18" y="208" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">完整 Agent</text>
+<rect x="400" y="228" width="240.2" height="44" rx="4" fill="#1f1b1e"/>
+<text x="652.18" y="249" font-size="22" font-weight="750" fill="#1f1b1e" text-anchor="start">34 KB</text>
+<text x="652.18" y="270" font-size="17" font-weight="400" fill="#76695b" text-anchor="start">再加扩展</text>
 <circle cx="869" cy="111" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>
 <text x="890" y="118" font-size="23" font-weight="650" fill="#1f1b1e" text-anchor="start">Node.js</text>
 <circle cx="869" cy="144" r="7" fill="#cf4a27" stroke="#cf4a27" stroke-width="2.5"/>

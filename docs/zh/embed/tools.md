@@ -6,10 +6,9 @@
 
 ```ts
 import { errorResult, type Tool, textResult } from "@yophon/tau-kernel";
-import type {} from "@yophon/tau-permissions";
 ```
 
-第二行不导入任何值，它的作用是让 `Tool` 类型认识 `risk` 字段，原因见[风险标记](#风险标记)。片段里的 `store` 和 `format()` 属于示例自己：`store` 是保存便签的对象，`format()` 把便签排成每行一条的文字。
+片段里的 `store` 和 `format()` 属于示例自己：`store` 是保存便签的对象，`format()` 把便签排成每行一条的文字。
 
 <!-- snippet: examples/embed/notes.ts#tool-basic -->
 ```ts
@@ -45,7 +44,7 @@ const agent = new Agent({ platform, model, transport, tools: [listNotes] });
 | `parameters` | 是 | 参数的 JSON Schema，必须是一个对象。没有参数时写 `{ type: "object", properties: {} }` |
 | `execute` | 是 | 执行函数，见下 |
 | `executionMode` | 否 | 写 `"sequential"` 表示这个工具不能和别的调用同时运行，见[并发与顺序](#并发与顺序) |
-| `risk` | 否 | 风险标记，由权限包添加，见[风险标记](#风险标记) |
+| `risk` | 否 | 风险标记，供审批扩展使用，见[风险标记](#风险标记) |
 
 `execute` 的签名：
 
@@ -387,16 +386,9 @@ executionMode: "sequential" on the tool
 
 工具上的 `risk` 字段声明这个工具的风险：`"low"`、`"medium"` 或 `"high"`。审批扩展用它决定一次调用是直接执行、先问用户还是拒绝，见[审批](approvals.md)。上面的 `delete_note` 声明了 `"high"`，`list_notes` 声明了 `"low"`。
 
-关于这个字段有三点要知道：
+关于这个字段有两点要知道：
 
-- **它不是内核的字段。** `risk` 由权限包 `@yophon/tau-permissions` 通过 TypeScript 的声明合并加到 `Tool` 类型上。在一个只导入了内核的文件里写 `risk`，会得到类型错误 `TS2353: … 'risk' does not exist in type 'Tool'`。在程序的任意一个文件里加一行只导入类型的语句就可以解决：
-
-  ```ts
-  import type {} from "@yophon/tau-permissions";
-  ```
-
-  程序里已经导入了 `@yophon/tau-permissions`、`@yophon/tau-tools` 或 `@yophon/tau-assembly` 的话，不需要这一行。
-- **不装审批扩展时它不起作用。** 只构造 `Agent` 而没有审批时，不管 `risk` 写什么，调用都不经询问地执行。
+- **不装审批扩展时它不起作用。** 内核自己不读 `risk`。只构造 `Agent` 而没有审批时，不管 `risk` 写什么，调用都不经询问地执行。
 - **你自己的工具不写就是 `"medium"`。** 默认的权限策略先按工具名判断：`@yophon/tau-tools` 里的工具它都认识，不看它们的 `risk`。它不认识的工具（也就是你写的工具）才读 `risk`，没写时按中风险处理，而默认档位下中风险的调用要先问用户。所以只读的自定义工具应当明确写 `risk: "low"`，否则每次调用都会触发审批。
 
 ## 现成的工具包

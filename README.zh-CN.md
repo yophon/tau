@@ -81,7 +81,7 @@ node examples/embed/bare-agent.ts
 
 | 你的情况 | 用 | 打包后（gzip） |
 | --- | --- | --- |
-| 拿不准 | `Agent`，带会话和工具调度；装扩展时约 33 KB | 约 24 KB |
+| 拿不准 | `Agent`，带会话和工具调度；装扩展时约 34 KB | 约 25 KB |
 | 消息自己存，只要一个循环 | [`runLoop()`](docs/zh/embed/loop.md) | 约 8 KB，带工具约 12 KB |
 | 要换掉内核自己的部件 | [`AgentCore`](docs/zh/embed/compose.md) | 看你选了哪些 |
 

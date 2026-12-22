@@ -151,7 +151,8 @@ The nth request gets the nth item of `replies`. Each item can be:
 | `"some text"` | A text reply; the run ends here (`stopReason` is `"stop"`) |
 | `{ toolCalls: [{ name, arguments?, id? }] }` | Calls tools. Without `id`, calls are numbered `call_1`, `call_2`, … in order of appearance |
 | `{ text: "…", toolCalls: [...] }` | Says something first, then calls tools |
-| `{ error: "…" }` | This request fails. The run ends with a reply whose `stopReason` is `"error"` |
+| `{ text: "…", stopReason: "length" }` | A reply cut off at the output limit |
+| `{ error: "…" }` | This request fails; an `Error` object works too. The run ends with a reply whose `stopReason` is `"error"` |
 | `(request) => any of the above` | Computed from the request it receives; can be an async function |
 
 When the model calls a tool, the kernel usually sends another request with the tool results, so one tool call usually takes two items: the call itself, and the reply after seeing the result. The exception is a run that ends once the tools have run: every tool result in the batch carries `terminate`, or the `finishTurn` the host configured on the Agent decides to stop. Then there is no next request.
@@ -234,15 +235,12 @@ test("a reply can be a function that checks the request it answers", async () =>
 			return "Noted.";
 		},
 	]);
-	const events = await ask(agent, "Remind me to buy milk.");
-	// A failed assertion inside a reply fails that request: the run ends with an error reply, so check
-	// the last reply the host received.
-	const last = events.filter((event) => event.type === "assistant_message").at(-1);
-	assert.equal(last?.message.stopReason, "stop");
+	// A failed assertion inside the function rejects the run, and so fails this test.
+	await ask(agent, "Remind me to buy milk.");
 });
 ```
 
-An exception thrown in the function (including a failed assertion) is treated as this request failing: the run ends normally with an error reply, and the test does not fail because of it. So when you use this form, also assert, as above, that the `stopReason` of the last `assistant_message` the host received is not `"error"`. Checking `transport.requests` afterwards does not have this problem, and you should usually prefer it.
+An exception thrown in the function (including a failed assertion) comes out of `prompt()` as is, so the test fails when an assertion does not hold. To have the function simulate a failed request, return `{ error: "…" }` instead of throwing.
 
 ## Testing tools
 

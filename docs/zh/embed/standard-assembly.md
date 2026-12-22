@@ -229,7 +229,7 @@ const secondAgent = await sharedRegistry.handover(() =>
 await sharedRegistry.notifySessionStart("startup", secondAgent.extensionContext());
 ```
 
-`registry.handover(build)` 返回的是 Promise：它先等旧 Agent 把还没写完的内容写完，再调用 `build`。`build` 必须是同步函数，直接返回新的 Agent。交接之后旧的 Agent 不能再用，对它提问会抛出 `TauError("stale_extension")`。接着发一次 `session_start`，让扩展知道换了会话（见下一节）；交接本身不触发任何事件，`session_shutdown` 只在程序退出前发。
+`registry.handover(build)` 返回的是 Promise：它先等旧 Agent 把还没写完的内容写完，再调用 `build`。`build` 必须是同步函数，直接返回新的 Agent；它返回 Promise 时，`handover()` 以 `TauError("invalid_options")` 拒绝。需要等待的准备工作（比如打开会话文件）在调用 `handover()` 之前做完。交接之后旧的 Agent 不能再用，对它提问会抛出 `TauError("stale_extension")`。接着发一次 `session_start`，让扩展知道换了会话（见下一节）；交接本身不触发任何事件，`session_shutdown` 只在程序退出前发。
 
 ```text
 5. A second agent on the same registry

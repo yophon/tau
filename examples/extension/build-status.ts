@@ -2,7 +2,6 @@
 // service build-watch provides, and it calls build-watch's tool through ctx.executeTool.
 import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import { type Extension, type ExtensionAPI, errorResult, textResult, toolResultText } from "@yophon/tau-kernel";
-import type {} from "@yophon/tau-permissions";
 import { buildWatchKey } from "./build-contract.ts";
 
 // #region command-host

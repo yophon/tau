@@ -17,8 +17,6 @@ import {
 	type SessionWriter,
 	textResult,
 } from "@yophon/tau-kernel";
-// Types only: this import adds the optional `risk` field to Tool. The approval step reads it.
-import type {} from "@yophon/tau-permissions";
 ```
 
 `build-watch` 注册了工具 `start_build`。它登记任务、启动构建、不等构建结束就返回：
@@ -233,7 +231,7 @@ session-a now ends with: custom(build_result): Build #1 (app) succeeded: 0 error
 // session_start: the host started or resumed a session, and ctx is that session's. Results that
 // could not be written to it before are sent now, so the model sees them in the next run.
 api.on("session_start", async (_event, ctx) => {
-	if (!ctx.writer || !ctx.sessionManager) return;
+	if (!ctx.sessionManager) return;
 	// ready(): the session's id once it is loaded. getSessionId() may still be "" here.
 	const { id } = await ctx.sessionManager.ready();
 	const waiting = [...builds.values()].filter(

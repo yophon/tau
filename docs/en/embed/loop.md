@@ -80,7 +80,7 @@ function runLoop(options: LoopOptions): AsyncGenerator<AgentEvent>;
 | `input` | `UserContent`: a string, or an array of text and image blocks | The user input for this call. Leave it out to add no new input and continue `history` |
 | `history` | `readonly AgentMessage[]` | The messages stored earlier, in order. Leaving it out means an empty history |
 | `systemPrompt` | `string` | The system prompt |
-| `tools` | `LoopTools` | Only a value returned by `fixedTools()`. The kernel does not check where it came from; passing anything else has undefined behavior. Leave it out to declare no tools to the model |
+| `tools` | `LoopTools` | Only a value returned by `fixedTools()`. Anything else, `null` included, throws `invalid_options`. Leave it out to declare no tools to the model |
 | `append` | `(message, info) => void \| Promise<void>` | Called once for each new message; the host stores it here. See below |
 | `signal` | Abort signal | Cancels this run when it fires. You can pass a standard `AbortSignal` |
 | `maxTurns` | `number` | The maximum number of model requests, at least 1. Leave it out for no limit |
@@ -266,7 +266,7 @@ The contract of `append(message, { final })`:
 | A user message | `false` | Waiting for a reply |
 | A system message | `false` | Says nothing; look at the message before it |
 
-`final` describes the history, not how this call ended. Failed and cancelled replies are also `final: true`; to tell them apart, look at the message's `stopReason`.
+`final` describes the history, not how this call ended. Failed and cancelled replies are also `final: true`; to tell them apart, look at the message's `stopReason`. They can also be resumed; see "Failures, cancellation, and limits" below.
 
 ### `history` is copied
 
@@ -274,13 +274,20 @@ When reading starts, `runLoop` makes its own copy of the messages in `history` (
 
 ## After a restart: `inspectHistory`
 
-The process can exit at any moment. If it exits after a reply is stored but before its tool results are, the storage holds a tool call with no result. `runLoop` refuses such a history (`TauError` with `code` `"invalid_state"`, message `Missing tool result`), and it **does not rerun the tool for you**: only the host can find out whether the tool ran and how far it got.
+The process can exit at any moment. If it exits after a reply is stored but before its tool results are, the storage holds a tool call with no result. `runLoop` refuses such a history (`TauError` with `code` `"invalid_options"`, message `Invalid history: missing tool result`), and it **does not rerun the tool for you**: only the host can find out whether the tool ran and how far it got.
 
 ```ts
-function inspectHistory(history: readonly AgentMessage[]): { last?: AgentMessage; pending: ToolCall[] };
+function inspectHistory(history: readonly AgentMessage[]): HistoryState;
+function toolResultMessage(
+	call: ToolCall,
+	content: string | ToolResultMessage["content"],
+	options?: { isError?: boolean },
+): ToolResultMessage;
+
+interface HistoryState { last?: AgentMessage; pending: ToolCall[]; ended: boolean }
 ```
 
-`pending` holds the tool calls that still lack a result, in call order; `last` is the last non-system message. The host decides about each call in `pending`, stores a result for it, and then continues:
+`pending` holds the tool calls that still lack a result, in call order; `last` is the last non-system message; `ended` is `true` when `last` is a complete reply (not failed or cancelled) and no call lacks a result. The host decides about each call in `pending`, builds a result for it with `toolResultMessage()`, stores it, and then continues:
 
 <!-- snippet: examples/loop/main.ts#resume -->
 ```ts
@@ -297,15 +304,8 @@ function recover(file: string): boolean {
 		console.log(`[recover] ${call.name} (${call.id}) has no stored result; storing an error result`);
 		// Whether the tool ran is unknown here. This tool only reads, so asking the model to call it again
 		// is harmless. For a tool with side effects, find out what happened before you answer for it.
-		const interrupted: ToolResultMessage = {
-			role: "toolResult",
-			toolCallId: call.id,
-			toolName: call.name,
-			content: [{ type: "text", text: "Interrupted before the result was stored. Call the tool again." }],
-			isError: true,
-			timestamp: Date.now(),
-		};
-		appendRow(file, interrupted, false);
+		const text = "Interrupted before the result was stored. Call the tool again.";
+		appendRow(file, toolResultMessage(call, text, { isError: true }), false);
 	}
 	// A system message can be stored on its own (the prompt or the tools changed), so skip those.
 	const last = rows.findLast((row) => row.message.role !== "system");
@@ -356,12 +356,12 @@ needs recovery now: false
 
 Points to note:
 
-- You build the result message yourself, and all six fields are required: `role`, `toolCallId`, `toolName`, `content`, `isError`, `timestamp`. `toolCallId` and `toolName` come from the call in `pending`.
+- `toolResultMessage(call, content, { isError })` builds the result message from a call in `pending`. `content` is a string or an array of content blocks. `isError` defaults to `false`.
 - For a read-only tool you can tell the model to "call it again", as the example does. For a tool with side effects (a payment, sending a message), first find out what actually happened, then write that into the result.
-- `inspectHistory` does not tell you whether the previous call finished; it only pairs calls with results. Whether it finished is what the `final` you stored tells you.
-- `pending` contains only the calls still lacking a result in the batch at the **end** of the history. If a call that lacks a result is already followed by another user or assistant message, the history cannot be repaired, and `inspectHistory` itself throws `invalid_state` with the message `Missing tool result`.
-- Calling `runLoop` without `input` continues the history. When the history is empty, or the last non-system message is an assistant reply, there is nothing to continue, and it throws `invalid_state` with the message `Nothing to resume`.
-- When the history has a result with no matching call (`Unpaired tool result`), or two calls still waiting for results use the same id (`Duplicate tool call`), both `inspectHistory` and `runLoop` throw `invalid_state`. A call id that has already been paired can appear again in a later turn.
+- If you did not store `final`, `ended` tells you whether the previous call got a complete answer. The two differ in two places: for a failed or cancelled reply `final` is `true` and `ended` is `false`; the same goes for a batch of tools whose every result carries `terminate: true`, because the history does not show that the tools asked to stop.
+- `pending` contains only the calls still lacking a result in the batch at the **end** of the history. If a call that lacks a result is already followed by another user or assistant message, the history cannot be repaired, and `inspectHistory` itself throws `invalid_options` with the message `Invalid history: missing tool result`.
+- Calling `runLoop` without `input` continues the history. When the history is empty, or `ended` is `true`, there is nothing to continue, and it throws `invalid_state` with a message that starts with `Nothing to resume`.
+- When the history has a result with no matching call (`unpaired tool result`), or two calls still waiting for results use the same id (`duplicate tool call`), both `inspectHistory` and `runLoop` throw `invalid_options`. A call id that has already been paired can appear again in a later turn.
 
 ## Failures, cancellation, and limits
 
@@ -371,14 +371,15 @@ Points to note:
 | The transport throws as soon as it is called, before it returns a stream | The transport's error is thrown, with no failed reply and no closing events. See [When things fail](errors.md#when-prompt-throws) | The last message stored before the throw (the user message when the first turn throws) |
 | `signal` fires while the model is answering | No throw. `aborted` on `agent_settled` is `true` | The part that had streamed, with `stopReason` `"aborted"`, `final: true` |
 | `signal` fires while a tool is running | No throw. The tool receives the signal, and the kernel waits for it to return and stores the result | The tool result, usually `final: false`. Still `true` when every result in the batch carries `terminate: true` |
-| The host leaves the `for await` early | The run is cancelled. Tool results are stored as usual; a reply still streaming is not stored | Depends on when the host left |
+| The host leaves the `for await` early | Cancelled just as when `signal` fires, except that the host receives none of the later events | If the model was answering: the part that had streamed, with `stopReason` `"aborted"`, `final: true`. If a tool was running: the tool result |
+| Two tool calls in one reply of the model use the same id | A `TauError` with `code` `"invalid_response"` is thrown. The tools do not run | The message stored before this reply |
 | `maxTurns` is exceeded | A `TauError` with `code` `"max_turns"` is thrown | A tool result, `final: false`; you can continue |
 | `append` fails | `append`'s error is thrown | The last message stored successfully |
-| `maxTurns` is not a number of at least 1 | A `TauError` with `code` `"invalid_options"` is thrown | None |
+| `maxTurns` is not a number of at least 1, or `tools` is not a value returned by `fixedTools()` | A `TauError` with `code` `"invalid_options"` is thrown | None |
 
-The lightweight loop does not retry. A failed reply is `final: true`, so continuing from it gives `Nothing to resume`. To retry, remove that failed reply from the `history` you pass in and call again without `input`: the history then ends with a user message or a tool result, and the model answers again.
+The lightweight loop does not retry. To retry, call again with the whole history and without `input`, and the model answers again. This works whether the history ends with a failed or a cancelled reply; you do not need to remove that reply first.
 
-The transports in `@yophon/tau-providers` drop failed and cancelled replies when they convert a request, so the model does not see them, and you can keep them in storage for display. See [When things fail](errors.md#the-model-does-not-see-failed-or-cancelled-replies).
+Failed and cancelled replies are not sent to the model, so you can keep them in storage for display. See [When things fail](errors.md#the-model-does-not-see-failed-or-cancelled-replies).
 
 ## What it does not have
 

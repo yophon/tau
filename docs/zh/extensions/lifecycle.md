@@ -66,10 +66,10 @@ const lifecycleProbe: Extension = (api) => {
 
 初始化期间登记的东西先暂存，初始化函数返回之后一起生效。初始化函数抛错时，它登记的东西全部不生效，已经登记的清理函数会运行，错误记在 `registry.loadErrors`（或者在 `strict` 加载时抛出），见[扩展加载失败怎么发现](handler-errors.md#扩展加载失败怎么发现)。
 
-`api.plugin(child, { optional? })` 在一个扩展里装一个子扩展：子扩展有自己的初始化函数，它登记的东西和父扩展一起生效、一起卸载，清理时先于父扩展。它返回一个 Promise，子扩展初始化失败时这个 Promise 被拒绝。
+`api.plugin(child, { optional? })` 在一个扩展里装一个子扩展：子扩展有自己的初始化函数，它登记的东西和父扩展一起生效、一起卸载，清理时先于父扩展。它返回一个 Promise，子扩展装好后兑现。
 
-- 不带选项时，子扩展失败，父扩展也加载失败，即使父扩展捕获了这个拒绝。
-- 标了 `optional: true` 时，子扩展失败只被记录（记在 `registry.loadErrors`，名字是 `父扩展名/子扩展名`），不会仅仅因此让父扩展失败。但 Promise 照样被拒绝：父扩展 `await` 它的时候要自己捕获，否则父扩展的初始化函数跟着抛错，还是加载失败。
+- 不带选项时，子扩展失败会让这个 Promise 被拒绝，父扩展也加载失败，即使父扩展捕获了这个拒绝。
+- 标了 `optional: true` 时，子扩展失败只被记录（记在 `registry.loadErrors`，名字是 `父扩展名/子扩展名`），Promise 兑现为 `undefined`，父扩展继续初始化。
 
 ## 会话开始与结束
 
@@ -158,7 +158,7 @@ print(`  still pending: ${report.pending.length}, errors: ${report.errors.length
 2. 请每个还没结束的[后台任务](background-tasks.md)取消，最晚登记的先请。
 3. 等这些任务全部结束。宿主给了 `drainDeadline` 的话，最多等到它兑现。
 4. 任务全部结束后，运行清理函数。宿主给了 `disposeDeadline` 的话，最多等到它兑现。
-5. 返回报告。任务取消失败、等待超时、清理失败都不会让 `close()` 抛错，这些问题全在报告里。唯一会抛错的情况是参数写错：期限不是 Promise 时，`close()` 同步抛 `TauError("invalid_options")`，而这时注册表已经失效了。
+5. 返回报告。任务取消失败、等待超时、清理失败都不会让 `close()` 抛错，这些问题全在报告里。唯一会抛错的情况是参数写错：期限不是 Promise 时，`close()` 抛 `TauError("invalid_options")`，什么都没有关闭，注册表可以继续用。
 
 `registry.close(options?)` 的选项是两个期限，都是由宿主在时间到时兑现的 Promise（内核自己没有定时器）：`drainDeadline` 限制等待任务的时间，`disposeDeadline` 限制清理的时间。不给就一直等。
 
@@ -195,7 +195,7 @@ await registry.unload("build-watch");
 print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 ```
 
-`registry.unload(name)` 卸载名为 `name` 的扩展。注册表允许多个扩展同名，同名的会被一起卸载，所以要单独卸载的扩展要起不重复的名字。卸载时：
+`registry.unload(name)` 卸载名为 `name` 的扩展。名字在一个注册表里是唯一的：和已加载的扩展同名的那个加载失败，卸载之后这个名字可以再用。卸载时：
 
 - 它的工具、处理器、服务、自定义事件立刻消失，从下一次模型请求起模型看不到它的工具。
 - 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数不运行，一条 `TauError("timeout")` 交给错误接收器。

@@ -6,10 +6,9 @@ A tool is a plain object of type `Tool`, which the kernel exports. The tool belo
 
 ```ts
 import { errorResult, type Tool, textResult } from "@yophon/tau-kernel";
-import type {} from "@yophon/tau-permissions";
 ```
 
-The second line imports no values. It makes the `Tool` type aware of the `risk` field; see [Risk markers](#risk-markers) for why. The `store` and `format()` in the snippet belong to the example: `store` is the object that holds the notes, and `format()` lays the notes out as text, one per line.
+The `store` and `format()` in the snippet belong to the example: `store` is the object that holds the notes, and `format()` lays the notes out as text, one per line.
 
 <!-- snippet: examples/embed/notes.ts#tool-basic -->
 ```ts
@@ -45,7 +44,7 @@ For a minimal example you can run directly, see [Quick start](../guide/quickstar
 | `parameters` | Yes | The JSON Schema for the arguments. It must be an object. For a tool without arguments, write `{ type: "object", properties: {} }` |
 | `execute` | Yes | The function that runs the tool; see below |
 | `executionMode` | No | Set to `"sequential"` to mean this tool must not run at the same time as other calls; see [Concurrency and order](#concurrency-and-order) |
-| `risk` | No | A risk marker, added by the permissions package; see [Risk markers](#risk-markers) |
+| `risk` | No | A risk marker for the approval extension; see [Risk markers](#risk-markers) |
 
 The signature of `execute`:
 
@@ -387,16 +386,9 @@ Timeouts are cooperative, like cancellation: a tool that ignores `signal` keeps 
 
 The `risk` field on a tool declares how risky the tool is: `"low"`, `"medium"` or `"high"`. The approval extension uses it to decide whether a call runs directly, asks the user first, or is denied; see [Approvals](approvals.md). Above, `delete_note` declares `"high"` and `list_notes` declares `"low"`.
 
-There are three things to know about this field:
+There are two things to know about this field:
 
-- **It is not a kernel field.** The permissions package, `@yophon/tau-permissions`, adds `risk` to the `Tool` type through TypeScript declaration merging. If you write `risk` in a file that imports only the kernel, you get the type error `TS2353: … 'risk' does not exist in type 'Tool'`. To fix it, add a type-only import to any one file in your program:
-
-  ```ts
-  import type {} from "@yophon/tau-permissions";
-  ```
-
-  If your program already imports `@yophon/tau-permissions`, `@yophon/tau-tools` or `@yophon/tau-assembly`, you do not need this line.
-- **It has no effect without the approval extension.** When you construct an `Agent` without approval, calls run without asking no matter what `risk` says.
+- **It has no effect without the approval extension.** The kernel itself does not read `risk`. When you construct an `Agent` without approval, calls run without asking no matter what `risk` says.
 - **Your own tools count as `"medium"` if they leave it out.** The default permission policy first looks at the tool name: it knows every tool in `@yophon/tau-tools` and ignores their `risk`. Only for tools it does not know (that is, the tools you write) does it read `risk`, treating a missing value as medium risk, and in the default permission mode medium-risk calls ask the user first. So a read-only custom tool should state `risk: "low"` explicitly; otherwise every call triggers approval.
 
 ## Ready-made tools

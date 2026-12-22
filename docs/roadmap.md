@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-21。当前待办是 [P122 接口清理](specs/phase-122-interface-cleanup.md)，用户 2026-12-21 确认，实施中。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)完成，目前没有进行中的阶段。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -51,7 +51,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P119](specs/phase-119-docs.md) 按读者重写文档：`docs/zh` 与 `docs/en` 各 60 页，代码取自可运行的示例；27 个包各两份 README。每组页面都过了一轮对着源码的事实核查（指出 392 处，核实后全部成立，见 D116）。写文档时查出的代码问题登记为技术债 #61–#74。
 - ✅ [P120](specs/phase-120-site.md) 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
 - ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。2026-12-16 完成。
-- 🚧 [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做。
+- ✅ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做，2026-12-22 完成（D118）。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
@@ -487,11 +487,10 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 42 | 内核的测试工程（`packages/kernel/tsconfig.test.json`）看不到别的包对 `@yophon/tau-kernel` 的 `ExtensionEventMap` 声明合并：内核测试经 `compat.ts` 引 providers 的 index，`provider-events.ts` 里按事件名的 `defineEvent` 在那里类型不过（P77a 实施时查到；ext-compaction 的 `events.ts` 被内核测试引到时一样；P77b：host-ext 的 `index.ts` 被经权限包引到时九处报错，给 `ExtensionContext` 补成员的声明合并倒是看得见） | `provider-events.ts` 用一个带类型转换的 `define` 绕开，按名字的类型检查在那个文件里弱了一层；P77b 让只读 `ctx.ui` 的包引 `@yophon/tau-host-ext/ui`（只有契约和 `ExtensionContext` 的声明合并，不带事件），内核测试工程就不碰 host-ext 的 `index.ts` | 查清是 `moduleResolution: Bundler` 加工作区符号链接、还是内核自己作为根工程的问题；或让内核测试只引 providers 的单个协议文件 |
 | 44 | Windows 的 CI 上 `cli/test/p55.test.ts` 的检查点清理用例，CLI 子进程启动 171 ms 就以 `0xC000001D`（非法指令）退出、没有输出（P77b 的 CI run 48790815542；本机和 ubuntu 都过，重跑全绿） | 只碰到过一次，看起来是 runner 上 node 进程的原生崩溃，和代码无关 | 再出现就把子进程的退出码和 stderr 打进断言信息，查是不是同一台 runner、同一个 node 版本 |
 | 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
-| 47 | transport 函数同步抛错（还没返回 AsyncGenerator 就抛）时 `prompt()` 照样抛出，不像流里的失败那样变成 error 回复（P78a 实施时查到） | 只有写错的 transport 会这样；别的包的测试夹具靠它抓意外的请求，所以 P78a 没动 | 改成同样走失败分支前，先把靠它的测试夹具改成显式断言 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
 | 49 | 已解决，P99 覆盖 MCP 资源补全 | 重载失败保留原补全，成功时切换 | [回归测试](../packages/cli/test/idle-reload.test.ts) |
 | 50 | P86 的追踪还有两处没接上。`input` 与 `before_agent_start` 处理器早于提问 span，成为根 span。嵌套调用在到达扩展点之前失败（未知工具、参数解析失败）没有 span，顶层的由 turn_end 补（P86 实施时查到；原先第三处「第一轮前被中止的运行沿用上一轮结局」已在 P86 验收时由 `notifyAgentEnd` 读 `ctx.signal` 修掉） | 这两类 span 的父链不准或缺失，其余不受影响 | Agent 在提问开头通知注册表（约 5 行）；嵌套调用的失败分支补报一次 `toolStart`/`toolEnd` |
-| 52 | `@yophon/tau-kernel/loop` 的产物贴着体积断言的上限：无工具 22,721 字节（上限 22,750，余量 29 字节），带固定工具 35,467 字节（上限 35,500，余量 33 字节）。上限在 P114 审查修复后按实测向上取整到 50 | 往 `turn-loop.ts`、`loop-commit.ts`、`loop-input.ts` 加东西会先让 `loop-entry.test.ts` 的体积断言失败 | 撞线时先看增量该不该进轻量循环；确实要加，调高上限并在测试里写明原因 |
+| 52 | `@yophon/tau-kernel/loop` 的产物贴着体积断言的上限：无工具 23,770 字节（上限 23,800），带固定工具 37,161 字节（上限 37,200）。P122 因接口清理调高过一次，原因写在 `loop-entry.test.ts` | 往 `turn-loop.ts`、`loop-commit.ts`、`loop-input.ts` 加东西会先让体积断言失败 | 撞线时先看增量该不该进轻量循环；确实要加，调高上限并在测试里写明原因 |
 | 53 | 运行收尾时，上游信号的解绑（`AbortHandle.unfollow`）如果抛错，`RunLifecycle.release()` 之后的结算被跳过，这次运行不发 `agent_settled`（P114 第三次复审实测；工具结果已记录，Agent 状态已复位）。原有释放路径就是这样，不是 P113、P114 引入的 | 只在宿主传入的上游信号对象 `removeEventListener` 抛错时出现；依赖 `agent_settled` 的扩展（压缩、调度）这一次不被通知 | 把解绑放进 `try`，结算放进 `finally`；先写复现测试 |
 | 54 | 取消监听器抛出的异常被 `AbortHandle.abort` 吞掉（P114：为保证其余监听器和收尾照常执行），没有上报出口 | 工具或扩展的 abort 监听器有 bug 时没有任何诊断信息 | 给 `AbortHandle` 接一个可选的错误出口（注册表的 error sink 或宿主回调）；内核没有全局日志，接法要按层定 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |
@@ -499,17 +498,13 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 57 | `Assembly.load()` 给每个收尾项加 `after: 所有中间项`，中间项因驱动不支持被跳过时，每个收尾项各出一条 `ignored after constraint on absent …` 警告；P117 起默认多一个收尾项（审批） | 自定义驱动加可选扩展时警告成倍出现 | 收尾项的顺序约束只对实际装上的中间项生成 |
 | 58 | CLI 的审计按工具调用 id 区分调用，父子代理共用一张表：id 相同时父轮的 `turn_end` 会把子代理还在等审批的调用记成 `policy_deny`；子代理被拒的调用只在父代理一轮结束时写账本（P117 修审批残留时发现，前一条实测约 6 次出现 1 次，后一条是读代码推断） | 真实模型的调用 id 一般不重复，影响面未评估 | 审计的键加上发起调用的 Agent |
 | 59 | `ctx.ui.confirm` 不收取消信号：没给 `ask`、靠 `ctx.ui` 审批的宿主，调用被取消后对话框收不回；PermissionRequest 钩子进程同样收不到 | 只影响自己实现 `ctx.ui` 而不给 `ask` 的宿主 | `host-ext` 的 `UiCapability.confirm` 加可选的信号参数 |
-| 60 | `extension-tasks.ts` 登记任务被拒时的 `stale_extension` 文案、交接失败时候选 Agent 收到的文案仍是通用说法（P117 只分了四种主要情况） | 少见路径上的报错不够准 | 遇到实际困惑再细分 |
-| 67 | 一次提问的结局在少见路径上不一致：`input` 被接管时没有 `agent_settled`；通道同步抛错时没有 `agent_end`、`agent_settled` 且重试看不到（#47）；提前退出迭代时半截回复不进对话、扩展收不到 `turn_end`；不理会取消信号的通道留下 `stop` 加 `aborted: true`；`prompt()` 不迭代就什么都不做；失败的一轮可借追加自定义消息带着失败回复重跑 | 宿主和扩展不能用一种写法覆盖所有结局；文档分情况写了。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 和 #47 一起定一套“每次提问必有的事件”再改 |
-| 68 | 队列与续接：取消后队列保留，下一次提问时悄悄进入对话；空闲时 `steer()`、`followUp()` 只入队；两个分队列的清空方法不返回内容；`resume()` 不检查对话末尾；`maxTurnsPerPrompt` 数的是轮次且之后改不了 | 宿主忘了 `clearQueue()` 会让旧消息混进新提问。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 遇到实际问题再改；文档已写明 |
-| 69 | 会话存储：构造后立刻同步读会话视图得到空会话且不报错（P121 起可以 `await sessionManager.ready()` 拿到非空 id）；起名在第一条消息前不落盘；自定义 `SessionStore` 要自己维护 `name`、读取频率和对象身份的要求在接口上看不出来；`messageCount` 含系统消息和所有分支 | 宿主重启后读到空值、名字丢失、自写存储慢或读不回名字。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 接口注释先补；行为改动另排 |
-| 70 | 报错与校验的零散问题：两个错误码没有抛出点；`invalid_state` 一码两义；`assembly.load` 的 strict 抛普通 `Error`；`registry.close()` 参数不合法时先失效后抛；`hostContext` 重名首次提问才报；`runLoop`、`createCodingTools` 对写错的参数静默；`createRetry()` 忘取 `.extension` 的报错看不懂；同名扩展不警告 | 写错时报错晚、报错文字帮不上忙，或者完全没有报错。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 集中做一轮“写错就早报” |
-| 71 | 扩展接口的手感：`optional` 子扩展失败时 Promise 仍拒绝；空闲时 `sendMessage` 绕过消息事件；宿主看不到改写后的工具参数；`promptSnippet` 无人读；`tool_search`、`codemode` 注册后默认不激活；`ext-resources` 选项形状不一致；`turn_end` 的 `entries` 整体替换；两种拦截文字规则不同；`ctx.writer`、`ctx.tasks` 处处判空 | 照直觉写会得到和预期不同的行为；文档逐条写了。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条评估，改接口前先看 gopan |
+| 60 | 交接失败时候选 Agent 收到的 `stale_extension` 文案仍是通用说法（P117 只分了四种主要情况；`extension-tasks.ts` 里到不了的那条分支 P122 删了） | 少见路径上的报错不够准 | 遇到实际困惑再细分 |
 | 72 | 包与发布：npm 上只有 10 个包且同号不同码；包导出 `.ts` 源码迫使使用方跟着配 tsconfig；CLI 的主入口一引入就启动；`host-ext` 的 `./ui` 不完整；`cross-spawn` 缺声明；两个包主入口导出过多；`ext-subagents`、`BrowserMemoryFileSystem` 用了全局接口却标称纯 ES；MCP 客户端版本写死 | 外部使用者现在只能从克隆安装；裸引擎里个别功能会失败。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 发 0.3.0 时一并处理（用户决定何时发） |
-| 73 | 模型协议：`isError` 在 OpenAI 两种协议下不传；只写 `ECONNRESET` 的错误不重试；配了备用模型后密钥失效也悄悄换模型；`Retry-After` 超限的原因第一次失败时看不到；Anthropic 通道估算输入量含已丢弃的回复；小程序适配器发现不了迟到的非 2xx | 个别失败不重试或原因不可见。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条修，各带测试 |
+| 73 | 模型协议：`isError` 在 OpenAI 两种协议下不传；配了备用模型后密钥失效也悄悄换模型；`Retry-After` 超限的原因第一次失败时看不到；小程序适配器发现不了迟到的非 2xx | 个别失败不重试或原因不可见。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条修，各带测试 |
 | 74 | CLI：常驻服务与同进程运行在十处行为不一致（`TAU_MODEL`、`-m`、审计入口、工具集、启动诊断等）；二十多种写错的输入被悄悄忽略；十处帮助文字与行为不符 | 用户照帮助文字操作得不到预期结果，写错配置没有提示。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | CLI 专门排一个阶段；帮助文字里的文档路径 P120 改成网站地址 |
-| 75 | P120 复测暴露的接口问题：`InMemorySessionStore` 不校验参数、错误晚到；`handover` 收到 async 回调时报错不说原因；宿主 `finishTurn` 返回结束时悄悄丢弃扩展的 `continue`；标准组合的 `permissions.policy` 类型比 `createToolPermissions` 严、只写 `assess` 的策略在子代理处出错；备用模型认不出 500、按文字认不出 502/504；用户提问和插话在会话里没有来源标记。全量见 [P120 实施记录](specs/phase-120-site.md#复测发现已改进文档的) | 照直觉写会晚报错、悄悄不生效或撤销错位置；文档已如实写并给了绕法 | 和 #67、#69、#70 一起排；`finishTurn` 丢 `continue` 至少先补 `reportError` |
 | 76 | P121 实施中发现、没有处理的：协议的 `thread/fork`、`thread/import` 没有 `permissionMode`；用户的 `!` 命令的 shell 不随 worktree 移动；`ext-lsp` 用 `ctx.cwd` 解析相对路径，移动那一轮是旧目录；第三方扩展调 `process.cwd()` 在常驻服务里拿到服务的目录；常驻服务模式下 `/trust` 只记在内存里的决定到不了服务进程。全量见 [P121 实施记录](specs/phase-121-security-and-delivery.md#另外发现没有处理的) | 少见路径上的行为和单进程 TUI 不一致 | 遇到实际问题再改；扩展文档可以先提醒用会话提供的目录而不是 `process.cwd()` |
+
+（P122 还清：#47、#67–#71、#75，以及 #60、#73 各一部分。逐条见 [P122](specs/phase-122-interface-cleanup.md)；其中按“不改”处理的几条是有意的设计，理由在规格书和 D118。）
 
 （P121 还清：#61–#66。密钥只发给同一处配置的地址；常驻服务里档位和 worktree 属于会话、服务不再改进程工作目录，顺带修了 worktree 里用相对路径能读出密钥文件、stdio MCP 服务器在服务目录启动两处；信任摘要跟随符号链接；`apply_patch` 的允许规则要求每个文件都被允许；启动时的信任确认只记住“信任”；坏掉的 `settings.json`、`trust.json` 不再被覆盖；钩子 `allow` 盖过 `ci` 是有意设计，写进文档。后台结果送达按方案 A：`trySendMessage` 返回投递结果、`sessionManager.ready()`、卸载取消扩展的任务、`triggerTurn` 缺宿主时报告、CLI 清队列不再丢扩展消息。）
 

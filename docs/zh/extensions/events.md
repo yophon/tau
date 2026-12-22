@@ -26,11 +26,11 @@ node --test examples/extension/events-effects.test.ts
 ## 处理器的形状
 
 ```ts
-type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContext) => Promise<R | void> | R | void;
+type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionHandlerContext) => Promise<R | void> | R | void;
 ```
 
 - `event` 是事件对象，`event.type` 等于事件名。
-- `ctx` 是扩展上下文：当前 Agent 的只读状态（`ctx.messages`、`ctx.model`、`ctx.signal`、`ctx.sessionManager`）和写会话用的 `ctx.writer`，见[写会话](session-writes.md)。`ctx` 是当前 Agent 的实时视图，不是为这次调用拍的快照。
+- `ctx` 是扩展上下文：当前 Agent 的只读状态（`ctx.messages`、`ctx.model`、`ctx.signal`、`ctx.sessionManager`），以及写会话用的 `ctx.writer`（见[写会话](session-writes.md)）和登记后台任务用的 `ctx.tasks`（见[后台任务](background-tasks.md)），后两个在处理器里一定有。`ctx` 是当前 Agent 的实时视图，不是为这次调用拍的快照。
 - 返回 `undefined`（或者不返回）表示“没有意见”。只有下文“返回值的效果”表里列出的事件才读返回值，其余事件是通知，返回值被忽略。
 - 处理器可以是异步的。一个事件触发时，内核按订阅顺序逐个等待它的处理器完成，再继续运行，所以一个慢的处理器会拖住整次运行。订阅顺序等于扩展的加载顺序，同一个扩展内等于调用 `api.on` 的顺序。例外是 `tool_execution_update`：工具不等它的处理器，工具连续报告几次进度时，这几次的处理器可能同时在运行（都会在 `tool_execution_end` 之前跑完）。
 - `api.on` 返回一个取消订阅的函数。初始化结束之后也可以调用 `api.on`，新的处理器排在列表末尾。
@@ -64,8 +64,8 @@ message_start (assistant)
 message_update (tool_call)
 message_end (assistant)
     host: assistant_message
-    host: tool_start
 tool_call (clock)
+    host: tool_start
 before_tool_execution (clock)
 tool_execution_start (clock)
 tool_execution_update (clock)
@@ -99,8 +99,8 @@ session_shutdown (quit)
 
 - `input` 和 `before_agent_start` 在用户消息进入会话之前触发，`agent_start` 在之后。
 - 每一轮以 `turn_start` 开始、`turn_end` 结束。模型调用了工具，内核通常会带着工具结果开始下一轮。不开始下一轮的情况有三种：这一批工具结果全都带 `terminate`（见下文 `tool_call` 的返回值），宿主给 Agent 配的 `finishTurn` 决定结束，或者运行被取消。
-- `message_start` 和 `message_end` 对运行期间写入会话的每一条消息都触发：用户消息、扩展注入的自定义消息、模型回复、工具结果。用 `event.message.role` 区分。只有模型回复在两者之间有 `message_update`。Agent 空闲时扩展用 `sendMessage()` 发的自定义消息是直接写入会话的，不触发这两个事件。
-- `agent_end` 在 `agent_before_settle` 之前。`agent_settled` 是最后一个，一次提问最多触发一次。`input` 处理器把输入标成已处理时运行根本没有开始，`agent_start`、`agent_end`、`agent_settled` 都不触发。
+- `message_start` 和 `message_end` 对写入会话的每一条消息都触发：用户消息、扩展发的自定义消息（Agent 空闲时发的也算）、模型回复、工具结果。用 `event.message.role` 区分。只有模型回复在两者之间有 `message_update`。宿主用 `agent.appendMessage()` 写入的消息不触发这两个事件。
+- `agent_end` 在 `agent_before_settle` 之前。`agent_settled` 是最后一个，一次提问触发一次。`input` 处理器把输入标成已处理时运行根本没有开始，不触发 `agent_start`、`agent_end`，只触发 `agent_settled`。
 - `session_start`、`session_shutdown` 不是内核自己触发的，示例里是宿主代码调用 `registry.notifySessionStart()` 和 `registry.notifySessionShutdown()` 触发的。见[生命周期](lifecycle.md)。
 
 一次回复里有多个工具调用时，默认是并行方式：内核先按顺序对每个调用依次触发 `tool_call`、`before_tool_execution`、`tool_execution_start`，然后这些工具同时执行（`tool_execution_update`、`tool_execution_end`、`tool_result` 按各自完成的先后触发），最后按调用顺序把结果逐条写入会话（`message_start`、`message_end`）。这一批里只要有一个工具标了 `executionMode: "sequential"`，或者宿主把 Agent 配成串行执行，整批就改为逐个处理：一个调用从 `tool_call` 走到结果写入会话，才轮到下一个。
@@ -128,9 +128,9 @@ session_shutdown (quit)
 | `tool_execution_end` | 工具的 `execute` 返回或抛错 | `toolCallId`、`toolName`；`result`：工具返回的结果；`durationMs`；`parentToolCallId` |
 | `tool_result` | 工具执行之后，结果写入会话之前。被拦下的调用没有这个事件 | `toolCallId`、`toolName`、`input`、`content`、`isError`；`details`、`usage`、`structuredContent`（工具给了才有）；`parentToolCallId` |
 | `turn_end` | 一轮结束：这一轮的工具结果都已写入会话。请求失败的那一轮也触发 | `turnIndex`；`message`：这一轮的模型回复；`toolResults`；`messageEntryId`、`toolResultEntryIds`：它们在会话日志里的条目编号；`outcome`：`"completed"`、`"error"` 或 `"aborted"`；`failure`：模型通道抛出的错误（请求失败时）；`entries`、`continue`：前面的处理器已经给出的结果 |
-| `agent_end` | 一次运行结束，包括失败和取消 | `messages`：整个对话 |
+| `agent_end` | 一次运行结束，包括失败、取消和抛错 | `messages`：整个对话；`error`：`prompt()` 即将抛出的错误，运行因抛错而结束时才有 |
 | `agent_before_settle` | `agent_end` 之后、没有排队的消息时。被取消的运行不触发 | `outcome`；`entries`、`continue`：含义同 `turn_end` |
-| `agent_settled` | 提问彻底结束，Agent 回到空闲。开始过运行的提问触发一次；`input` 返回 `handled` 的提问不触发 | `aborted`：是否因取消而结束 |
+| `agent_settled` | 提问彻底结束，Agent 回到空闲。每次提问一次，`input` 返回 `handled` 的提问也触发。例外是 `input`、`before_agent_start` 处理器抛错，或者用户消息没能写入会话：运行没有开始，不触发 | `aborted`：运行是否因为取消而停下；`error`：同 `agent_end` |
 
 下面四个事件不属于某次提问：
 
@@ -144,8 +144,9 @@ session_shutdown (quit)
 请求失败、取消时的顺序：
 
 - 模型通道返回的流在读取过程中出错（网络断开、服务返回错误等），`prompt()` 不会抛出。那一轮以一条 `stopReason` 为 `"error"` 的回复结束，照常经过 `message_end`、`turn_end`（`outcome` 是 `"error"`，带 `failure`）、`agent_end`、`agent_before_settle`、`agent_settled`。
-- 模型通道函数在返回流之前就同步抛错时，异常直接从 `prompt()` 抛出，后面的事件都不触发。`scriptedTransport` 的剧本用完就属于这种情况。
-- 取消的运行以 `agent_end`、`agent_settled`（`aborted` 为 `true`）结束，跳过 `agent_before_settle`。
+- 模型通道函数在返回流之前就同步抛错时，异常从 `prompt()` 抛出。抛出之前照常触发 `agent_end`、`agent_settled`，两者都带 `error`；没有这一轮的 `turn_end`。用户消息留在会话里。`scriptedTransport` 的剧本用完就属于这种情况。超过轮次上限（`max_turns`）时同样触发带 `error` 的 `agent_end` 和 `agent_settled`。
+- 取消的运行以 `agent_end`、`agent_settled`（`aborted` 为 `true`）结束，跳过 `agent_before_settle`。宿主提前退出 `for await` 等同于取消：流出一半的回复以 `stopReason` 为 `"aborted"` 写入会话，扩展照常收到 `turn_end`、`agent_end`、`agent_settled`。
+- `aborted` 说的是运行因为取消而停下，不是最后一条回复被截断。不理会取消信号的模型通道可能把回复完整交回来，这时回复的 `stopReason` 是 `"stop"`，`aborted` 仍是 `true`。
 
 ## 返回值的效果
 
@@ -154,7 +155,7 @@ session_shutdown (quit)
 | 事件 | 可以返回 | 效果 | 多个处理器 |
 | --- | --- | --- | --- |
 | `input` | `{ action: "transform", text, images? }` | 用新的文字（和图片）代替输入 | 依次改写，后一个看到前一个改过的文字 |
-| | `{ action: "handled" }` | 输入到此为止：不写入会话、不请求模型。`prompt()` 只给宿主产出一个 `agent_end` 就结束，没有 `agent_settled`；扩展的 `agent_start`、`agent_end`、`agent_settled` 处理器都不运行 | 第一个返回 `handled` 的生效，后面的处理器不再运行 |
+| | `{ action: "handled" }` | 输入到此为止：不写入会话、不请求模型。`prompt()` 给宿主产出 `agent_end`、`agent_settled` 就结束；扩展的 `agent_settled` 处理器照常运行，`agent_start`、`agent_end` 的不运行。运行中的插话和后续消息被接管时，只是那条消息不进队列 | 第一个返回 `handled` 的生效，后面的处理器不再运行 |
 | | `{ action: "continue" }` | 同不返回 | |
 | `before_agent_start` | `{ systemPrompt }` | 替换这次提问的系统提示词，改后的提示词会记入会话 | 依次替换，后一个从 `event.systemPrompt` 看到前一个的结果 |
 | | `{ message: { customType, content, display?, details? } }` | 在用户消息之前往会话里写一条自定义消息，模型能看到 | 每个处理器的消息都写入，按处理器顺序 |
@@ -163,15 +164,15 @@ session_shutdown (quit)
 | `prepare_request` | `{ transport?, model? }` | 只把这一次请求发往另一个模型通道或另一个模型。Agent 自己的模型不变，下一次请求重新从它开始 | 依次覆盖，后一个从事件对象看到前一个的选择 |
 | `message_end` | `{ message }` | 用返回的消息代替原消息写入会话。`role` 必须和原消息相同，否则被忽略 | 依次替换 |
 | `tool_call` | 原地修改 `event.input` | 改写工具参数。改后的参数再做校验，然后交给工具 | 依次修改同一个对象 |
-| | `{ block: true, reason?, terminate? }` | 工具不执行，模型收到错误结果 `Tool call blocked: <reason>`。`terminate: true` 表示希望这批工具调用结束后不再请求模型，同一批的每个结果都这样要求才生效 | 第一个拦截的生效，后面的处理器不再运行 |
-| `before_tool_execution` | `{ block: true, reason }` | 工具不执行，`reason` 原样成为模型收到的错误结果 | 第一个拦截的生效 |
+| | `{ block: true, reason?, terminate? }` | 工具不执行，`reason` 原样成为模型收到的错误结果。`terminate: true` 表示希望这批工具调用结束后不再请求模型，同一批的每个结果都这样要求才生效 | 第一个拦截的生效，后面的处理器不再运行 |
+| `before_tool_execution` | `{ block: true, reason? }` | 工具不执行，`reason` 原样成为模型收到的错误结果 | 第一个拦截的生效 |
 | `tool_result` | `{ content?, details?, structuredContent?, isError?, usage? }` | 用返回的字段覆盖工具结果，没返回的字段保持原样。只换 `content` 而没给 `structuredContent` 时，原来的 `structuredContent` 被丢弃 | 依次覆盖，后一个从事件对象看到前一个改过的结果 |
 | `turn_end`、`agent_before_settle` | `{ entries? }` | 往会话里追加条目。`entries` 是整个列表的替换值 | 后一个返回的 `entries` 整个替换前一个的；要保留前面的，从 `event.entries` 开始追加 |
 | | `{ continue? }` | `true` 表示要求再请求一次模型 | 最后一个给出 `continue` 的处理器决定；`event.continue` 是目前的值 |
 | `model_select`（`before`） | `{ cancel: true, reason? }` | 不切换，也不再触发 `after`。`setModel()` 返回的 Promise 兑现为 `false`（要 `await` 之后再判断） | 第一个取消的生效 |
 | | `{ model }` | 改成切换到另一个模型 | 依次改写，后一个看到 `event.selectedModel` |
 
-`tool_call` 和 `before_tool_execution` 的返回值会被检查：必须是 `undefined`、`null` 或一个对象，对象里出现的 `block`、`terminate` 必须是布尔值，`reason` 必须是字符串。通不过检查按处理器抛错处理，这次调用被拦下。字段可以不写：`{}` 和 `{ block: false }` 等同于不返回；`{ block: true }` 不带 `reason` 时用默认文案，`tool_call` 的是 `Tool call blocked: blocked by extension`，`before_tool_execution` 的是 `Tool call blocked by extension`。
+`tool_call` 和 `before_tool_execution` 的返回值会被检查：必须是 `undefined`、`null` 或一个对象，对象里出现的 `block`、`terminate` 必须是布尔值，`reason` 必须是字符串。通不过检查按处理器抛错处理，这次调用被拦下。字段可以不写：`{}` 和 `{ block: false }` 等同于不返回；`{ block: true }` 不带 `reason` 时，两个事件用的都是默认文案 `Tool call blocked by extension`。
 
 ### 改写参数和拦截工具调用
 
@@ -245,12 +246,12 @@ const secondLook: Extension = (api) => {
 
 - 取消的那一轮（`outcome` 是 `"aborted"`）不继续。
 - 正常结束的一轮：只有模型有新内容可回应时才继续，也就是对话的最后一条不是模型回复（比如这次追加了一条 `custom_message`），或者有排队的消息。否则请求被拒绝，并作为一条 `turn_end` 错误报告给宿主。
-- 失败的一轮（`outcome` 是 `"error"`）：只有对话的最后一条不再是那条失败的回复时才会重跑，否则请求被拒绝并报告。通常的做法是先把失败的回复从模型上下文里拿掉，[重试扩展](built-in.md#yophontau-ext-retry)就是这样做的。
-- 宿主给 Agent 配了 `finishTurn`，并且它对这一轮返回了 `{ action: "end" }`：运行在 `turn_end` 之后结束，`continue: true` 被丢弃，而且不报告（`registry.unhandledErrors` 里没有记录，错误接收器也收不到）。处理器返回的 `entries` 照常写入。
+- 失败的一轮（`outcome` 是 `"error"`）：重跑会原样再发一次刚失败的请求时，这个要求被拒绝并报告。往会话里追加一条 `custom_message`，或者先把失败的回复从对话里拿掉，都会让它重跑。[重试扩展](built-in.md#yophontau-ext-retry)用的是后一种，表示确实要把同一个请求再发一次。
+- 宿主给 Agent 配了 `finishTurn`，并且它对这一轮返回了 `{ action: "end" }`：运行在 `turn_end` 之后结束，`continue: true` 不生效，并作为一条 `turn_end` 错误报告给宿主。处理器返回的 `entries` 照常写入。
 
 “拿掉”的写法是 `await ctx.appendContextEdit(event.messageEntryId, null)`。会话日志里的每条消息有一个条目编号，`event.messageEntryId` 是这一轮回复的编号。`appendContextEdit(编号, null)` 往日志里追加一条记录，从此发给模型的上下文不再包含那条消息；日志里的原消息还在，没有被删除。
 
-追加一条 `custom_message` 也能让失败的一轮重跑，但这时失败的回复仍留在上下文里，会随下一次请求一起发给模型。
+失败和被取消的回复不管在不在对话里，内核组请求时都会去掉，任何模型通道都收不到。所以追加一条 `custom_message` 让失败的一轮重跑时，下一次请求里有这条消息，没有那条失败的回复。
 
 `turn_end` 和 `agent_before_settle` 都能要求继续，用途不同：
 
@@ -371,11 +372,11 @@ tau 有两套事件，名字有重叠，但不是同一个东西：
 | `text_delta`、`reasoning_delta`、`tool_call_delta` | 模型回复的增量 | `message_update` |
 | `assistant_message` | 一条模型回复已写入会话 | `message_end`（处理器改写之后的结果） |
 | `user_message` | 运行中途有消息进入会话：插话、后续消息、边界处理器追加的自定义消息 | `message_end` |
-| `tool_start` | 一个工具调用开始处理，在 `tool_call` 处理器之前。被拦下的调用也有 | 无 |
+| `tool_start` | 一个工具调用已经过全部 `tool_call` 处理器和参数校验，还没有经过 `before_tool_execution`（审批）。`input` 是改写之后的参数；在此之前就被拦下或参数不合法的调用也有这个事件，但没有 `input` | 无 |
 | `tool_update` | 工具的进度输出 | `tool_execution_update` |
 | `tool_result` | 工具结果已写入会话 | `tool_result`、`message_end` 之后的最终结果 |
 | `agent_end` | 一次运行结束。一次提问可能有多个 | `agent_end` |
-| `agent_settled` | 提问彻底结束。`input` 处理器返回 `handled` 的提问没有这个事件 | `agent_settled` |
+| `agent_settled` | 提问彻底结束。`prompt()` 没有抛错时一定是最后一个事件 | `agent_settled` |
 
 `input`、`before_agent_start`、`turn_start`、`context`、`turn_end` 这些扩展事件没有对应的宿主事件。扩展要把自己的状态告诉宿主，可以在工厂函数的选项里收一个回调（重试扩展的 `onEvent` 就是这样），或者用上面的消息总线。
 

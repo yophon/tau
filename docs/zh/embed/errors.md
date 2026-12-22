@@ -83,11 +83,11 @@ recorded: stopReason "error", errorMessage "HTTP 400: unknown model"
 
 还有一种情况走同一条路：通道正常给出了最终消息，但消息本身标着 `stopReason: "error"`。这时内核原样采用通道给的那条消息，`content` 和 `errorMessage` 是什么由通道决定，`errorMessage` 可能没有。
 
-通道在被调用时、还没返回流就直接抛错，不属于模型请求失败，它会让 `prompt()` 抛出，见下文“哪些情况 `prompt()` 会抛出”。
+通道在被调用时、还没返回流就直接抛错，不算模型请求失败，这个错误从 `prompt()` 抛出，见下文“哪些情况 `prompt()` 会抛出”。
 
 `errorMessage` 的常见形状（`HTTP 401: …`、`Network request failed: …` 等）见[错误码](../reference/errors.md#模型请求失败时的错误信息)。
 
-失败之后想让模型再答一次，调用 `agent.resume()`：它不加新消息，直接在现有对话上再请求一次。
+失败之后想让模型再答一次，调用 `agent.resume()`：它不加新消息，直接在现有对话上再请求一次。对话是空的，或者最后一条回复已经正常结束时没有可续接的内容，它抛出 `TauError`，`code` 为 `"invalid_state"`。
 
 ## 为什么要等循环结束再判断
 
@@ -100,7 +100,7 @@ recorded: stopReason "error", errorMessage "HTTP 400: unknown model"
 
 ## 最后一条回复的 `stopReason`
 
-循环结束后先看 `agent_settled.aborted`。它为 `true` 就是被取消了，不管取消发生在模型回答途中还是工具执行途中。没有被取消时，按最后一条回复的 `stopReason` 区分：
+循环结束后先看 `agent_settled.aborted`。它为 `true` 表示这次运行因取消而停下，不管取消发生在模型回答途中还是工具执行途中。它说的是运行，不是最后一条回复：自己写的通道如果不理会取消信号、照常返回了完整的回复，那条回复的 `stopReason` 是 `"stop"`，`aborted` 仍然是 `true`。没有被取消时，按最后一条回复的 `stopReason` 区分：
 
 | `stopReason` | 含义 | 宿主怎么处理 |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ outcome: {"status":"ended_after_tools"}
 `"toolUse"` 通常只出现在中途的回复上：内核执行完工具会带着结果再请求模型。它成为最后一条回复有这几种来源：
 
 - 这一批的每个工具结果都带了 `terminate: true`（见[自定义工具](tools.md#返回值)）。
-- 宿主的 `finishTurn` 选项要求结束。`finishTurn(turn, signal)` 是 `Agent` 的构造选项，内核在每一轮的回复和工具结果都确定之后、扩展的 `turn_end` 之前调用它，`turn` 是 `{ message, toolResults }`；它返回 `{ action: "end" }` 时运行在这一轮之后结束。
+- 宿主的 `finishTurn` 选项要求结束。`finishTurn(turn, signal)` 是 `Agent` 的构造选项，内核在每一轮的回复和工具结果都确定之后、扩展的 `turn_end` 之前调用它，`turn` 是 `{ message, toolResults }`；它返回 `{ action: "end" }` 时运行在这一轮之后结束。扩展的 `turn_end` 处理器同时要求继续时，以宿主的决定为准，那个要求被忽略并报告给[错误接收器](../extensions/handler-errors.md)。出错和被取消的轮次也会调用 `finishTurn`，但不看它的返回值，运行按出错或取消的规则结束。
 - 通道给出的回复标着 `"toolUse"`，内容里却没有任何工具调用。这时没有工具可执行，也没有工具结果，运行直接结束。
 
 运行在工具执行途中被取消时，最后一条回复也是 `"toolUse"`，但 `aborted` 为 `true`，已经在第一步判掉了。
@@ -162,10 +162,13 @@ outcome: {"status":"ended_after_tools"}
 ```text
 == 10. An extension takes the input: the model is never asked ==
   agent_end         last message: none
+  agent_settled     aborted: false
 outcome: {"status":"no_reply"}
 ```
 
-某个扩展的 `input` 处理器接管了这次输入（比如把它当成一条命令处理掉了），模型没有被请求。这时宿主只收到一个 `agent_end`，**没有 `agent_settled`**。所以不要把“收到 `agent_settled`”当作一次提问结束的唯一信号，迭代结束才是。
+某个扩展的 `input` 处理器接管了这次输入（比如把它当成一条命令处理掉了），模型没有被请求。这时宿主只收到 `agent_end` 和 `agent_settled`，中间没有任何 `assistant_message`。所以宿主要准备好“这次提问没有回复”的情况。
+
+只要迭代没有抛出错误，它的最后一个事件一定是 `agent_settled`，而且只有一个。
 
 ## 回复被输出上限截断
 
@@ -194,9 +197,9 @@ outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
 
 出错的回复和被取消的半截回复都记在会话里，宿主可以照常显示。它们通常也在 `agent.messages` 里；例外是被重试扩展重新执行的那次失败尝试，扩展在重试之前把它移出了上下文，它只留在会话记录里。
 
-`@yophon/tau-providers` 的四种模型通道在把对话转换成各家接口的格式时，会丢掉 `stopReason` 为 `"error"` 或 `"aborted"` 的助手消息。所以用这些通道时，下一次请求里模型看不到那条错误，也看不到自己说到一半的话，它看到的是用户消息后面直接跟着下一条用户消息。需要让模型知道“上一个回答被打断了”，宿主要自己在下一次提问的文字里说明。
+内核在组装请求时去掉 `stopReason` 为 `"error"` 或 `"aborted"` 的助手消息，不管用的是哪种通道。所以下一次请求里没有那条错误，也没有模型说到一半的话，用户消息后面直接跟着下一条用户消息。自己写的通道和测试用的 `scriptedTransport` 收到的 `request.messages` 也是这样，不需要自己过滤。
 
-这是通道做的事，不是内核做的。自己写的通道，以及测试用的 `scriptedTransport`，收到的 `request.messages` 里仍然有这些回复，见[不用密钥测试你的宿主](testing.md#和真实通道的差别)。
+需要让模型知道“上一个回答被打断了”，宿主要自己在下一次提问的文字里说明。
 
 ## 哪些情况 `prompt()` 会抛出
 
@@ -206,14 +209,14 @@ outcome: {"status":"answered","text":"Faster startup and two bug fixes."}
 | --- | --- | --- |
 | 上一次提问还没结束 | `TauError`，`code` 为 `"busy"` | 原来的运行不受影响，仍然占用着 Agent。见[运行控制](control.md#同一时刻只有一个运行) |
 | 超过 `maxTurnsPerPrompt` | `TauError`，`code` 为 `"max_turns"` | 上限之前的消息都在对话里，可以 `resume()`。见[运行控制](control.md#轮次上限maxturnsperprompt) |
-| 模型通道在被调用时直接抛错，还没有返回流 | 通道抛出的错误，原样 | 用户消息已经写进对话，没有回复 |
+| 模型通道在被调用时直接抛错，还没有返回流 | 通道抛出的错误，原样 | 用户消息已经写进对话，没有回复。可以 `resume()` |
 | 会话存储写入失败 | 存储抛出的错误，原样 | 没写成的那条消息不在对话里，即使它的内容已经流给了宿主 |
 | 宿主的 `finishTurn` 抛错或返回被拒绝的 Promise | 它抛出的错误，原样 | 这一轮的回复和工具结果已经写进对话 |
-| `hostContext` 选项给出的成员和内核的成员重名 | `TauError`，`code` 为 `"invalid_options"` | 构造 Agent 时不报错，第一次提问时才抛出。改掉成员名 |
+| `resume()` 时没有可续接的内容：对话是空的，或者已经回答完 | `TauError`，`code` 为 `"invalid_state"` | 对话没有变化。用 `prompt()` 提新的问题 |
 | 扩展的 `input`、`before_agent_start`、`context`、`context_with_system`、`prepare_request`、`message_end` 处理器抛错 | 处理器抛出的错误，原样 | 见[处理器抛错时会怎样](../extensions/handler-errors.md) |
 | 这个 Agent 的扩展注册表已经交接给了另一个 Agent | `TauError`，`code` 为 `"stale_extension"` | 这个 Agent 不能再用，改用新的 Agent |
 
-除了 `busy` 和 `stale_extension` 两行，抛出之后 Agent 都回到空闲，可以再次提问。宿主收不到这次提问的 `agent_settled`。
+除了 `busy` 和 `stale_extension` 两行，抛出之后 Agent 都回到空闲，可以再次提问。宿主收不到这次提问的 `agent_settled`。进入轮次循环之后才抛出的错误（比如超过轮次上限、通道直接抛错、存储写入失败），扩展的 `agent_end` 和 `agent_settled` 处理器照常运行，事件上的 `error` 就是这个错误，它们可以据此收尾。
 
 所以读取运行的循环外面要有一层 `try`：
 
@@ -270,16 +273,23 @@ try {
 } catch (error) {
 	console.log(describe(error));
 }
+try {
+	// What the host adds to the extension context may not be named like something the kernel puts there.
+	new Agent({ platform, model, transport: scriptedTransport([]), hostContext: () => ({ messages: [] }) });
+} catch (error) {
+	console.log(describe(error));
+}
 ```
 
 ```text
 invalid_options: AgentOptions.transport is required: the kernel speaks no protocol itself (use a transport from @yophon/tau-providers or your own)
 invalid_tool: Tool "ping" must declare a JSON Schema object in `parameters`
+invalid_options: hostContext member "messages" is named like a kernel member
 ```
 
 | 构造时的问题 | `code` |
 | --- | --- |
-| 没有传 `transport`；`toolScheduling` 取值不合法 | `"invalid_options"` |
+| 没有传 `transport`；`toolScheduling` 取值不合法；`hostContext` 给出的成员和内核的成员重名 | `"invalid_options"` |
 | 工具的 `parameters` 不是 JSON Schema 对象 | `"invalid_tool"` |
 | 把工具交给了一个不执行工具的组合（见[自选部件](compose.md)） | `"unsupported"` |
 

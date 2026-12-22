@@ -92,7 +92,7 @@ The `decision.source` of a tool call record says why the call ran or did not run
 | `cancelled` | The call was cancelled while waiting for approval (the whole turn was interrupted, a subagent was stopped, a script timed out), and nobody decided |
 | `hook_allow` | A hook approved it (`permissionDecision: "allow"` from `PreToolUse`, or `allow` from `PermissionRequest`) |
 | `hook` | A hook or extension blocked it, including blocked reads of credential files |
-| `policy_deny` | The mode or a built-in protection denied it directly, for example a write in the `read-only` mode, or a call that needs asking in the `ci` mode |
+| `policy_deny` | The mode or a built-in protection denied it directly, for example a write in the `read-only` mode, or a call that needs asking in the `ci` mode; also calls tau itself did not run, for example for an unknown tool or invalid arguments |
 | `no_approver` | Approval was needed, but nobody could be asked in this run (for example `-p` when standard input is not a terminal, or `--mode json`) |
 
 See [Permissions](permissions.md) for what rules, modes, and approvals mean.

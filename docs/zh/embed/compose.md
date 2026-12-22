@@ -64,7 +64,6 @@ class TableSessionStore implements SessionStore {
 	private readonly entries: SessionEntry[] = [];
 	private readonly byId = new Map<string, SessionEntry>();
 	private leafId: string | null = null;
-	private name: string | undefined;
 
 	constructor(table: Table, sessionId: string) {
 		this.table = table;
@@ -80,12 +79,10 @@ class TableSessionStore implements SessionStore {
 		// The leaf is the end of the branch in use. A new entry becomes the leaf; an entry of type
 		// "leaf" is a pointer that moves it to another entry (or to null, before the first entry).
 		this.leafId = entry.type === "leaf" ? entry.leafId : entry.id;
-		// The session's name is read from the metadata, so the store keeps track of the entries that set it.
-		if (entry.type === "session_info") this.name = entry.name;
 	}
 
 	async getMetadata(): Promise<SessionMetadata> {
-		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z", name: this.name };
+		return { id: this.sessionId, cwd: "/", timestamp: "2026-01-01T00:00:00.000Z" };
 	}
 
 	async getLeafId(): Promise<string | null> {
@@ -180,7 +177,7 @@ rows: 6
 
 | 方法 | 要求 |
 | --- | --- |
-| `getMetadata()` | 返回会话的 `id`、`cwd`（工作目录，没有就给一个固定字符串）和 `timestamp`（创建时间，ISO 字符串）。会话名也从这里读：`name` 要等于最近一个 `type` 为 `"session_info"` 的条目的 `name`，否则 `agent.setSessionName()` 写进去了，`sessionManager().getSessionName()` 仍然读不到。其余字段可选 |
+| `getMetadata()` | 返回会话的 `id`、`cwd`（工作目录，没有就给一个固定字符串）和 `timestamp`（创建时间，ISO 字符串）。其余字段可选。会话名不需要在这里维护，内核从最近一个起名的条目里读，这里的 `name` 只在没有这种条目时起作用 |
 | `getLeafId()` | 当前分支末端条目的 id。空会话返回 `null` |
 | `setLeafId(leafId)` | 把末端移到另一个条目，会话切换分支时由内核直接调用。这是第二个写入方法，新的末端要持久化。例子把它记成一个 `type` 为 `"leaf"` 的条目，这样重新加载后还在同一条分支上 |
 | `createEntryId()` | 返回一个在本会话里没用过的 id |
@@ -191,10 +188,10 @@ rows: 6
 
 实现时要注意：
 
-- **读取要快。** 标准日志在每次写入之后调用 `getEntries()` 和 `getMetadata()`，在每次模型请求之前调用 `getPathToRoot()`，校验 `agent.messages` 和从存储重建出来的对话一致。所以例子在内存里留了一份，数据库只承担写入和启动时的加载。
+- **读取要快。** 标准日志在每次写入之后调用 `getEntries()` 和 `getMetadata()`，在每次模型请求之前，以及加载、切换分支、压缩之后，调用 `getPathToRoot()`，校验 `agent.messages` 和从存储重建出来的对话一致。所以例子在内存里留了一份，数据库只承担写入和启动时的加载。
 - **每次返回同一批条目对象，交出去之后不要改。** 日志靠对象是否相同判断“只是在末尾多了几条”，从而增量更新；每次都返回新解析的对象仍然正确，只是每次写入都要整体重建。
 - **写入失败会让这次提问抛出。** `appendEntry` 被拒绝时，`prompt()` 以同一个错误拒绝，那条消息不算进对话。见[出错时](errors.md#哪些情况-prompt-会抛出)。
-- 条目是纯 JSON 数据，可以直接 `JSON.stringify`。消息条目的 `type` 是 `"message"`，除此之外还有标签、模型切换、压缩记录等类型。存储只需要认识两种：移动末端的 `"leaf"` 和带会话名的 `"session_info"`，其余原样存取。
+- 条目是纯 JSON 数据，可以直接 `JSON.stringify`。消息条目的 `type` 是 `"message"`，除此之外还有标签、模型切换、压缩记录等类型。存储只需要认识移动末端的 `"leaf"`，其余原样存取。
 - **加载是异步的。** Agent 构造之后在后台从存储加载会话。刚构造完就读 `agent.sessionManager()` 可能还是空的，先 `await agent.flush()`。
 - 给了 `session` 之后，模型看到的内容完全来自存储里的条目。`initialMessages` 只决定存储里的会话加载完成之前 `agent.messages` 显示什么。
 
@@ -353,7 +350,11 @@ model: another-model
 
 **工具执行器**是一个 `ToolExecutionFactory`：收到平台、扩展注册表、调度选项和一个提交结果的函数，返回 `runSequential`、`runParallel`、`runNested` 三个方法和一个 `runsTools` 标志。`runsTools` 为 `true` 的执行器必须同时带上 `createNestedCalls`（从 `/compose` 导入），否则构造 Agent 时抛出 `invalid_options`。类型定义在 [`agent-parts.ts`](../../../packages/kernel/src/agent-parts.ts)，标准实现是 [`batch-tools.ts`](../../../packages/kernel/src/batch-tools.ts)。
 
-**循环**是一个 `LoopFactory`：`(ports, settings) => LoopDriver`。`LoopDriver` 有 `prompt(input, signal)` 和 `resume(signal)` 两个方法，各自是一个产出 `AgentEvent` 的异步生成器。`ports` 是内核交给循环的一组窄接口（输入队列、会话、提交、模型、工具、扩展钩子、运行边界）；占用和释放 Agent、取消、收尾仍然由 `AgentCore` 负责。循环是受信任的宿主代码，内核不对它做隔离。契约在 [`loop-contract.ts`](../../../packages/kernel/src/loop-contract.ts)，标准循环是 [`turn-loop.ts`](../../../packages/kernel/src/turn-loop.ts)，一个只做单轮问答的小循环见 [`test-fixtures/mini-agent/mini.ts`](../../../test-fixtures/mini-agent/mini.ts)。
+**循环**是一个 `LoopFactory`：`(ports, settings) => LoopDriver`。`LoopDriver` 有 `prompt(input, signal)` 和 `resume(signal)` 两个方法，各自是一个产出 `AgentEvent` 的异步生成器。`ports` 是内核交给循环的一组窄接口（输入队列、会话、提交、模型、工具、扩展钩子、运行边界）；占用和释放 Agent、取消、收尾仍然由 `AgentCore` 负责。
+
+**取消之后循环必须自己结束。** `signal` 触发后，生成器要停止请求模型、收好已经发出的工具调用，然后返回。宿主提前退出 `for await` 时，内核触发同一个信号，再把生成器一直读到结束，期间没有人看它产出的事件；取消之后还在产出文字增量（`text_delta` 等）的循环会被直接关闭。用 `/compose` 导出的 `pullResponse()` 读模型的流时，把 `signal` 作为最后一个参数传给它，取消就会作用到流上。
+
+循环是受信任的宿主代码，内核不对它做隔离。契约在 [`loop-contract.ts`](../../../packages/kernel/src/loop-contract.ts)，标准循环是 [`turn-loop.ts`](../../../packages/kernel/src/turn-loop.ts)，一个只做单轮问答的小循环见 [`test-fixtures/mini-agent/mini.ts`](../../../test-fixtures/mini-agent/mini.ts)。
 
 循环工厂可以带一个 `capabilities` 属性，声明这个循环支持什么：
 
@@ -372,9 +373,9 @@ model: another-model
 
 | 组合 | 压缩（minify）后 | 再 gzip |
 | --- | ---: | ---: |
-| `AgentCore` 加自己写的最小循环、标准日志、不执行工具 | 46,867 | 14,583 |
-| `AgentCore` 加标准循环、标准日志、不执行工具 | 61,065 | 18,845 |
-| 默认 `Agent`（对照） | 77,189 | 23,842 |
+| `AgentCore` 加自己写的最小循环、标准日志、不执行工具 | 51,316 | 16,015 |
+| `AgentCore` 加标准循环、标准日志、不执行工具 | 63,256 | 19,586 |
+| 默认 `Agent`（对照） | 79,949 | 24,815 |
 
 单位是字节。数字随版本变化，在仓库根目录运行 `node scripts/review/kernel-size.mjs` 重新量。
 

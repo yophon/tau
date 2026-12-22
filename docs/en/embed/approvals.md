@@ -419,7 +419,7 @@ The texts for "the user declined" and "cancelled" differ, so the model and the l
 
 ## Order of events
 
-The host event `tool_start` is emitted before approval. So the UI first shows a tool call and only then the approval question; calls that are denied or cancelled also get a `tool_start`, followed by a `tool_result` whose `isError` is `true`. Do not read `tool_start` as "the tool has started running".
+The host event `tool_start` is emitted after extensions have rewritten the arguments and they have been validated, and before approval; its `input` is the arguments the tool will receive. So the UI first shows a tool call and only then the approval question; calls that are denied or cancelled also get a `tool_start`, followed by a `tool_result` whose `isError` is `true`. Do not read `tool_start` as "the tool has started running". A call refused before approval (the tool does not exist, the arguments are invalid, or an extension blocked it) also gets a `tool_start`, but without `input`.
 
 Below is the output when you press Ctrl+C while the question is open: first `tool_start`, then the question, then the question is withdrawn, and finally the error result of the call.
 

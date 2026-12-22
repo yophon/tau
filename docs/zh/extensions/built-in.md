@@ -77,7 +77,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 
 - **工厂函数**：`createToolPermissions({ policy, ask?, allowVotesFrom?, marks? })`，返回扩展。`policy` 通常是 `createDefaultPolicy({ mode })` 的返回值。
 - **主要选项**：`policy` 决定每个调用是放行、询问还是拒绝；`ask(request, signal)` 是宿主的询问界面，返回 `true` 表示同意。没有 `ask` 时改用 `ctx.ui.confirm`，两者都没有时需要确认的调用一律拒绝。
-- **档位**：`createDefaultPolicy` 的 `mode` 可以是 `"read-only"`、`"supervised"`（默认）、`"ci"`、`"accept-edits"`、`"autonomous"`、`"bypass"`。工具可以用 `risk: "low" | "medium" | "high"` 字段自报风险，供策略参考；这个字段只在装了本包时才起作用。
+- **档位**：`createDefaultPolicy` 的 `mode` 可以是 `"read-only"`、`"supervised"`（默认）、`"ci"`、`"accept-edits"`、`"autonomous"`、`"bypass"`。工具可以用 `risk: "low" | "medium" | "high"` 字段自报风险，供策略参考。字段在内核的 `Tool` 类型里，读它的是本包，不装就不起作用。
 - **订阅的事件**：`before_tool_execution`（判断和询问）、`context_with_system`（把整个被禁用的工具从请求的工具声明里去掉）。
 - **顺序**：放在你自己的扩展之后，见上文。
 - **详情**：[审批](../embed/approvals.md)；CLI 的规则写法见[权限](../cli/permissions.md)。
@@ -100,8 +100,8 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 
 上下文管理。主要入口 `createCompaction()` 在对话接近模型的上下文窗口时把较早的部分压缩成摘要，在请求因上下文溢出而失败时压缩后重跑一次。
 
-- **工厂函数**：`createCompaction(options?)`，返回 `{ extension, compact, request, usage, summarizer }`。`extension` 装进注册表，其余给宿主调用：`compact(agent, options?)` 立即压缩；`request(customInstructions?)` 要求在下一次请求之前压缩；`usage(source)` 读取上下文占用，`source` 是 Agent 或处理器收到的 `ctx`；`summarizer(agent, options?)` 返回给会话树导航写分支摘要的函数，策略不写摘要时返回 `undefined`。
-- **主要选项**：`settings: { enabled, reserveTokens, keepRecentTokens }`，默认 `true`、16384、20000，后两个数实际生效时不超过上下文窗口的四分之一；`auto`（默认 `true`）设为 `false` 时不再按阈值在每轮之前自动压缩，手动压缩和溢出后的恢复仍然有效；`summaryModel` 让摘要请求走另一个模型；`onEvent` 接收压缩的进度通知。按阈值自动压缩需要知道模型的上下文窗口大小（建 Agent 时的 `model.contextWindow`）。
+- **工厂函数**：`createCompaction(options?)`，返回 `{ extension, compact, request, usage, summarizer }`。`extension` 装进注册表，其余给宿主调用：`compact(agent, options?)` 立即压缩，`options.onEvent` 接收这一次的进度通知；`request(customInstructions?)` 要求在下一次请求之前压缩；`usage(source)` 读取上下文占用，`source` 是 Agent 或处理器收到的 `ctx`；`summarizer(agent, options?)` 返回给会话树导航写分支摘要的函数，策略不写摘要时返回 `undefined`。
+- **主要选项**：`settings: { enabled, reserveTokens, keepRecentTokens }`，默认 `true`、16384、20000，后两个数实际生效时不超过上下文窗口的四分之一；`auto`（默认 `true`）设为 `false` 时不再按阈值在每轮之前自动压缩，手动压缩和溢出后的恢复仍然有效；`summaryModel` 让摘要请求走另一个模型；`onEvent` 接收自动压缩的进度通知。按阈值自动压缩需要知道模型的上下文窗口大小（建 Agent 时的 `model.contextWindow`）。
 - **定义的事件**：`session_before_compact`、`session_compact`、`session_compact_failed`。
 - **同一个包里的另外两个扩展**：`createContextTools().extension` 给模型四个工具（`context_inspect`、`context_prune`、`context_compact`、`context_recall`）来查看和裁剪自己的工具输出；`createEditableContext().extension` 让模型把请求里的历史当作一份可编辑的副本。后者不能和 `createCompaction()` 一起装。
 - **顺序**：放最前。

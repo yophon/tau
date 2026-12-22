@@ -85,13 +85,13 @@ node examples/embed/control-queues.ts
 
 | 概念 | 范围 | 宿主看到的边界 |
 | --- | --- | --- |
-| 提问 | 一次 `prompt()` 或 `resume()` 调用，直到它引出的工作全部结束 | 迭代结束。进入过运行的提问以 `agent_settled` 收尾 |
+| 提问 | 一次 `prompt()` 或 `resume()` 调用，直到它引出的工作全部结束 | `agent_settled`，迭代的最后一个事件 |
 | 运行 | 提问里一段连续的工作，以 `agent_end` 收尾 | `agent_end` |
 | 轮次 | 一次模型请求，加上这次回复要求的整批工具调用 | 一个 `assistant_message`，后面跟着这一批的 `tool_start`、`tool_result` |
 
 一次提问通常只有一次运行，一次运行有一到多个轮次：模型每调用一批工具，内核就带着结果再请求一次，直到模型不再调用工具。
 
-一次提问也可能有多次运行。运行结束的那一刻如果队列里又有了消息（比如宿主在收到 `agent_end` 时调用了 `followUp()`，或者扩展在这时发了消息），内核在同一次提问里接着开始下一次运行。所以宿主在一次提问里可能收到不止一个 `agent_end`，而 `agent_settled` 最多一个。扩展的 `input` 处理器接管了输入时，这次提问没有进入运行，宿主只收到一个 `agent_end`，没有 `agent_settled`。怎么据此判断一次提问的结果，见[出错时](errors.md)。
+一次提问也可能有多次运行。运行结束的那一刻如果队列里又有了消息（比如宿主在收到 `agent_end` 时调用了 `followUp()`，或者扩展在这时发了消息），内核在同一次提问里接着开始下一次运行。所以宿主在一次提问里可能收到不止一个 `agent_end`。`agent_settled` 则恰好一个：只要迭代没有抛出错误，最后一个事件就是它。扩展的 `input` 处理器接管了输入时也一样，这时宿主只收到 `agent_end` 和 `agent_settled`。怎么据此判断一次提问的结果，见[出错时](errors.md)。
 
 ## 提前退出迭代会取消运行
 
@@ -120,12 +120,12 @@ conversation: user, assistant, toolResult "Stopped at page 1 of 3."
 
 工具 `crawl` 在第一页之后收到取消信号并返回，它的返回值照常记成这次调用的结果，然后 `for await` 语句才结束。循环退出时收尾已经做完，Agent 是空闲的。第二次模型请求没有发出。
 
-这样退出和调用 `agent.abort()` 有两点不同：
+这样退出的效果和调用 `agent.abort()` 相同：
 
-- 宿主收不到 `agent_end` 和 `agent_settled`，因为它已经不读了。
-- 如果退出时模型的回复正在流出，这条没写完的回复**不会**进入对话，对话停在用户消息上。用 `abort()` 取消时，已经流出的部分会作为一条被取消的回复保留下来。
+- 如果退出时模型的回复正在流出，已经流出的部分作为一条 `stopReason` 为 `"aborted"` 的回复留在对话里。
+- 扩展照常收到 `turn_end`、`agent_end` 和 `agent_settled`，可以做完自己的收尾。
 
-需要保留半截回答，或者需要读到收尾事件，就调用 `agent.abort()` 并继续读到迭代结束，不要直接 `break`。
+唯一的差别是宿主收不到之后的事件，因为它已经不读了。需要读到收尾事件，就调用 `agent.abort()` 并继续读到迭代结束。
 
 工具必须自己响应取消信号。一个不看信号的工具会让 `for await` 一直等到它自己跑完。
 
@@ -222,7 +222,7 @@ idle: true, requests sent: 1
 
 | 取消时的状态 | 结果 |
 | --- | --- |
-| 模型请求正在进行 | 模型通道（把请求发给模型并流式返回回复的那个函数）收到信号。`@yophon/tau-providers` 的通道和 `scriptedTransport` 会就此停止并报告“请求被取消”，内核把已经流出的内容保留为一条回复，`stopReason` 是 `"aborted"`。自己写的通道如果不理会信号、照常返回完整的回复，这条回复就按它返回的样子记录 |
+| 模型请求正在进行 | 模型通道（把请求发给模型并流式返回回复的那个函数）收到信号。`@yophon/tau-providers` 的通道和 `scriptedTransport` 会就此停止并报告“请求被取消”，内核把已经流出的内容保留为一条回复，`stopReason` 是 `"aborted"`。自己写的通道如果不理会信号、照常返回完整的回复，这条回复就按它返回的样子记录，`agent_settled` 的 `aborted` 仍然是 `true` |
 | 工具正在执行 | 工具通过 `execute` 的第二个参数收到信号。内核等它返回，它返回什么就记什么。内核不会强行终止一个工具 |
 | 工具调用还没开始 | 不执行。宿主仍然收到它的 `tool_start`，随后是一条错误结果，内容通常是 `Operation aborted`。本来就不会执行的调用（工具不存在、参数无法解析、被扩展拦下）得到的仍然是各自的错误结果 |
 | 审批提问正在等用户回答 | 提问函数通过第二个参数收到信号，宿主据此收回提示。见[审批](approvals.md) |
@@ -232,13 +232,13 @@ idle: true, requests sent: 1
 
 - 一条正常完成的回复里的每个工具调用都有一条结果，按模型发出调用的顺序写入。被取消或出错的回复是例外：它里面即使已经带着工具调用，这些调用也不执行，没有结果。
 - 取消之后不再发出下一次模型请求。
-- `agent_settled` 的 `aborted` 为 `true`。判断“这次提问是不是被取消了”看这个字段。
+- `agent_settled` 的 `aborted` 为 `true`。判断“这次提问是不是被取消了”看这个字段，不要看最后一条回复的 `stopReason`。
 
 Agent 空闲时调用 `abort()` 没有效果。
 
 也可以用自己的信号：`prompt()`、`resume()`、`startPrompt()`、`startResume()` 的最后一个参数是取消信号，标准的 `AbortSignal` 可以直接传，触发它和调用 `agent.abort()` 效果相同。
 
-被取消的那条半截回复留在 `agent.messages` 里，宿主可以照常显示。用 `@yophon/tau-providers` 的通道时，下一次请求里模型看不到它，原因见[出错时](errors.md#出错和被取消的回复模型看不到)。
+被取消的那条半截回复留在 `agent.messages` 里，宿主可以照常显示。内核不把它放进下一次请求，所以模型看不到它，见[出错时](errors.md#出错和被取消的回复模型看不到)。
 
 ## 运行中追加消息：`steer()` 与 `followUp()`
 
@@ -288,7 +288,9 @@ for await (const event of agent.prompt("Does the README's start command still wo
 - 参数和 `prompt()` 的输入一样：一个字符串，或者文字块加图片块的数组。
 - 返回 `Promise<"queued" | "handled">`。`"queued"` 表示已经入队；`"handled"` 表示某个扩展的 `input` 处理器接管了这条输入，它没有入队。
 - 消息真正进入对话时，宿主收到一个 `user_message` 事件。入队时没有事件。
-- 它们只负责入队，不启动运行。Agent 空闲时调用，消息就留在队列里，等下一次 `prompt()`：插话紧跟在那次提问的用户消息后面一起发给模型，后续消息在那次提问回答完之后送达。
+- 它们只在运行进行时有效。Agent 空闲时，或者运行刚好结束时调用，以 `TauError` 拒绝，`code` 为 `"not_running"`，什么都不入队。这时改用 `prompt()` 提问。
+- 扩展的 `input` 处理器抛错时，只有这一次调用以那个错误拒绝，正在进行的运行不受影响。
+- 进入对话的消息带着 `origin` 字段，值是 `"steer"` 或 `"followUp"`；`prompt()` 提交的消息是 `"prompt"`。它随消息存进会话，不发给模型。
 - 两队都有消息时，先送插话。
 
 队列里有多条消息时一次送几条，由两个构造选项决定：
@@ -338,10 +340,10 @@ queued: false
 | --- | --- |
 | `agent.hasQueuedMessages()` | 两个队列里是否还有消息 |
 | `agent.clearQueue(take?)` | 清空两个队列，返回 `{ steering, followUp }`，各是一个消息数组。给了 `take`（一个判断函数）时只取出它接受的消息，其余的按原来的顺序留在队列里 |
-| `agent.clearSteeringQueue()` | 只清空插话队列，不返回内容 |
-| `agent.clearFollowUpQueue()` | 只清空后续消息队列，不返回内容 |
+| `agent.clearSteeringQueue()` | 只清空插话队列，返回清掉的消息数组 |
+| `agent.clearFollowUpQueue()` | 只清空后续消息队列，返回清掉的消息数组 |
 
-队列里除了用户的插话和后续消息，还可能有扩展排队的自定义消息（`role: "custom"`），例如运行中途结束的后台任务的结果。它们不是用户输入的，不要放回输入框，也不要丢掉：先用 `agent.clearQueue((message) => message.role === "user")` 只取出用户的；运行已经结束时，再用 `agent.clearQueue()` 取出剩下的，逐条 `await agent.appendMessage(message)` 原样写进会话，模型在下一次运行时看到它们。还在运行时就留在队列里，由这次运行处理。扩展用 `trySendMessage` 排队的消息，宿主取走后没有在下一次提问之前写回会话的，扩展会得到 `TauError("cancelled")`；用后两个方法直接清掉的也一样。
+队列里除了用户的插话和后续消息，还可能有扩展排队的自定义消息（`role: "custom"`），例如运行中途结束的后台任务的结果。它们不是用户输入的，不要放回输入框，也不要丢掉：先用 `agent.clearQueue((message) => message.role === "user")` 只取出用户的；运行已经结束时，再用 `agent.clearQueue()` 取出剩下的，逐条 `await agent.appendMessage(message)` 原样写进会话，模型在下一次运行时看到它们。还在运行时就留在队列里，由这次运行处理。扩展用 `trySendMessage` 排队的消息，宿主取走后没有在下一次提问之前写回会话的，扩展会得到 `TauError("cancelled")`；用后两个方法取出的也一样。
 
 ## 同一时刻只有一个运行
 
@@ -409,13 +411,13 @@ conversation: user, assistant, toolResult "3 pages fetched.", assistant, toolRes
 answer: The docs have 3 pages.
 ```
 
-- 错误从 `for await` 抛出（`startPrompt()` 是 `done` 拒绝）。被截住的这次运行没有 `agent_end`，宿主也收不到 `agent_settled`。
+- 错误从 `for await` 抛出（`startPrompt()` 是 `done` 拒绝）。宿主收不到这次运行的 `agent_end`，也收不到 `agent_settled`；扩展会收到这两个事件，事件上的 `error` 就是这个错误。
 - 上限之前产生的消息都在对话里，Agent 回到空闲。
 - 排队的插话和后续消息留在队列里。
 - 一次提问里有多次运行时，它们共用这个上限。
 - 它数的是轮次，不是请求次数。失败之后被扩展（重试、溢出后压缩）重新执行的那一轮不重复计数，所以实际的模型请求次数可以多于上限。
 
-`agent.resume()` 不提交新的用户消息，直接在现有对话上继续请求模型，轮次从零重新计数。它适合对话末尾已经是“等模型回答”的状态：上面这种被上限截住的工具结果，或者一次失败的请求之后重试。内核不检查对话末尾是什么，在一段已经回答完的对话上调用它，模型会收到一次没有新内容的请求。
+`agent.resume()` 不提交新的用户消息，直接在现有对话上继续请求模型，轮次从零重新计数。它适合对话末尾已经是“等模型回答”的状态：上面这种被上限截住的工具结果，或者一次失败、被取消的请求之后重试。对话是空的，或者最后一条回复已经正常结束，而且队列里也没有消息时，没有可续接的内容，它抛出 `TauError`，`code` 为 `"invalid_state"`，不发出请求。
 
 ## 在命令行里接 Ctrl+C
 
@@ -477,20 +479,32 @@ const ask: ApprovalHandler = (request, signal) =>
 		userTypes("approval");
 	});
 
+/** The run may be over while its last events are still being shown: the line is then the next prompt. */
+async function steer(line: string, shown: Promise<void>): Promise<void> {
+	try {
+		await agent.steer(line);
+	} catch (error) {
+		if (!(error instanceof TauError && error.code === "not_running")) throw error;
+		await shown;
+		onLine(line);
+	}
+}
+
 /** Called with every line the user enters. */
 function onLine(line: string): void {
 	// An open approval question takes the line as its answer.
 	if (answerApproval) answerApproval(line);
 	// During a run the line steers it: the model reads it before its next request.
-	else if (running) void agent.steer(line);
+	else if (running) void steer(line, running);
 	// Otherwise it is a new prompt. Do not await the run here: lines keep coming while it runs.
 	else running = show(agent.prompt(line)).finally(() => (running = undefined));
 }
 ```
 
-两点要注意：
+三点要注意：
 
 - 判断“有运行在进行”用宿主自己的 `running`，它在事件循环读完之后才清掉。`agent.isIdle` 在最后一个事件 `agent_settled` 发出之前就已经是 `true`，用它判断，事件循环还没读完时到达的一行会被当作新的提问，和正在收尾的那次提问交错。
+- 运行结束之后、`running` 清掉之前到达的一行，`steer()` 会以 `not_running` 拒绝。`steer` 函数等事件循环读完，再把这一行交回 `onLine`，它就成了下一次提问。
 - 新的提问不要在 `onLine` 里 `await`。读输入的循环要一直转，运行期间用户打的字才能变成插话。
 
 运行结束时，队列里可能还留着没送出去的插话和后续消息：运行被取消时，它们不会进入对话（见上文“取消之后的队列”）。示例在每次提问的事件循环读完之后把它们取出来，显示给用户，由用户决定要不要重新输入：

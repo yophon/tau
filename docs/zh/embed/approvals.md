@@ -419,7 +419,7 @@ supervised, the handler throws
 
 ## 事件的顺序
 
-宿主事件 `tool_start` 在审批之前发出。所以界面上会先显示一次工具调用，然后才出现审批提示；被拒绝或被取消的调用同样有 `tool_start`，随后是一个 `isError` 为 `true` 的 `tool_result`。不要把 `tool_start` 当作“工具已经开始执行”。
+宿主事件 `tool_start` 在参数经过扩展改写和校验之后、审批之前发出，它的 `input` 是工具将要收到的参数。所以界面上会先显示一次工具调用，然后才出现审批提示；被拒绝或被取消的调用同样有 `tool_start`，随后是一个 `isError` 为 `true` 的 `tool_result`。不要把 `tool_start` 当作“工具已经开始执行”。在审批之前就被拒绝的调用（工具不存在、参数不合法、被扩展拦下）也有 `tool_start`，但没有 `input`。
 
 下面是提示开着时按 Ctrl+C 的输出：先是 `tool_start`，然后是提示，提示被收回，最后是这次调用的错误结果。
 

@@ -5,9 +5,9 @@ This page lists every event in tau, for looking up names, fields and return valu
 - **Host events** are the `AgentEvent`s that the host (the program that embeds tau) reads. The host creates an `Agent` object, calls `agent.prompt(input)` to get an event stream, and reads it one event at a time with `for await` to update its interface and decide the outcome. The host can only read these events, not change them.
 - **Extension events** are lifecycle events that extensions subscribe to. An extension is a function that receives an `api` object when it loads, and subscribes with `api.on(name, handler)`. Handlers run inside the kernel, and some events let a handler rewrite content, block a tool call or ask the run to continue.
 
-Messages and tool results pass through extensions before they reach the host, so what the host sees in `assistant_message` and `tool_result` is the content after extensions have rewritten it. Tool call arguments are the exception: `tool_start` is emitted before the extensions' `tool_call` handlers, and both it and `toolCall.arguments` in the `tool_result` event always carry the original arguments from the model. Only the tool itself receives the arguments as rewritten by extensions.
+Messages and tool results pass through extensions before they reach the host, so what the host sees in `assistant_message` and `tool_result` is the content after extensions have rewritten it. Tool call arguments come in both forms: in the `tool_start` and `tool_result` events, `toolCall.arguments` is always what the model wrote, and `input` is what the tool actually uses, after extensions have rewritten the arguments and the kernel has validated them.
 
-The names `agent_end`, `agent_settled` and `tool_result` exist in both sets. The first two have the same fields and differ only in who receives them; `tool_result` has different fields in each. Before you look something up, make sure you know which set you are looking at.
+The names `agent_end`, `agent_settled` and `tool_result` exist in both sets. The first two differ in one field: when a run ends by throwing, the one extensions receive also has `error`, while the host gets that exception from `for await`; `tool_result` has different fields in each. Before you look something up, make sure you know which set you are looking at.
 
 ## Three levels: prompt, run, turn
 
@@ -61,18 +61,18 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 | `tool_call_delta` | `index: number`, `name: string`, `argumentsText: string` | The model is writing a tool call. `argumentsText` is the full argument text so far, not a delta; `index` tells apart several calls in the same reply |
 | `assistant_message` | `message: AssistantMessage` | A model reply is complete and stored in the session. A failed request also produces this event, with `message.stopReason` set to `"error"` or `"aborted"` and the reason in `message.errorMessage` |
 | `user_message` | `message: UserMessage \| CustomMessage` | A message entered the conversation during a run: a steering message (`steer`), a follow-up message (`followUp`), a custom message an extension queued with `sendMessage()` or `trySendMessage()` during the run, or a custom message appended by a `turn_end` or `agent_before_settle` handler. These do not produce this event: the input of `prompt()` itself, messages injected by a `before_agent_start` handler, and custom messages held with `deliverAs: "nextTurn"` or `triggerTurn: false` and then written directly |
-| `tool_start` | `toolCall: ToolCall` | Processing of a tool call starts. Extensions have not seen it yet; blocked calls also get this event |
+| `tool_start` | `toolCall: ToolCall`, `input?: Readonly<Record<string, unknown>>` | A tool call is about to go to approval. The extensions' `tool_call` handlers and argument validation have run, and `input` holds the arguments the tool will use. Calls blocked before this step, calls to unknown tools and calls with invalid arguments also get this event, without `input` |
 | `tool_update` | `toolCall: ToolCall`, `partialOutput: string`, `stream?: "stdout" \| "stderr"` | A piece of output a tool reports while it runs |
-| `tool_result` | `toolCall: ToolCall`, `result: ToolResult`, `durationMs?: number` | The result of a tool call is stored in the session. Calls that were blocked, had invalid arguments or failed during execution also have a result, with `result.isError` set to `true`. `durationMs` is the time in milliseconds the tool's `execute` itself took, without the extensions' blocking, the argument validation or the wait for the user's approval before it. Only calls that ran (including those that failed while running) have this field; calls that never ran (blocked, denied, invalid arguments, not yet started when cancelled) do not |
+| `tool_result` | `toolCall: ToolCall`, `result: ToolResult`, `input?: Readonly<Record<string, unknown>>`, `durationMs?: number` | The result of a tool call is stored in the session. Calls that were blocked, had invalid arguments or failed during execution also have a result, with `result.isError` set to `true`. `input` is the same as in `tool_start`. `durationMs` is the time in milliseconds the tool's `execute` itself took, without the extensions' blocking, the argument validation or the wait for the user's approval before it. Only calls that ran (including those that failed while running) have this field; calls that never ran (blocked, denied, invalid arguments, not yet started when cancelled) do not |
 | `agent_end` | `messages: readonly AgentMessage[]` | A run ended. `messages` is the full conversation at this point. A prompt has one for each run |
-| `agent_settled` | `aborted: boolean` | The prompt is completely over and the Agent is idle again. At most once per prompt, and when it appears it is the last event |
+| `agent_settled` | `aborted: boolean` | The prompt is completely over and the Agent is idle again. As long as `prompt()` or `resume()` does not throw, this is always the last event, and there is exactly one. `aborted` means the run stopped because it was cancelled, not that the last reply was cut short: a transport that ignores the abort signal may still return a complete reply |
 
 Keep four things in mind when you read this table:
 
 - **Deciding the final outcome of a prompt**: in the loop, remember the last `assistant_message`, and after the event stream has been read to the end, check its `stopReason`. Whether the prompt was cancelled is in `agent_settled.aborted`. The `show` function above does this. Do not draw a conclusion as soon as an `assistant_message` with an error arrives: with the retry extension installed, a retryable failure first reaches the host as a failed reply, then the turn runs again and a later reply replaces it. Do not look at the last entry of `agent_end.messages` either: it can be a tool result or a custom message, and a prompt can have several `agent_end`s. See [When things fail](../embed/errors.md).
-- **When a prompt throws** (for example `max_turns` when the turn limit is exceeded), the exception is thrown from `for await`. The run that threw has no `agent_end`, and the prompt has no `agent_settled`. For runs earlier in the same prompt that had already ended, the host has already received their `agent_end`.
-- **When an extension takes over a new prompt** (an `input` handler returns `{ action: "handled" }` for the input of `prompt()`), the model is not called. The host receives only one `agent_end` and no `agent_settled`. So do not treat `agent_settled` as a signal that arrives for every prompt; the normal end of `for await` is that signal. When a steering message or follow-up message is taken over during a run, only that message stays out of the queue; the run in progress is not affected.
-- **`tool_start` does not mean the tool is already running**: after it, the call still goes through the extensions' blocking, argument validation and approval. For the same reason, do not time a tool by the gap between `tool_start` and `tool_result`: that gap includes the time spent waiting for the user to answer an approval question. For the tool's own running time, read `durationMs` on `tool_result`.
+- **When a prompt throws** (for example `max_turns` when the turn limit is exceeded), the exception is thrown from `for await`. The host receives neither the `agent_end` of the run that threw nor the prompt's `agent_settled`. For runs earlier in the same prompt that had already ended, the host has already received their `agent_end`.
+- **When an extension takes over a new prompt** (an `input` handler returns `{ action: "handled" }` for the input of `prompt()`), the model is not called. The host receives `agent_end` and then `agent_settled`, and the conversation is unchanged. When a steering message or follow-up message is taken over during a run, only that message stays out of the queue; the run in progress is not affected.
+- **`tool_start` does not mean the tool is already running**: after it, the call still goes through approval, and waits its turn when there is a concurrency limit; blocked calls get it too. For the same reason, do not time a tool by the gap between `tool_start` and `tool_result`: that gap includes the time spent waiting for the user to answer an approval question. For the tool's own running time, read `durationMs` on `tool_result`.
 
 ### Events from the lightweight loop
 
@@ -80,7 +80,7 @@ Keep four things in mind when you read this table:
 
 - The lightweight loop has no steering queue and no extensions, so it never produces `user_message` and has no extension events at all.
 - The `messages` of `agent_end` is a frozen copy of the whole history.
-- When the run throws or the host leaves `for await` early, there is no `agent_end`. To get every message, use the `append` callback instead of relying on events. See [The lightweight loop](../embed/loop.md).
+- When the run throws or the host leaves `for await` early, there is no `agent_end`. To get every message, use the `append` callback instead of relying on events; when the host leaves early, it also gets the half-streamed reply, with `stopReason` `"aborted"`. See [The lightweight loop](../embed/loop.md).
 
 ### Events extension packages give to the host
 
@@ -101,15 +101,15 @@ Compaction extension `createCompaction({ onEvent })` (`@yophon/tau-ext-compactio
 
 | Event | Fields | Meaning |
 |---|---|---|
-| `compaction` | `result: CompactionResult`, `reason?` | A compaction in the loop completed |
-| `compaction_failed` | `reason`, `errorMessage?`, `aborted: boolean` | A compaction in the loop failed or was cancelled |
+| `compaction` | `result: CompactionResult`, `reason?` | A compaction completed |
+| `compaction_failed` | `reason`, `errorMessage?`, `aborted: boolean` | A compaction failed or was cancelled |
 | `summarization_retry_scheduled` | `attempt`, `maxAttempts`, `delayMs`, `errorMessage` | The request that writes the summary failed and will be retried |
 | `summarization_retry_attempt_start` | `source: "compaction" \| "branchSummary"`, `reason?` | One retry of the summary request starts |
 | `summarization_retry_finished` | none | Retries of the summary request ended |
 
 `reason` is `"manual"`, `"threshold"` (the context is close to the limit) or `"overflow"` (recovery after a request failed because the context was too large).
 
-`compaction` and `compaction_failed` report only compactions the loop starts itself (near the limit, queued requests, recovery after overflow). When you call `compaction.compact(agent, { onEvent })` by hand, the result comes back through the return value and thrown exceptions, and the `onEvent` you pass there receives only the three `summarization_retry_*` events. The same applies to branch summaries with `compaction.summarizer(agent, { onEvent })`.
+`createCompaction({ onEvent })` receives the compactions the loop starts itself (near the limit, queued requests, recovery after overflow). When you call `compaction.compact(agent, { onEvent })` by hand, the events of that compaction go to the `onEvent` you pass there, and the result also comes back through the return value and thrown exceptions. A branch summary with `compaction.summarizer(agent, { onEvent })` is not a compaction; its `onEvent` receives only the three `summarization_retry_*` events.
 
 The subagent extension (`@yophon/tau-ext-subagents`) also has an `onEvent` in its `runSubagent` options. It receives the subagent's own `AgentEvent`s.
 
@@ -149,19 +149,19 @@ Defined in [`extension-events.ts`](../../../packages/kernel/src/extension-events
 | `context` | Before each request to the model, with the conversation about to be sent (without system messages) | `{ messages? }`; you can also edit `event.messages` in place |
 | `context_with_system` | After all `context` handlers, with the full content including system messages | `{ messages? }` |
 | `prepare_request` | Once per request, after the two events above | `{ transport?, model? }`, affecting only this request |
-| `message_start` | Once for each message written to the session during a run: user messages, custom messages, tool results (each followed immediately by its `message_end`), and model replies (before the request goes to the transport, while the reply is still empty) | none |
+| `message_start` | Once for each message written to the session: user messages, custom messages, tool results (each followed immediately by its `message_end`), and model replies (before the request goes to the transport, while the reply is still empty) | none |
 | `message_update` | Each delta of a streaming model reply: text, reasoning, tool calls. Not fired when the final message arrives | none |
-| `message_end` | Each message during a run, once it is final and before it is written to the session | `{ message? }`, replacing the message; the role must stay the same |
+| `message_end` | Each message, once it is final and before it is written to the session | `{ message? }`, replacing the message; the role must stay the same |
 | `tool_call` | A tool call from the model, before argument validation | `{ block?, reason?, terminate? }`; to change arguments, edit `event.input` in place |
-| `before_tool_execution` | After all `tool_call` handlers have run and the arguments pass validation, before the tool runs | `{ block: true, reason }`; the permission extension does approval here |
+| `before_tool_execution` | After all `tool_call` handlers have run and the arguments pass validation, before the tool runs | `{ block?, reason? }`; the permission extension does approval here |
 | `tool_execution_start` | The call passed blocking and validation and is about to run. Blocked calls do not get this event | none |
 | `tool_execution_update` | A tool reports output while it runs | none |
 | `tool_execution_end` | The tool's `execute` returned or threw, and the result has not entered the conversation yet | none |
 | `tool_result` | After the tool runs, before the result is written to the session. Blocked calls do not get this event | `{ content?, details?, structuredContent?, isError?, usage? }` |
 | `turn_end` | Each turn ends, with all of the turn's tool results already written to the session. Also fired for a turn whose request failed | `{ entries?, continue? }` |
-| `agent_end` | A run ends, including on failure and cancellation | none |
+| `agent_end` | A run ends, including on failure, on cancellation and when it throws. Has `error` when it ended by throwing | none |
 | `agent_before_settle` | After `agent_end`, when no messages are queued. Not fired for a cancelled run | `{ entries?, continue? }` |
-| `agent_settled` | The prompt is completely over and the Agent is idle. Fired once for each prompt that started a run | none |
+| `agent_settled` | The prompt is completely over and the Agent is idle. Fired once per prompt, including one an `input` handler took over; has `error` when it ended by throwing. Not fired when the prompt throws before a run starts, for example because an `input` handler threw | none |
 | `model_select` | When an extension calls `api.setModel()`, and when the host calls `registry.runModelSelectBefore()` and `registry.notifyModelSelected()`. `event.phase` is `"before"` or `"after"` | `{ cancel?, reason?, model? }`, effective only in the `before` phase |
 | `session_start` | When the host calls `registry.notifySessionStart(reason, ctx)` | none |
 | `session_shutdown` | When the host calls `registry.notifySessionShutdown(reason, ctx)` | none |
@@ -169,10 +169,10 @@ Defined in [`extension-events.ts`](../../../packages/kernel/src/extension-events
 
 A few points that are easy to misread:
 
-- **`message_start` and `message_end` do not fire only for model replies.** Every message written to the session during a run passes through them; use `event.message.role` to tell them apart. Custom messages an extension sends with `sendMessage()` or `trySendMessage()` while the Agent is idle, and those a host writes with `agent.appendMessage()`, are written to the session directly and do not fire these two events.
+- **`message_start` and `message_end` do not fire only for model replies.** Every message written to the session passes through them; use `event.message.role` to tell them apart. Custom messages an extension sends with `sendMessage()` or `trySendMessage()` while the Agent is idle pass through them too. Messages a host writes with `agent.appendMessage()` do not fire these two events.
 - **`terminate` only works together with `block: true`.** It means you want no further model request after this batch of tool calls. The run ends after the batch only if every result in the batch asks for this.
 - **`tool_execution_start` does not mean the tool has started running.** When a reply contains several tool calls, the kernel first finishes blocking and validation for each call in turn and emits this event, and only then lets them run concurrently. With a concurrency limit configured, calls also wait in a queue; if the run is cancelled in the meantime, `execute` may never be called.
-- **`continue: true` does not guarantee the run continues.** A cancelled turn does not continue. A turn that ended normally continues only if the model has something new to respond to (the last message in the conversation is not a model reply, or messages are queued). A failed turn runs again only after the failed reply has been removed from the context. A request that does not meet these conditions is ignored and reported to the host as an error.
+- **`continue: true` does not guarantee the run continues.** A cancelled turn does not continue. A turn that ended normally continues only if the model has something new to respond to (the last message in the conversation is not a model reply, or messages are queued). A failed turn does not run again when that would send the request that just failed unchanged: append a message first, or remove the failed reply from the conversation. Nor does the run continue when the host's `finishTurn` ended it. A request that does not meet these conditions is ignored and reported to the host as an error (not for a cancelled turn).
 - **The kernel does not emit `session_start` and `session_shutdown` by itself.** The command-line program emits them; when you embed tau yourself, the host must call the methods in the table above, or extensions that depend on these two events never get notified. See [Lifecycle](../extensions/lifecycle.md).
 - **The host calling `agent.setModel()` directly does not fire `model_select`.**
 

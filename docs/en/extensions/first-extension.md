@@ -131,6 +131,7 @@ What to know about `ExtensionRegistry.load`:
 | Load order | Extensions are set up one at a time in array order. Handlers for the same event run in this order |
 | `strict` | By default, a setup function that throws does not make `load()` fail: that extension is skipped, the error is recorded in `registry.loadErrors`, and the other extensions load as usual. With `{ strict: true }`, if any extension fails, `load()` releases the extensions already installed and throws `TauError("invalid_extension")`. See [Detecting extension load failures](handler-errors.md#detecting-extension-load-failures) |
 | Tools with the same name | When two extensions register tools with the same name, the one registered first wins and the conflict is recorded in `registry.warnings`. For tools registered during setup, "first" follows the extensions' load order |
+| Extensions with the same name | A `name` cannot repeat within a registry; the second extension fails to load |
 | One registry per Agent | A registry serves only one Agent at a time. Passing it to a second Agent throws `TauError("busy")`; to switch sessions, use `registry.handover`, see [Lifecycle](lifecycle.md) |
 | Closing | When the host is done, call `await registry.close()`. It cancels the extensions' background tasks and runs their cleanup functions; see [Lifecycle](lifecycle.md#closing-the-registry) |
 
@@ -230,7 +231,7 @@ What each option does:
 
 From then on, type check with `npx tsc` and run with `node <your-host-file>.ts`.
 
-When your extension uses types from other packages, install them the same way: writing `risk` on a tool needs `@yophon/tau-permissions` (`npm install ../tau/packages/permissions`), and registering commands needs `@yophon/tau-host-ext`. Both are used for types only; see [Registering tools and commands](tools-and-commands.md).
+When your extension uses types from other packages, install them the same way: registering commands needs `@yophon/tau-host-ext` (`npm install ../tau/packages/host-ext`), for types only; see [Registering tools and commands](tools-and-commands.md).
 
 ## Common pitfalls
 

@@ -66,10 +66,10 @@ What it cannot do:
 
 What is registered during setup is held back and takes effect all together after the setup function returns. When the setup function throws, nothing it registered takes effect, the cleanup functions it already registered run, and the error is recorded in `registry.loadErrors` (or thrown, with a `strict` load); see [Detecting extension load failures](handler-errors.md#detecting-extension-load-failures).
 
-`api.plugin(child, { optional? })` installs a child extension inside an extension. The child has its own setup function; what it registers takes effect and is unloaded together with the parent, and its cleanup runs before the parent's. It returns a Promise that rejects when the child's setup fails.
+`api.plugin(child, { optional? })` installs a child extension inside an extension. The child has its own setup function; what it registers takes effect and is unloaded together with the parent, and its cleanup runs before the parent's. It returns a Promise that resolves once the child is installed.
 
-- Without options, when the child fails, the parent fails to load too, even if the parent catches the rejection.
-- With `optional: true`, a failed child is only recorded (in `registry.loadErrors`, under the name `parent/child`) and does not by itself make the parent fail. The Promise still rejects, though: when the parent `await`s it, it must catch the rejection itself; otherwise the parent's setup function throws as well and still fails to load.
+- Without options, when the child fails, the Promise rejects and the parent fails to load too, even if the parent catches the rejection.
+- With `optional: true`, a failed child is only recorded (in `registry.loadErrors`, under the name `parent/child`), the Promise resolves to `undefined`, and the parent's setup goes on.
 
 ## Session start and end
 
@@ -158,7 +158,7 @@ What `close()` does:
 2. Every [background task](background-tasks.md) that has not finished is asked to cancel, the most recently registered first.
 3. It waits until all these tasks end. If the host gave a `drainDeadline`, it waits at most until that resolves.
 4. Once all tasks have ended, the cleanup functions run. If the host gave a `disposeDeadline`, it waits at most until that resolves.
-5. It returns the report. Failed task cancellation, wait timeouts, and failed cleanup never make `close()` throw; these problems are all in the report. The only case that throws is a wrong argument: when a deadline is not a Promise, `close()` throws `TauError("invalid_options")` synchronously, and by then the registry is already unusable.
+5. It returns the report. Failed task cancellation, wait timeouts, and failed cleanup never make `close()` throw; these problems are all in the report. The only case that throws is a wrong argument: when a deadline is not a Promise, `close()` throws `TauError("invalid_options")`, nothing has been closed, and the registry can still be used.
 
 The options of `registry.close(options?)` are two deadlines, both Promises that the host resolves when time is up (the kernel has no timers of its own): `drainDeadline` limits the wait for tasks, and `disposeDeadline` limits the time for cleanup. Without them, it waits indefinitely.
 
@@ -195,7 +195,7 @@ await registry.unload("build-watch");
 print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 ```
 
-`registry.unload(name)` unloads the extension named `name`. A registry allows several extensions with the same name, and all of them are unloaded together, so give an extension you want to unload on its own a unique name. On unload:
+`registry.unload(name)` unloads the extension named `name`. Names are unique within a registry: an extension with the same name as a loaded one fails to load, and the name is free again after an unload. On unload:
 
 - Its tools, handlers, services, and custom events disappear at once; from the next model request on, the model no longer sees its tools.
 - The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions do not run and a `TauError("timeout")` goes to the error sink.

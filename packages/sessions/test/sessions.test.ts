@@ -333,3 +333,26 @@ test("a session file written before the move (P68, f8fa376) opens and restores t
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("a name given before the first message is on disk; a session nothing was written to leaves no file (P122)", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "tau-name-first-"));
+	try {
+		const repo = new JsonlSessionRepo(new NodeFileSystem(dir), fakePlatform([]), dir, dir);
+		await repo.create();
+		assert.deepEqual(await repo.list(), []);
+		const recorder = await SessionRecorder.open(await repo.create());
+		await recorder.setName("plan the trip");
+		// Another process sees it, and the first message joins it.
+		const [listed] = await new JsonlSessionRepo(new NodeFileSystem(dir), fakePlatform([]), dir, dir).list();
+		assert.equal(listed?.name, "plan the trip");
+		await recorder.recordMessage({ role: "user", content: "hello", timestamp: 1 });
+		const restored = await restoreSession(await repo.open(listed));
+		assert.equal(restored.name, "plan the trip");
+		assert.deepEqual(
+			restored.messages.map((message) => message.role),
+			["user"],
+		);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

@@ -26,11 +26,11 @@ node --test examples/extension/events-effects.test.ts
 ## The shape of a handler
 
 ```ts
-type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionContext) => Promise<R | void> | R | void;
+type ExtensionHandler<E, R = undefined> = (event: E, ctx: ExtensionHandlerContext) => Promise<R | void> | R | void;
 ```
 
 - `event` is the event object. `event.type` equals the event name.
-- `ctx` is the extension context: read-only state of the current Agent (`ctx.messages`, `ctx.model`, `ctx.signal`, `ctx.sessionManager`) and `ctx.writer` for writing to the session; see [Writing to the session](session-writes.md). `ctx` is a live view of the current Agent, not a snapshot taken for this call.
+- `ctx` is the extension context: read-only state of the current Agent (`ctx.messages`, `ctx.model`, `ctx.signal`, `ctx.sessionManager`), `ctx.writer` for writing to the session (see [Writing to the session](session-writes.md)), and `ctx.tasks` for registering background tasks (see [Background tasks](background-tasks.md)). A handler always has the last two. `ctx` is a live view of the current Agent, not a snapshot taken for this call.
 - Returning `undefined` (or nothing) means "no opinion". Only the events listed in the "Return values" table below read the return value. The others are notifications, and their return values are ignored.
 - Handlers can be async. When an event fires, the kernel awaits its handlers one by one in subscription order before the run continues, so one slow handler holds up the whole run. Subscription order is extension load order, and within one extension it is the order of the `api.on` calls. The exception is `tool_execution_update`: the tool does not wait for its handlers, so when a tool reports progress several times in a row, the handlers for those reports may run at the same time (they all finish before `tool_execution_end`).
 - `api.on` returns a function that unsubscribes. You can also call `api.on` after setup; the new handler goes to the end of the list.
@@ -64,8 +64,8 @@ message_start (assistant)
 message_update (tool_call)
 message_end (assistant)
     host: assistant_message
-    host: tool_start
 tool_call (clock)
+    host: tool_start
 before_tool_execution (clock)
 tool_execution_start (clock)
 tool_execution_update (clock)
@@ -99,8 +99,8 @@ The output shows these rules:
 
 - `input` and `before_agent_start` fire before the user message enters the session; `agent_start` fires after.
 - Each turn starts with `turn_start` and ends with `turn_end`. When the model calls tools, the kernel usually starts another turn with the tool results. It does not in three cases: every tool result in the batch carries `terminate` (see the `tool_call` return value below), the `finishTurn` the host configured on the Agent decides to stop, or the run is cancelled.
-- `message_start` and `message_end` fire for every message written to the session during a run: user messages, custom messages injected by extensions, model replies, and tool results. Tell them apart with `event.message.role`. Only model replies have `message_update` between the two. A custom message that an extension sends with `sendMessage()` while the Agent is idle is written to the session directly and fires neither event.
-- `agent_end` comes before `agent_before_settle`. `agent_settled` is the last event and fires at most once per prompt. When an `input` handler marks the input as handled, no run starts at all, and `agent_start`, `agent_end`, and `agent_settled` do not fire.
+- `message_start` and `message_end` fire for every message written to the session: user messages, custom messages from extensions (including those sent while the Agent is idle), model replies, and tool results. Tell them apart with `event.message.role`. Only model replies have `message_update` between the two. A message the host writes with `agent.appendMessage()` fires neither event.
+- `agent_end` comes before `agent_before_settle`. `agent_settled` is the last event and fires once per prompt. When an `input` handler marks the input as handled, no run starts at all: `agent_start` and `agent_end` do not fire, only `agent_settled` does.
 - The kernel does not fire `session_start` and `session_shutdown` itself. In the example, host code fires them by calling `registry.notifySessionStart()` and `registry.notifySessionShutdown()`. See [Lifecycle](lifecycle.md).
 
 When one reply contains several tool calls, they run in parallel by default: the kernel first fires `tool_call`, `before_tool_execution`, and `tool_execution_start` for each call in order, then the tools run at the same time (`tool_execution_update`, `tool_execution_end`, and `tool_result` fire in the order each one finishes), and finally the results are written to the session one by one in call order (`message_start`, `message_end`). If any tool in the batch sets `executionMode: "sequential"`, or the host configures the Agent for sequential execution, the whole batch is processed one call at a time instead: a call goes from `tool_call` all the way to its result being written to the session before the next one starts.
@@ -128,9 +128,9 @@ In firing order. The "Fields" column leaves out `type`.
 | `tool_execution_end` | The tool's `execute` returned or threw | `toolCallId`, `toolName`; `result`: the result the tool returned; `durationMs`; `parentToolCallId` |
 | `tool_result` | After the tool runs, before the result is written to the session. Blocked calls do not get this event | `toolCallId`, `toolName`, `input`, `content`, `isError`; `details`, `usage`, `structuredContent` (only when the tool provided them); `parentToolCallId` |
 | `turn_end` | A turn ends: all of its tool results are in the session. Also fires for a turn whose request failed | `turnIndex`; `message`: the model reply of this turn; `toolResults`; `messageEntryId`, `toolResultEntryIds`: their entry ids in the session log; `outcome`: `"completed"`, `"error"`, or `"aborted"`; `failure`: the error the transport threw (when the request failed); `entries`, `continue`: the results earlier handlers already gave |
-| `agent_end` | A run ends, including failed and cancelled runs | `messages`: the whole conversation |
+| `agent_end` | A run ends, including failed and cancelled runs and runs that throw | `messages`: the whole conversation; `error`: what `prompt()` is about to throw, present only when the run ends that way |
 | `agent_before_settle` | After `agent_end`, when no messages are queued. Not fired for a cancelled run | `outcome`; `entries`, `continue`: same meaning as in `turn_end` |
-| `agent_settled` | The prompt is completely over and the Agent is idle again. Fires once for a prompt that started a run; not fired for a prompt whose `input` returned `handled` | `aborted`: whether it ended because of cancellation |
+| `agent_settled` | The prompt is completely over and the Agent is idle again. Fires once per prompt, including one whose `input` returned `handled`. The exception is a prompt whose `input` or `before_agent_start` handler threw, or whose user message could not be written to the session: no run started, and it does not fire | `aborted`: whether the run stopped because it was cancelled; `error`: as in `agent_end` |
 
 These four events do not belong to any prompt:
 
@@ -144,8 +144,9 @@ These four events do not belong to any prompt:
 Order when a request fails or is cancelled:
 
 - When the stream the transport returned fails while it is being read (the network drops, the service returns an error, and so on), `prompt()` does not throw. The turn ends with a reply whose `stopReason` is `"error"`, and the usual events follow: `message_end`, `turn_end` (`outcome` is `"error"`, with `failure`), `agent_end`, `agent_before_settle`, `agent_settled`.
-- When the transport function throws synchronously before it returns a stream, the exception propagates straight out of `prompt()` and none of the later events fire. A `scriptedTransport` that has run out of script is such a case.
-- A cancelled run ends with `agent_end` and `agent_settled` (`aborted` is `true`) and skips `agent_before_settle`.
+- When the transport function throws synchronously before it returns a stream, the exception is thrown from `prompt()`. Before that, `agent_end` and `agent_settled` fire as usual, both with `error`; the turn gets no `turn_end`. The user message stays in the session. A `scriptedTransport` that has run out of script is such a case. Exceeding the turn limit (`max_turns`) also fires `agent_end` and `agent_settled` with `error`.
+- A cancelled run ends with `agent_end` and `agent_settled` (`aborted` is `true`) and skips `agent_before_settle`. A host that leaves `for await` early cancels the run: the half-streamed reply is written to the session with `stopReason` `"aborted"`, and extensions get `turn_end`, `agent_end`, and `agent_settled` as usual.
+- `aborted` says that the run stopped because of a cancellation, not that the last reply was cut short. A transport that ignores the abort signal may hand back a complete reply; its `stopReason` is then `"stop"` while `aborted` is still `true`.
 
 ## Return values
 
@@ -154,7 +155,7 @@ Events not in this table are notifications, and their return values are ignored.
 | Event | Can return | Effect | Several handlers |
 | --- | --- | --- | --- |
 | `input` | `{ action: "transform", text, images? }` | Replaces the input with the new text (and images) | Applied in turn; each handler sees the text as the previous one changed it |
-| | `{ action: "handled" }` | The input stops here: nothing is written to the session and the model is not called. `prompt()` yields a single `agent_end` to the host and finishes, with no `agent_settled`; extension handlers for `agent_start`, `agent_end`, and `agent_settled` do not run | The first handler that returns `handled` wins; later handlers do not run |
+| | `{ action: "handled" }` | The input stops here: nothing is written to the session and the model is not called. `prompt()` yields `agent_end` and `agent_settled` to the host and finishes; extension handlers for `agent_settled` run as usual, those for `agent_start` and `agent_end` do not. For a steering or follow-up message during a run, only that message stays out of the queue | The first handler that returns `handled` wins; later handlers do not run |
 | | `{ action: "continue" }` | Same as returning nothing | |
 | `before_agent_start` | `{ systemPrompt }` | Replaces the system prompt for this prompt. The changed prompt is recorded in the session | Applied in turn; each handler sees the previous result in `event.systemPrompt` |
 | | `{ message: { customType, content, display?, details? } }` | Writes a custom message to the session before the user message. The model can see it | Every handler's message is written, in handler order |
@@ -163,15 +164,15 @@ Events not in this table are notifications, and their return values are ignored.
 | `prepare_request` | `{ transport?, model? }` | Sends only this one request to a different transport or model. The Agent's own model does not change, and the next request starts from it again | Each overrides the previous; a handler sees the previous choice on the event object |
 | `message_end` | `{ message }` | Writes the returned message to the session instead of the original. Its `role` must match the original, or it is ignored | Applied in turn |
 | `tool_call` | Modify `event.input` in place | Rewrites the tool arguments. The changed arguments are validated again and then passed to the tool | Each handler modifies the same object |
-| | `{ block: true, reason?, terminate? }` | The tool does not run, and the model gets the error result `Tool call blocked: <reason>`. `terminate: true` asks that the model not be called again after this batch of tool calls; it takes effect only when every result in the batch asks for it | The first block wins; later handlers do not run |
-| `before_tool_execution` | `{ block: true, reason }` | The tool does not run, and `reason` becomes the error result the model gets, unchanged | The first block wins |
+| | `{ block: true, reason?, terminate? }` | The tool does not run, and `reason` as is becomes the error result the model gets. `terminate: true` asks that the model not be called again after this batch of tool calls; it takes effect only when every result in the batch asks for it | The first block wins; later handlers do not run |
+| `before_tool_execution` | `{ block: true, reason? }` | The tool does not run, and `reason` as is becomes the error result the model gets | The first block wins |
 | `tool_result` | `{ content?, details?, structuredContent?, isError?, usage? }` | Overrides the tool result with the returned fields; fields not returned stay as they were. If you replace `content` without giving `structuredContent`, the original `structuredContent` is dropped | Each overrides the previous; a handler sees the result as changed so far on the event object |
 | `turn_end`, `agent_before_settle` | `{ entries? }` | Appends entries to the session. `entries` replaces the whole list | A later handler's `entries` replaces the earlier one's entirely; to keep earlier entries, start from `event.entries` and append |
 | | `{ continue? }` | `true` asks for one more request to the model | The last handler that gives `continue` decides; `event.continue` holds the current value |
 | `model_select` (`before`) | `{ cancel: true, reason? }` | Does not switch, and `after` does not fire. The Promise that `setModel()` returns resolves to `false` (check it after `await`) | The first cancel wins |
 | | `{ model }` | Switches to a different model instead | Applied in turn; each handler sees `event.selectedModel` |
 
-The return values of `tool_call` and `before_tool_execution` are checked: they must be `undefined`, `null`, or an object, and in the object `block` and `terminate` must be booleans and `reason` must be a string when present. A value that fails the check counts as the handler throwing, and the call is blocked. Fields are optional: `{}` and `{ block: false }` are the same as returning nothing. `{ block: true }` without `reason` uses a default message: `Tool call blocked: blocked by extension` for `tool_call`, and `Tool call blocked by extension` for `before_tool_execution`.
+The return values of `tool_call` and `before_tool_execution` are checked: they must be `undefined`, `null`, or an object, and in the object `block` and `terminate` must be booleans and `reason` must be a string when present. A value that fails the check counts as the handler throwing, and the call is blocked. Fields are optional: `{}` and `{ block: false }` are the same as returning nothing. `{ block: true }` without `reason` uses the default message `Tool call blocked by extension` for both events.
 
 ### Rewriting arguments and blocking tool calls
 
@@ -245,12 +246,12 @@ Each item in `entries` has one of these two shapes:
 
 - A cancelled turn (`outcome` is `"aborted"`) does not continue.
 - A turn that ended normally continues only when the model has something new to respond to: the last message of the conversation is not a model reply (for example, because this handler appended a `custom_message`), or messages are queued. Otherwise the request is refused and reported to the host as a `turn_end` error.
-- A failed turn (`outcome` is `"error"`) reruns only when the last message of the conversation is no longer the failed reply; otherwise the request is refused and reported. The usual approach is to remove the failed reply from the model's context first, which is what the [retry extension](built-in.md#yophontau-ext-retry) does.
-- The host gave the Agent a `finishTurn` that returned `{ action: "end" }` for this turn: the run ends after `turn_end`, and `continue: true` is dropped without any report (nothing in `registry.unhandledErrors`, nothing sent to the error sink). The `entries` the handlers returned are still written.
+- A failed turn (`outcome` is `"error"`): when running it again would send the request that just failed unchanged, the request to continue is refused and reported. Appending a `custom_message` to the session, or first removing the failed reply from the conversation, makes it run again. The [retry extension](built-in.md#yophontau-ext-retry) does the latter, which says that the same request really should be sent once more.
+- The host gave the Agent a `finishTurn` that returned `{ action: "end" }` for this turn: the run ends after `turn_end`, `continue: true` does not take effect, and this is reported to the host as a `turn_end` error. The `entries` the handlers returned are still written.
 
 To remove it, call `await ctx.appendContextEdit(event.messageEntryId, null)`. Every message in the session log has an entry id, and `event.messageEntryId` is the id of this turn's reply. `appendContextEdit(id, null)` appends a record to the log so that the context sent to the model no longer includes that message. The original message is still in the log; it is not deleted.
 
-Appending a `custom_message` also makes a failed turn rerun, but then the failed reply stays in the context and goes to the model with the next request.
+Failed and cancelled replies are left out when the kernel builds a request, whether or not they are still in the conversation, and no transport receives them. So when an appended `custom_message` makes a failed turn rerun, the next request has that message and not the failed reply.
 
 Both `turn_end` and `agent_before_settle` can ask to continue, for different purposes:
 
@@ -371,11 +372,11 @@ There are ten host events. How they map to extension events:
 | `text_delta`, `reasoning_delta`, `tool_call_delta` | Deltas of a model reply | `message_update` |
 | `assistant_message` | A model reply has been written to the session | `message_end` (the result after handlers rewrote it) |
 | `user_message` | A message entered the session during a run: a steering message, a follow-up message, or a custom message appended by a boundary handler | `message_end` |
-| `tool_start` | Processing of a tool call starts, before the `tool_call` handlers. Blocked calls get it too | none |
+| `tool_start` | A tool call has passed all `tool_call` handlers and argument validation, and has not reached `before_tool_execution` (approval) yet. `input` holds the arguments after rewriting; a call blocked or found invalid before this point gets the event too, without `input` | none |
 | `tool_update` | Progress output from a tool | `tool_execution_update` |
 | `tool_result` | A tool result has been written to the session | the final result after `tool_result` and `message_end` |
 | `agent_end` | A run ended. A prompt may have several | `agent_end` |
-| `agent_settled` | The prompt is completely over. Not sent for a prompt whose `input` handler returned `handled` | `agent_settled` |
+| `agent_settled` | The prompt is completely over. Always the last event when `prompt()` does not throw | `agent_settled` |
 
 The extension events `input`, `before_agent_start`, `turn_start`, `context`, and `turn_end` have no host counterpart. For an extension to tell the host about its own state, accept a callback in the factory function's options (as the retry extension's `onEvent` does), or use the message bus above.
 

@@ -61,7 +61,7 @@ async function agentOver(store: Awaited<ReturnType<typeof repo.create>>, replies
 try {
 	console.log("== first start ==");
 	// #region create
-	// create() makes a store but no file: the file appears when the first message is written.
+	// create() makes a store but no file: the file appears when the first entry is written.
 	const created = await repo.create();
 	console.log(`files after create(): ${filesOnDisk()}`);
 	const first = await agentOver(created, ["Paris.", "About two million."]);

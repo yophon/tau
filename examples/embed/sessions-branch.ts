@@ -72,38 +72,24 @@ const otherBranch = (): string =>
 		.join(" / ");
 
 // #region undo
-/** Where the conversation stood before each prompt, the latest last. Undo goes back there. */
-const undoPoints: (string | null)[] = [];
-
-async function send(input: string): Promise<void> {
-	// The session view is empty until the agent has loaded the session; flush() waits for that.
+/** Undoes the last prompt and all that followed it. Returns its text, for the user to edit and send again. */
+async function undo(): Promise<string | undefined> {
+	// Messages have no entry id until the agent has loaded the session; flush() waits for that.
 	await other.flush();
-	undoPoints.push(other.sessionManager().getLeafId());
+	// The remark made with steer() is a user message too. `origin` says how each one came in.
+	const lastPrompt = other.messages.findLast((message) => message.role === "user" && message.origin === "prompt");
+	const promptId = lastPrompt && other.entryIdOf(lastPrompt);
+	if (!promptId) return undefined;
+	return (await navigation.navigate(other, promptId, { summarize: false })).editorText;
+}
+// #endregion
+
+for (const input of ["What is the capital of France?", "How many people live there?"]) {
 	for await (const event of other.prompt(input)) {
 		// The user adds a remark while the tool runs.
 		if (event.type === "tool_update") await other.steer("Count the suburbs too.");
 	}
 }
-
-async function undo(): Promise<void> {
-	const point = undoPoints.pop();
-	// null: the prompt was the first of the session; the conversation goes back to empty.
-	if (point !== undefined) await other.moveLeaf(() => ({ leafId: point }));
-}
-// #endregion
-
-await send("What is the capital of France?");
-await send("How many people live there?");
 console.log(`\nbranch: ${otherBranch()}`);
-
-// #region undo-wrong
-// Wrong: the last user message is not always the last prompt. A steering message (and a follow-up
-// message) enters the conversation as a user message too.
-const lastUserMessage = other.messages.filter((message) => message.role === "user").at(-1);
-const wrongTarget = lastUserMessage && other.entryIdOf(lastUserMessage);
-if (wrongTarget) await navigation.navigate(other, wrongTarget, { summarize: false });
-console.log(`back before the last user message: ${otherBranch()}`);
-// #endregion
-
-await undo();
-console.log(`after undo(): ${otherBranch()}`);
+console.log(`undone: "${await undo()}"`);
+console.log(`branch: ${otherBranch()}`);

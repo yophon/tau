@@ -144,11 +144,11 @@ const agent = assembly.createAgent({ model, transport, tools });
 
 | 导入的内容 | 压缩后（字节） | gzip 后（字节） |
 |---|---|---|
-| `runLoop`（轻量循环，不带工具） | 22,707 | 7,769 |
-| `runLoop` 加 `fixedTools` | 35,455 | 11,518 |
-| `AgentCore` 加标准循环和会话日志，不带工具 | 61,065 | 18,845 |
-| `Agent`（默认入口） | 77,189 | 23,842 |
-| `Agent` 加 `ExtensionRegistry`（要装扩展时） | 107,381 | 32,610 |
+| `runLoop`（轻量循环，不带工具） | 23,770 | 8,200 |
+| `runLoop` 加 `fixedTools` | 37,161 | 12,131 |
+| `AgentCore` 加标准循环和会话日志，不带工具 | 63,256 | 19,586 |
+| `Agent`（默认入口） | 79,949 | 24,815 |
+| `Agent` 加 `ExtensionRegistry`（要装扩展时） | 110,752 | 33,843 |
 
 内核没有运行时依赖，所以这些数字就是全部。模型协议、扩展包和宿主适配器各自另算。
 

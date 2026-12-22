@@ -4,7 +4,6 @@
 import { createAssembly } from "@yophon/tau-assembly";
 import { describeError, type Extension, type Tool, textResult, toolResultText } from "@yophon/tau-kernel";
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
-import type {} from "@yophon/tau-permissions";
 
 const sendEmail: Tool = {
 	name: "send_email",

@@ -57,6 +57,12 @@ try {
 } catch (error) {
 	console.log(describe(error));
 }
+try {
+	// What the host adds to the extension context may not be named like something the kernel puts there.
+	new Agent({ platform, model, transport: scriptedTransport([]), hostContext: () => ({ messages: [] }) });
+} catch (error) {
+	console.log(describe(error));
+}
 // #endregion
 
 console.log("\n== A channel that throws when it is called ==");
@@ -127,18 +133,5 @@ console.log("\n== A finishTurn callback that throws ==");
 	});
 	console.log(describe(await run(agent, "Hello.")));
 	// The reply was already written when the callback ran.
-	console.log(state(agent));
-}
-
-console.log("\n== A hostContext member named like a kernel member ==");
-{
-	// The constructor accepts it: the clash is found when the first extension context is built.
-	const agent = new Agent({
-		platform,
-		model,
-		transport: scriptedTransport(["Hello!"]),
-		hostContext: () => ({ messages: [] }),
-	});
-	console.log(describe(await run(agent, "Hello.")));
 	console.log(state(agent));
 }

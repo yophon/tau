@@ -92,7 +92,7 @@ tau audit --json                              # raw records, one JSON object per
 | `cancelled` | 等待审批时这次调用被取消（整轮被中断、子代理被停止、脚本超时），没有人作出决定 |
 | `hook_allow` | 钩子批准（`PreToolUse` 的 `permissionDecision: "allow"`，或 `PermissionRequest` 的 `allow`） |
 | `hook` | 钩子或扩展拦下，包括读取凭据文件被拦下的情况 |
-| `policy_deny` | 档位或内置保护直接拒绝，例如 `read-only` 档位下的写操作、`ci` 档位下需要询问的调用 |
+| `policy_deny` | 档位或内置保护直接拒绝，例如 `read-only` 档位下的写操作、`ci` 档位下需要询问的调用；还有 tau 自己没有执行的调用，例如工具不存在、参数不合法 |
 | `no_approver` | 需要审批，但这次运行没有人可以问（例如标准输入不是终端的 `-p`、`--mode json`） |
 
 规则、档位和审批的含义见[权限](permissions.md)。

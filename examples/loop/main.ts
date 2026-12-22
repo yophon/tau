@@ -16,11 +16,10 @@ import {
 	defaultPlatform,
 	errorResult,
 	type Tool,
-	type ToolResultMessage,
 	textResult,
 	toolResultText,
 } from "@yophon/tau-kernel";
-import { inspectHistory, runLoop } from "@yophon/tau-kernel/loop";
+import { inspectHistory, runLoop, toolResultMessage } from "@yophon/tau-kernel/loop";
 import { fixedTools } from "@yophon/tau-kernel/loop/tools";
 import { type ScriptedReply, scriptedTransport } from "@yophon/tau-kernel/testing";
 import { createOpenAICompatTransport } from "@yophon/tau-providers";
@@ -167,15 +166,8 @@ function recover(file: string): boolean {
 		console.log(`[recover] ${call.name} (${call.id}) has no stored result; storing an error result`);
 		// Whether the tool ran is unknown here. This tool only reads, so asking the model to call it again
 		// is harmless. For a tool with side effects, find out what happened before you answer for it.
-		const interrupted: ToolResultMessage = {
-			role: "toolResult",
-			toolCallId: call.id,
-			toolName: call.name,
-			content: [{ type: "text", text: "Interrupted before the result was stored. Call the tool again." }],
-			isError: true,
-			timestamp: Date.now(),
-		};
-		appendRow(file, interrupted, false);
+		const text = "Interrupted before the result was stored. Call the tool again.";
+		appendRow(file, toolResultMessage(call, text, { isError: true }), false);
 	}
 	// A system message can be stored on its own (the prompt or the tools changed), so skip those.
 	const last = rows.findLast((row) => row.message.role !== "system");

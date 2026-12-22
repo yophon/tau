@@ -203,7 +203,7 @@ A few rules:
 - **When the service says how long to wait, follow it.** If the response has a `retry-after-ms` or `Retry-After` header (the former takes precedence), it replaces the backoff delay. If it exceeds `maxAgentDelayMs`, there are no more retries; if some retries already happened, the `finalError` of `auto_retry_end` is `Server requested <N>s retry delay (max: <M>s)`. This check applies only when `maxAgentDelayMs` is greater than 0.
 - **A wait can be cancelled.** When the user cancels the run, the wait ends at once and the run ends as cancelled.
 - **It must go last in the registry.** It decides whether to redo a turn after the other extensions have handled it. With the compaction extension, compaction comes first and retries last.
-- **Only failures thrown from the reply stream are retried.** A transport is a function that returns an async iterator. If you write your own, throw failures during iteration (in a transport written as an `async function*`, a `throw` in the function body does this). If the transport function throws synchronously at the moment it is called, before it returns an iterator, the error is thrown straight out of `agent.prompt()`. It neither becomes a failed reply nor gets retried.
+- **Only failures thrown from the reply stream are retried.** A transport is a function that returns an async iterator. If you write your own, throw failures during iteration (in a transport written as an `async function*`, a `throw` in the function body does this). If the transport function throws synchronously at the moment it is called, before it returns an iterator, the error is thrown from `agent.prompt()`. It neither becomes a failed reply nor gets retried.
 
 ### Retry events
 
@@ -298,7 +298,7 @@ try {
 }
 ```
 
-`resume()` submits no new user message and continues requesting the model on the existing conversation. The failed reply at the end of the conversation stays in the record, and the transports of `@yophon/tau-providers` skip it when they send a request. With the standard assembly, put this extension in `assembly.load([routing])`; it is then placed before the retry extension. The example first fails as in the previous section, and then the backup model carries on:
+`resume()` submits no new user message and continues requesting the model on the existing conversation. The failed reply at the end of the conversation stays in the record, and the kernel leaves it out when it builds a request. With the standard assembly, put this extension in `assembly.load([routing])`; it is then placed before the retry extension. The example first fails as in the previous section, and then the backup model carries on:
 
 ```text
 Continuing the failed run on another model

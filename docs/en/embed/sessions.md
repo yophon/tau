@@ -70,7 +70,7 @@ Repository methods:
 | Method | What it does |
 |---|---|
 | `list()` | All the sessions in the directory, most recently active first. Returns an empty array when the directory does not exist; files that cannot be read are skipped |
-| `create(options?)` | Creates a session and returns its store. **No file exists yet**: the file appears when the first message is written. Entries written before that (a name, for example) stay in memory and reach the disk together with the first message. So a new session that has never been prompted leaves no file, and if the process exits at that point, any name you gave it is lost |
+| `create(options?)` | Creates a session and returns its store. **No file exists yet**: the file appears when the first entry is written, and both prompting and naming the session write one. So a new session that nothing was ever written to leaves no file |
 | `open(metadata)` | Opens one of the items `list()` returned and returns its store |
 | `delete(metadata)` | Deletes the session file |
 | `fork(source, options?)` | Copies a session into a new, independent session. With no options it copies every entry, including all branches. With `entryId` it copies a single path: by default (`position: "before"`) the entry must be a user message, and the copy stops just before it, without that message; `position: "at"` copies up to and including the entry |
@@ -108,7 +108,7 @@ On the first start, create a session and ask two questions:
 
 <!-- snippet: examples/embed/sessions-resume.ts#create -->
 ```ts
-// create() makes a store but no file: the file appears when the first message is written.
+// create() makes a store but no file: the file appears when the first entry is written.
 const created = await repo.create();
 console.log(`files after create(): ${filesOnDisk()}`);
 const first = await agentOver(created, ["Paris.", "About two million."]);
@@ -180,7 +180,7 @@ This point is easy to get wrong.
 
 - **With `session`, what the model is sent comes only from the session.** Each request is rebuilt from the entries of the store's current branch, and `initialMessages` plays no part. Leave it out and the model still sees the earlier conversation.
 - **In that case `initialMessages` decides only one thing**: whether `agent.messages` has content at the moment the agent is constructed. After construction, the agent loads messages from the session in the background. This is asynchronous, so without `initialMessages`, reading `agent.messages` right away gives an empty array; it holds the session's messages only once `await agent.flush()` completes or the first run starts. If the host wants to show the conversation history immediately at startup, pass in the messages `restoreSession()` returned, or `await agent.flush()` before reading.
-- **Without `session`**, `initialMessages` is the starting content of the in-memory session and is written into that in-memory log. Pass ordinary conversation messages here. If you pass the result of `restoreSession()` as is, its system message will sit alongside the system messages that later runs record.
+- **Without `session`**, `initialMessages` is the starting content of the in-memory session and is written into that in-memory log. System messages at its start are ignored, because the kernel records one of its own from this agent's prompt and tools. So you can pass the messages `restoreSession()` returned as they are.
 
 ## Four layers
 
@@ -191,7 +191,7 @@ This point is easy to get wrong.
 | All entries of the session | Every entry in the store: messages on all branches, plus records of naming, compaction, leaf moves and so on | `agent.sessionManager().getEntries()` |
 | The current branch | The entries on the path from the first entry to the current leaf | `agent.sessionManager().getBranch()` |
 | Messages of the current branch | The current branch replayed as a list of messages: compacted parts are replaced by their summary, and system messages as well as failed and cancelled replies are included | `agent.messages`, or `restoreSession(store).messages` |
-| The request sent to the model service | The transport turns the previous layer into the format the protocol requires, leaving out failed and cancelled replies along the way | The host usually does not need to read it |
+| The request sent to the model service | The kernel takes the previous layer without the failed and cancelled replies, extensions process it, and the transport turns it into the format the protocol requires | The host usually does not need to read it |
 
 Render the conversation UI from the third layer. Build features such as "history" or "branch tree" from the first two.
 
@@ -203,7 +203,7 @@ The first message of `restoreSession().messages` and of `agent.messages` is usua
 - Skip messages whose `role` is `"system"` when you render the conversation history.
 - Use `messageText(message)`, exported by the kernel, to get the text of a message.
 
-One more kind of message stays in the session but is not seen by the model: replies that were cancelled or failed. Their `stopReason` is `"aborted"` or `"error"`. They stay in the record for the UI and for logs, and the transports in `@yophon/tau-providers` leave them out when sending a request. So if the user cancels an answer and then asks "where were you?", the model does not know it said half a sentence.
+One more kind of message stays in the session but is not seen by the model: replies that were cancelled or failed. Their `stopReason` is `"aborted"` or `"error"`. They stay in the record for the UI and for logs, and the kernel leaves them out when it builds a request. So if the user cancels an answer and then asks "where were you?", the model does not know it said half a sentence.
 
 ## When entries are written
 
@@ -298,54 +298,29 @@ To leave the original session untouched and continue in a separate one, use the 
 
 ### Undoing the last prompt
 
-To undo the last prompt, the conversation has to go back to the point before that prompt. Do not find the prompt as "the last user message of the conversation": steering messages (`steer()`) and follow-up messages (`followUp()`) also enter the conversation as messages with `role` `"user"`. In the conversation below, the user added a remark while the tool of the second prompt ran, and that remark is the last user message:
-
-<!-- snippet: examples/embed/sessions-branch.ts#undo-wrong -->
-```ts
-// Wrong: the last user message is not always the last prompt. A steering message (and a follow-up
-// message) enters the conversation as a user message too.
-const lastUserMessage = other.messages.filter((message) => message.role === "user").at(-1);
-const wrongTarget = lastUserMessage && other.entryIdOf(lastUserMessage);
-if (wrongTarget) await navigation.navigate(other, wrongTarget, { summarize: false });
-console.log(`back before the last user message: ${otherBranch()}`);
-```
-
-Navigating to it moves the leaf to just before the remark. The second prompt is still there, a tool result is left at the end of the branch, and nothing reports an error:
-
-```text
-branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
-back before the last user message: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million
-```
-
-The reliable way is for the host to note the leaf itself before each prompt, and to go back there with `moveLeaf()` to undo:
+"Undo the last prompt" means going back to before that prompt. The `origin` field of a user message says how it came in: `"prompt"` is a prompt, `"steer"` a steering message, `"followUp"` a follow-up message, and `"extension"` a message an extension sent. So to undo, find the last user message whose `origin` is `"prompt"` and navigate to it. In the conversation below, the user added a remark while a tool of the second prompt was running; the remark is a user message too, but it is not taken for the prompt:
 
 <!-- snippet: examples/embed/sessions-branch.ts#undo -->
 ```ts
-/** Where the conversation stood before each prompt, the latest last. Undo goes back there. */
-const undoPoints: (string | null)[] = [];
-
-async function send(input: string): Promise<void> {
-	// The session view is empty until the agent has loaded the session; flush() waits for that.
+/** Undoes the last prompt and all that followed it. Returns its text, for the user to edit and send again. */
+async function undo(): Promise<string | undefined> {
+	// Messages have no entry id until the agent has loaded the session; flush() waits for that.
 	await other.flush();
-	undoPoints.push(other.sessionManager().getLeafId());
-	for await (const event of other.prompt(input)) {
-		// The user adds a remark while the tool runs.
-		if (event.type === "tool_update") await other.steer("Count the suburbs too.");
-	}
-}
-
-async function undo(): Promise<void> {
-	const point = undoPoints.pop();
-	// null: the prompt was the first of the session; the conversation goes back to empty.
-	if (point !== undefined) await other.moveLeaf(() => ({ leafId: point }));
+	// The remark made with steer() is a user message too. `origin` says how each one came in.
+	const lastPrompt = other.messages.findLast((message) => message.role === "user" && message.origin === "prompt");
+	const promptId = lastPrompt && other.entryIdOf(lastPrompt);
+	if (!promptId) return undefined;
+	return (await navigation.navigate(other, promptId, { summarize: false })).editorText;
 }
 ```
 
 ```text
-after undo(): user: What is the capital of France? / assistant: Paris.
+branch: user: What is the capital of France? / assistant: Paris. / user: How many people live there? / assistant:  / toolResult: 2.1 million / user: Count the suburbs too. / assistant: About 12 million with the suburbs.
+undone: "How many people live there?"
+branch: user: What is the capital of France? / assistant: Paris.
 ```
 
-Read `getLeafId()` only after the session has loaded, so `await agent.flush()` first. While the session is still empty it returns `null`, and moving back to `null` returns to an empty conversation. The host keeps the text of the undone prompt itself: unlike `navigate()`, `moveLeaf()` does not hand back an `editorText`. These notes live only in memory and are gone when the program restarts.
+`origin` is stored in the session with the message, so undo also works after the program restarts. A user message without this field was built by the host itself and is not input the kernel took.
 
 ## After the process exits in the middle of a tool call
 

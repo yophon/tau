@@ -142,7 +142,7 @@ To keep work going after the run ends, do not tie it to `signal`; register it as
 
 ## Risk markers
 
-`risk` is `"low"`, `"medium"` or `"high"`; when absent it is treated as `"medium"`. The kernel itself does not read this field. The approval step reads it (`@yophon/tau-permissions`, installed by both [the standard assembly](../embed/standard-assembly.md) and the CLI). In an Agent without an approval step, every tool call runs directly.
+`risk` is `"low"`, `"medium"` or `"high"`; when absent it is treated as `"medium"`. It is a field of the kernel's `Tool` type, but the kernel itself does not read it. The approval step does (`@yophon/tau-permissions`, installed by both [the standard assembly](../embed/standard-assembly.md) and the CLI). In an Agent without an approval step, every tool call runs directly.
 
 The default approval policy reads `risk` only for tools it does not recognise, which usually includes tools registered by extensions. For a handful of built-in tool names, the policy assesses risk itself and ignores the tool's `risk`: `read`, `listDir`, `grep`, `find` and `ls` are always low risk; `write`, `edit`, `apply_patch`, `bash` and `powershell` are assessed as medium or high risk by name and arguments. So writing `risk: "low"` on a tool called `bash` has no effect.
 
@@ -155,19 +155,13 @@ For tools whose `risk` it reads, the approval step handles calls like this in th
 
 So a read-only tool with no side effects should declare `risk: "low"`; otherwise it can never run in a host without an approval interface. For the other permission modes and rules, see [Approvals](../embed/approvals.md).
 
-The kernel's `Tool` type has no `risk`. `@yophon/tau-permissions` adds the field to `Tool` through TypeScript declaration merging (`declare module "@yophon/tau-kernel" { interface Tool { risk?: RiskLevel } }`), but the addition only takes effect when the type checker reads that package. So a file that uses `risk` needs an import line. The line below imports nothing; it only makes TypeScript read the package and produces no code at run time. Without it, type checking reports `'risk' does not exist in type 'Tool'`:
-
-```ts
-import type {} from "@yophon/tau-permissions";
-```
-
 ## Execution mode
 
 When the model calls several tools in one reply, the kernel runs them in parallel by default. When a tool is marked `executionMode: "sequential"`, any batch that contains it runs all of its calls one at a time. Use this marker for tools that modify shared state and must not interleave with other calls.
 
 ## The tool context
 
-The fourth argument of `execute`, `ctx`, is the context of this call. It has every member of the context handlers receive, plus two more:
+The fourth argument of `execute`, `ctx`, is the context of this call. It has the same members as the context handlers receive, plus two more (`executeTool` and `tools`):
 
 | Member | Details |
 | --- | --- |
@@ -248,7 +242,7 @@ Options of `registerCommand(name, options)`:
 | `hidden` | When `true`, the command does not appear in the command list but still runs when typed |
 | `getArgumentCompletions(prefix)` | Provides completions for the arguments |
 
-When two extensions register commands with the same name, both commands get a numbered name: the first one registered becomes `name:1` and the later one `name:2`. When the same extension registers the same name again, the new command replaces the old one.
+When two extensions register commands with the same name, the first one registered keeps its name and later ones get a numbered name: `name:1`, then `name:2`. The conflict is recorded once in `registry.warnings`. When the same extension registers the same name again, the new command replaces the old one.
 
 ### Supporting commands in your own host
 

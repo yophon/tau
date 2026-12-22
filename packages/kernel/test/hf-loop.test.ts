@@ -149,15 +149,16 @@ test("a failing notification handler is reported and the others still run, with 
 	assert.equal(registry.unhandledErrors.length, 1);
 });
 
-test("a fresh JSONL session writes no file until its first message; list sorts by last activity (HF-16)", async () => {
+test("a fresh JSONL session writes no file until its first entry; list sorts by last activity (HF-16)", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "tau-hf16-"));
 	try {
 		const repo = new JsonlSessionRepo(new NodeFileSystem(dir), fakePlatform([]), dir, "/test");
 		const older = await repo.create();
 		await new Promise((resolve) => setTimeout(resolve, 5));
 		const newer = await repo.create();
-		await newer.setLeafId(null); // a non-message entry alone does not create the file
 		assert.deepEqual(await readdir(dir), []);
+		await newer.setLeafId(null); // P122: any entry creates the file, not only a message
+		assert.equal((await readdir(dir)).length, 1);
 
 		const newerRecorder = await SessionRecorder.open(newer);
 		await newerRecorder.recordMessage({ role: "user", content: "newer", timestamp: 1 });
@@ -170,7 +171,6 @@ test("a fresh JSONL session writes no file until its first message; list sorts b
 		// Created first, active last: --continue must pick it.
 		assert.equal(listed[0].id, (await older.getMetadata()).id);
 		const reopened = await repo.open(listed[1]);
-		// The buffered leaf entry was flushed together with the first message.
 		assert.equal((await reopened.getEntries()).length, 2);
 	} finally {
 		await rm(dir, { recursive: true, force: true });

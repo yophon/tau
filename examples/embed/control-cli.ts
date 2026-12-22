@@ -4,7 +4,7 @@
 // Here the user is a script that types at chosen moments, so the output is the same every time.
 // Run: node examples/embed/control-cli.ts
 import { createAssembly } from "@yophon/tau-assembly";
-import { type AgentEvent, defaultPlatform, messageText, type Tool, textResult } from "@yophon/tau-kernel";
+import { type AgentEvent, defaultPlatform, messageText, TauError, type Tool, textResult } from "@yophon/tau-kernel";
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
 import type { ApprovalHandler } from "@yophon/tau-permissions";
 
@@ -71,12 +71,23 @@ const ask: ApprovalHandler = (request, signal) =>
 		userTypes("approval");
 	});
 
+/** The run may be over while its last events are still being shown: the line is then the next prompt. */
+async function steer(line: string, shown: Promise<void>): Promise<void> {
+	try {
+		await agent.steer(line);
+	} catch (error) {
+		if (!(error instanceof TauError && error.code === "not_running")) throw error;
+		await shown;
+		onLine(line);
+	}
+}
+
 /** Called with every line the user enters. */
 function onLine(line: string): void {
 	// An open approval question takes the line as its answer.
 	if (answerApproval) answerApproval(line);
 	// During a run the line steers it: the model reads it before its next request.
-	else if (running) void agent.steer(line);
+	else if (running) void steer(line, running);
 	// Otherwise it is a new prompt. Do not await the run here: lines keep coming while it runs.
 	else running = show(agent.prompt(line)).finally(() => (running = undefined));
 }
