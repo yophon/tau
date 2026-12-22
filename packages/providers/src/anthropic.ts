@@ -285,10 +285,6 @@ export function transformMessagesForAnthropic(
 	for (const msg of transformed) {
 		if (msg.role === "assistant") {
 			insertSyntheticToolResults();
-			// Errored/aborted turns are incomplete (dangling tool calls, unsigned
-			// thinking) and must not be replayed; the model retries from the last
-			// valid state, as in pi.
-			if (msg.stopReason === "error" || msg.stopReason === "aborted") continue;
 			const toolCalls = msg.content.filter((block): block is ToolCall => block.type === "toolCall");
 			if (toolCalls.length > 0) {
 				pendingToolCalls = toolCalls;

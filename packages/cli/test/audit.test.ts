@@ -137,7 +137,10 @@ describe("audit ledger", () => {
 	});
 
 	it("classifies calls that never ran and masks summaries", () => {
-		assert.equal(classifyRefusal("Tool call blocked: Blocked: credentials.json holds tau's credentials."), "hook");
+		assert.equal(classifyRefusal("Blocked: credentials.json holds tau's credentials."), "hook");
+		assert.equal(classifyRefusal("Tool call blocked: a tool_call handler failed (boom)"), "hook");
+		assert.equal(classifyRefusal('Invalid arguments for bash: "command" is required'), "policy_deny");
+		assert.equal(classifyRefusal(""), "policy_deny");
 		assert.equal(
 			classifyRefusal("Denied by policy: approval required (medium), but no approval handler is available"),
 			"no_approver",

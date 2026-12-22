@@ -206,9 +206,9 @@ class JsonlSessionStore implements SessionStore {
 	/** The newest entry's time (leaf entries included): getMetadata().modified. */
 	private lastTimestamp: string | undefined;
 	/**
-	 * False for a fresh session until its first message: the header and any
-	 * earlier entries (leaf moves, a name) are held in memory, so a start-up that
-	 * never prompts leaves no empty file behind for --continue to pick (pi 0.99.0, HF-16).
+	 * False for a fresh session until its first entry (P122; its first message before, which lost a
+	 * name given ahead of it): a start-up that never prompts leaves no empty file behind for
+	 * --continue to pick (pi 0.99.0, HF-16).
 	 */
 	private persisted: boolean;
 	/** The loaded file lacks a final newline (crash mid-write); the first append adds one (pi 0.84.4). */
@@ -317,9 +317,8 @@ class JsonlSessionStore implements SessionStore {
 			const prefix = this.missingNewline ? "\n" : "";
 			await this.fs.appendFile(this.filePath, `${prefix}${JSON.stringify(entry)}\n`);
 			this.missingNewline = false;
-		} else if (entry.type === "message") {
-			const lines = [this.header, ...(await this.entries.getEntries()), entry].map((line) => JSON.stringify(line));
-			await this.fs.writeTextFile(this.filePath, `${lines.join("\n")}\n`);
+		} else {
+			await this.fs.writeTextFile(this.filePath, `${JSON.stringify(this.header)}\n${JSON.stringify(entry)}\n`);
 			this.persisted = true;
 		}
 		await this.load(entry);

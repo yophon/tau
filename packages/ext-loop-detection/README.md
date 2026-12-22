@@ -54,7 +54,7 @@ for await (const event of agent.prompt("Is the server up?")) {
 console.log(`model requests: ${transport.requests.length}`);
 ```
 
-It prints `pong` four times, then `Tool call blocked: Loop detected: the same ping call was repeated 5 times. …`, then `model requests: 5`: the other five scripted replies were never asked for.
+It prints `pong` four times, then `Loop detected: the same ping call was repeated 5 times. …`, then `model requests: 5`: the other five scripted replies were never asked for.
 
 ## Exports
 

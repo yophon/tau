@@ -39,9 +39,15 @@ function snapshot(host: ReturnType<typeof createUiHost>) {
 it("unloading B leaves the UiHost as if only A and C loaded", async () => {
 	const host = createUiHost();
 	const registry = await ExtensionRegistry.load<UiHostApi>([a, b, c], { host: host.points });
-	assert.deepEqual(snapshot(host).commands, ["deploy:1=a", "deploy:2=b", "deploy:3=c"]);
-	assert.deepEqual(registry.warnings, ['Flag "--verbose" conflicts with a.ts']);
+	assert.deepEqual(snapshot(host).commands, ["deploy=a", "deploy:1=b", "deploy:2=c"]);
+	const warnings = [
+		'Command "/deploy" conflicts with a.ts; it is registered under a numbered name',
+		'Flag "--verbose" conflicts with a.ts',
+		'Command "/deploy" conflicts with a.ts; it is registered under a numbered name',
+	];
+	assert.deepEqual(registry.warnings, warnings);
 	await registry.unload("b.ts");
+	assert.deepEqual(registry.warnings, warnings, "said once, not at every replay");
 
 	const onlyHost = createUiHost();
 	await ExtensionRegistry.load<UiHostApi>([a, c], { host: onlyHost.points });
@@ -82,7 +88,7 @@ it("a registration after publication joins at once and leaves with its extension
 		{ host: host.points },
 	);
 	api.registerCommand("deploy", command("late"));
-	assert.deepEqual(snapshot(host).commands, ["deploy:1=c", "deploy:2=late"]);
+	assert.deepEqual(snapshot(host).commands, ["deploy=c", "deploy:1=late"]);
 	await registry.unload("late.ts");
 	assert.deepEqual(snapshot(host).commands, ["deploy=c"]);
 });

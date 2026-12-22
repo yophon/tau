@@ -175,10 +175,11 @@ test("the same extension registering a command name again replaces it; another e
 			api.registerCommand("p", { description: "other", handler: () => "3" });
 		},
 	]);
-	assert.deepEqual([...registry.ui.commands.keys()].sort(), ["p:1", "p:2"]);
-	assert.equal(registry.ui.commands.get("p:1")?.description, "second");
-	assert.equal(registry.ui.commands.get("p:1")?.hidden, true);
-	assert.equal(registry.ui.commands.get("p:2")?.description, "other");
+	assert.deepEqual([...registry.ui.commands.keys()].sort(), ["p", "p:1"]);
+	assert.equal(registry.ui.commands.get("p")?.description, "second");
+	assert.equal(registry.ui.commands.get("p")?.hidden, true);
+	assert.equal(registry.ui.commands.get("p:1")?.description, "other");
+	assert.equal(registry.warnings.length, 1, "replacing one's own command is no conflict");
 });
 
 test("a command prompt with images becomes text followed by the images", () => {

@@ -1857,7 +1857,7 @@ function responseFor(request) {
 		if (content.includes("The user moved this command to the background")) return textTurn("SMOKE_FG_MOVED");
 		if (content.includes("Command running in background with ID: b1")) return textTurn("SMOKE_BG_STARTED");
 		if (content.includes("Command running in background with ID: b2")) return textTurn("SMOKE_BG_SECOND");
-		if (content.includes("Tool call blocked: SMOKE_HOOK_BLOCKED")) return textTurn("SMOKE_HOOK_SAW_BLOCK");
+		if (content.includes("SMOKE_HOOK_BLOCKED")) return textTurn("SMOKE_HOOK_SAW_BLOCK");
 		if (content.includes("MODERN_GOT_octo")) return textTurn("SMOKE_MODERN_DONE");
 		if (content.includes("GOT_octo")) return textTurn("SMOKE_ELICIT_DONE");
 		if (content.includes("Document symbols:") && content.includes("smokeFn")) return textTurn("SMOKE_LSP_DONE");

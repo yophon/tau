@@ -162,7 +162,7 @@ describe("hooks at the kernel's events", () => {
 		);
 		const events = await drain(agent, "push");
 		assert.equal(runs.length, 0);
-		assert.match(results(events)[0], /Tool call blocked: no force pushes/);
+		assert.match(results(events)[0], /no force pushes/);
 	});
 
 	it("PreToolUse: updatedInput rewrites the call; allow skips the approval; read-only still denies", async () => {

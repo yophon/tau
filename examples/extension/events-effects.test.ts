@@ -207,7 +207,7 @@ test("tool_call: edits to event.input reach the tool, a block becomes the tool r
 	assert.deepEqual(echo.runs, ["padded"]);
 	assert.deepEqual(texts(transport.requests[1].messages, "toolResult"), [
 		"padded",
-		"Tool call blocked: echo needs some text",
+		"echo needs some text",
 	]);
 });
 test("tool_call: the first block wins; a blocked call skips the execution events and tool_result", async () => {
@@ -228,7 +228,7 @@ test("tool_call: the first block wins; a blocked call skips the execution events
 	};
 	const { echo, agent } = await run([guards], [{ toolCalls: [{ name: "echo", arguments: { text: "a" } }] }, "done"]);
 	assert.deepEqual(echo.runs, []);
-	assert.deepEqual(texts(agent.messages, "toolResult"), ["Tool call blocked: first"]);
+	assert.deepEqual(texts(agent.messages, "toolResult"), ["first"]);
 	assert.deepEqual(fired, ["message_end (toolResult)"]);
 });
 

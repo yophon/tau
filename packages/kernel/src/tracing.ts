@@ -57,8 +57,11 @@ export interface TracerOptions {
  */
 export interface RegistryTracer {
 	agentStart(): void;
-	/** `aborted`: the run's signal had fired, so the run is cancelled whatever its turns did. */
-	agentEnd(aborted?: boolean): void;
+	/**
+	 * `aborted`: the run's signal had fired, so the run is cancelled whatever its turns did. `failed`:
+	 * an error is about to leave prompt() (P122).
+	 */
+	agentEnd(aborted?: boolean, failed?: boolean): void;
 	beforeSettle(outcome: ActivityOutcome): void;
 	settled(aborted: boolean): void;
 	turnStart(turnIndex: number): void;
@@ -292,12 +295,13 @@ class SpanTracer implements Tracer {
 		this.runOutcome = undefined;
 	}
 
-	agentEnd(aborted = false): void {
+	agentEnd(aborted = false, failed = false): void {
 		if (!this.run) return;
-		// Only an abort ends a run between turn_start and turn_end.
+		if (failed) this.runOutcome = "error";
+		// Only an abort or an error ends a run between turn_start and turn_end.
 		if (this.turn) {
-			this.end(this.turn, "cancelled");
-			this.runOutcome = "cancelled";
+			if (!failed) this.runOutcome = "cancelled";
+			this.end(this.turn, failed ? "error" : "cancelled");
 		}
 		// Aborted before its first turn or between turns: not what the last turn_end said.
 		if (aborted) this.runOutcome = "cancelled";

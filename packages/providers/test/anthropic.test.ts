@@ -607,7 +607,7 @@ function assistantOf(content: AssistantMessage["content"], overrides?: Partial<A
 	};
 }
 
-test("errored/aborted turns are dropped and orphaned tool calls get synthetic results", () => {
+test("orphaned tool calls get synthetic results; failed replies are the kernel's to leave out (P122)", () => {
 	const messages: AgentMessage[] = [
 		user("start"),
 		assistantOf([{ type: "text", text: "partial" }], { stopReason: "aborted", errorMessage: "aborted" }),
@@ -618,9 +618,9 @@ test("errored/aborted turns are dropped and orphaned tool calls get synthetic re
 	const transformed = transformMessagesForAnthropic(messages, { provider: "anthropic", model: CONFIG.model });
 	assert.deepEqual(
 		transformed.map((message) => message.role),
-		["user", "user", "assistant", "toolResult", "user"],
+		["user", "assistant", "user", "assistant", "toolResult", "user"],
 	);
-	const synthetic = transformed[3] as { toolCallId: string; isError: boolean; content: { text: string }[] };
+	const synthetic = transformed[4] as { toolCallId: string; isError: boolean; content: { text: string }[] };
 	assert.equal(synthetic.toolCallId, "toolu_9");
 	assert.equal(synthetic.isError, true);
 	assert.equal(synthetic.content[0].text, "No result provided");

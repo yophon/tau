@@ -631,6 +631,7 @@ const BASH_VARIANT: ShellToolVariant = {
 	name: "bash",
 	lead: "Run a shell command in the working directory and return its output. ",
 	sleep: /^\s*sleep\b/,
+	promptSnippet: "Execute bash commands (ls, grep, find, etc.)",
 };
 
 /** pi's powershell tool; Claude Code treats PowerShell as the primary shell when it is on (Windows). */

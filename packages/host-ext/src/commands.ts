@@ -11,9 +11,9 @@
 // `@yophon/tau-host-ext/commands` and calls `registerCommand?.(…)`.
 import {
 	type ExtensionContext,
-	type SubscribedHandler,
 	type ExtensionRegistryHandle,
 	type ImageContent,
+	type SubscribedHandler,
 	TauError,
 	toError,
 	type UserContent,
@@ -115,8 +115,13 @@ export interface CommandTable {
 	 * The api members one extension gets. P95: a registration is handed to `register` as a replay
 	 * (it fills the maps); the host publishes it with the extension and replays the live ones in
 	 * order when one goes, so suffixes come out as if the unloaded extension never registered.
+	 * `check` runs once, just before the registration is published; `warn` is the extension's.
 	 */
-	api(extension: string, register: (replay: () => void) => void): CommandHostApi;
+	api(
+		extension: string,
+		register: (replay: () => void, check?: () => void) => void,
+		warn: (message: string) => void,
+	): CommandHostApi;
 	runCommand(name: string, args: string, ctx: ExtensionContext, options?: RunCommandOptions): Promise<CommandOutcome>;
 }
 
@@ -135,9 +140,8 @@ export function createCommandTable(
 ): CommandTable {
 	const commands = new Map<string, RegisteredCommand>();
 	const commandOwners = new Map<string, string>();
-	const commandOccurrences = new Map<string, number>();
 
-	/** Register a command; duplicates get pi's occurrence suffixes (`name:1`, `name:2`, …). */
+	/** Register a command. The first of a name keeps it (P122); later ones are `name:1`, `name:2`, … */
 	const addCommand = (name: string, options: Omit<RegisteredCommand, "name" | "invocationName">, owner: string) => {
 		// The same extension registering a name again replaces its command (pi keeps commands
 		// per extension); only another extension's command of that name gets a suffix (P44).
@@ -147,20 +151,8 @@ export function createCommandTable(
 				return;
 			}
 		}
-		const occurrences = (commandOccurrences.get(name) ?? 0) + 1;
-		commandOccurrences.set(name, occurrences);
-		if (occurrences === 2) {
-			// The first registration was plain `name`; it becomes `name:1` now that there are two.
-			const first = commands.get(name);
-			if (first) {
-				commands.delete(name);
-				commands.set(`${name}:1`, { ...first, invocationName: `${name}:1` });
-				commandOwners.set(`${name}:1`, commandOwners.get(name) ?? owner);
-				commandOwners.delete(name);
-			}
-		}
-		let invocationName = occurrences > 1 ? `${name}:${occurrences}` : name;
-		for (let suffix = occurrences; commands.has(invocationName); suffix++) invocationName = `${name}:${suffix + 1}`;
+		let invocationName = name;
+		for (let suffix = 1; commands.has(invocationName); suffix++) invocationName = `${name}:${suffix}`;
 		commands.set(invocationName, { name, ...options, invocationName });
 		commandOwners.set(invocationName, owner);
 	};
@@ -216,9 +208,9 @@ export function createCommandTable(
 
 	return {
 		commands,
-		maps: [commands, commandOwners, commandOccurrences],
+		maps: [commands, commandOwners],
 		runCommand,
-		api(extension, register) {
+		api(extension, register, warn) {
 			return {
 				registerCommand: (commandName, options) => {
 					if (typeof commandName !== "string" || commandName === "") {
@@ -233,7 +225,14 @@ export function createCommandTable(
 							`Command "/${commandName}" registered by extension "${extension}" must define handler().`,
 						);
 					}
-					register(() => addCommand(commandName, options, extension));
+					register(
+						() => addCommand(commandName, options, extension),
+						() => {
+							const owner = commandOwners.get(commandName);
+							if (owner !== undefined && owner !== extension)
+								warn(`Command "/${commandName}" conflicts with ${owner}; it is registered under a numbered name`);
+						},
+					);
 				},
 				getCommands: () =>
 					[...commands.values()].map((command) => ({

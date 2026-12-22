@@ -14,7 +14,7 @@ import type {
 	TauAbortSignal,
 	Usage,
 } from "@yophon/tau-kernel";
-import { createServiceKey, messageText } from "@yophon/tau-kernel";
+import { createServiceKey, messageText, TauError } from "@yophon/tau-kernel";
 import type { ChildAgentRequest, CreateChildAgent } from "./spawn.ts";
 
 declare module "@yophon/tau-kernel" {
@@ -180,10 +180,19 @@ export async function runSubagent(
 		},
 		ctx,
 	);
+	/** Messages for the child while it is not running: before its first run, or as one ends (P122). */
+	const waiting: string[] = [];
+	let running = false;
+	const steer = (content: string): void => {
+		if (!running) waiting.push(content);
+		else
+			child.steer(content).catch((error: unknown) => {
+				// Any other failure is its input handler's, which the registry has reported.
+				if (error instanceof TauError && error.code === "not_running") waiting.push(content);
+			});
+	};
 	onSpawn?.({
-		steer: (content) => {
-			void child.steer(content);
-		},
+		steer,
 		messages: () => [...child.messages],
 	});
 	let text = "";
@@ -193,11 +202,18 @@ export async function runSubagent(
 	while (next !== undefined) {
 		text = "";
 		for await (const event of child.prompt(next, signal)) {
+			running = event.type !== "agent_settled";
+			if (running) for (const content of waiting.splice(0)) steer(content);
 			onEvent?.(event);
 			if (event.type === "text_delta") text += event.delta;
 			if (event.type === "assistant_message") lastAssistantText = messageText(event.message);
 		}
 		next = undefined;
+		// One that came as the run ended is the next instruction: its sender was told the child reads it.
+		if (waiting.length > 0 && !signal?.aborted) {
+			next = waiting.splice(0).join("\n\n");
+			continue;
+		}
 		// P44: Claude Code's SubagentStop — a handler may keep the child going with its next instruction.
 		if (lifecycle?.stop && !signal?.aborted) {
 			next = await runSubagentStop(

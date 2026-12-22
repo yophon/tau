@@ -224,7 +224,10 @@ export class TuiRuns {
 					this.host.notice("dim", `Handled by an extension: ${text}`);
 				}
 			},
-			(error: unknown) => this.host.notice("error", `Input failed: ${errorText(error)}`),
+			(error: unknown) => {
+				this.host.dispatch({ type: "queue-remove", input: { kind, text } });
+				this.host.notice("error", `Input failed: ${errorText(error)}`);
+			},
 		);
 	}
 

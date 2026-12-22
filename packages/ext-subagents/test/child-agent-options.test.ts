@@ -293,7 +293,7 @@ describe("P73: childAgentOptions is the kernel's former spawnAgent", () => {
 			// drain
 		}
 		assert.deepEqual(seen, ["tool_call:a"]);
-		assert.match(JSON.stringify(child.messages), /Tool call blocked: guarded/);
+		assert.match(JSON.stringify(child.messages), /guarded/);
 	});
 });
 

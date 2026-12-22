@@ -142,7 +142,7 @@ test("DeepSeek endpoints get reasoning_content on every replayed assistant turn;
 	assert.equal(wireMessages(requests[0]).find((m) => m.role === "assistant")?.reasoning_content, undefined);
 });
 
-test("errored turns are not replayed and orphaned tool calls get a synthetic result", () => {
+test("orphaned tool calls get a synthetic result; failed replies are the kernel's to leave out (P122)", () => {
 	const target = { api: "openai-completions", provider: "openai-compat", model: "fake" };
 	const out = transformMessages(
 		[
@@ -159,7 +159,7 @@ test("errored turns are not replayed and orphaned tool calls get a synthetic res
 	);
 	assert.deepEqual(
 		out.map((m) => m.role),
-		["user", "assistant", "toolResult", "user", "user"],
+		["user", "assistant", "toolResult", "user", "assistant", "user"],
 	);
 	const synthetic = out[2] as { toolCallId: string; isError: boolean };
 	assert.equal(synthetic.toolCallId, "call_a");

@@ -183,7 +183,10 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 		// An approval question uses the same readline stream.  Do not turn its
 		// answer into a steering message for the agent that is waiting on it.
 		if (approvalLineConsumed || consumeApprovalLine(text) || pendingApproval) return;
-		if (text !== "") void agent.steer(text);
+		if (text === "") return;
+		void agent.steer(text).catch((error: unknown) => {
+			process.stderr.write(`Not sent: ${text} (${error instanceof Error ? error.message : String(error)})\n`);
+		});
 	};
 	readline.on("line", onLine);
 	let sawReasoning = false;

@@ -118,7 +118,6 @@ export function transformMessages(messages: AgentMessage[], target: TransformTar
 	for (const msg of transformed) {
 		if (msg.role === "assistant") {
 			closePendingToolCalls();
-			if (msg.stopReason === "error" || msg.stopReason === "aborted") continue;
 			pendingToolCalls = msg.content.filter((block): block is ToolCall => block.type === "toolCall");
 			result.push(msg);
 			continue;

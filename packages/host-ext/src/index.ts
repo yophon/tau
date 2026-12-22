@@ -496,7 +496,7 @@ export function createUiHost(): UiHost {
 					};
 				});
 			return {
-				...commandTable.api(name, register),
+				...commandTable.api(name, register, (message) => staging.warn(message)),
 				registerShortcut: (shortcutName, options) => {
 					register(() => shortcuts.set(shortcutName, { name: shortcutName, ...options }));
 				},

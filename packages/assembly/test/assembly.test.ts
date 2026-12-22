@@ -141,12 +141,12 @@ it("P96: preflight shares the parent's lock with children and isolates other age
 		await run(parent, "parent");
 		await run(child, "child");
 	}
-	assert.equal(seen.length, 4);
+	// Each call enters it twice (P122): for its arguments, then for the guards.
+	assert.equal(seen.length, 8);
 	assert.ok(seen[0] instanceof PreflightLock);
 	assert.notEqual(seen[0], supplied);
-	assert.equal(seen[1], seen[0]);
-	assert.equal(seen[2], supplied);
-	assert.equal(seen[3], supplied);
+	assert.ok(seen.slice(0, 4).every((lock) => lock === seen[0]));
+	assert.ok(seen.slice(4).every((lock) => lock === supplied));
 });
 
 describe("P80 createAssembly: stripped down", () => {

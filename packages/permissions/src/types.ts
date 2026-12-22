@@ -76,4 +76,3 @@ export interface ApprovalRequest {
 export const ALLOW_ALL_POLICY: ToolPolicy = {
 	assess: (call) => ({ risk: call.declaredRisk ?? "medium", action: "allow" }),
 };
-

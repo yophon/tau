@@ -215,9 +215,16 @@ export function summarizeToolArgs(name: string, args: Record<string, unknown>, m
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-/** How a call that never ran ended, from its result text (the kernel's wording, tool-batch.ts). */
+/** The kernel's own reasons a call did not run (tool-batch.ts); "" is a subagent's call, whose result the parent never sees. */
+const NOT_RUN =
+	/^(?:$|Unknown tool: |Invalid arguments for |Operation aborted|Tool call failed before it ran: |Tool \S+ has no parameters schema|resourceKey failed for )/;
+
+/**
+ * How a call that never ran ended, from its result text: the permission extension's reasons start with
+ * "Denied by policy: "; a reason that is neither its nor the kernel's is a hook's own words (P122).
+ */
 export function classifyRefusal(text: string): DecisionSource {
-	if (text.startsWith("Tool call blocked:")) return "hook";
+	if (!text.startsWith("Denied by policy: ")) return NOT_RUN.test(text) ? "policy_deny" : "hook";
 	if (text.startsWith("Denied by policy: approval cancelled (")) return "cancelled";
 	if (/\(deny rule(?: in [^)]*)?\)$/.test(text)) return "rule_deny";
 	if (text.includes("no approval handler is available")) return "no_approver";

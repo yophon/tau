@@ -648,7 +648,7 @@ describe("P79: the questions before a fork or a switch", () => {
 		const second = createTreeNavigation();
 		const registry = await ExtensionRegistry.load([first.extension, second.extension, veto]);
 		assert.equal(treeNavigationOf(registry), first, "the first navigation loaded owns the events");
-		assert.equal(registry.warnings.length, 4, "the second one's four definitions are conflicts");
+		assert.match(registry.loadErrors[0].error.message, /already loaded/, "one navigation a registry");
 		const ctx = { messages: [] };
 		assert.deepEqual(await first.runSessionBeforeFork({ entryId: "e", position: "before" }, ctx), { cancel: true });
 		assert.deepEqual(await first.runSessionBeforeSwitch({ reason: "new" }, ctx), { cancelled: true });

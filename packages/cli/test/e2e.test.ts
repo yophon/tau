@@ -244,12 +244,12 @@ test("project extensions are skipped in headless mode until trusted", async () =
 		try {
 			const cli = startCli(["-p", "go"], { cwd, home, baseUrl: mock.baseUrl });
 			await cli.waitForExit();
-			assert.ok(cli.output().includes("Tool call blocked: denied by project extension"), cli.output());
+			assert.ok(cli.output().includes("denied by project extension"), cli.output());
 			// The command must not have actually run: the tool message fed back to
 			// the model carries the block reason, not the command output.
 			const secondRequest = mock.requests[1] as { messages: { role: string; content: string | null }[] };
 			const toolMessage = secondRequest.messages.find((m) => m.role === "tool");
-			assert.ok(toolMessage?.content?.includes("Tool call blocked"), JSON.stringify(secondRequest.messages));
+			assert.ok(toolMessage?.content?.includes("denied by project extension"), JSON.stringify(secondRequest.messages));
 		} finally {
 			await mock.close();
 		}
@@ -405,7 +405,7 @@ test("untrusted project settings and skills are ignored headless; a broken exten
 			const cli = startCli(["-p", "go"], { cwd, home, baseUrl: mock.baseUrl });
 			await cli.waitForExit();
 			assert.match(cli.output(), /\[extension failed to load, skipped\] .*broken\.ts: broken on purpose/);
-			assert.ok(cli.output().includes("Tool call blocked: denied by the working extension"), cli.output());
+			assert.ok(cli.output().includes("denied by the working extension"), cli.output());
 		} finally {
 			await mock.close();
 		}

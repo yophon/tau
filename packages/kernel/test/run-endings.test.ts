@@ -8,6 +8,7 @@ import {
 	type AgentOptions,
 	type AssistantMessage,
 	type ChatTransport,
+	createTracer,
 	type Extension,
 	ExtensionRegistry,
 	emptyUsage,
@@ -455,4 +456,18 @@ it("a reply cut short keeps an aborted tool call out of the next request, whatev
 	assert.equal(lastReply(agent).stopReason, "aborted");
 	await collect(agent.prompt("two"));
 	assert.deepEqual(requests[1], ["system", "user", "user"]);
+});
+
+it("a traced run that throws ends its spans as errors, not as left open", async () => {
+	const spans: string[] = [];
+	const { agent, registry } = await setup(() => {
+		throw new Error("no such model");
+	});
+	registry.setTracer(createTracer({ sink: (span) => void spans.push(`${span.kind} ${span.outcome}`) }));
+	await assert.rejects(collect(agent.prompt("hi")), /no such model/);
+	assert.ok(spans.length >= 3, spans.join());
+	assert.ok(
+		spans.filter((span) => !span.startsWith("extension")).every((span) => span.endsWith(" error")),
+		spans.join(),
+	);
 });

@@ -54,7 +54,7 @@ for await (const event of agent.prompt("Is the server up?")) {
 console.log(`model requests: ${transport.requests.length}`);
 ```
 
-它打印四次 `pong`，接着是 `Tool call blocked: Loop detected: the same ping call was repeated 5 times. …`，最后是 `model requests: 5`：脚本里剩下的五条回复没有被请求。
+它打印四次 `pong`，接着是 `Loop detected: the same ping call was repeated 5 times. …`，最后是 `model requests: 5`：脚本里剩下的五条回复没有被请求。
 
 ## 导出一览
 

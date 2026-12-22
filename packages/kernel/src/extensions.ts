@@ -1147,7 +1147,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> {
 		try {
 			await this.dispatch(this.handlers.agent_end, { type: "agent_end", messages, ...(error ? { error } : {}) }, ctx);
 		} finally {
-			this.trace((tracer) => tracer.agentEnd(aborted));
+			this.trace((tracer) => tracer.agentEnd(aborted, error !== undefined));
 		}
 	}
 

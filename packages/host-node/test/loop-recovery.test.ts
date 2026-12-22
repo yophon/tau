@@ -182,7 +182,9 @@ for (const stop of ["early exit", "turn limit"]) {
 
 test("P112: duplicate call ids cannot enter the log or reach a tool", async (t) => {
 	const { host, tools, effects } = setup(t);
-	await assert.rejects(drain(host.run({ model: "m", input: "go", tools, transport: reply("a", "a") })), invalid);
+	await assert.rejects(drain(host.run({ model: "m", input: "go", tools, transport: reply("a", "a") })), {
+		code: "invalid_response",
+	});
 	assert.deepEqual(effects, []);
 	assert.equal(host.read().last?.role, "user");
 });

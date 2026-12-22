@@ -333,7 +333,7 @@ test("a setup that throws is rolled back entirely and the next extension still l
 	assert.throws(() => failedApi.registerTool(tool("late")), isStale);
 });
 
-test("same-name tools and flags keep the first registration; commands get occurrence suffixes", async () => {
+test("same-name tools and flags keep the first registration; later commands get a number (P122)", async () => {
 	const registry = await loadWithUi([
 		{
 			name: "a.ts",
@@ -354,9 +354,13 @@ test("same-name tools and flags keep the first registration; commands get occurr
 	]);
 	assert.equal(registry.tools.get("dup")?.description, "dup");
 	assert.equal(registry.ui.getFlag("mode"), "a");
-	assert.deepEqual(registry.warnings, ['Tool "dup" conflicts with a.ts', 'Flag "--mode" conflicts with a.ts']);
-	assert.deepEqual([...registry.ui.commands.keys()], ["deploy:1", "deploy:2"]);
-	assert.equal(registry.ui.commands.get("deploy:2")?.description, "from b");
+	assert.deepEqual(registry.warnings, [
+		'Tool "dup" conflicts with a.ts',
+		'Flag "--mode" conflicts with a.ts',
+		'Command "/deploy" conflicts with a.ts; it is registered under a numbered name',
+	]);
+	assert.deepEqual([...registry.ui.commands.keys()], ["deploy", "deploy:1"]);
+	assert.equal(registry.ui.commands.get("deploy:1")?.description, "from b");
 	assert.equal(registry.loadErrors.length, 0);
 });
 
