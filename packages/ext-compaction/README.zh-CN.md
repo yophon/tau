@@ -62,7 +62,7 @@ console.log(result?.summary, compaction.usage(agent).tokens);
 | --- | --- |
 | `createCompaction()` | 为一个 Agent 建立压缩，返回 `{ extension, compact, request, usage, summarizer }` |
 | `CompactionOptions` | `settings`（`enabled`、`reserveTokens`、`keepRecentTokens`，默认 `true`、16384、20000）、`auto`（设为 `false` 只保留手动压缩）、`summaryModel`（让摘要请求走另一个模型）、`onEvent`（给宿主的进度通知） |
-| `Compaction` | 返回的对象：`compact(agent)` 立即压缩，`request()` 在下一次请求之前压缩，`usage(agent)` 读取上下文占用，`summarizer(agent)` 给会话树跳转时离开的分支写摘要 |
+| `Compaction` | 返回的对象：`compact(agent)` 立即压缩（这次压缩的事件发给它自己的 `onEvent` 选项），`request()` 在下一次请求之前压缩，`usage(agent)` 读取上下文占用，`summarizer(agent)` 给会话树跳转时离开的分支写摘要 |
 | `CompactionEvent` | `onEvent` 收到的事件：`compaction`、`compaction_failed`，以及摘要请求的重试 |
 | `SessionBeforeCompactEvent`、`SessionCompactEvent`、`SessionCompactFailedEvent` | 这个扩展定义给其他扩展订阅的三个事件：`session_before_compact`（处理器可以取消这次压缩）、`session_compact`、`session_compact_failed` |
 | `createCompactor()`、`Compactor` | 默认策略（什么时候压缩、从哪里切开、怎么写摘要），以及自定义策略的接口，自定义策略通过 `policy` 选项传入 |

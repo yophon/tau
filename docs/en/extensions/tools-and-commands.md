@@ -56,7 +56,7 @@ api.registerTool({
 | `executionMode` | No | `"sequential"` means the tool cannot run at the same time as other tools; see [Execution mode](#execution-mode) |
 | `exposure` | No | How the model reaches the tool. The default `"direct"` declares the tool to the model, which calls it directly. The other values (`"model-only"`, `"codemode"`, `"deferred"`, `"hidden"`) are for cases such as tool search and calls from scripts; see the description of `ToolExposure` in [`tools.ts`](../../../packages/kernel/src/tools.ts) |
 | `outputSchema` | No | The JSON Schema for `structuredContent` in the result |
-| `promptSnippet`, `promptGuidelines` | No | A one-line summary and a list of usage tips that the host can use when building the system prompt. The kernel does not read them. The CLI's default system prompt lists the `promptGuidelines` of the tools currently declared to the model |
+| `promptSnippet`, `promptGuidelines` | No | A one-line summary and a list of usage tips that the host can use when building the system prompt. The kernel does not read them. The CLI's default system prompt lists, for the tools currently declared to the model, each `promptSnippet` on a line of its own (a tool without one is only named) and then the `promptGuidelines`. A system prompt the user replaced gets neither |
 
 ## The execute function
 

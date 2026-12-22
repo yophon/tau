@@ -72,7 +72,7 @@ It prints the section added to the system prompt: a short instruction and an `<a
 | Export | What it is |
 | --- | --- |
 | `createResourcesExtension()` | The extension. A second copy in the same registry does nothing |
-| `ResourcesExtensionOptions` | `skillPaths` and `promptPaths` (explicit files or directories, always loaded), `includeDefaults` (`false` skips the conventional directories), `defaultSkillPaths` and `defaultPromptPaths` (the host's own conventional directories), `configuredSkillPaths`, `configuredPromptPaths`, `noSkills`, `noPrompts`, `skillCommands` |
+| `ResourcesExtensionOptions` | `skillPaths` and `promptPaths` (explicit files or directories, always loaded), `includeDefaults` (`false` skips the conventional directories), `defaultSkillPaths` and `defaultPromptPaths` (the host's own conventional directories), `configuredSkillPaths`, `configuredPromptPaths`, `noSkills` and `noPrompts` (`true`, or a function that returns it: only the explicit paths load), `skillCommands` |
 | `loadSkills()`, `loadPromptTemplates()` | Reading skills and templates from a `FileSystem` without the extension; each returns the items and the warnings |
 | `Skill`, `PromptTemplate`, `ResourceDiagnostic` | The loaded items, and a warning about a file that could not be used |
 | `formatSkillsForSystemPrompt()` | The system prompt section for a list of skills |

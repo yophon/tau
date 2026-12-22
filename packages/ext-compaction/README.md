@@ -62,7 +62,7 @@ It prints `981`, then `The user pasted a long note. 536`: the first exchange is 
 | --- | --- |
 | `createCompaction()` | Builds compaction for one agent and returns `{ extension, compact, request, usage, summarizer }` |
 | `CompactionOptions` | `settings` (`enabled`, `reserveTokens`, `keepRecentTokens`; defaults `true`, 16384, 20000), `auto` (`false` leaves only compaction on demand), `summaryModel` (another model for the summaries), `onEvent` (progress for the host) |
-| `Compaction` | The returned object: `compact(agent)` compacts now, `request()` compacts before the next request, `usage(agent)` reads how full the context is, `summarizer(agent)` writes the summary of a branch that a session tree navigation leaves |
+| `Compaction` | The returned object: `compact(agent)` compacts now (its own `onEvent` option gets the events of that compaction), `request()` compacts before the next request, `usage(agent)` reads how full the context is, `summarizer(agent)` writes the summary of a branch that a session tree navigation leaves |
 | `CompactionEvent` | What `onEvent` receives: `compaction`, `compaction_failed` and the retries of the summary requests |
 | `SessionBeforeCompactEvent`, `SessionCompactEvent`, `SessionCompactFailedEvent` | The three events this extension defines for other extensions: `session_before_compact` (a handler may cancel), `session_compact`, `session_compact_failed` |
 | `createCompactor()`, `Compactor` | The default policy (when to compact, where to cut, how to summarize) and the interface of a policy of your own, passed as `policy` |

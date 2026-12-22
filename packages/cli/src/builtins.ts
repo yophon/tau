@@ -1,6 +1,6 @@
 // Extensions the CLI loads before any user or project extension (P24e), as pi
-// loads its built-in extensions: tool_search and codemode, both registered
-// inactive (`--tools +codemode`, `--tools +tool_search`, or an MCP server with
+// loads its built-in extensions: tool_search and codemode, both opt-in here
+// (`--tools +codemode`, `--tools +tool_search`, or an MCP server with
 // codemode/deferred exposure activates them), the system prompt's tool line,
 // (P26b) the subagent tool, and (P28) web_fetch / web_search.
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -264,15 +264,34 @@ export function toolLine(toolNames: readonly string[]): string {
 	return `${TOOL_LINE_PREFIX}${tools} to inspect${modify} the project.`;
 }
 
-/** The tool line and guidelines for the declared tools (pi's prompt names only declared tools, 1.0.4). */
-function declaredToolsSection(declared: readonly ToolInfo[]): string {
-	const guidelines = declared.flatMap((tool) => tool.promptGuidelines ?? []).filter((line) => line.trim() !== "");
-	const line = toolLine(declared.map((tool) => tool.name));
-	return guidelines.length > 0 ? `${line}\nGuidelines:\n${guidelines.map((g) => `- ${g}`).join("\n")}` : line;
+/** The bullet lists that follow the tool line. */
+const SNIPPETS_HEADER = "Tool summaries:";
+const GUIDELINES_HEADER = "Guidelines:";
+
+/**
+ * The tool line, snippets and guidelines for the declared tools (pi's prompt names only declared
+ * tools, 1.0.4). P122 (pi's tools section): one line per tool with a promptSnippet, whitespace
+ * collapsed; a tool without one is only named in the tool line. The order is the registration
+ * order, so the same tools always give the same text (prompt cache).
+ */
+function declaredToolsSection(declared: readonly ToolInfo[]): string[] {
+	const snippets = declared.flatMap((tool) => {
+		const snippet = tool.promptSnippet?.replace(/\s+/g, " ").trim();
+		return snippet ? [`- ${tool.name}: ${snippet}`] : [];
+	});
+	const guidelines = declared
+		.flatMap((tool) => tool.promptGuidelines ?? [])
+		.filter((line) => line.trim() !== "")
+		.map((line) => `- ${line}`);
+	return [
+		toolLine(declared.map((tool) => tool.name)),
+		...(snippets.length > 0 ? [SNIPPETS_HEADER, ...snippets] : []),
+		...(guidelines.length > 0 ? [GUIDELINES_HEADER, ...guidelines] : []),
+	];
 }
 
 /**
- * Keep the default prompt's tool line equal to what the request declares: --tools,
+ * Keep the default prompt's tool line and lists equal to what the request declares: --tools,
  * tool_search loads and codemode's `only` mode change it while the CLI runs, and a
  * hidden declaration must not be named (pi 1.0.4). P101: the agent is the one built
  * on this registry, never another workspace's.
@@ -284,16 +303,26 @@ function createToolPrompt(useDefault: () => boolean): Extension {
 			const lines = event.systemPrompt.split("\n");
 			const index = lines.findIndex((line) => line.startsWith(TOOL_LINE_PREFIX));
 			if (index < 0) return undefined;
-			// A previous run's guidelines follow the tool line; replace both.
+			// A previous run's lists follow the tool line; replace them too.
 			let end = index + 1;
-			if (lines[end] === "Guidelines:") {
+			for (const header of [SNIPPETS_HEADER, GUIDELINES_HEADER]) {
+				if (lines[end] !== header) continue;
 				end++;
 				while (end < lines.length && lines[end].startsWith("- ")) end++;
 			}
-			lines.splice(index, end - index, declaredToolsSection([...ctx.declaredTools()]));
+			lines.splice(index, end - index, ...declaredToolsSection([...ctx.declaredTools()]));
 			return { systemPrompt: lines.join("\n") };
 		});
 	};
+}
+
+/**
+ * An extension whose tools a session opts into (P122): tool_search and codemode are active once
+ * registered, but every CLI session has them built in, so here `--tools +name`, settings'
+ * defaultTools or an MCP server with deferred/codemode exposure activates them (P24e, pi).
+ */
+function optIn(extension: Extension): Extension {
+	return (api) => extension({ ...api, registerTool: (tool) => api.registerTool({ ...tool, defaultActive: false }) });
 }
 
 /** pi's images.blockImages placeholder (sdk.ts convertToLlmWithBlockImages). */
@@ -374,7 +403,7 @@ export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
 			noPrompts: () => resourceFlags.noPrompts,
 			skillCommands: () => settings.skillCommands,
 		}),
-		createToolSearchExtension(),
+		optIn(createToolSearchExtension()),
 		// P55b: loop detection, off unless settings turn it on.
 		createLoopDetectionExtension({ disabled: !settings.loopDetection }),
 		// P55c: checkpoints for /rewind.
@@ -382,10 +411,12 @@ export function createBuiltins(options: BuiltinsOptions): CliBuiltins {
 			backendFor: (sessionId, workspace) =>
 				settings.checkpoints ? checkpointBackend(sessionId, workspace, settings.home) : undefined,
 		}),
-		createNodeCodemodeExtension({
-			getMode: () => settings.codemode.mode,
-			getInlineBudget: () => settings.codemode.inlineBudget,
-		}),
+		optIn(
+			createNodeCodemodeExtension({
+				getMode: () => settings.codemode.mode,
+				getInlineBudget: () => settings.codemode.inlineBudget,
+			}),
+		),
 		// P26b: subagents (single, parallel, chain, background) over agent definitions; active by default.
 		// Its /tasks is replaced by the CLI's, which also lists background commands (P36a).
 		createSubagentsExtension({

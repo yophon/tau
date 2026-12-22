@@ -431,7 +431,6 @@ const agent = new Agent({
 	tools: [{ name: "echo", description: "echo", parameters: { type: "object", properties: { text: { type: "string" } } },
 		execute: async (args) => ({ content: [{ type: "text", text: String(args.text) }] }) }],
 });
-agent.setActiveTools([...agent.getActiveTools(), "codemode"]);
 for await (const _event of agent.prompt("go")) {}
 const result = agent.messages.find((m) => m.role === "toolResult");
 const text = result.content.map((block) => block.text ?? "").join("");

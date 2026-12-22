@@ -81,6 +81,9 @@ export interface Compaction {
 	 * TauError("cancelled") when a session_before_compact handler cancelled, TauError("aborted") when
 	 * `signal` aborted, TauError("compaction_failed") otherwise (session_compact_failed fired first),
 	 * TauError("busy") when a run or navigation holds the agent. It does not hold the agent itself.
+	 * `onEvent` gets what createCompaction's gets for the loop's compactions: the summary requests'
+	 * retries, then `compaction` or `compaction_failed` before this settles (neither when there was
+	 * nothing to compact, or the agent was busy).
 	 */
 	compact(
 		agent: Agent,
@@ -399,9 +402,10 @@ export function createCompaction(
 			if (!agent.isIdle) throw new TauError("busy", "compact() while a run or a navigation holds the agent");
 			const ctx = agent.extensionContext();
 			const current = read(ctx);
+			const reason = compactOptions.reason ?? "manual";
 			const outcome = await run({
 				ctx,
-				reason: compactOptions.reason ?? "manual",
+				reason,
 				customInstructions: compactOptions.customInstructions,
 				signal: compactOptions.signal,
 				willRetry: false,
@@ -409,6 +413,8 @@ export function createCompaction(
 				current,
 				flush: () => agent.flush(),
 			});
+			const event = outcomeEvent(outcome, reason);
+			if (event) compactOptions.onEvent?.(event);
 			if (outcome.kind === "none") return undefined;
 			if (outcome.kind === "done") return outcome.result;
 			if (outcome.cancelledByExtension) throw new TauError("cancelled", "Compaction cancelled");

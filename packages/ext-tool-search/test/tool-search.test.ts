@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Agent, type AgentEvent, ExtensionRegistry, type Tool, textResult } from "@yophon/tau-kernel";
+import {
+	Agent,
+	type AgentEvent,
+	ExtensionRegistry,
+	type InMemorySessionStore,
+	SessionRecorder,
+	type Tool,
+	textResult,
+} from "@yophon/tau-kernel";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { InMemorySessionRepo } from "../../sessions/src/index.ts";
 import { Bm25Ranker, createToolSearchDocument, createToolSearchExtension, tokenize } from "../src/index.ts";
 
 function tool(name: string, description: string, properties: Record<string, unknown> = {}): Tool {
@@ -67,7 +76,7 @@ async function drain(events: AsyncGenerator<AgentEvent>): Promise<void> {
 	}
 }
 
-test("tool_search loads deferred tools for the next request; it registers inactive", async () => {
+test("tool_search is active once registered and loads deferred tools for the next request", async () => {
 	const requests: unknown[] = [];
 	const registry = await ExtensionRegistry.load([
 		createToolSearchExtension(),
@@ -82,7 +91,6 @@ test("tool_search loads deferred tools for the next request; it registers inacti
 				config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
 				platform: fakePlatform(
 					[
-						makeSseResponse(textTurn("no search yet")),
 						makeSseResponse(toolCallTurn("tool_search", { query: "issues" })),
 						makeSseResponse(toolCallTurn("tool_search", { query: "kubernetes" })),
 						makeSseResponse(textTurn("done")),
@@ -96,13 +104,9 @@ test("tool_search loads deferred tools for the next request; it registers inacti
 	const agent = await registry.handover(build);
 	const names = (index: number) =>
 		((requests[index] as { tools?: { function: { name: string } }[] }).tools ?? []).map((entry) => entry.function.name);
-	await drain(agent.prompt("first"));
-	assert.deepEqual(names(0), ["plain"], "tool_search is registered inactive");
-
-	agent.setActiveTools([...agent.getActiveTools(), "tool_search"]);
 	await drain(agent.prompt("find issue tools"));
-	assert.deepEqual(names(1).sort(), ["plain", "tool_search"]);
-	assert.deepEqual(names(2).sort(), ["mcp__github__list_issues", "mcp__linear__search_issues", "plain", "tool_search"]);
+	assert.deepEqual(names(0).sort(), ["plain", "tool_search"], "the deferred tools stay undeclared");
+	assert.deepEqual(names(1).sort(), ["mcp__github__list_issues", "mcp__linear__search_issues", "plain", "tool_search"]);
 	const results = agent.messages.filter((message) => message.role === "toolResult");
 	assert.ok(results[0]?.role === "toolResult");
 	assert.match(
@@ -112,6 +116,38 @@ test("tool_search loads deferred tools for the next request; it registers inacti
 	assert.deepEqual(results[0].details, { loaded: ["mcp__linear__search_issues", "mcp__github__list_issues"] });
 	assert.ok(results[1]?.role === "toolResult");
 	assert.equal((results[1].content[0] as { text: string }).text, "No matching tools found.");
+});
+
+test("a host that switched tool_search off keeps it off, resumed sessions included", async () => {
+	const store = (await new InMemorySessionRepo(fakePlatform([]), "/test").create()) as InMemorySessionStore;
+	const requests: unknown[] = [];
+	const open = async () =>
+		new Agent(
+			withCompat({
+				config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+				platform: fakePlatform([makeSseResponse(textTurn("ok")), makeSseResponse(textTurn("ok"))], requests),
+				session: await SessionRecorder.open(store),
+				extensions: await ExtensionRegistry.load([
+					createToolSearchExtension(),
+					(api) => api.registerTool(tool("plain", "A direct tool.")),
+				]),
+			}),
+		);
+	const declared = () =>
+		requests.map((request) =>
+			((request as { tools?: { function: { name: string } }[] }).tools ?? []).map((entry) => entry.function.name),
+		);
+	const first = await open();
+	await drain(first.prompt("one"));
+	first.setActiveTools(["plain"]);
+	await drain(first.prompt("two"));
+	assert.deepEqual(declared(), [["tool_search", "plain"], ["plain"]]);
+
+	// The session recorded that tool_search was switched off: resuming it does not switch it on again.
+	const resumed = await open();
+	await drain(resumed.prompt("three"));
+	assert.deepEqual(resumed.getActiveTools(), ["plain"]);
+	assert.deepEqual(declared()[2], ["plain"]);
 });
 
 test("tool_search rejects an empty query and a bad limit", async () => {

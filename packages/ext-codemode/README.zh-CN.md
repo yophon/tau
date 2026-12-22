@@ -8,7 +8,7 @@
 
 回答一个问题要调用很多次工具时用它：把互不相关的调用合成一批、把几个调用串起来，或者在模型读到之前先筛一遍很大的结果。不用它的话，每次调用都要和模型往返一次，每个结果都进入上下文。它是一个扩展，给 [`@yophon/tau-kernel`](../kernel/README.zh-CN.md) 的 `Agent` 用。脚本里用 `await tools.<name>({ ...args })` 调用工具。脚本自己没有文件系统、网络和定时器，它发起的每个调用都和直接调用一样经过参数校验、扩展处理器和审批。
 
-这个包有两个入口。`@yophon/tau-ext-codemode/node` 自带沙箱，在 Node 里用它。主入口的沙箱由你传入，给用别的方式运行 QuickJS 的宿主用。`codemode` 注册时是未启用的，用 `agent.setActiveTools()` 打开它。tau 的 CLI 已经装了这个扩展，在 CLI 里用 `--tools +codemode` 启用这个工具。
+这个包有两个入口。`@yophon/tau-ext-codemode/node` 自带沙箱，在 Node 里用它。主入口的沙箱由你传入，给用别的方式运行 QuickJS 的宿主用。`codemode` 在扩展加载后就是启用的；宿主用 `agent.setActiveTools()` 指定启用哪些工具时，要保留它就把 `codemode` 写进列表。tau 的 CLI 已经装了这个扩展，但默认不开这个工具：用 `--tools +codemode` 启用，或者在某个 MCP 服务器的 `exposure` 是 `codemode` 时自动启用。
 
 ## 适用环境
 
@@ -49,7 +49,6 @@ const code = 'return (await Promise.all(["Oslo", "Rome"].map((city) => tools.wea
 const transport = scriptedTransport([{ toolCalls: [{ name: "codemode", arguments: { code } }] }, "Both are sunny."]);
 const extensions = await ExtensionRegistry.load([createNodeCodemodeExtension()], { strict: true });
 const agent = new Agent({ model: { id: "scripted" }, transport, extensions, tools: [weather] });
-agent.setActiveTools([...agent.getActiveTools(), "codemode"]); // registered inactive: switch it on
 for await (const event of agent.prompt("Weather in Oslo and Rome?")) {
 	if (event.type === "tool_result") console.log(toolResultText(event.result));
 }

@@ -282,6 +282,64 @@ describe("P74: the policy contract (P67's compactor contract, now createCompacti
 		);
 	});
 
+	it("a manual compaction reports its outcome to its own onEvent, as the loop's compactions do", async () => {
+		const loopEvents: CompactionEvent[] = [];
+		let prepared = true;
+		let failing = false;
+		let cancelling = false;
+		const { compactor } = fakeCompactor();
+		const policy: Compactor = {
+			...compactor,
+			prepare: (path, options) => (prepared ? compactor.prepare(path, options) : undefined),
+			compact: (preparation, request) => {
+				if (failing) throw new Error("summary broke");
+				return compactor.compact(preparation, request);
+			},
+		};
+		const { agent, compaction } = await compactingAgent({
+			config,
+			transport: scripted(["SUMMARY"]),
+			platform: fakePlatform([]),
+			initialMessages: history,
+			compaction: { policy, onEvent: (event) => loopEvents.push(event) },
+			after: [
+				(api) => {
+					api.on("session_before_compact", () => (cancelling ? { cancel: true } : undefined));
+				},
+			],
+		});
+		const compact = async () => {
+			const events: CompactionEvent[] = [];
+			const result = await compaction
+				.compact(agent, { onEvent: (event) => events.push(event) })
+				.catch((error: unknown) => error);
+			return { events, result };
+		};
+		const done = await compact();
+		assert.deepEqual(done.events, [{ type: "compaction", result: done.result, reason: "manual" }]);
+
+		failing = true;
+		const failed = await compact();
+		assert.ok(failed.result instanceof TauError && failed.result.code === "compaction_failed");
+		assert.deepEqual(failed.events, [
+			{
+				type: "compaction_failed",
+				reason: "manual",
+				errorMessage: "Compaction failed: summary broke",
+				aborted: false,
+			},
+		]);
+
+		cancelling = true;
+		const cancelled = await compact();
+		assert.ok(cancelled.result instanceof TauError && cancelled.result.code === "cancelled");
+		assert.deepEqual(cancelled.events, [{ type: "compaction_failed", reason: "manual", aborted: true }]);
+
+		prepared = false;
+		assert.deepEqual(await compact(), { events: [], result: undefined }, "nothing to compact is no event");
+		assert.deepEqual(loopEvents, [], "createCompaction's onEvent reports the loop's compactions only");
+	});
+
 	it("a child given the compaction extension checks the threshold against its narrower window", async () => {
 		const { compactor, seen } = fakeCompactor();
 		const { agent } = await compactingAgent({

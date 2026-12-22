@@ -387,14 +387,15 @@ export function createToolSearchTool(options: ToolSearchToolOptions = {}): Tool 
 }
 
 /**
- * tool_search as an extension. It registers inactive (pi): activate it with
- * `--tools +tool_search` or setActiveTools(), or let an MCP extension activate it
- * for servers whose tools are deferred. Its risk is low: it only changes which
- * tools are declared; loaded tools keep their own risk and approvals (D20).
+ * tool_search as an extension. Registering it activates it (P122; pi registers it inactive);
+ * the deferred tools it finds stay inactive until a search loads them. A host's own
+ * setActiveTools() and a resumed session's recorded tools win, as for any tool. Its risk is
+ * low: it only changes which tools are declared; loaded tools keep their own risk and
+ * approvals (D20).
  */
 export function createToolSearchExtension(): Extension {
 	return (api) => {
-		api.registerTool({ ...createToolSearchTool({ tools: api }), defaultActive: false, risk: "low" });
+		api.registerTool({ ...createToolSearchTool({ tools: api }), risk: "low" });
 	};
 }
 

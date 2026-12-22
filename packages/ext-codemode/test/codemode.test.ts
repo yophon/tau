@@ -75,7 +75,8 @@ async function codemodeAgent(
 			extensions: registry,
 		}),
 	);
-	agent.setActiveTools([...agent.getActiveTools(), "codemode"]);
+	// Active once registered; tool_search is not wanted in these loadouts.
+	agent.setActiveTools(agent.getActiveTools().filter((name) => name !== "tool_search"));
 	const results: string[] = [];
 	for (const _ of scripts) {
 		await drain(agent.prompt("run"));
@@ -84,6 +85,20 @@ async function codemodeAgent(
 	}
 	return { agent, requests, results };
 }
+
+test("codemode is active once registered; the deferred tools it reaches are not", async () => {
+	const registry = await ExtensionRegistry.load([createNodeCodemodeExtension(), FILES]);
+	const agent = new Agent(
+		withCompat({
+			config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+			platform: fakePlatform([]),
+			extensions: registry,
+		}),
+	);
+	assert.deepEqual(agent.getActiveTools(), ["codemode", "read", "stat"]);
+	agent.setActiveTools(["read"]);
+	assert.deepEqual(agent.getActiveTools(), ["read"], "a host's own choice stands");
+});
 
 test("a script batches nested calls; output items are separated, console lines grouped", async () => {
 	const { results, agent } = await codemodeAgent([

@@ -149,7 +149,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 技能和提示词模板。从约定目录和配置的路径里读取技能（`SKILL.md`）和提示词模板，把技能清单加进系统提示词。
 
 - **工厂函数**：`createResourcesExtension(options?)`，返回扩展。
-- **主要选项**：`skillPaths`、`promptPaths`（额外的路径，数组或返回数组的函数）；`includeDefaults: false` 不读约定目录；`noSkills`、`noPrompts` 是返回布尔值的函数（写成 `noSkills: () => true`，不能直接传 `true`），返回 `true` 时只加载显式给出的路径。
+- **主要选项**：`skillPaths`、`promptPaths`（额外的路径，数组或返回数组的函数）；`includeDefaults: false` 不读约定目录；`noSkills`、`noPrompts` 设为 `true` 时（布尔值，或返回布尔值的函数）只加载显式给出的路径。
 - **项目目录要先被信任**：项目目录下的技能和模板只有在 `ctx.isProjectTrusted?.()` 返回 `true` 时才读取。这个方法由宿主提供（CLI 在用户确认信任项目后返回 `true`）；宿主没有提供时，项目目录下的内容不会加载，用户目录和显式给出的路径不受影响。
 - **定义的事件**：`resources_discover`，其他扩展订阅它来贡献自己的技能目录和模板目录。
 - **环境**：纯 ES。文件通过 `ctx.capabilities.fs` 读取，宿主没有提供文件系统时什么也加载不到。宿主提供斜杠命令时，每个技能和模板各登记一个命令。
@@ -176,7 +176,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 `tool_search` 让模型按关键词搜索这些没有激活的工具，并把搜到的激活，于是从下一次请求起模型可以直接调用它们。
 
 - **工厂函数**：`createToolSearchExtension()`，返回扩展，没有选项。
-- **注意**：`tool_search` 登记时是未激活的。用 `api.setActiveTools()` 激活它，或者让 MCP 扩展在服务器的工具被延后时自动激活。
+- **注意**：`tool_search` 自己一登记就激活，它搜索的那些延后的工具不激活。宿主用 `setActiveTools()` 指定激活的工具时，要保留它就把 `tool_search` 写进列表。
 
 ## @yophon/tau-ext-codemode
 
@@ -185,7 +185,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 - **工厂函数**：主入口的 `createCodemodeExtension({ sandbox, … })` 需要你提供沙箱实现；`@yophon/tau-ext-codemode/node` 的 `createNodeCodemodeExtension(options?)` 自带基于 QuickJS 的沙箱。
 - **主要选项**：`getMode()` 返回 `"on"`（默认）或 `"only"`；`getInlineBudget()` 是工具描述里内联声明其他工具的预算。
 - **环境**：主入口纯 ES；`/node` 入口需要 Node。
-- **注意**：和 `tool_search` 一样，登记时未激活。
+- **注意**：和 `tool_search` 一样，一登记就激活。
 
 ## @yophon/tau-ext-mcp-http
 
