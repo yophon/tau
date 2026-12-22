@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-21。当前待办是 [P122 接口清理](specs/phase-122-interface-cleanup.md)，规格书已写，等用户确认。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-21。当前待办是 [P122 接口清理](specs/phase-122-interface-cleanup.md)，用户 2026-12-21 确认，实施中。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -51,7 +51,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P119](specs/phase-119-docs.md) 按读者重写文档：`docs/zh` 与 `docs/en` 各 60 页，代码取自可运行的示例；27 个包各两份 README。每组页面都过了一轮对着源码的事实核查（指出 392 处，核实后全部成立，见 D116）。写文档时查出的代码问题登记为技术债 #61–#74。
 - ✅ [P120](specs/phase-120-site.md) 网站（VitePress，GitHub Pages，用户已同意部署时直接开通）、API 参考、免密钥的在线实验台；用同样的两个任务复测易用性作为验收。
 - ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。2026-12-16 完成。
-- ⬜ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。规格书已写，五处取舍等用户确认。
+- 🚧 [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
