@@ -340,10 +340,13 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 			this.unloading.add(target);
 			target.close();
 			target.revertAll((error) => this.reportError("extension_rollback", error));
-			const drained = await this.tasks.cancelOwned((owner) => ownedBy(owner, target), options.drainDeadline);
-			for (const error of drained.errors) this.reportError("extension_unload", error);
-			if (drained.pending.length > 0) {
-				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources stay until the registry is closed: ${drained.pending.join(", ")}`;
+			const pending = await this.tasks.cancelOwned(
+				(owner) => ownedBy(owner, target),
+				(error) => this.reportError("extension_unload", error),
+				options.drainDeadline,
+			);
+			if (pending.length > 0) {
+				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources stay until the registry is closed: ${pending.join(", ")}`;
 				return this.reportError("extension_unload", new TauError("timeout", message));
 			}
 			await target.dispose();
@@ -371,10 +374,16 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 		return this.disposal;
 	}
 
-	/** P121: the ctx `tool`'s execute gets, its tasks owned by the extension that registered the tool. */
+	/**
+	 * P121: the ctx `tool`'s execute gets, its tasks owned by the extension that registered the tool.
+	 * One that was unloaded before the call started cannot register any (stale_extension).
+	 */
 	toolContext<C extends ExtensionContext>(ctx: C, tool: Tool): C {
-		const scope = this.toolScopes.get(tool);
-		return scope?.alive() ? ownedContext(ctx, scope, this.tasks) : ctx;
+		let scope = this.toolScopes.get(tool);
+		// The same tool object may still be provided by another extension.
+		if (scope?.unloaded())
+			scope = this.toolClaims.find((claim) => claim.scope.tools.get(claim.name) === tool)?.scope ?? scope;
+		return scope?.alive() || scope?.unloaded() ? ownedContext(ctx, scope, this.tasks) : ctx;
 	}
 
 	registerTask(label: string, cancel?: () => void) {
@@ -514,6 +523,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 			// Each registration is its own entry, so unsubscribing removes exactly this one (pi).
 			// P71: any name may be subscribed; one nobody defines shows up in undefinedEvents().
 			const registered = (...args: unknown[]) => {
+				// Unloaded while the event was on its way here: its resources may be released already.
+				if (scope.unloaded()) return undefined;
 				// P121: tasks a handler registers are this extension's (args[1] is the ctx).
 				if (typeof args[1] === "object" && args[1] !== null) args[1] = ownedContext(args[1], scope, this.tasks);
 				return this.tracer ? this.invokeTraced(name, event, handler, args) : handler(...args);

@@ -492,6 +492,8 @@ export class AgentCore {
 	): ExtensionToolContext {
 		const toolCtx = Object.create(ctx) as ExtensionToolContext;
 		Object.defineProperty(toolCtx, "tools", { get: () => this.toolState.getCallableTools(), enumerable: true });
+		// This call's signal, which a timeout aborts too, not the run's.
+		Object.defineProperty(toolCtx, "signal", { value: signal, enumerable: true });
 		Object.defineProperty(toolCtx, "executeTool", {
 			value: (name: string, args: unknown, options: ExecuteToolOptions = {}) =>
 				this.nestedCalls!.execute(toolCallId, name, args, {

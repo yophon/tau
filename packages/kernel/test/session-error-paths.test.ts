@@ -12,6 +12,7 @@ import {
 	ExtensionRegistry,
 	emptyUsage,
 	InMemorySessionStore,
+	restoreSession,
 	type SessionMetadata,
 	SessionRecorder,
 	type UserMessage,
@@ -178,5 +179,25 @@ describe("a store that fails for a moment", () => {
 		await assert.rejects(agent.flush(), /disk full 2/);
 		await agent.flush();
 		assert.deepEqual(errors, ["session_write: disk full 1"]);
+	});
+});
+
+describe("restoreSession", () => {
+	it("reads the latest name given on any branch, as the agent does", async () => {
+		const { store, session } = open();
+		const first = await session.recordMessage(user("a"));
+		await session.setName("named elsewhere");
+		await session.recordMessage(user("b"));
+		await session.moveTo(first.id);
+		await session.recordMessage(user("c"));
+		const restored = await restoreSession(store);
+		assert.equal(restored.name, "named elsewhere");
+		assert.deepEqual(
+			restored.messages.map((message) => message.role === "user" && message.content),
+			["a", "c"],
+		);
+		const { agent } = agentOn(session);
+		await agent.flush();
+		assert.equal(agent.sessionManager().getSessionName(), restored.name);
 	});
 });

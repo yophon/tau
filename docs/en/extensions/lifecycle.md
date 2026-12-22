@@ -197,10 +197,10 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 
 `registry.unload(name)` unloads the extension named `name`. Names are unique within a registry: an extension with the same name as a loaded one fails to load, and the name is free again after an unload. On unload:
 
-- Its tools, handlers, services, and custom events disappear at once; from the next model request on, the model no longer sees its tools.
-- The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions wait until the registry closes and a `TauError("timeout")` goes to the error sink.
+- Its tools, handlers, services, and custom events disappear at once; from the next model request on, the model no longer sees its tools. An event being dispatched skips its handlers.
+- The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions wait until the registry closes and a `TauError("timeout")` goes to the error sink. A cancel callback that throws, or returns a Promise that rejects, is reported there too.
 - Its cleanup functions run, a child extension's first.
-- Its `api` stops working, and calls throw `stale_extension`.
+- Its `api` stops working, and calls throw `stale_extension`. So does `ctx.tasks.register` in its tools and handlers that have not finished.
 - The other extensions and their tasks are not affected.
 
 `unload` throws in these cases: there is no extension with that name (`TauError("invalid_options")`); another extension declared a dependency on it with `requires`; the registry is loading or unloading another extension (`TauError("busy")`); the registry is already closed.

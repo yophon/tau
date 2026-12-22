@@ -292,6 +292,7 @@ What the two methods have in common:
 - If an extension's `input` handler throws, only that one call rejects with the error; the run in progress is not affected.
 - A message that enters the conversation carries an `origin` field with the value `"steer"` or `"followUp"`; a message submitted by `prompt()` has `"prompt"`. It is stored in the session with the message and is not sent to the model.
 - When both queues have messages, steering messages go first.
+- You can also queue while a prompt's input is still passing the `input` handlers. If a handler then takes that input over, there is no run to deliver the queue, and the messages wait for the next prompt.
 
 How many queued messages are delivered at once is set by two constructor options:
 

@@ -53,7 +53,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P121](specs/phase-121-security-and-delivery.md) 写文档时查出的安全问题和后台结果送达（技术债 #61–#66）。2026-12-16 完成。
 - ✅ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做，2026-12-22 完成（D118）。
 - ✅ [P123](specs/phase-123-structured-output.md) 结构化输出：给一个 JSON Schema，提问结束时拿到通过校验的值。新包 `@yophon/tau-ext-output` 和 `tau -p --output-schema`，2026-12-22 完成（D119）。
-- ✅ [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修：还清技术债 #42、#50、#52、#53、#54、#60，拆分 `extensions.ts`，通读内核并修掉查出的问题。九处行为取舍留给用户定，列在规格书里。2026-12-22 完成（D120）。
+- ✅ [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修：还清技术债 #42、#50、#52、#53、#54、#60，拆分 `extensions.ts`，通读内核并修掉查出的问题。九处行为取舍由用户定，六处改、三处不改，列在规格书里。2026-12-22 完成（D120）。
 - ⬜ P125 协议、扩展包与宿主包的债：#39、#56、#57、#59、#73；`ext-subagents` 和 `BrowserMemoryFileSystem` 直接用全局接口（#72 里不依赖发布的部分）；`ext-resources` 的 `skillCommands` 只收函数；`move-to-background.test.ts` 的超时用例满载时卡满 60 秒，查是不是没杀掉子进程。规格书未写。
 - ⬜ P126 命令行的债：#38、#46、#48、#58、#74、#76。规格书未写。
 

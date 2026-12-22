@@ -86,7 +86,10 @@ export interface ExtensionContext {
 	abort?: () => void;
 	/** True when no operation holds the agent (no run or navigation; pi isIdle). */
 	isIdle?: () => boolean;
-	/** Abort signal of the operation in flight; undefined when idle (pi ctx.signal). */
+	/**
+	 * Abort signal of the operation in flight; undefined when idle (pi ctx.signal). In a tool, the signal
+	 * of its call, the same as execute's second argument: a timeout aborts it too.
+	 */
 	readonly signal?: TauAbortSignal;
 	/** True when steering or follow-up messages are queued (pi hasPendingMessages). */
 	hasPendingMessages?: () => boolean;

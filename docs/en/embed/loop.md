@@ -176,7 +176,7 @@ It has an entry point of its own so that a host that uses no tools does not bund
 - Tools are written the same way as for `Agent`; see [Custom tools](tools.md). Arguments are checked against `parameters` first, then `execute` is called.
 - **There is no approval step.** A tool runs as soon as the model calls it. For a tool that needs to ask the user first, either ask inside `execute` or switch to `Agent` with [approvals](approvals.md).
 - The tool set is fixed and accepts only tools declared directly to the model. When names repeat, or a tool has `prepareLoadout`, `defaultActive: false`, or an `exposure` other than `"direct"`, `fixedTools()` throws a `TauError` with `code` `"unsupported"`. When `parameters` is not a JSON Schema object, `code` is `"invalid_tool"`.
-- `timeoutMs` sets a time limit for each run of a tool and requires `sleep` as well (usually `defaultPlatform().sleep`). On timeout the tool receives the abort signal, and once it returns, its result becomes a timeout error.
+- `timeoutMs` sets a time limit for each run of a tool and requires `sleep` as well (usually `defaultPlatform().sleep`). On timeout the tool receives the abort signal, and once it returns, its result becomes a timeout error that keeps only the usage it reported.
 - The fourth argument of `execute` has only three members: `model`, `signal`, and `messages`. There is no `executeTool` for calling a tool from another tool, no `writer` for writing to the session, and no `tasks` for registering background tasks.
 - When no `tools` are passed and the model still sends a tool call, the call gets the error result `This agent runs no tools: <tool name>`, and the run continues.
 

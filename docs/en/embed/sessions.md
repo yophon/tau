@@ -46,7 +46,7 @@ From then on, each message is written to the file as it is produced. On the next
 | Store (`SessionStore`) | Returned by the repository's `create()` or `open()` | The entries of one session. Here it is a JSONL file with one entry per line |
 | Recorder (`SessionRecorder`) | `@yophon/tau-kernel` | Appends entries to a store. `Agent` writes the session through it |
 
-There is also a function, `restoreSession(store)`. It replays the entries of the store's current branch into the list of messages sent to the model, and returns `{ messages, name? }`.
+There is also a function, `restoreSession(store)`. It replays the entries of the store's current branch into the list of messages sent to the model, and returns `{ messages, name? }`. `name` is the latest name the session was given, on whichever branch.
 
 ## Repository constructor arguments
 

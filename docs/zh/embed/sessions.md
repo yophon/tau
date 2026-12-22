@@ -46,7 +46,7 @@ const agent = new Agent({
 | 存储（`SessionStore`） | 仓库的 `create()` 或 `open()` 返回 | 一个会话的条目。在这里是一个 JSONL 文件，每行一个条目 |
 | 记录器（`SessionRecorder`） | `@yophon/tau-kernel` | 往存储里追加条目。`Agent` 通过它写会话 |
 
-另有一个函数 `restoreSession(store)`，它把存储里当前分支的条目重放成发给模型的消息列表，返回 `{ messages, name? }`。
+另有一个函数 `restoreSession(store)`，它把存储里当前分支的条目重放成发给模型的消息列表，返回 `{ messages, name? }`。`name` 是最近一次起的会话名，在哪条分支上起的都算。
 
 ## 仓库的构造参数
 

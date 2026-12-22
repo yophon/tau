@@ -197,10 +197,10 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 
 `registry.unload(name)` 卸载名为 `name` 的扩展。名字在一个注册表里是唯一的：和已加载的扩展同名的那个加载失败，卸载之后这个名字可以再用。卸载时：
 
-- 它的工具、处理器、服务、自定义事件立刻消失，从下一次模型请求起模型看不到它的工具。
-- 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数推迟到注册表关闭时运行，一条 `TauError("timeout")` 交给错误接收器。
+- 它的工具、处理器、服务、自定义事件立刻消失，从下一次模型请求起模型看不到它的工具。正在派发的事件轮到它的处理器时会跳过。
+- 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数推迟到注册表关闭时运行，一条 `TauError("timeout")` 交给错误接收器。取消回调抛错或返回的 Promise 被拒绝时，也交给错误接收器。
 - 它的清理函数运行，子扩展的先运行。
-- 它的 `api` 失效，再调用抛 `stale_extension`。
+- 它的 `api` 失效，再调用抛 `stale_extension`。它还没结束的工具和处理器用 `ctx.tasks.register` 登记任务时也一样。
 - 其余扩展和它们的任务不受影响。
 
 `unload` 在这些情况下抛错：没有这个名字的扩展（`TauError("invalid_options")`）；有别的扩展用 `requires` 声明了依赖它；注册表正在加载或卸载别的扩展（`TauError("busy")`）；注册表已经关闭。

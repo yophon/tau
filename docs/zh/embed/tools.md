@@ -63,7 +63,7 @@ execute(
 | `args` | 模型给的参数，已经按 `parameters` 校验过。它是一份副本，改它不影响别处 |
 | `signal` | 取消信号。运行被取消或这次调用超时时触发 |
 | `onUpdate` | 报告进度的回调 |
-| `ctx` | 这次调用的上下文：当前的消息（`ctx.messages`）、取消信号（`ctx.signal`）、调用其他工具的函数（`ctx.executeTool`）。Agent 接了扩展注册表时还有写会话的入口（`ctx.writer`）和登记后台任务的入口（`ctx.tasks`）；没有注册表的 Agent 上这两项是 `undefined`，类型上它们也都是可选的，用之前要判断。普通工具很少用到 `ctx`，它主要服务于扩展注册的工具，见[写会话](../extensions/session-writes.md)和[后台任务](../extensions/background-tasks.md) |
+| `ctx` | 这次调用的上下文：当前的消息（`ctx.messages`）、取消信号（`ctx.signal`，和第二个参数是同一个）、调用其他工具的函数（`ctx.executeTool`）。Agent 接了扩展注册表时还有写会话的入口（`ctx.writer`）和登记后台任务的入口（`ctx.tasks`）；没有注册表的 Agent 上这两项是 `undefined`，类型上它们也都是可选的，用之前要判断。普通工具很少用到 `ctx`，它主要服务于扩展注册的工具，见[写会话](../extensions/session-writes.md)和[后台任务](../extensions/background-tasks.md) |
 
 `Tool` 还有一些控制工具怎样向模型展示的字段（`exposure`、`namespace`、`promptSnippet` 等），见[注册工具和命令](../extensions/tools-and-commands.md)。
 
@@ -377,7 +377,7 @@ executionMode: "sequential" on the tool
 |---|---|
 | `maxConcurrency` | 一批调用里最多同时执行多少个（正整数）。超出的按顺序等待 |
 | `resourceKey(toolName, args)` | 返回一个字符串作为这次调用的资源键。同一批里键相同的调用按顺序逐个执行，键不同或返回 `undefined` 的照常并行。适合“同一个文件不能同时写”这类约束 |
-| `timeoutMs` | 每次执行的时限（毫秒）。到时间后这次调用的 `signal` 触发；等工具返回之后，它的结果被换成 `Tool <工具名> timed out after <N> ms`。不影响同一批的其他调用。需要平台提供 `sleep`，`defaultPlatform()` 有 |
+| `timeoutMs` | 每次执行的时限（毫秒）。到时间后这次调用的 `signal` 触发；等工具返回之后，它的结果被换成 `Tool <工具名> timed out after <N> ms`，只保留它自己报的用量（`usage`）。不影响同一批的其他调用。需要平台提供 `sleep`，`defaultPlatform()` 有 |
 | `maxPendingUpdates` | 宿主还没有读走的 `tool_update` 事件最多保留多少条（正整数）。超出时丢弃最旧的进度，工具结果不会被丢 |
 
 超时和取消一样是协作式的：不理会 `signal` 的工具会一直占着它的并发名额和资源键，直到自己返回。字段的值不合法时（例如 `maxConcurrency: 0`，或者平台没有 `sleep` 却设置了 `timeoutMs`），构造 Agent 时抛出 `TauError("invalid_options")`。

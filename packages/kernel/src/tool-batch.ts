@@ -537,8 +537,12 @@ export class ToolBatchRunner {
 				result = errorResult(cause instanceof Error ? cause.message : String(cause));
 			}
 			durationMs = Math.max(0, Date.now() - startedAt);
-			// The tool exited; a timed-out call reports the timeout, whatever it returned afterwards.
-			if (timeout?.finish()) result = errorResult(timeoutMessage);
+			// The tool exited; a timed-out call reports the timeout, whatever it returned afterwards. What it
+			// says it used was still spent.
+			if (timeout?.finish()) {
+				const usage = result?.usage;
+				result = { ...errorResult(timeoutMessage), ...(usage ? { usage } : {}) };
+			}
 		}
 		try {
 			await progress.close();

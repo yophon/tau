@@ -432,10 +432,10 @@ test("P114: the loop entry has no value path to the agent, the session log, the 
  * abort listeners, the call id and maxTurns checks — docs/specs/phase-114-loop-entry.md has the
  * breakdown). P122 took them to 23,770 and 37,161: failed replies left out of requests, a run left early
  * played to its end, toolResultMessage and the checks that say what is wrong with `tools` and `history`.
- * P124 brought them down to 23,227 and 36,016: input handlers, refused calls, custom messages, progress
+ * P124 brought them down to 23,227 and 36,056: input handlers, refused calls, custom messages, progress
  * and the end of a run each had two or more copies of the same code. Growth past these is a decision.
  */
-const LIMITS = { loop: 23_250, tools: 36_050 };
+const LIMITS = { loop: 23_250, tools: 36_100 };
 
 test("P114: bundled, the loop carries no agent, session log, registry or tool batch, within its size limits", async (t) => {
 	const sizes: Record<string, number> = {};

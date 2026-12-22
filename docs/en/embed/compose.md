@@ -373,9 +373,9 @@ For the size of each entry point bundled into one file, see [Choosing an entry p
 
 | Composition | Minified | Minified and gzipped |
 | --- | ---: | ---: |
-| `AgentCore` with a minimal loop of your own, the standard log, no tool execution | 52,864 | 16,547 |
-| `AgentCore` with the standard loop, the standard log, no tool execution | 63,773 | 19,950 |
-| The default `Agent` (for comparison) | 79,935 | 25,215 |
+| `AgentCore` with a minimal loop of your own, the standard log, no tool execution | 52,922 | 16,555 |
+| `AgentCore` with the standard loop, the standard log, no tool execution | 63,831 | 19,960 |
+| The default `Agent` (for comparison) | 80,033 | 25,241 |
 
 Sizes are in bytes. The numbers change between versions; run `node scripts/review/kernel-size.mjs` from the repository root to measure them again.
 

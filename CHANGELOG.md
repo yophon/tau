@@ -15,13 +15,16 @@ Runs:
 Tools:
 - A tool result that is not JSON (a cycle, a bigint) becomes an error result of that call instead of failing the run.
 - `ctx.executeTool()` returns an error outcome, and no longer rejects or passes on a broken shape, when the inner tool returns no `content` or its arguments are not JSON. An `onUpdate` that throws no longer breaks the inner tool when there is no registry. Records of nested calls no longer leak into a later run.
+- A tool's `ctx.signal` is the signal of its call, so `toolScheduling.timeoutMs` aborts it too. The usage a timed-out tool reports counts.
 
 Sessions:
+- `restoreSession()` returns the latest session name given on any branch, as the agent does.
 - `ctx.sessionManager` shows the branch as of the last write while the next one is being written; `getBranch()` was empty then. A first load that failed and later succeeded no longer fails the next prompt. Every background write that fails is reported (`session_write`).
 - An interrupted tool batch gets its missing results also after a compaction. Usage totals keep `reasoning`. A cleared session name stays cleared.
 
 Extensions:
 - Resources kept back because a task outlived `unload()`'s deadline are released when the registry closes, and `close()` waits for an unload in progress. Tasks of a tool that was replaced while running still belong to its extension. Events a failed optional child emitted during setup are not delivered. A failed `handover()` keeps the host actions attached meanwhile, and `stale_extension` says when a handover is under way or failed.
+- `unload()`: an event being dispatched skips the handlers of the extension that went; a cancel callback whose promise rejects is reported (`extension_unload`); its tool, when it starts after the unload, gets `stale_extension` from `ctx.tasks.register()`.
 
 Tracing:
 - `input` and `before_agent_start` handlers belong to the prompt's span. Calls that never ran have a span, nested ones too. A subagent's calls no longer appear under the parent's agent.
@@ -29,7 +32,7 @@ Tracing:
 ### Changed (P124)
 - The host event `tool_result` always has `result.isError`.
 - `RegistryTracer` has `promptStart()`, and `settled()` takes the error. `SessionCoordinatorOptions` takes `onWriteError`.
-- The lightweight loop is smaller: 23,227 bytes, 36,016 with tools (23,770 and 37,161 before).
+- The lightweight loop is smaller: 23,227 bytes, 36,056 with tools (23,770 and 37,161 before).
 
 ### Added (P123: structured output)
 - New package `@yophon/tau-ext-output`: `createStructuredOutput().request(agent, input, { schema })` returns a value that matches a JSON Schema. The model hands it in through a `final_output` tool that exists only during the request; a wrong answer or one given as text is corrected at most `retries` times (default 2), then `StructuredOutputError` says what was wrong. `check` adds rules the schema cannot say.

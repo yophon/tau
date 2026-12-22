@@ -147,3 +147,103 @@ describe("handover", () => {
 		assert.deepEqual(api?.getAllTools(), []);
 	});
 });
+
+describe("an extension unloaded while something of it was on its way", () => {
+	it("its handler is skipped; one of an extension that stays, and one after the registry closed, run", async () => {
+		const log: string[] = [];
+		let step = async () => {};
+		const registry = await ExtensionRegistry.load([
+			{ name: "first", factory: (api) => void api.on("agent_start", () => step()) },
+			{
+				name: "leaving",
+				factory: async (api) => {
+					api.on("agent_start", () => void log.push("leaving"));
+					await api.plugin((child: ExtensionAPI) => void child.on("agent_start", () => void log.push("child")));
+				},
+			},
+			{ name: "staying", factory: (api) => void api.on("agent_start", () => void log.push("staying")) },
+		]);
+		const ctx = agentOn(registry).extensionContext();
+		step = () => registry.unload("leaving");
+		await registry.notifyAgentStart(ctx);
+		assert.deepEqual(log, ["staying"]);
+		step = async () => void (await registry.close());
+		await registry.notifyAgentStart(ctx);
+		assert.deepEqual(log, ["staying", "staying"]);
+	});
+
+	it("a cancel callback whose promise rejects is reported, once", async () => {
+		const seen: string[] = [];
+		let task: ExtensionTaskHandle | undefined;
+		const registry = await ExtensionRegistry.load([
+			{
+				name: "a",
+				factory: (api) =>
+					void api.on("session_start", (_event, ctx) => {
+						task = ctx.tasks.register("job", () => {
+							setTimeout(() => task?.finish(), 5);
+							return Promise.reject(new Error("no answer")) as never;
+						});
+					}),
+			},
+		]);
+		registry.setErrorSink((failure) => void seen.push(`${failure.event}: ${failure.error.message}`));
+		await registry.notifySessionStart("startup", agentOn(registry).extensionContext());
+		await registry.unload("a");
+		assert.deepEqual(seen, ['extension_unload: Cancelling task "job" failed; it may still be running: no answer']);
+		assert.equal((await registry.close()).state, "closed");
+	});
+
+	/** Runs `start`, unloading "a" when its call was approved and had not started. */
+	async function unloadBeforeItRuns(others: (tool: Tool) => Parameters<typeof ExtensionRegistry.load>[0]) {
+		const outcome: string[] = [];
+		const start: Tool = {
+			name: "start",
+			description: "",
+			parameters: { type: "object", properties: {} },
+			execute: async (_args, _signal, _update, ctx) => {
+				try {
+					const task = ctx?.tasks?.register("job", () => {
+						outcome.push("cancelled");
+						task?.finish();
+					});
+					outcome.push("registered");
+				} catch (error) {
+					outcome.push((error as { code?: string }).code ?? String(error));
+				}
+				return textResult("ok");
+			},
+		};
+		let unloaded = false;
+		const registry: ExtensionRegistry = await ExtensionRegistry.load([
+			{ name: "a", factory: (api) => api.registerTool(start) },
+			{
+				name: "host",
+				factory: (api) =>
+					void api.on("before_tool_execution", async () => {
+						if (!unloaded) await registry.unload("a");
+						unloaded = true;
+						return undefined;
+					}),
+			},
+			...others(start),
+		]);
+		for await (const _event of agentOn(registry, [{ toolCalls: [{ name: "start" }] }, "ok"]).prompt("go"));
+		return { outcome, registry };
+	}
+
+	it("its tool cannot register a task nobody would cancel", async () => {
+		const { outcome, registry } = await unloadBeforeItRuns(() => []);
+		assert.deepEqual(outcome, ["stale_extension"]);
+		assert.equal((await registry.close()).state, "closed");
+	});
+
+	it("the same tool object that another extension provides too belongs to that one", async () => {
+		const { outcome, registry } = await unloadBeforeItRuns((tool) => [
+			{ name: "b", factory: (api) => api.registerTool(tool) },
+		]);
+		assert.deepEqual(outcome, ["registered"]);
+		await registry.unload("b");
+		assert.deepEqual(outcome, ["registered", "cancelled"]);
+	});
+});

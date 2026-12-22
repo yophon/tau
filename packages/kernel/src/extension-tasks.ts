@@ -143,7 +143,7 @@ export class ExtensionTasks {
 				return !task.cancelled;
 			},
 			cancel: () => {
-				if (this.live.has(task)) this.requestCancel(task);
+				if (this.live.has(task)) this.askToCancel(task, (error) => this.failures.push(error));
 			},
 		};
 	}
@@ -161,23 +161,19 @@ export class ExtensionTasks {
 
 	/**
 	 * P121 (registry.unload): ask the live tasks whose owner `owns` accepts to cancel, latest first, and
-	 * wait until they all finished or `deadline` settled. Resolves with the labels of those still
-	 * running and the failures of their cancel callbacks; never rejects. The others are left alone. The caller has checked `deadline` (assertCloseDeadlines).
+	 * wait until they all finished or `deadline` settled. Resolves with the labels of those still running;
+	 * never rejects. `cancelFailed` hears of every cancel callback that failed, also of a promise it
+	 * returned that rejects later. The others are left alone. The caller has checked `deadline`
+	 * (assertCloseDeadlines).
 	 */
 	async cancelOwned(
 		owns: (owner: object) => boolean,
+		cancelFailed: (error: Error) => void,
 		deadline?: Promise<unknown>,
-	): Promise<{ pending: string[]; errors: Error[] }> {
+	): Promise<string[]> {
 		deadline?.then(undefined, ignore);
 		const tasks = [...this.live].filter((task) => task.owner !== undefined && owns(task.owner));
-		const errors: Error[] = [];
-		for (const task of [...tasks].reverse()) {
-			try {
-				this.requestCancel(task);
-			} catch (error) {
-				errors.push(cancelFailure(task.label, error));
-			}
-		}
+		for (const task of [...tasks].reverse()) this.requestCancel(task, cancelFailed);
 		const left = () => tasks.filter((task) => this.live.has(task));
 		if (left().length > 0) {
 			await new Promise<void>((resolve) => {
@@ -193,7 +189,7 @@ export class ExtensionTasks {
 				deadline?.then(done, done);
 			});
 		}
-		return { pending: left().map((task) => task.label), errors };
+		return left().map((task) => task.label);
 	}
 
 	/**
@@ -226,13 +222,7 @@ export class ExtensionTasks {
 		options: ExtensionTasksCloseOptions,
 	): Promise<ExtensionTasksCloseReport> {
 		this.phase = "draining";
-		for (const task of [...this.live].reverse()) {
-			try {
-				this.requestCancel(task);
-			} catch (error) {
-				this.failures.push(cancelFailure(task.label, error));
-			}
-		}
+		for (const task of [...this.live].reverse()) this.requestCancel(task, (error) => this.failures.push(error));
 		await this.waitForTasks(options.drainDeadline);
 		// Decided by what is still registered, not by which promise settled first.
 		const pending = this.pending();
@@ -258,17 +248,24 @@ export class ExtensionTasks {
 		return this.report("completed", pending, disposed);
 	}
 
-	private requestCancel(task: Task): void {
+	/** Ask a task to cancel; `failed` hears of a callback that threw or whose promise rejected. */
+	private requestCancel(task: Task, failed: (error: Error) => void): void {
+		try {
+			this.askToCancel(task, failed);
+		} catch (error) {
+			failed(cancelFailure(task.label, error));
+		}
+	}
+
+	/** Once per task; what the callback throws is the caller's, a promise it returned that rejects goes to `failed`. */
+	private askToCancel(task: Task, failed: (error: Error) => void): void {
 		if (task.cancelled) return;
 		task.cancelled = true;
 		const cancel = task.cancel;
 		task.cancel = undefined;
-		if (!cancel) return;
-		const result = cancel() as unknown;
+		const result = cancel?.() as unknown;
 		if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") {
-			(result as Promise<unknown>).then(undefined, (error: unknown) => {
-				this.failures.push(cancelFailure(task.label, error));
-			});
+			(result as Promise<unknown>).then(undefined, (error: unknown) => failed(cancelFailure(task.label, error)));
 		}
 	}
 

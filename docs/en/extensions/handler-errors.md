@@ -157,6 +157,7 @@ The `event` field is usually the name of the event the throwing handler subscrib
 | --- | --- |
 | `events:<channel>` | A subscriber on the `api.events` message bus threw |
 | `extension_dispose` | A cleanup function an extension registered with `api.onDispose` threw; its resource was not released |
+| `extension_unload` | While an extension was being unloaded, the cancel callback of one of its background tasks failed, or some tasks had not finished at the deadline |
 | `extension_rollback` | When an extension fails to load or is unloaded, the kernel withdraws the tools, handlers, and so on it registered, one by one; withdrawing one of them failed |
 | `tool_preflight` | An exception that nothing handled separately came up in the steps before a tool runs (`tool_call` handlers, argument validation, `before_tool_execution` handlers). The call does not run, and the model gets `Tool call failed before it ran: <exception message>` |
 | `prepare_loadout` | A tool's `prepareLoadout` function (which the tool uses to adjust the tool declarations in a request) threw. The function is skipped, and the request is sent as usual |

@@ -323,10 +323,11 @@ test("a session file written before the move (P68, f8fa376) opens and restores t
 			const { filePath: _filePath, parentSession: _parent, ...rest } = metadata;
 			assert.deepEqual(rest, expected);
 		}
-		// The leaf was moved back to the first question: the active path is that message alone.
+		// The leaf was moved back to the first question: the active path is that message alone. The name was
+		// given on the branch it left, and still is the session's (P124).
 		assert.deepEqual(await restoreSession(store), {
 			messages: [{ role: "user", content: "第一个问题 hello", timestamp: 1 }],
-			name: undefined,
+			name: "旧会话",
 		});
 		assert.equal((await store.getEntries()).length, 6);
 	} finally {

@@ -342,3 +342,57 @@ describe("traces", () => {
 		assert.equal(request?.attributes.stopReason, "stop");
 	});
 });
+
+describe("a tool that times out", () => {
+	const spent = { ...emptyUsage(), output: 100, totalTokens: 100 };
+	/** Ends only when ctx.signal fires, and says what it used. */
+	const waits = (same: boolean[]) =>
+		tool("waits", async (_args, signal, _update, ctx) => {
+			same.push(ctx?.signal === signal);
+			await new Promise<void>((resolve) => ctx?.signal?.addEventListener("abort", () => resolve()));
+			return { ...textResult("partial"), usage: spent };
+		});
+
+	for (const extensions of [undefined, []] as (Extension[] | undefined)[]) {
+		it(`hears of it through ctx.signal, and its usage counts (${extensions ? "with" : "without"} a registry)`, async () => {
+			const same: boolean[] = [];
+			const { agent } = await setup([calls("waits"), "done"], [waits(same)], extensions, {
+				toolScheduling: { timeoutMs: 20 },
+			});
+			const stuck = setTimeout(() => agent.abort(), 2000);
+			await collect(agent.prompt("go"));
+			clearTimeout(stuck);
+			assert.deepEqual(same, [true]);
+			assert.deepEqual(results(agent.messages), ["waits true: Tool waits timed out after 20 ms"]);
+			assert.equal(agent.getSessionUsage().output, 100);
+		});
+	}
+
+	it("a nested call's ctx.signal is the one its caller passed", async () => {
+		const own = new AbortController();
+		let inner: unknown;
+		const outer = tool("outer", async (_args, _signal, _update, ctx) => {
+			await (ctx as ExtensionToolContext).executeTool?.("inner", {}, { signal: own.signal });
+			return textResult("ok");
+		});
+		const nested = tool("inner", async (_args, _signal, _update, ctx) => {
+			inner = ctx?.signal;
+			return textResult("ok");
+		});
+		const { agent } = await setup([calls("outer"), "done"], [outer, nested]);
+		await collect(agent.prompt("go"));
+		assert.equal(inner, own.signal);
+	});
+
+	it("without a usable result there is only the timeout", async () => {
+		const nothing = tool("nothing", async (_args, signal) => {
+			await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+			return undefined as never;
+		});
+		const { agent } = await setup([calls("nothing"), "done"], [nothing], undefined, {
+			toolScheduling: { timeoutMs: 20 },
+		});
+		await collect(agent.prompt("go"));
+		assert.deepEqual(results(agent.messages), ["nothing true: Tool nothing timed out after 20 ms"]);
+	});
+});

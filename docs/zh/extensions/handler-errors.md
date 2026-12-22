@@ -157,6 +157,7 @@ for (const failure of quiet.unhandledErrors) console.log(`unhandled: ${failure.e
 | --- | --- |
 | `events:<频道名>` | `api.events` 消息总线上的一个订阅者抛错 |
 | `extension_dispose` | 扩展用 `api.onDispose` 登记的清理函数抛错，对应的资源没有释放 |
+| `extension_unload` | 卸载扩展时，它登记的后台任务的取消回调失败，或者到期还有任务没结束 |
 | `extension_rollback` | 扩展加载失败或被卸载时，内核要把它已经登记的工具、处理器等逐项撤回；撤回某一项时出错 |
 | `tool_preflight` | 工具执行之前的步骤（`tool_call` 处理器、参数校验、`before_tool_execution` 处理器）里出了没有被单独处理的异常。这次调用不执行，模型收到 `Tool call failed before it ran: <异常消息>` |
 | `prepare_loadout` | 工具的 `prepareLoadout` 函数（工具用它调整请求里的工具声明）抛错。这个函数被跳过，请求照常发出 |

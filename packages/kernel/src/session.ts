@@ -316,7 +316,7 @@ export class InMemorySessionStore implements SessionStore {
 	}
 }
 
-/** The latest session_info entry's name on a path. */
+/** The latest session_info entry's name. */
 function lastSessionName(entries: readonly SessionEntry[]): string | undefined {
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const entry = entries[i];
@@ -491,13 +491,17 @@ export interface RestoredSession {
 
 /**
  * Model context of a path — the session projection (projection.ts, pi
- * buildSessionContext) — plus the session name from the full path.
+ * buildSessionContext) — plus the latest session name on that path.
  */
 export function messagesFromPath(path: SessionEntry[]): RestoredSession {
 	return { messages: buildSessionProjection(path).messages, name: lastSessionName(path) };
 }
 
-/** Rebuild conversation state from the store's active path (leaf → root). */
+/**
+ * Rebuild conversation state from the store's active path (leaf → root). The name is the latest one given
+ * on any branch, as the agent reads it.
+ */
 export async function restoreSession(store: SessionStore): Promise<RestoredSession> {
-	return messagesFromPath(await store.getPathToRoot(await store.getLeafId()));
+	const { messages } = messagesFromPath(await store.getPathToRoot(await store.getLeafId()));
+	return { messages, name: lastSessionName(await store.getEntries()) };
 }

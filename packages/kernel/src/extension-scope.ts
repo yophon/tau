@@ -160,6 +160,8 @@ export class ExtensionScope {
 	/** Work held until the tree is published (bus emits made during setup), root only. */
 	private readonly deferred: { scope: ExtensionScope; run: () => void }[] = [];
 	private disposal: Promise<void> | undefined;
+	/** Taken out by registry.unload(); disposing the whole registry does not set it. */
+	private takenOut = false;
 
 	constructor(options: ScopeOptions) {
 		this.options = options;
@@ -182,6 +184,11 @@ export class ExtensionScope {
 	alive(): boolean {
 		if (this.state === "failed" || this.state === "closed") return false;
 		return this.parent ? this.parent.alive() : this.options.registryActive();
+	}
+
+	/** This extension, or the one it was set up in, was unloaded. */
+	unloaded(): boolean {
+		return this.takenOut || (this.parent?.unloaded() ?? false);
 	}
 
 	assertLive(): void {
@@ -335,6 +342,7 @@ export class ExtensionScope {
 
 	/** Unload: stale at once (nothing registers while it is taken out). */
 	close(): void {
+		this.takenOut = true;
 		if (this.state !== "failed") this.state = "closed";
 	}
 

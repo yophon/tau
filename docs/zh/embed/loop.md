@@ -176,7 +176,7 @@ function fixedTools(tools: readonly Tool[], options?: { timeoutMs?: number; slee
 - 工具的写法和 `Agent` 的一样，见[自定义工具](tools.md)。参数先按 `parameters` 校验，再调用 `execute`。
 - **没有审批。** 模型调用了就执行。需要先问用户的工具，要么在 `execute` 里自己问，要么改用 `Agent` 加[审批](approvals.md)。
 - 工具集是固定的，只接受直接声明给模型的工具。名字重复，或者工具带有 `prepareLoadout`、`defaultActive: false`、不是 `"direct"` 的 `exposure`，`fixedTools()` 抛出 `TauError`，`code` 为 `"unsupported"`。`parameters` 不是 JSON Schema 对象时 `code` 为 `"invalid_tool"`。
-- `timeoutMs` 给每次执行设时限，需要同时传 `sleep`（通常是 `defaultPlatform().sleep`）。超时后工具收到取消信号，它返回之后结果变成一条超时错误。
+- `timeoutMs` 给每次执行设时限，需要同时传 `sleep`（通常是 `defaultPlatform().sleep`）。超时后工具收到取消信号，它返回之后结果变成一条超时错误，只保留它自己报的用量。
 - `execute` 的第四个参数只有 `model`、`signal`、`messages` 三个成员。在别的工具里调用工具的 `executeTool`、写会话的 `writer`、登记后台任务的 `tasks` 都没有。
 - 不传 `tools` 而模型仍然发来了工具调用时，这个调用得到一条错误结果 `This agent runs no tools: <工具名>`，运行继续。
 

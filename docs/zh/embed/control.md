@@ -292,6 +292,7 @@ for await (const event of agent.prompt("Does the README's start command still wo
 - 扩展的 `input` 处理器抛错时，只有这一次调用以那个错误拒绝，正在进行的运行不受影响。
 - 进入对话的消息带着 `origin` 字段，值是 `"steer"` 或 `"followUp"`；`prompt()` 提交的消息是 `"prompt"`。它随消息存进会话，不发给模型。
 - 两队都有消息时，先送插话。
+- 提问的输入还在经过 `input` 处理器时也可以入队。这条输入如果随后被处理器接管，就没有运行来送出队列，消息留到下一次提问。
 
 队列里有多条消息时一次送几条，由两个构造选项决定：
 
