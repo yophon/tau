@@ -66,7 +66,7 @@ export type LoopInputPort = Pick<
 export interface LoopRunPort {
 	enterLoop(): void;
 	exitLoop(): void;
-	/** Abort the operation in flight (a consumer stopped before a batch was recorded). */
+	/** Abort the operation in flight, as Agent.abort() does. */
 	abort(): void;
 }
 
@@ -139,7 +139,7 @@ export interface LoopToolPort {
 		signal: TauAbortSignal | undefined,
 		batch: ToolBatch,
 	): AsyncGenerator<AgentEvent>;
-	/** Drop the nested-call records of an ended run. */
+	/** Drop the nested-call records earlier runs left; a run starts with it. */
 	clearNested(): void;
 }
 

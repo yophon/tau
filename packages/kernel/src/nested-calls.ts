@@ -81,9 +81,16 @@ export class NestedCallRecorder {
 			return undefined;
 		}
 		const record: NestedToolCallRecord = { id: toolCall.id, name: toolCall.name, status: "unfinished" };
-		const json = JSON.stringify(toolCall.arguments ?? {});
-		const bytes = utf8ByteLength(json);
-		if (
+		let json: string | undefined;
+		try {
+			json = JSON.stringify(toolCall.arguments ?? {});
+		} catch {
+			// Arguments that are not JSON: the call is refused, and recorded without them.
+		}
+		const bytes = json === undefined ? 0 : utf8ByteLength(json);
+		if (json === undefined) {
+			this.complete = false;
+		} else if (
 			bytes > NESTED_CALL_LIMITS.maxArgumentBytesPerCall ||
 			this.argumentBytes + bytes > NESTED_CALL_LIMITS.maxArgumentBytesTotal
 		) {

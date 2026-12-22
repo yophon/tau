@@ -84,7 +84,11 @@ describe("P77a: the tool_result event shows the logged result", () => {
 		const events = await run(agent, "go");
 		const shown = events.find((event) => event.type === "tool_result");
 		assert.ok(shown?.type === "tool_result");
-		assert.deepEqual(shown.result, { content: [{ type: "text", text: "raw" }], details: { from: "tool" } });
+		assert.deepEqual(shown.result, {
+			content: [{ type: "text", text: "raw" }],
+			details: { from: "tool" },
+			isError: false,
+		});
 	});
 });
 

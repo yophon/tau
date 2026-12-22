@@ -1,4 +1,5 @@
 import { SessionError, TauError } from "./errors.ts";
+import { deepFreeze } from "./message-copy.ts";
 import type {
 	AgentMessage,
 	AssistantMessage,
@@ -194,18 +195,9 @@ function generateEntryId(randomBytes: Platform["randomBytes"], has: (id: string)
 }
 
 /**
- * Shared tree state for both store implementations. The active leaf is the
+ * The entry tree of InMemorySessionStore (@yophon/tau-sessions' JSONL store keeps one inside). The active leaf is the
  * last appended non-leaf entry unless an explicit leaf entry overrides it.
  */
-/** Freeze a JSON value and everything inside it. */
-function deepFreeze<T>(value: T): T {
-	if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-		Object.freeze(value);
-		for (const child of Object.values(value)) deepFreeze(child);
-	}
-	return value;
-}
-
 class EntryTree {
 	readonly entries: SessionEntry[] = [];
 	readonly byId = new Map<string, SessionEntry>();
@@ -240,7 +232,7 @@ class EntryTree {
 		}
 	}
 
-	/** messageCount and firstMessage, as messageSummary reported them. */
+	/** messageCount and firstMessage, for getMetadata. */
 	summary(): { firstMessage?: string; messageCount: number } {
 		return {
 			...(this.firstMessage !== undefined ? { firstMessage: this.firstMessage } : {}),
@@ -284,7 +276,7 @@ export class InMemorySessionStore implements SessionStore {
 	async getMetadata(): Promise<SessionMetadata> {
 		return {
 			...this.metadata,
-			name: (this.tree.named ? this.tree.name : undefined) ?? this.metadata.name,
+			name: this.tree.named ? this.tree.name : this.metadata.name,
 			...this.tree.summary(),
 		};
 	}

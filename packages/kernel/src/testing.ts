@@ -1,7 +1,7 @@
 // @yophon/tau-kernel/testing (P117): a scripted model channel for tests of hosts and extensions. An
 // entry of its own: no other kernel module imports it, so it adds nothing to the other entries'
 // bundles (testing-transport.test.ts checks). Pure ECMAScript, as the rest of the kernel.
-// The kernel's own tests wrote this by hand, one variant per file (test/p114-loop-entry.test.ts
+// The kernel's own tests wrote this by hand, one variant per file (test/loop-entry.test.ts
 // `script`, test/loop-steps.test.ts, test-fixtures/scenarios): one reply per request, in order, as the
 // stream events a ChatTransport owes (transport.ts) with the message's required fields filled in.
 import { throwIfAborted } from "./abort.ts";

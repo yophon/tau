@@ -179,7 +179,7 @@ function harness(
 		},
 		commit: async (toolCall, outcome, _ctx, batch) => {
 			batch.terminate.push(outcome.terminate === true);
-			return { type: "tool_result", toolCall, result: outcome };
+			return { type: "tool_result", toolCall, result: { ...outcome, isError: outcome.isError === true } };
 		},
 	});
 	holder.runner = runner;

@@ -98,7 +98,7 @@ session_shutdown (quit)
 从这份输出可以读出几条规则：
 
 - `input` 和 `before_agent_start` 在用户消息进入会话之前触发，`agent_start` 在之后。
-- 每一轮以 `turn_start` 开始、`turn_end` 结束。模型调用了工具，内核通常会带着工具结果开始下一轮。不开始下一轮的情况有三种：这一批工具结果全都带 `terminate`（见下文 `tool_call` 的返回值），宿主给 Agent 配的 `finishTurn` 决定结束，或者运行被取消。
+- 每一轮以 `turn_start` 开始、`turn_end` 结束。在 `turn_start` 处理器里、发出请求之前取消的那一轮例外，它没有 `turn_end`。模型调用了工具，内核通常会带着工具结果开始下一轮。不开始下一轮的情况有三种：这一批工具结果全都带 `terminate`（见下文 `tool_call` 的返回值），宿主给 Agent 配的 `finishTurn` 决定结束，或者运行被取消。
 - `message_start` 和 `message_end` 对写入会话的每一条消息都触发：用户消息、扩展发的自定义消息（Agent 空闲时发的也算）、模型回复、工具结果。用 `event.message.role` 区分。只有模型回复在两者之间有 `message_update`。宿主用 `agent.appendMessage()` 写入的消息不触发这两个事件。
 - `agent_end` 在 `agent_before_settle` 之前。`agent_settled` 是最后一个，一次提问触发一次。`input` 处理器把输入标成已处理时运行根本没有开始，不触发 `agent_start`、`agent_end`，只触发 `agent_settled`。
 - `session_start`、`session_shutdown` 不是内核自己触发的，示例里是宿主代码调用 `registry.notifySessionStart()` 和 `registry.notifySessionShutdown()` 触发的。见[生命周期](lifecycle.md)。
@@ -265,7 +265,7 @@ const secondLook: Extension = (api) => {
 - **“每次提问只做一次”的标记不要在 `agent_start` 里复位。** `agent_before_settle` 要求继续时会开始一次新运行，再触发 `agent_start`：标记被复位，处理器又要求继续，提问就一直不结束（Agent 的轮数上限 `maxTurnsPerPrompt` 默认不限）。在 `before_agent_start` 里复位。
 - **`context` 每次请求都触发。** 它的修改不落盘，下一次请求要重新加。除了循环发出的请求，`ctx.nextRequest()` 在准备请求内容时也会运行 `context` 处理器（传 `{ context: false }` 时不会）。
 - **`message_end` 不只对模型回复触发。** 只想处理模型回复时先判断 `event.message.role === "assistant"`。
-- **处理器里写会话用 `ctx.writer`，不要用初始化时留下的 `api`。** 换会话之后旧的 `api` 动作会抛 `stale_extension`，见[处理器抛错时会怎样](handler-errors.md#stale_extension-的四种情况)。
+- **处理器里写会话用 `ctx.writer`，不要用初始化时留下的 `api`。** 换会话之后旧的 `api` 动作会抛 `stale_extension`，见[处理器抛错时会怎样](handler-errors.md#stale_extension-的几种情况)。
 - **处理器抛错的后果因事件而异。** 通知类事件的错误被隔离，`context`、`message_end` 这类事件的错误会让 `prompt()` 抛出。完整的表在[处理器抛错时会怎样](handler-errors.md)。
 
 ## 自定义事件

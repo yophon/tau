@@ -123,7 +123,12 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 				await parts.written();
 				await (log.recoverInterruptedBatch?.() ?? recoverFromMessages(log));
 			},
-			flushWrites: () => log.flushWrites(),
+			// P124: also the messages sent outside a run, which wait for their handlers in a queue of their
+			// own; else one sent before the loop lands after the request, between a call and its result.
+			flushWrites: async () => {
+				await parts.written();
+				await log.flushWrites();
+			},
 			assertTranscriptMatchesLog: () =>
 				log.assertTranscriptMatchesLog?.() ?? Promise.reject(unsupportedByLog("assertTranscriptMatchesLog")),
 			record: (message, onRecorded) => recordConfirmed(log, message, onRecorded),

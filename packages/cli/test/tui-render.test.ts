@@ -340,7 +340,13 @@ describe("reducer", () => {
 		assert.deepEqual(kinds(state.committed), []);
 		assert.deepEqual(kinds(state.live), ["tool", "notice"]);
 		state = run(
-			[{ type: "tool_result", toolCall: call("t1"), result: { content: [{ type: "text", text: "ok" }] } }],
+			[
+				{
+					type: "tool_result",
+					toolCall: call("t1"),
+					result: { content: [{ type: "text", text: "ok" }], isError: false },
+				},
+			],
 			state,
 		);
 		assert.deepEqual(kinds(state.committed), ["tool", "notice"]);
@@ -350,11 +356,17 @@ describe("reducer", () => {
 		let state = run([
 			{ type: "tool_start", toolCall: call("a") },
 			{ type: "tool_start", toolCall: call("b") },
-			{ type: "tool_result", toolCall: call("b"), result: { content: [{ type: "text", text: "B" }] } },
+			{ type: "tool_result", toolCall: call("b"), result: { content: [{ type: "text", text: "B" }], isError: false } },
 		]);
 		assert.deepEqual(kinds(state.committed), []);
 		state = run(
-			[{ type: "tool_result", toolCall: call("a"), result: { content: [{ type: "text", text: "A" }] } }],
+			[
+				{
+					type: "tool_result",
+					toolCall: call("a"),
+					result: { content: [{ type: "text", text: "A" }], isError: false },
+				},
+			],
 			state,
 		);
 		assert.deepEqual(

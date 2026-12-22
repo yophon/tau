@@ -44,11 +44,14 @@ export interface SessionCoordinatorOptions {
 	 * the factory (P113) — the agent then restores as soon as it has the log the factory returns.
 	 */
 	onBranchLoaded(initial: boolean): void;
+	/** P124: a background write failed while flushWrites() still has an earlier failure to rethrow: said here, not lost. */
+	onWriteError?(error: Error): void;
 }
 
 export class SessionCoordinator {
 	readonly session: SessionRecorder;
 	private readonly onBranchLoaded: (initial: boolean) => void;
+	private readonly onWriteError: ((error: Error) => void) | undefined;
 	/**
 	 * Projection of the session log (frozen; replaced after every write). Only this class
 	 * writes it; the kernel-bug drills in transcript.test.ts and incremental-projection.test.ts forge it (and
@@ -84,11 +87,14 @@ export class SessionCoordinator {
 
 	constructor(options: SessionCoordinatorOptions) {
 		this.onBranchLoaded = options.onBranchLoaded;
+		this.onWriteError = (error) => options.onWriteError?.(error);
 		const seed = options.seed;
 		this.projection = Object.freeze([...seed]);
 		if (options.session) {
 			this.session = options.session;
-			this.loaded = this.enqueueBackground(() => this.refresh("initial"));
+			// Not a background write: the next flush or write reads again, and that read's failure is the one that counts.
+			this.loaded = this.enqueueWrite(() => this.refresh("initial"));
+			this.loaded.catch(() => undefined);
 			return;
 		}
 		const store = new InMemorySessionStore(
@@ -97,10 +103,11 @@ export class SessionCoordinator {
 		);
 		this.session = SessionRecorder.attach(store, null);
 		if (seed.length > 0) {
-			this.loaded = this.enqueueBackground(async () => {
+			this.loaded = this.enqueueWrite(async () => {
 				for (const message of seed) await this.session.recordMessage(message);
 				await this.refresh("initial");
 			});
+			this.background(this.loaded);
 		}
 	}
 
@@ -139,14 +146,9 @@ export class SessionCoordinator {
 	/** Adopt a write nobody awaits (sync extension actions); a failure surfaces at the next flushWrites(). */
 	background(write: Promise<unknown>): void {
 		write.catch((error: unknown) => {
-			this.writeFailure ??= toError(error);
+			if (this.writeFailure) this.onWriteError?.(toError(error));
+			else this.writeFailure = toError(error);
 		});
-	}
-
-	private enqueueBackground(write: () => Promise<unknown>): Promise<unknown> {
-		const queued = this.enqueueWrite(write);
-		this.background(queued);
-		return queued;
 	}
 
 	/**
@@ -279,7 +281,12 @@ export class SessionCoordinator {
 	 * anew (a summary, an edited one) compares by its JSON, worked out once per object (P42b:
 	 * this used to serialize the whole log on every request).
 	 */
-	async assertTranscriptMatchesLog(): Promise<void> {
+	assertTranscriptMatchesLog(): Promise<void> {
+		// In turn with the writes: one that landed between this read and the comparison would look like a divergence.
+		return this.enqueueWrite(() => this.checkTranscript());
+	}
+
+	private async checkTranscript(): Promise<void> {
 		const path = await this.session.store.getPathToRoot(this.session.currentLeafId);
 		const expected = buildSessionProjection(path).messages;
 		const actual = this.messages;
@@ -306,9 +313,14 @@ export class SessionCoordinator {
 		return json;
 	}
 
-	/** The read-only session view handed to extensions as ctx.sessionManager (pi ReadonlySessionManager). */
+	/**
+	 * The read-only session view handed to extensions as ctx.sessionManager (pi ReadonlySessionManager).
+	 * P124: all of it as of the last refresh, the leaf included — the recorder's leaf is ahead of the
+	 * entries while a write is refreshing or after its read failed.
+	 */
 	sessionManager(): ReadonlySessionManager {
 		if (this.readonlySessionManager) return this.readonlySessionManager;
+		const leaf = () => this.path.at(-1);
 		const branch = (fromId: string | null): SessionEntry[] => {
 			const path: SessionEntry[] = [];
 			let id = fromId;
@@ -326,18 +338,15 @@ export class SessionCoordinator {
 			ready: () => this.ready(),
 			getSessionFile: () => this.sessionMetadata?.filePath,
 			getSessionName: () => (this.info ? this.info.name : this.sessionMetadata?.name),
-			getLeafId: () => this.session.currentLeafId,
-			getLeafEntry: () => {
-				const leafId = this.session.currentLeafId;
-				return leafId === null ? undefined : this.entriesById.get(leafId);
-			},
+			getLeafId: () => leaf()?.id ?? null,
+			getLeafEntry: leaf,
 			getEntry: (id) => this.entriesById.get(id),
 			getLabel: (id) => {
 				let label: string | undefined;
 				for (const entry of this.allEntries) if (entry.type === "label" && entry.targetId === id) label = entry.label;
 				return label;
 			},
-			getBranch: (fromId) => branch(fromId ?? this.session.currentLeafId),
+			getBranch: (fromId) => branch(fromId ?? leaf()?.id ?? null),
 			getEntries: () => [...this.allEntries],
 			buildContextEntries: () => buildContextEntries(this.path),
 			buildSessionProjection: () => this.activeProjection,
@@ -354,12 +363,14 @@ export class SessionCoordinator {
 		for (const message of missingToolResults(this.branchTail())) await this.record(message);
 	}
 
-	/** The branch's messages from its end back to the last compaction or branch summary. */
+	/**
+	 * The branch's messages in context, from its end back to the last branch summary. P124: past a
+	 * compaction, which may have kept the interrupted turn. Not past a summary: a result written now
+	 * would come after it, no longer right behind its call, and channels answer that call themselves.
+	 */
 	private *branchTail(): Generator<AgentMessage> {
-		const path = this.path;
-		for (let i = path.length - 1; i >= 0; i--) {
-			const entry = path[i];
-			if (entry.type === "compaction" || entry.type === "branch_summary") return;
+		for (const entry of buildContextEntries(this.path).reverse()) {
+			if (entry.type === "branch_summary") return;
 			if (entry.type === "message") yield entry.message;
 		}
 	}

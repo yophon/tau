@@ -166,8 +166,8 @@ export interface AgentOptions {
 	 */
 	preflightLock?: PreflightLock;
 	/**
-	 * Before every LLM request, rebuild the projection from a JSON round trip of
-	 * the session log and require it to equal the conversation about to be sent
+	 * Before every LLM request, rebuild the projection from the logged
+	 * path and require it to equal the conversation about to be sent
 	 * (P22: model-visible means logged). A mismatch is a kernel bug and throws
 	 * TauError("invalid_state"). Default true; over a log without the check (P113) false, and true is refused.
 	 */
@@ -207,7 +207,7 @@ export type AgentEvent =
 	| {
 			type: "tool_result";
 			toolCall: ToolCall;
-			result: ToolResult;
+			result: ToolResult & { isError: boolean };
 			input?: Readonly<Record<string, unknown>>;
 			durationMs?: number;
 	  }
@@ -297,6 +297,7 @@ export class AgentCore {
 				if (this.log) this.toolState.restoreToolsFromTranscript({ initial });
 				else early = early || initial;
 			},
+			onWriteError: (error) => this.extensions?.reportError("session_write", error),
 		});
 		if (early !== undefined) this.toolState.restoreToolsFromTranscript({ initial: early });
 		this.lifecycle = new RunLifecycle({
@@ -314,7 +315,7 @@ export class AgentCore {
 			{
 				extensions: this.extensions,
 				extensionContext: () => this.extensionContext(),
-				running: () => this.lifecycle.running,
+				takesInput: () => this.lifecycle.takesInput,
 			},
 			{ steeringMode, followUpMode, ...parts.loop.capabilities },
 		);
@@ -792,9 +793,10 @@ export class AgentCore {
 		steering: (UserMessage | CustomMessage)[];
 		followUp: (UserMessage | CustomMessage)[];
 	} {
-		const cleared = { steering: takeFrom(this.input.steering, take), followUp: takeFrom(this.input.followUp, take) };
-		this.delivery.release([...cleared.steering, ...cleared.followUp]);
-		return cleared;
+		const { steering, followUp } = this.input;
+		const cleared = takeFrom([steering, followUp], take);
+		this.delivery.release(cleared.flat());
+		return { steering: cleared[0], followUp: cleared[1] };
 	}
 
 	/** True when no operation holds the agent (pi isIdle). */
@@ -831,11 +833,19 @@ export class AgentCore {
 
 	/** Start immediately. Unsubscribing leaves the run active. */
 	startPrompt(input: UserContent, signal?: TauAbortSignal): AgentRun {
-		return startRun((local) => this.prompt(input, local), signal);
+		return startRun(
+			(local) => this.prompt(input, local),
+			signal,
+			(error) => this.extensions?.reportError("abort", error),
+		);
 	}
 
 	startResume(signal?: TauAbortSignal): AgentRun {
-		return startRun((local) => this.resume(local), signal);
+		return startRun(
+			(local) => this.resume(local),
+			signal,
+			(error) => this.extensions?.reportError("abort", error),
+		);
 	}
 
 	/**
@@ -943,11 +953,19 @@ export class AgentCore {
 	}
 }
 
-/** P121: take what `take` accepts (all without it) out of `queue`; the rest stays, in order. */
-function takeFrom(queue: PendingMessageQueue, take?: (message: UserMessage | CustomMessage) => boolean) {
-	const all = queue.clear();
-	if (!take) return all;
-	const taken = all.filter((message) => take(message));
-	queue.restore(all.filter((message) => !taken.includes(message)));
+/** P121: take what `take` accepts (all without it) out of `queues`; the rest stays, in order. P124: all of it when `take` throws. */
+function takeFrom(
+	queues: readonly PendingMessageQueue[],
+	take: (message: UserMessage | CustomMessage) => boolean = () => true,
+): (UserMessage | CustomMessage)[][] {
+	const held = queues.map((queue) => queue.clear());
+	let taken: (UserMessage | CustomMessage)[][] = [];
+	try {
+		taken = held.map((messages) => messages.filter((message) => take(message)));
+	} finally {
+		queues.forEach((queue, index) => {
+			queue.restore(held[index].filter((message) => !taken[index]?.includes(message)));
+		});
+	}
 	return taken;
 }

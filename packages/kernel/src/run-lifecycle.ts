@@ -24,8 +24,9 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 export function startRun(
 	open: (signal: TauAbortSignal) => AsyncGenerator<AgentEvent>,
 	signal?: TauAbortSignal,
+	report?: (error: unknown) => void,
 ): AgentRun {
-	const handle = new AbortHandle();
+	const handle = new AbortHandle(report);
 	handle.follow(signal);
 	const listeners = new Set<(event: AgentEvent) => void>();
 	const pending = new Set<Promise<void>>();
@@ -109,8 +110,13 @@ export class RunLifecycle {
 	/** Whether the current run reached the turn loop (one that threw before it does not settle). */
 	private entered = false;
 	/** True while agent_settled handlers run; runs they start wait until all returned (pi 0.87.1). */
-	private settling = false;
+	/** Settlements under way: a prompt started inside one may settle before it is over. */
+	private settling = 0;
 	private readonly deferred: (() => void)[] = [];
+	/** Runs asked for while a prompt or resume holds the agent outside its loop. */
+	private readonly early: (() => void)[] = [];
+	/** Whether the current run left its turn loop: nothing takes queued input any more. */
+	private left = false;
 
 	constructor(host: RunLifecycleHost) {
 		this.host = host;
@@ -126,9 +132,14 @@ export class RunLifecycle {
 		return this.active?.signal;
 	}
 
-	/** Whether a prompt or resume holds the agent: input can be queued for it. */
+	/** Whether a prompt or resume holds the agent. */
 	get running(): boolean {
 		return this.current === "prompt" || this.current === "resume";
+	}
+
+	/** Whether input can be queued for that run: until it left its turn loop. */
+	get takesInput(): boolean {
+		return this.running && !this.left;
 	}
 
 	/**
@@ -144,14 +155,18 @@ export class RunLifecycle {
 		this.active?.abort(new TauError("aborted", reason));
 	}
 
-	/** Claim the agent for one operation; a second one throws busy. */
+	/** Where what a signal's listeners throw goes. */
+	private readonly reportAbort = (error: unknown): void => this.host.extensions?.reportError("abort", error);
+
+	/** Claim the agent for one operation; a second one throws busy. A signal that cannot be followed claims nothing. */
 	claim(operation: AgentOperation, signal: TauAbortSignal | undefined): AbortHandle {
 		if (this.current !== undefined) {
 			throw new TauError("busy", `${operation}() while ${this.current} holds the agent`);
 		}
-		this.current = operation;
-		const handle = new AbortHandle();
+		const handle = new AbortHandle(this.reportAbort);
 		handle.follow(signal);
+		this.current = operation;
+		this.left = false;
 		this.active = handle;
 		return handle;
 	}
@@ -165,10 +180,26 @@ export class RunLifecycle {
 		this.host.released();
 	}
 
-	/** Start a run now, or once agent_settled handlers returned if they are running. */
+	/**
+	 * Start a run now, or once agent_settled handlers returned if they are running. P124: asked for while
+	 * a prompt or resume holds the agent outside its loop, it waits for that run: the loop, once entered,
+	 * answers what asked for it; otherwise the start follows the settlement.
+	 */
 	startOrDefer(start: () => void): void {
-		if (this.settling) this.deferred.push(start);
+		if (this.running) this.early.push(start);
+		else if (this.settling) this.deferred.push(start);
 		else start();
+	}
+
+	/** Every start gets its turn: what one throws is reported and stops neither the others nor the caller. */
+	private startDeferred(): void {
+		for (const start of this.deferred.splice(0)) {
+			try {
+				start();
+			} catch (error) {
+				this.host.extensions?.reportError("agent_settled", error);
+			}
+		}
 	}
 
 	/** The turn loop starts: the run will settle. P108: only a prompt or resume has a loop. */
@@ -178,10 +209,13 @@ export class RunLifecycle {
 		}
 		this.streaming = true;
 		this.entered = true;
+		this.left = false;
+		this.early.length = 0;
 	}
 
 	exitLoop(): void {
 		this.streaming = false;
+		this.left = true;
 	}
 
 	/**
@@ -201,6 +235,7 @@ export class RunLifecycle {
 		body: (signal: TauAbortSignal) => AsyncGenerator<AgentEvent, ActivityOutcome | undefined>,
 	): AsyncGenerator<AgentEvent> {
 		const handle = this.claim(operation, signal);
+		this.host.extensions?.trace((tracer) => tracer.promptStart());
 		this.entered = false;
 		let finished = false;
 		let dropped = false;
@@ -223,15 +258,24 @@ export class RunLifecycle {
 				if (!dropped) failure = toError(error);
 				throw error;
 			} finally {
-				if (dropped) await abandonRun(handle, driver);
+				if (dropped) {
+					await abandonRun(handle, driver).catch((error: unknown) => {
+						failure = toError(error);
+						throw error;
+					});
+				}
 			}
 			finished = true;
 		} finally {
 			this.release();
+			this.deferred.push(...this.early.splice(0));
 			if (!finished && (this.entered || dropped)) {
 				for await (const _event of this.settle(handle.signal.aborted, failure)) {
 					// The original consumer is gone. Settlement still releases deferred starts.
 				}
+			} else if (!finished) {
+				this.host.extensions?.trace((tracer) => tracer.settled(handle.signal.aborted, failure));
+				if (!this.settling) this.startDeferred();
 			}
 		}
 		yield* this.settle(handle.signal.aborted || outcome === "aborted");
@@ -241,15 +285,15 @@ export class RunLifecycle {
 	private async *settle(aborted: boolean, error?: Error): AsyncGenerator<AgentEvent> {
 		try {
 			this.entered = false;
-			this.settling = true;
+			this.settling++;
 			try {
 				await this.host.extensions?.notifyAgentSettled(aborted, this.host.extensionContext(), error);
 			} finally {
-				this.settling = false;
+				this.settling--;
 			}
 			yield { type: "agent_settled", aborted };
 		} finally {
-			for (const start of this.deferred.splice(0)) start();
+			if (!this.settling) this.startDeferred();
 		}
 	}
 }

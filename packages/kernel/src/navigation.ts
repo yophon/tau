@@ -16,7 +16,7 @@ export interface LeafMove {
 	leafId: string | null;
 	/** Written at the new position as a branch_summary entry; the leaf then sits on it. */
 	branchSummary?: { summary: string; details?: unknown; usage?: Usage; fromHook?: boolean };
-	/** A label written after the move: on `entryId`, or on the branch_summary entry this move writes when absent. */
+	/** A label written after the move: on `entryId`; without one, on the branch_summary entry this move writes, if it writes one. */
 	label?: { text: string; entryId?: string };
 }
 

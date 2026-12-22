@@ -23,7 +23,7 @@ const STANDARD_PARTS: AgentParts = { loop: createTurnLoop, session: createSessio
  * Event ordering per turn (extensions are notified before the host sees the
  * corresponding AgentEvent, so extensions can rewrite content first):
  * turn_start → context → message_start → message_update* → message_end →
- * tool batch → drain steering → turn_end.
+ * tool batch → turn_end → drain steering.
  *
  * Tool batch ordering depends on the execution mode (P18). Sequential (explicit
  * config, or any tool in the batch marked executionMode:"sequential"): per tool

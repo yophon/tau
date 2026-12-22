@@ -14,6 +14,8 @@ export class AgentBindings {
 	private switching = false;
 	private accepting = false;
 	private actions: ExtensionHostActions = {};
+	/** The tokens of agents built by a handover that failed. */
+	private readonly refused = new WeakSet<object>();
 
 	private readonly assertActive: () => void;
 	constructor(assertActive: () => void) {
@@ -43,7 +45,8 @@ export class AgentBindings {
 		return () => {
 			this.assertActive();
 			// The registry is live (assertActive passed): another agent holds it, or is taking it over.
-			if (token !== this.token || this.switching) throw staleBindingError();
+			if (token !== this.token) throw staleBindingError(this.refused.has(token) ? "refused" : undefined);
+			if (this.switching) throw staleBindingError("switching");
 		};
 	}
 
@@ -98,13 +101,16 @@ export class AgentBindings {
 		this.assertActive();
 		const old = this.owner;
 		if (!old?.isIdle || this.switching) throw new TauError("busy", "Handover requires an idle binding");
-		const { token, actions, onReplaced } = this;
+		const { token, onReplaced } = this;
+		let { actions } = this;
 		this.switching = true;
 		let next: T;
 		try {
 			await old.flush();
 			this.assertActive();
 			if (!old.isIdle) throw new TauError("busy", "Agent started during handover");
+			// P124: with what the host attached while the log was flushed; a failed handover takes back the new agent's only.
+			actions = this.actions;
 			this.accepting = true;
 			next = build();
 			// P122: an async callback. Its agent, if it still builds one, finds the registry bound (busy).
@@ -122,6 +128,7 @@ export class AgentBindings {
 			this.owner = old;
 			this.onReplaced = onReplaced;
 			this.actions = actions;
+			if (this.token !== token) this.refused.add(this.token);
 			this.token = token;
 			throw error;
 		} finally {

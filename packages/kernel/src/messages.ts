@@ -255,7 +255,12 @@ export function contentText(content: string | readonly { type: string; text?: st
 
 /** Sum of two usages (pi combineUsage). */
 export function combineUsage(first: Usage, second: Usage): Usage {
+	const reasoning =
+		first.reasoning === undefined && second.reasoning === undefined
+			? {}
+			: { reasoning: (first.reasoning ?? 0) + (second.reasoning ?? 0) };
 	return {
+		...reasoning,
 		input: first.input + second.input,
 		output: first.output + second.output,
 		cacheRead: first.cacheRead + second.cacheRead,

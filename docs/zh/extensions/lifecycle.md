@@ -198,7 +198,7 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 `registry.unload(name)` 卸载名为 `name` 的扩展。名字在一个注册表里是唯一的：和已加载的扩展同名的那个加载失败，卸载之后这个名字可以再用。卸载时：
 
 - 它的工具、处理器、服务、自定义事件立刻消失，从下一次模型请求起模型看不到它的工具。
-- 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数不运行，一条 `TauError("timeout")` 交给错误接收器。
+- 它的处理器和工具登记的[后台任务](background-tasks.md#卸载扩展时)被要求取消，内核等它们都结束。可以给一个期限：`registry.unload(name, { drainDeadline })`，写法同 `close()`；到期还没结束的话，清理函数推迟到注册表关闭时运行，一条 `TauError("timeout")` 交给错误接收器。
 - 它的清理函数运行，子扩展的先运行。
 - 它的 `api` 失效，再调用抛 `stale_extension`。
 - 其余扩展和它们的任务不受影响。
@@ -219,7 +219,7 @@ await agent.flush();
 await registry.notifySessionStart("startup", agent.extensionContext());
 ```
 
-`handover` 的参数必须是同步函数：在函数里直接 `new Agent(...)` 并返回它。注册表只在调用这个函数的那一刻接受新的 Agent，所以要 `await` 的准备工作（打开记录器、读取已有消息）要在调用 `handover` 之前做完，片段里的 `optionsB` 就是这样准备的。传入 `async` 函数时，它返回的是 Promise 而不是 Agent，`handover` 抛 `TauError("invalid_state")`：`Handover must build one agent on this registry`，注册表仍然属于旧 Agent。
+`handover` 的参数必须是同步函数：在函数里直接 `new Agent(...)` 并返回它。注册表只在调用这个函数的那一刻接受新的 Agent，所以要 `await` 的准备工作（打开记录器、读取已有消息）要在调用 `handover` 之前做完，片段里的 `optionsB` 就是这样准备的。传入 `async` 函数时，它返回的是 Promise 而不是 Agent，`handover` 抛 `TauError("invalid_options")`：`The handover callback must build the agent synchronously: …`，注册表仍然属于旧 Agent。
 
 **换完之后先 `await agent.flush()`，再读会话 id。** 新 Agent 在后台从会话存储装入内容，`handover` 返回时还没有装完，这时宿主的 `agent.sessionManager().getSessionId()` 和扩展从 `ctx.sessionManager.getSessionId()` 读到的都是空字符串。片段里的 `flush()` 就是为此，它要放在 `notifySessionStart` 之前。扩展自己不必依赖宿主这样做：`await ctx.sessionManager.ready()` 在会话装入后兑现为 `{ id }`，`id` 不会是空字符串。
 

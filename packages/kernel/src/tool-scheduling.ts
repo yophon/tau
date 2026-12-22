@@ -23,7 +23,7 @@ export interface ToolScheduling {
 	 * Mutual-exclusion key of a call of a parallel batch, from the tool name and the final
 	 * arguments (after tool_call rewrites and validation). Calls sharing a key run one at a
 	 * time in source order; calls with different keys, or none (`undefined`), run in parallel.
-	 * Throwing or returning a non-string fails that call before tool_execution_start.
+	 * Throwing or returning anything else fails that call before tool_execution_start.
 	 */
 	resourceKey?: (toolName: string, args: Readonly<Record<string, unknown>>) => string | undefined;
 	/**
@@ -131,7 +131,11 @@ export class ProgressRelay {
 	push(update: ToolUpdate): void {
 		if (!this.open) return;
 		if (!this.notify) {
-			this.deliver?.(update);
+			try {
+				this.deliver?.(update);
+			} catch (error) {
+				this.failure ??= { error };
+			}
 			return;
 		}
 		if (this.max === undefined || this.inFlight === 0) this.dispatch(this.notify, update);
@@ -249,23 +253,21 @@ export class ToolSlots {
  */
 export class CallTimeout {
 	readonly signal: TauAbortSignal;
-	private readonly call = new AbortHandle();
+	private readonly call: AbortHandle;
 	private readonly timer = new AbortHandle();
-	private readonly upstream: TauAbortSignal | undefined;
 	private timedOut = false;
-	private finished = false;
-	private readonly onUpstreamAbort = (): void => {
-		this.call.abort(this.upstream?.reason);
-	};
 
-	constructor(ms: number, message: string, upstream: TauAbortSignal | undefined, platform: Pick<Platform, "sleep">) {
+	/** `onError` gets what the tool's abort listeners throw, as for the run's own signal. */
+	constructor(
+		ms: number,
+		message: string,
+		upstream: TauAbortSignal | undefined,
+		platform: Pick<Platform, "sleep">,
+		onError?: (error: unknown) => void,
+	) {
+		this.call = new AbortHandle(onError);
 		this.signal = this.call.signal;
-		this.upstream = upstream;
-		if (upstream?.aborted) {
-			this.call.abort(upstream.reason);
-			return;
-		}
-		upstream?.addEventListener("abort", this.onUpstreamAbort, { once: true });
+		this.call.follow(upstream);
 		let elapsed: Promise<void>;
 		try {
 			elapsed = platform.sleep?.(ms, this.timer.signal) ?? Promise.reject(new Error("Platform.sleep is missing"));
@@ -274,7 +276,7 @@ export class CallTimeout {
 		}
 		elapsed.then(
 			() => {
-				if (this.finished || this.call.isAborted) return;
+				if (this.timer.isAborted || this.call.isAborted) return;
 				this.timedOut = true;
 				this.call.abort(new TauError("timeout", message));
 			},
@@ -286,9 +288,8 @@ export class CallTimeout {
 
 	/** The execution settled: release the timer and listener; true when it had timed out. */
 	finish(): boolean {
-		this.finished = true;
 		this.timer.abort();
-		this.upstream?.removeEventListener("abort", this.onUpstreamAbort);
+		this.call.unfollow();
 		return this.timedOut;
 	}
 }

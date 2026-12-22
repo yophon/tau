@@ -162,13 +162,12 @@ export class ExtensionTasks {
 	/**
 	 * P121 (registry.unload): ask the live tasks whose owner `owns` accepts to cancel, latest first, and
 	 * wait until they all finished or `deadline` settled. Resolves with the labels of those still
-	 * running and the failures of their cancel callbacks; never rejects. The others are left alone.
+	 * running and the failures of their cancel callbacks; never rejects. The others are left alone. The caller has checked `deadline` (assertCloseDeadlines).
 	 */
 	async cancelOwned(
 		owns: (owner: object) => boolean,
 		deadline?: Promise<unknown>,
 	): Promise<{ pending: string[]; errors: Error[] }> {
-		assertDeadline("drainDeadline", deadline);
 		deadline?.then(undefined, ignore);
 		const tasks = [...this.live].filter((task) => task.owner !== undefined && owns(task.owner));
 		const errors: Error[] = [];

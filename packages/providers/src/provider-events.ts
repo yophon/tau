@@ -11,9 +11,8 @@
 import {
 	type ChatStreamEvent,
 	type ChatTransport,
-	type EventName,
+	type EventChannel,
 	type Extension,
-	type ExtensionAPI,
 	type ExtensionContext,
 	TauError,
 	type TransportRequest,
@@ -106,26 +105,11 @@ export interface ProviderEvents {
 	wrap(transport: ChatTransport, context: () => ExtensionContext): ChatTransport;
 }
 
-/** One event's channel (the kernel's EventChannel, typed here without the declaration merging above). */
-interface Channel<E, R> {
-	handlers(): readonly ((event: E, ctx: ExtensionContext) => R | undefined | Promise<R | undefined>)[];
-	guarded<T>(run: () => T | Promise<T>): Promise<T | undefined>;
-	notify(event: E, ctx: ExtensionContext): Promise<void>;
-}
-
 interface Channels {
-	headers?: Channel<BeforeProviderHeadersEvent, undefined>;
-	request?: Channel<BeforeProviderRequestEvent, BeforeProviderRequestEventResult>;
-	response?: Channel<AfterProviderResponseEvent, undefined>;
-	stream?: Channel<ProviderStreamEvent, undefined>;
-}
-
-/**
- * Define one of the four events. Typed through `Channel` rather than the merged ExtensionEventMap:
- * the kernel's own test project compiles this package without seeing merges into the kernel.
- */
-function define<E, R>(api: ExtensionAPI, event: string): Channel<E, R> | undefined {
-	return api.defineEvent(event as EventName) as unknown as Channel<E, R> | undefined;
+	headers?: EventChannel<"before_provider_headers">;
+	request?: EventChannel<"before_provider_request">;
+	response?: EventChannel<"after_provider_response">;
+	stream?: EventChannel<"provider_stream_event">;
 }
 
 /** wrap()'s transports and what each wraps (unwrapProviderEvents). */
@@ -142,13 +126,10 @@ export function createProviderEvents(): ProviderEvents {
 	let channels: Channels = {};
 	let wrapped = false;
 	const extension: Extension = (api) => {
-		const headers = define<BeforeProviderHeadersEvent, undefined>(api, "before_provider_headers");
-		const request = define<BeforeProviderRequestEvent, BeforeProviderRequestEventResult>(
-			api,
-			"before_provider_request",
-		);
-		const response = define<AfterProviderResponseEvent, undefined>(api, "after_provider_response");
-		const stream = define<ProviderStreamEvent, undefined>(api, "provider_stream_event");
+		const headers = api.defineEvent("before_provider_headers");
+		const request = api.defineEvent("before_provider_request");
+		const response = api.defineEvent("after_provider_response");
+		const stream = api.defineEvent("provider_stream_event");
 		channels = {
 			...(headers ? { headers } : {}),
 			...(request ? { request } : {}),

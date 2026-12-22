@@ -14,7 +14,7 @@ import {
 	isKernelEvent,
 } from "../src/extensions.ts";
 
-declare module "../src/extension-events.ts" {
+declare module "../src/index.ts" {
 	interface ExtensionEventMap {
 		p71_ping: { event: { type: "p71_ping"; n: number }; result: { n?: number; stop?: boolean } | undefined };
 		p71_host_event: { event: { type: "p71_host_event" }; result: undefined };

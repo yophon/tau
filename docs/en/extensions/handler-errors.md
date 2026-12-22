@@ -66,6 +66,10 @@ All three errors reached the sink, and the run finished normally. `risky` did no
 | Event | What happens to the run after the handler throws | Where the error goes |
 | --- | --- | --- |
 | `agent_start`, `turn_start`, `message_start`, `message_update`, `agent_end`, `agent_settled` | The run completes as usual, and later handlers run as usual | Reported |
+| `sendUserMessage` | A user message an extension sent during a run was still passing the `input` handlers when the run ended. The message was not queued |
+| `session_write` | A background write to the session, by an extension or the Agent, failed while an earlier failure was still waiting to be thrown by `agent.flush()` or the next prompt. The first failure is thrown there; the others are reported here |
+| `abort` | A listener on the cancel signal threw, or the signal the host passed in threw while the listener was being removed. Neither the cancellation nor how the run ends is affected |
+| `agent_settled` | Besides handlers throwing: the reply a handler asked for did not start, because the host's `submitPrompt` or `resumeTurn` threw |
 | `turn_end`, `agent_before_settle` | The run completes as usual. The throwing handler counts as returning no result; the results of the other handlers still apply | Reported |
 | `tool_execution_start`, `tool_execution_update`, `tool_execution_end` | The tool runs as usual, and its result is unchanged | Reported |
 | `session_start`, `session_shutdown`, `session_info_changed` | The call that sent the notification returns normally, and later handlers run as usual | Reported |
@@ -159,7 +163,7 @@ The `event` field is usually the name of the event the throwing handler subscrib
 | `tool_execution_update` | The callback that receives tool progress threw. The tool result is not affected |
 | `setSessionName` | Writing the session name failed when an extension called `api.setSessionName()`. The Promise it returned also rejects. When called through `ctx.writer.setSessionName()`, only the Promise rejects, and nothing is reported |
 | `sendMessage` | An extension sent a message that asks for a reply during session tree navigation, and by the time navigation finished, the Agent had been replaced, so the reply did not start |
-| `turn_end`, `agent_before_settle` | Besides handlers throwing, this covers several cases: a handler asked to continue but the model has nothing new to respond to; a `turn_end` handler asked to run a failed turn again but the request would be exactly the one that failed; a `turn_end` handler asked to continue but the host's `finishTurn` ended the run; the `entries` a handler returned contain an item of an unknown type |
+| `turn_end`, `agent_before_settle` | Besides handlers throwing, this covers several cases: a handler asked to continue but the model has nothing new to respond to; a `turn_end` handler asked to run a failed turn again but the request would be exactly the one that failed; a `turn_end` handler asked to continue but the host's `finishTurn` ended the run, or three replies in a row were cut off by the output limit inside a tool call; the `entries` a handler returned contain an item of an unknown type |
 | `context_with_system` | What a handler returned removed the leading system message. The request is still sent as returned. A handler of this event throwing is not in this category; that makes `prompt()` throw |
 
 ## Detecting extension load failures
@@ -217,18 +221,20 @@ Another common setup error is calling an action that writes to the session (`api
 
 `registry.warnings` records conflicts that do not count as failures: two extensions registering tools with the same name (the first one registered is kept), defining events with the same name, or registering [commands with the same name](tools-and-commands.md#commands) (the later one gets a numbered name).
 
-## The four cases of stale_extension
+## The cases of stale_extension
 
 `api` and `ctx` both have a lifetime. After it ends, calling their methods that write to the session, register something, or change the run throws a `TauError` whose `code` is `"stale_extension"`. The message starts with `This extension api/ctx is stale:`, and the rest of it says which case applies:
 
 | Case | Explanation in the message | What stops working | How to fix it |
 | --- | --- | --- | --- |
 | The registry switched Agents | `it is bound to an agent that is no longer the registry's current one (registry.handover: …)` | The Agent actions on the `api` kept from setup (`sendMessage`, `appendEntry`, `setModel`, and so on); on the previous Agent's `ctx`: `ctx.writer`, `ctx.tasks.register`, `ctx.abort`, `ctx.shutdown`, `ctx.nextRequest`, and several `append…` methods. The extension itself is still loaded, and `api.on` and `api.registerTool` work as usual | In handlers and tools, use the `ctx` that this call received (`ctx.writer` acts on the current Agent). Do not store `api` or `ctx` for later use |
+| The registry is switching Agents | `its registry is being handed over to another agent (registry.handover)` | Same as the row above | It works again if the switch fails; if it succeeds, the row above applies |
+| Switching Agents failed | `it is bound to an agent built during a handover that failed (registry.handover)` | The same set of methods on the `ctx` of the Agent that was not taken | The registry still belongs to the previous Agent; drop the one that was not taken |
 | The extension was unloaded | `the extension was unloaded (registry.unload); what it registered is gone` | This extension's whole `api` | Stop background work that still holds this `api`. Register cleanup with `api.onDispose`; it is called on unload |
 | The registry was closed or replaced | `its registry was disposed (the host loaded a replacement, e.g. on reload, or shut down)` | Every `api` this registry handed out, and the same set of methods on every `ctx` | After a reload, the extension's setup function receives a new `api`; do not keep using the old one. Register background work as a [background task](background-tasks.md) so that it is cancelled and awaited on close |
 | The extension's setup failed | `the extension's setup failed, so it was never loaded (registry.loadErrors has the reason)` | This extension's whole `api`. Nothing it registered ever took effect | First fix the setup, using the reason in `registry.loadErrors` |
 
-The first case is the most common: when the host starts a new session or resumes or forks one, it switches to another Agent on the same registry (`registry.handover`), and extensions are not set up again. The last part of the example script triggers the four cases in turn:
+The first case is the most common: when the host starts a new session or resumes or forks one, it switches to another Agent on the same registry (`registry.handover`), and extensions are not set up again. The last part of the example script triggers four of these cases, all but the two about a switch that is under way or failed:
 
 <!-- snippet: examples/extension/errors-sink.ts#stale -->
 ```ts

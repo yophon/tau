@@ -85,7 +85,8 @@ export interface HistoryState {
 /**
  * What a host reads back from its store. A run takes a history only when `pending` is empty: append a
  * toolResultMessage() for each call first. With `ended`, there is nothing to resume.
- * Throws TauError("invalid_options") for a result without its call or a call id used twice at once.
+ * Throws TauError("invalid_options") for a result without its call, a call id used twice at once, or a call
+ * left without its result while other messages follow.
  */
 export function inspectHistory(history: readonly AgentMessage[]): HistoryState {
 	return inspect(history, invalid);
@@ -130,7 +131,7 @@ export function toolResultMessage(
 }
 
 function withoutTools(commit: Parameters<LoopToolSource>[0]): LoopToolPort {
-	const refuse = refuseToolCalls({ commit });
+	const refuse = refuseToolCalls(commit);
 	return {
 		clearPending() {},
 		clearNested() {},
@@ -208,7 +209,7 @@ export async function* runLoop(options: LoopOptions): AsyncGenerator<AgentEvent>
 	const queues = { steeringMode: "one-at-a-time", followUpMode: "one-at-a-time" } as const;
 	const driver = new TurnLoop(
 		{
-			input: new LoopInput({ extensions: undefined, extensionContext: () => ctx, running: () => true }, queues),
+			input: new LoopInput({ extensions: undefined, extensionContext: () => ctx, takesInput: () => true }, queues),
 			session,
 			commit,
 			tools: tools((call, outcome, context, batch) => commit.commitToolResult(call, outcome, context, batch)),

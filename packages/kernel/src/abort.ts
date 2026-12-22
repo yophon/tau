@@ -45,8 +45,11 @@ export class AbortHandle {
 	private reason: unknown;
 	private readonly listeners = new Set<() => void>();
 	private readonly upstream = new Set<() => void>();
+	private readonly onError: ((error: unknown) => void) | undefined;
 
-	constructor() {
+	/** `onError` gets what a listener or an upstream signal throws while aborting or letting go; without it, that is dropped. */
+	constructor(onError?: (error: unknown) => void) {
+		this.onError = onError;
 		const self = this;
 		this.signal = {
 			get aborted() {
@@ -72,24 +75,22 @@ export class AbortHandle {
 	/**
 	 * P114: every listener hears the abort. One that throws stops neither the others nor the caller —
 	 * cancelling is how a run lets go of what it holds, and the caller still has a driver to close and
-	 * results to record. The handle has no error sink to report to, so what a listener throws is
-	 * dropped here (as a DOM AbortSignal keeps a listener's exception away from abort()).
+	 * results to record. What a listener throws goes to `onError` (P124), never to the caller.
 	 */
 	abort(reason?: unknown): void {
 		if (this.aborted) return;
 		this.aborted = true;
 		this.reason = reason;
+		this.unfollow();
+		for (const listener of [...this.listeners]) this.guarded(listener);
+		this.listeners.clear();
+	}
+
+	private guarded(run: () => void): void {
 		try {
-			this.unfollow();
-		} finally {
-			for (const listener of [...this.listeners]) {
-				try {
-					listener();
-				} catch {
-					// A listener's own failure; see above.
-				}
-			}
-			this.listeners.clear();
+			run();
+		} catch (error) {
+			this.onError?.(error);
 		}
 	}
 
@@ -105,9 +106,9 @@ export class AbortHandle {
 		upstream.addEventListener("abort", propagate, { once: true });
 	}
 
-	/** Release upstream listeners when the operation ends without cancellation. */
+	/** Release upstream listeners when the operation ends without cancellation; one that throws keeps none of the others. */
 	unfollow(): void {
-		for (const release of this.upstream) release();
+		for (const release of this.upstream) this.guarded(release);
 		this.upstream.clear();
 	}
 }

@@ -149,9 +149,14 @@ export class MessageDelivery {
 			this.host.report("sendMessage", staleBindingError());
 			return;
 		}
-		const resume = this.host.resumeTurn();
-		if (resume) resume();
-		else this.host.report("sendMessage", noResumeTurn());
+		// P124: the move is done; what the start after it throws is reported, not the move's failure.
+		try {
+			const resume = this.host.resumeTurn();
+			if (!resume) throw noResumeTurn();
+			resume();
+		} catch (error) {
+			this.host.report("sendMessage", toError(error));
+		}
 	}
 
 	/**
@@ -177,7 +182,7 @@ export class MessageDelivery {
 		return written;
 	}
 
-	/** The loop committed a queued or held message (LoopCommitHost.delivered). */
+	/** The loop committed a queued or held message (LoopPortParts.delivered). */
 	delivered(message: AgentMessage): void {
 		this.pending.get(message)?.resolve();
 		this.pending.delete(message);

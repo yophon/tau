@@ -4,6 +4,33 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Fixed (P124: kernel error paths)
+Runs:
+- A cancel signal from the host that throws while the kernel stops listening to it no longer makes `prompt()` throw or skips `agent_settled`; the error goes to the error sink as `abort`. One that throws while the kernel starts listening fails that call and no longer leaves the agent busy for good.
+- What a listener on a cancel signal throws reaches the error sink (`abort`).
+- Messages an extension sends before the loop runs always reach the first request; with an async `message_end` handler they could land between a tool call and its result. `triggerTurn` sent then no longer starts a second run.
+- `clearQueue(take)` keeps both queues when `take` throws. An extension's user message that arrives too late, a host's `submitPrompt` or `resumeTurn` that throws after a run, and a `turn_end` `continue` dropped after three cut-off replies are reported. `steer()` and `followUp()` reject with `not_running` once the run has left its loop.
+- When leaving an iteration early makes the run fail, `agent_settled` carries that error.
+
+Tools:
+- A tool result that is not JSON (a cycle, a bigint) becomes an error result of that call instead of failing the run.
+- `ctx.executeTool()` returns an error outcome, and no longer rejects or passes on a broken shape, when the inner tool returns no `content` or its arguments are not JSON. An `onUpdate` that throws no longer breaks the inner tool when there is no registry. Records of nested calls no longer leak into a later run.
+
+Sessions:
+- `ctx.sessionManager` shows the branch as of the last write while the next one is being written; `getBranch()` was empty then. A first load that failed and later succeeded no longer fails the next prompt. Every background write that fails is reported (`session_write`).
+- An interrupted tool batch gets its missing results also after a compaction. Usage totals keep `reasoning`. A cleared session name stays cleared.
+
+Extensions:
+- Resources kept back because a task outlived `unload()`'s deadline are released when the registry closes, and `close()` waits for an unload in progress. Tasks of a tool that was replaced while running still belong to its extension. Events a failed optional child emitted during setup are not delivered. A failed `handover()` keeps the host actions attached meanwhile, and `stale_extension` says when a handover is under way or failed.
+
+Tracing:
+- `input` and `before_agent_start` handlers belong to the prompt's span. Calls that never ran have a span, nested ones too. A subagent's calls no longer appear under the parent's agent.
+
+### Changed (P124)
+- The host event `tool_result` always has `result.isError`.
+- `RegistryTracer` has `promptStart()`, and `settled()` takes the error. `SessionCoordinatorOptions` takes `onWriteError`.
+- The lightweight loop is smaller: 23,227 bytes, 36,016 with tools (23,770 and 37,161 before).
+
 ### Added (P123: structured output)
 - New package `@yophon/tau-ext-output`: `createStructuredOutput().request(agent, input, { schema })` returns a value that matches a JSON Schema. The model hands it in through a `final_output` tool that exists only during the request; a wrong answer or one given as text is corrected at most `retries` times (default 2), then `StructuredOutputError` says what was wrong. `check` adds rules the schema cannot say.
 - `outputTool()` does the same for `runLoop()`; `compileSchema()` is the JSON Schema checker by itself.

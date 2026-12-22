@@ -83,8 +83,8 @@ export class ExtensionDispatch {
 		this.tracer = tracer;
 	}
 
-	/** Report to the tracer, if any; whatever it throws stays here. */
-	private trace(report: (tracer: RegistryTracer) => void): void {
+	/** Report to the tracer, if any; whatever it throws stays here. Kernel-internal: the lifecycle and the tool batch report through it. */
+	trace(report: (tracer: RegistryTracer) => void): void {
 		if (!this.tracer) return;
 		try {
 			report(this.tracer);
@@ -192,21 +192,10 @@ export class ExtensionDispatch {
 		event: ToolCallEvent,
 		ctx: ExtensionContext,
 	): Promise<{ blocked: false } | { blocked: true; reason: string; terminate: boolean }> {
-		const { toolCallId, toolName, parentToolCallId } = event;
-		this.trace((tracer) =>
-			tracer.toolStart({ toolCallId, toolName, ...(parentToolCallId !== undefined ? { parentToolCallId } : {}) }),
-		);
-		try {
-			for (const handler of [...this.handlers.tool_call]) {
-				const result = checkedVerdict("tool_call", await handler(event, ctx));
-				if (result?.block) {
-					this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { blocked: true }));
-					return { blocked: true, reason: result.reason ?? BLOCKED, terminate: result.terminate === true };
-				}
-			}
-		} catch (error) {
-			this.trace((tracer) => tracer.toolEnd(toolCallId, "error", { error }));
-			throw error;
+		for (const handler of [...this.handlers.tool_call]) {
+			const result = checkedVerdict("tool_call", await handler(event, ctx));
+			if (result?.block)
+				return { blocked: true, reason: result.reason ?? BLOCKED, terminate: result.terminate === true };
 		}
 		return { blocked: false };
 	}
@@ -217,17 +206,9 @@ export class ExtensionDispatch {
 	 * block makes this throw (the tool batch denies the call); a block without a reason still blocks.
 	 */
 	async runBeforeToolExecution(event: BeforeToolExecutionEvent, ctx: ExtensionContext): Promise<string | undefined> {
-		try {
-			for (const handler of [...this.handlers.before_tool_execution]) {
-				const result = checkedVerdict("before_tool_execution", await handler(event, ctx));
-				if (result?.block) {
-					this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { blocked: true }));
-					return result.reason ?? BLOCKED;
-				}
-			}
-		} catch (error) {
-			this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { error }));
-			throw error;
+		for (const handler of [...this.handlers.before_tool_execution]) {
+			const result = checkedVerdict("before_tool_execution", await handler(event, ctx));
+			if (result?.block) return result.reason ?? BLOCKED;
 		}
 		return undefined;
 	}
@@ -237,25 +218,19 @@ export class ExtensionDispatch {
 		event: ToolResultEvent,
 		ctx: ExtensionContext,
 	): Promise<Pick<ToolResultEvent, "content" | "details" | "isError" | "usage" | "structuredContent">> {
-		try {
-			for (const handler of [...this.handlers.tool_result]) {
-				const result = await handler(event, ctx);
-				if (!result) continue;
-				if (result.content !== undefined) {
-					event.content = result.content;
-					// New content without new structured content: the old one may no longer match (pi).
-					if (result.structuredContent === undefined) delete event.structuredContent;
-				}
-				if (result.structuredContent !== undefined) event.structuredContent = result.structuredContent;
-				if (result.details !== undefined) event.details = result.details;
-				if (result.isError !== undefined) event.isError = result.isError;
-				if (result.usage !== undefined) event.usage = result.usage;
+		for (const handler of [...this.handlers.tool_result]) {
+			const result = await handler(event, ctx);
+			if (!result) continue;
+			if (result.content !== undefined) {
+				event.content = result.content;
+				// New content without new structured content: the old one may no longer match (pi).
+				if (result.structuredContent === undefined) delete event.structuredContent;
 			}
-		} catch (error) {
-			this.trace((tracer) => tracer.toolEnd(event.toolCallId, "error", { error }));
-			throw error;
+			if (result.structuredContent !== undefined) event.structuredContent = result.structuredContent;
+			if (result.details !== undefined) event.details = result.details;
+			if (result.isError !== undefined) event.isError = result.isError;
+			if (result.usage !== undefined) event.usage = result.usage;
 		}
-		this.trace((tracer) => tracer.toolEnd(event.toolCallId, event.isError ? "error" : "ok"));
 		return {
 			content: event.content,
 			details: event.details,
@@ -298,13 +273,7 @@ export class ExtensionDispatch {
 			requestedModel: event.requestedModel,
 			selectedModel: event.selectedModel,
 		};
-		for (const handler of [...this.handlers.model_select]) {
-			try {
-				await handler(after, ctx);
-			} catch (error) {
-				this.reportError(after.type, error);
-			}
-		}
+		await this.dispatch(this.handlers.model_select as SubscribedHandler<ModelSelectEvent>[], after, ctx);
 	}
 
 	/**

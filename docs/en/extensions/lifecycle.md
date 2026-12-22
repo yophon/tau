@@ -198,7 +198,7 @@ print(`tools after the unload: ${[...registry.tools.keys()].join(", ")}`);
 `registry.unload(name)` unloads the extension named `name`. Names are unique within a registry: an extension with the same name as a loaded one fails to load, and the name is free again after an unload. On unload:
 
 - Its tools, handlers, services, and custom events disappear at once; from the next model request on, the model no longer sees its tools.
-- The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions do not run and a `TauError("timeout")` goes to the error sink.
+- The [background tasks](background-tasks.md#when-an-extension-is-unloaded) its handlers and tools registered are asked to cancel, and the kernel waits until they have all finished. You can give a deadline: `registry.unload(name, { drainDeadline })`, written as for `close()`; if some are still running at the deadline, the cleanup functions wait until the registry closes and a `TauError("timeout")` goes to the error sink.
 - Its cleanup functions run, a child extension's first.
 - Its `api` stops working, and calls throw `stale_extension`.
 - The other extensions and their tasks are not affected.
@@ -219,7 +219,7 @@ await agent.flush();
 await registry.notifySessionStart("startup", agent.extensionContext());
 ```
 
-The argument of `handover` must be a synchronous function that calls `new Agent(...)` and returns the result. The registry accepts the new Agent only while it calls this function, so finish any work you need to `await` (opening a recorder, reading the existing messages) before you call `handover`, as the snippet does with `optionsB`. If you pass an `async` function, it returns a Promise instead of an Agent, and `handover` throws `TauError("invalid_state")`: `Handover must build one agent on this registry`. The registry then still belongs to the old Agent.
+The argument of `handover` must be a synchronous function that calls `new Agent(...)` and returns the result. The registry accepts the new Agent only while it calls this function, so finish any work you need to `await` (opening a recorder, reading the existing messages) before you call `handover`, as the snippet does with `optionsB`. If you pass an `async` function, it returns a Promise instead of an Agent, and `handover` throws `TauError("invalid_options")`: `The handover callback must build the agent synchronously: …`. The registry then still belongs to the old Agent.
 
 **After the switch, `await agent.flush()` before you read the session id.** The new Agent loads the session store's content in the background and has not finished when `handover` returns. Until then, the host's `agent.sessionManager().getSessionId()` and an extension's `ctx.sessionManager.getSessionId()` both return an empty string. That is why the snippet calls `flush()`, and why it comes before `notifySessionStart`. An extension does not have to rely on the host doing this: `await ctx.sessionManager.ready()` resolves to `{ id }` once the session is loaded, and that `id` is never an empty string.
 

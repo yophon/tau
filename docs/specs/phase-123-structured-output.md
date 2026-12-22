@@ -178,3 +178,4 @@ export class StructuredOutputError extends TauError {
 - 新增：`ext-output` 55 项（校验器、`request()` 的各种结局、六种权限档位），命令行端到端 4 项，跨环境场景 1 组。
 - `smoke:examples`（28 个入口）、`smoke:quickjs`、`smoke:quickjs:legacy`、`smoke:weapp`、`smoke:pack` 通过。轻量循环体积不变（23,770 和 37,161 字节）。
 - 没有向真实模型发请求。
+- CI（提交 `1060047`）的 ci 和 pages 全部通过。

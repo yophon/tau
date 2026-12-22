@@ -53,6 +53,11 @@ function busyError(write: "add" | "unload"): TauError {
 	);
 }
 
+/**
+ * Holds everything a set of extensions registered, and runs their handlers
+ * with pi's chaining semantics (extension-dispatch.ts): registration order,
+ * transforms chain, blocks short-circuit.
+ */
 export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDispatch {
 	/** The published tools (P95: rebuilt from the live extensions' catalogs; the first claim of a name wins). */
 	readonly tools = new Map<string, Tool>();
@@ -71,6 +76,10 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 	private readonly requirements = new WeakMap<ExtensionScope, readonly string[]>();
 	/** P95: extensions whose setup is running; disposed with the registry. */
 	private readonly pending = new Set<ExtensionScope>();
+	/** P124: taken out by unload() and not yet released (some for good: a task outlived the deadline); released with the registry. */
+	private readonly unloading = new Set<ExtensionScope>();
+	/** P124: who registered a tool object, also once another one replaced it in the views. */
+	private readonly toolScopes = new WeakMap<Tool, ExtensionScope>();
 	/** P71: the host's extension points, when the host gave some to load(). */
 	private host: HostExtensionPoints<H> | undefined;
 	private extensionCount = 0;
@@ -313,7 +322,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 	 * name or an invalidated registry. Cleanup failures are reported (extension_dispose), not thrown.
 	 * P121: before its resources are released, the tasks it registered through ctx.tasks (in its
 	 * handlers and tools) are asked to cancel and awaited, until `drainDeadline` (as close()); if some
-	 * are still running then, its resources are left alone and a TauError("timeout") is reported.
+	 * are still running then, its resources are kept until the registry is closed and a TauError("timeout") is reported.
 	 */
 	unload(name: string, options: Pick<ExtensionTasksCloseOptions, "drainDeadline"> = {}): Promise<void> {
 		if (this.invalidated) return Promise.reject(staleRegistryError());
@@ -328,15 +337,17 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 		return this.write(async () => {
 			assertCloseDeadlines(options);
 			this.records.splice(this.records.indexOf(target), 1);
+			this.unloading.add(target);
 			target.close();
 			target.revertAll((error) => this.reportError("extension_rollback", error));
 			const drained = await this.tasks.cancelOwned((owner) => ownedBy(owner, target), options.drainDeadline);
 			for (const error of drained.errors) this.reportError("extension_unload", error);
 			if (drained.pending.length > 0) {
-				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources were not released: ${drained.pending.join(", ")}`;
+				const message = `Unloading "${name}": task(s) still running at the drain deadline, so its resources stay until the registry is closed: ${drained.pending.join(", ")}`;
 				return this.reportError("extension_unload", new TauError("timeout", message));
 			}
 			await target.dispose();
+			this.unloading.delete(target);
 		});
 	}
 
@@ -362,8 +373,8 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 
 	/** P121: the ctx `tool`'s execute gets, its tasks owned by the extension that registered the tool. */
 	toolContext<C extends ExtensionContext>(ctx: C, tool: Tool): C {
-		const claim = this.toolClaims.find(({ name, scope }) => scope.tools.get(name) === tool);
-		return claim ? ownedContext(ctx, claim.scope, this.tasks) : ctx;
+		const scope = this.toolScopes.get(tool);
+		return scope?.alive() ? ownedContext(ctx, scope, this.tasks) : ctx;
 	}
 
 	registerTask(label: string, cancel?: () => void) {
@@ -387,7 +398,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 	private async disposeAll(): Promise<void> {
 		// Never run extension code inside invalidate() itself.
 		await Promise.resolve();
-		for (const scope of [...this.pending]) await scope.dispose();
+		for (const scope of [...this.pending, ...this.unloading]) await scope.dispose();
 		for (const scope of [...this.records].reverse()) await scope.dispose();
 	}
 
@@ -414,6 +425,11 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 			},
 		});
 		scope.toolClaims.set(name, withdraw);
+	}
+
+	/** `scope` registered this tool object; one that several extensions share stays with the first of them. */
+	private own(tool: Tool, scope: ExtensionScope): void {
+		if (!this.toolScopes.get(tool)?.alive()) this.toolScopes.set(tool, scope);
 	}
 
 	/** Rebuild the published tools from the claims (in place: the Agent reads this map). */
@@ -550,6 +566,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 				// (pi detectExtensionConflicts). The same extension registering the name again replaces
 				// its tool (pi keeps tools per extension), e.g. to withdraw it as hidden.
 				scope.tools.set(tool.name, tool);
+				this.own(tool, scope);
 				if (scope.toolClaims.has(tool.name)) {
 					if (scope.published) this.rebuildTools();
 					return;
@@ -568,6 +585,7 @@ export class ExtensionRegistry<H extends object = NoHostApi> extends ExtensionDi
 				}
 				for (const tool of tools) {
 					scope.tools.set(tool.name, tool);
+					this.own(tool, scope);
 					this.claimTool(scope, tool.name);
 				}
 				if (scope.published) this.rebuildTools();

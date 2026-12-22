@@ -86,7 +86,11 @@ function runner(tools: Tool[], scheduling?: ToolScheduling, extensions?: Extensi
 		platform: sleep ? { ...base, sleep } : base,
 		...(scheduling ? { scheduling } : {}),
 		toolContext: (ctx) => ctx as never,
-		commit: async (toolCall, outcome) => ({ type: "tool_result", toolCall, result: outcome }),
+		commit: async (toolCall, outcome) => ({
+			type: "tool_result",
+			toolCall,
+			result: { ...outcome, isError: outcome.isError === true },
+		}),
 	});
 	const batch = () => ({ messages: [], entryIds: [], terminate: [] });
 	return {

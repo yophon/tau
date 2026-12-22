@@ -31,7 +31,7 @@ export type SubscribedHandler<E, R = undefined> = (
 	// biome-ignore lint/suspicious/noConfusingVoidType: as ExtensionHandler
 ) => Promise<R | void> | R | void;
 
-/** Fired when an agent loop starts (one prompt() call). */
+/** Fired when a run starts: once per prompt() or resume(), and again for each run that continues it. */
 export interface AgentStartEvent {
 	type: "agent_start";
 }
@@ -168,7 +168,7 @@ export interface PrepareRequestEvent {
 /** Handlers apply in order, each seeing the previous one's choice. */
 export type PrepareRequestEventResult = { transport?: ChatTransport; model?: string } | undefined;
 
-/** Fired once per prompt, after input handling and before the agent loop. */
+/** Fired once per prompt() or resume(), after input handling and before its first run. */
 export interface BeforeAgentStartEvent {
 	type: "before_agent_start";
 	prompt: string;
@@ -290,7 +290,6 @@ export interface EventBus {
 	service<T>(key: ServiceKey<T>): T | undefined;
 }
 
-/** Fired for user input before it enters the conversation. */
 /** Where input came from (pi InputSource; tau has no RPC mode). */
 export type InputSource = "interactive" | "extension";
 

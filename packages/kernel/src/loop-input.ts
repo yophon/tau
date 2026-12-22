@@ -9,13 +9,7 @@
 import { TauError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry, InputSource, QueuedInputDisposition } from "./extensions.ts";
 import type { LoopCapabilities } from "./loop-contract.ts";
-import {
-	type CustomMessage,
-	type ImageContent,
-	type UserContent,
-	type UserMessage,
-	userContentText,
-} from "./messages.ts";
+import { type CustomMessage, type UserContent, type UserMessage, userContentText } from "./messages.ts";
 import { PendingMessageQueue, type QueueMode } from "./pending-queue.ts";
 
 /** What queueing input reads: the input hooks and their context. */
@@ -23,7 +17,7 @@ export interface LoopInputHost {
 	readonly extensions: ExtensionRegistry | undefined;
 	extensionContext(): ExtensionContext;
 	/** Whether a run is there to take queued input. */
-	running(): boolean;
+	takesInput(): boolean;
 }
 
 /** A queue the loop never consumes (P108): enqueueing is refused, so no input waits there for nothing. */
@@ -131,8 +125,11 @@ export class LoopInput {
 		this.extensionInputs = previous.then(async () => {
 			try {
 				await this.queueInput(content, behavior, "extension");
-			} catch {
-				// Reported by queueInput; only this input is lost.
+			} catch (error) {
+				// Only this input is lost. queueInput reported what a handler threw; that the run ended
+				// meanwhile nobody else would hear of (P124).
+				if (error instanceof TauError && error.code === "not_running")
+					this.host.extensions?.reportError("sendUserMessage", error);
 			}
 		});
 	}
@@ -148,7 +145,7 @@ export class LoopInput {
 
 	/** P122: input queued while nothing runs would slip into the next prompt unnoticed. */
 	private assertRunning(behavior: "steer" | "followUp"): void {
-		if (this.host.running()) return;
+		if (this.host.takesInput()) return;
 		throw new TauError(
 			"not_running",
 			`${behavior}() needs a run in flight; nothing was queued. Start one with prompt()`,
@@ -171,35 +168,42 @@ export class LoopInput {
 		};
 		const extensions = this.host.extensions;
 		if (!extensions) return enqueue(content);
-		const text = userContentText(content);
-		const images = typeof content === "string" ? undefined : content.filter((block) => block.type === "image");
-		let result: Awaited<ReturnType<ExtensionRegistry["runInput"]>>;
+		let final: UserContent | undefined;
 		try {
-			result = await extensions.runInput(text, this.host.extensionContext(), {
+			final = await handledInput(extensions, content, this.host.extensionContext(), {
 				source,
 				streamingBehavior: behavior,
-				...(images && images.length > 0 ? { images } : {}),
 			});
 		} catch (error) {
 			extensions.reportError("input", error);
 			throw error;
 		}
-		if (result.handled) return "handled";
+		if (final === undefined) return "handled";
 		// The run may have ended while the handlers worked.
 		this.assertRunning(behavior);
-		return enqueue(rewrittenInput(content, text, result));
+		return enqueue(final);
 	}
 }
 
-/** Input content after input handlers: rewritten text replaces the text blocks; images follow the handlers. */
-export function rewrittenInput(
+/**
+ * Input after the input handlers (pi semantics), or undefined when one took it over. They operate on
+ * text: a rewrite replaces the text blocks and keeps the images, unless a handler changed those too.
+ */
+export async function handledInput(
+	extensions: Pick<ExtensionRegistry, "runInput">,
 	original: UserContent,
-	originalText: string,
-	result: { text: string; images?: ImageContent[] },
-): UserContent {
+	ctx: ExtensionContext,
+	options: { source: InputSource; streamingBehavior?: "steer" | "followUp" },
+): Promise<UserContent | undefined> {
+	const text = userContentText(original);
 	const originalImages = typeof original === "string" ? [] : original.filter((block) => block.type === "image");
+	const result = await extensions.runInput(text, ctx, {
+		...options,
+		...(originalImages.length > 0 ? { images: originalImages } : {}),
+	});
+	if (result.handled) return undefined;
 	const images = result.images ?? originalImages;
-	if (result.text === originalText && images === originalImages) return original;
+	if (result.text === text && images === originalImages) return original;
 	if (images.length === 0) return result.text;
 	return [{ type: "text", text: result.text }, ...images];
 }

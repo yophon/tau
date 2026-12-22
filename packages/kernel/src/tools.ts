@@ -171,7 +171,7 @@ export function toolExposure(tool: Pick<Tool, "exposure">): ToolExposure {
 	return tool.exposure ?? "direct";
 }
 
-/** Whether activating the tool declares it to the model (pi _isDeclarable). */
+/** Whether the model is offered the tool directly (pi _isDeclarable); only such tools are active by default. */
 export function isDeclarable(tool: Pick<Tool, "exposure">): boolean {
 	const exposure = toolExposure(tool);
 	return exposure === "direct" || exposure === "model-only";

@@ -4,7 +4,8 @@
 // boundaries, tool batches and their results. P94: a LoopDriver over the agent's ports
 // (loop-contract.ts) — the input state is loop-input.ts's, commits loop-commit.ts's, the run's
 // operation and settlement run-lifecycle.ts's, the log session-coordinator.ts's. Only the default
-// entry (agent.ts) and the standard parts' entry (standard.ts, P100) import this module.
+// entry (agent.ts), the standard parts' entry (standard.ts, P100) and the lightweight loop (loop.ts)
+// import this module.
 // P108: createTurnLoop declares what the loop takes and dispatches (LoopCapabilities): every input,
 // tool batches and every run event.
 
@@ -12,7 +13,7 @@ import type { AgentEvent } from "./agent-core.ts";
 import { TauError, toError } from "./errors.ts";
 import type { ActivityOutcome, BoundaryDraft, ExtensionContext } from "./extensions.ts";
 import type { LoopCapabilities, LoopDriver, LoopFactory, LoopPorts, TurnLoopSettings } from "./loop-contract.ts";
-import { rewrittenInput } from "./loop-input.ts";
+import { handledInput } from "./loop-input.ts";
 import { requestMessages } from "./message-copy.ts";
 import {
 	type AgentMessage,
@@ -21,13 +22,13 @@ import {
 	emptyUsage,
 	isSent,
 	type SystemMessage,
-	type ToolCall,
 	type ToolResultMessage,
 	toolCallsOf,
 	type UserContent,
 	type UserMessage,
 	userContentText,
 } from "./messages.ts";
+import { refuseCalls } from "./no-tools.ts";
 import type { PendingMessageQueue } from "./pending-queue.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import {
@@ -38,7 +39,6 @@ import {
 } from "./projection.ts";
 import type { ToolBatch } from "./tool-outcome.ts";
 import { withoutHiddenDeclarations } from "./tool-state.ts";
-import { errorResult } from "./tools.ts";
 import { pullResponse } from "./turn-stream.ts";
 
 /** Consecutive turns whose tool calls were cut off by the output cap before the run ends (tau guard). */
@@ -52,8 +52,6 @@ const CONTINUE_AFTER_LENGTH_TEXT =
 export class TurnLoop implements LoopDriver {
 	private readonly ports: LoopPorts;
 	private readonly settings: TurnLoopSettings;
-	/** Custom messages boundary handlers appended, for the run loop to announce as user_message events. */
-	private readonly boundaryMessages: CustomMessage[] = [];
 	/** Whether the run in progress had its agent_end. */
 	private ended = false;
 
@@ -69,28 +67,14 @@ export class TurnLoop implements LoopDriver {
 		const ctx = hooks.context();
 		const extensions = hooks.extensions;
 
-		// Input hooks (pi semantics) operate on text. Image blocks ride along untouched:
-		// a rewrite replaces the text blocks with the rewritten text and keeps the images.
-		let finalInput: UserContent = input;
-		if (extensions) {
-			const inputText = userContentText(input);
-			const images = typeof input === "string" ? undefined : input.filter((block) => block.type === "image");
-			const inputResult = await extensions.runInput(inputText, ctx, {
-				source: "interactive",
-				...(images && images.length > 0 ? { images } : {}),
-			});
-			if (inputResult.handled) {
-				yield { type: "agent_end", messages: session.messages };
-				return undefined;
-			}
-			finalInput = rewrittenInput(input, inputText, inputResult);
+		const content = extensions ? await handledInput(extensions, input, ctx, { source: "interactive" }) : input;
+		if (content === undefined) {
+			yield { type: "agent_end", messages: session.messages };
+			return undefined;
 		}
 
-		const systemPrompt = await this.applyBeforeAgentStart(userContentText(finalInput), ctx);
-		await this.ports.commit.commitMessage(
-			{ role: "user", content: finalInput, timestamp: Date.now(), origin: "prompt" },
-			ctx,
-		);
+		const systemPrompt = await this.applyBeforeAgentStart(userContentText(content), ctx);
+		await this.ports.commit.commitMessage({ role: "user", content, timestamp: Date.now(), origin: "prompt" }, ctx);
 		await extensions?.notifyAgentStart(ctx);
 		return yield* this.runLoop(ctx, systemPrompt, signal);
 	}
@@ -135,17 +119,7 @@ export class TurnLoop implements LoopDriver {
 		// unrecorded forced prompt): the model must only ever see what the log holds.
 		await this.declareLoadout(beforeStart.systemPrompt);
 		for (const injected of beforeStart.messages) {
-			await this.ports.commit.commitMessage(
-				{
-					role: "custom",
-					customType: injected.customType,
-					content: injected.content,
-					display: injected.display ?? true,
-					details: injected.details,
-					timestamp: Date.now(),
-				},
-				ctx,
-			);
+			await this.ports.commit.commitMessage(customMessage(injected), ctx);
 		}
 		return beforeStart.systemPrompt;
 	}
@@ -179,18 +153,25 @@ export class TurnLoop implements LoopDriver {
 	}
 
 	/**
-	 * Commit the custom messages held for after a turn (triggerTurn:false; pi 0.84.4). P114: as the ones
-	 * held for the next turn (P113) — each leaves `held` when the log confirms it, and what a failed
-	 * write left goes back to the front of its queue, for the run's last landing or the next run's turn.
+	 * Commit custom messages that were held. P113: each leaves `held` when the log confirms it, and
+	 * `restore` puts what a failed write left back to the front of its queue, as steering does (P81).
 	 */
-	private async landAfterTurn(ctx: ExtensionContext): Promise<void> {
-		const { input, commit } = this.ports;
-		const held = input.takeAfterTurn();
+	private async land(
+		held: CustomMessage[],
+		restore: (left: CustomMessage[]) => void,
+		ctx: ExtensionContext,
+	): Promise<void> {
 		try {
-			while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
+			while (held.length > 0) await this.ports.commit.commitMessageWithId(held[0], ctx, () => held.shift());
 		} finally {
-			input.restoreAfterTurn(held);
+			restore(held);
 		}
+	}
+
+	/** Commit the custom messages held for after a turn (triggerTurn:false; pi 0.84.4). */
+	private landAfterTurn(ctx: ExtensionContext): Promise<void> {
+		const { input } = this.ports;
+		return this.land(input.takeAfterTurn(), (left) => input.restoreAfterTurn(left), ctx);
 	}
 
 	/**
@@ -205,32 +186,26 @@ export class TurnLoop implements LoopDriver {
 		systemPrompt: string,
 		signal: TauAbortSignal,
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const { input, hooks, commit, run: boundary } = this.ports;
+		const { input, hooks, run: boundary } = this.ports;
 		const extensions = hooks.extensions;
 		boundary.enterLoop();
+		// What an earlier run left, or a tool's late executeTool(), belongs to no call of this run.
+		this.ports.tools.clearNested();
 		this.ended = false;
 		const state = { turnIndex: 0 };
 		let outcome: ActivityOutcome = "completed";
 		let queuedRun = false;
 		try {
 			// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
-			// enter the conversation before this run's first LLM call, as in pi. P113: each leaves `held` when
-			// the log confirms it; what a failed write left goes back to the front of its queue, as steering does (P81).
-			const held = input.takeNextTurn();
-			try {
-				while (held.length > 0) await commit.commitMessageWithId(held[0], ctx, () => held.shift());
-			} finally {
-				input.restoreNextTurn(held);
-			}
+			// enter the conversation before this run's first LLM call, as in pi.
+			await this.land(input.takeNextTurn(), (left) => input.restoreNextTurn(left), ctx);
 			for (let run = 0; ; run++) {
 				this.ended = false;
 				if (run > 0) await extensions?.notifyAgentStart(ctx);
 				// agent_start can withdraw the only reason for starting this run.
-				if (queuedRun && !input.hasQueuedMessages()) {
-					yield* this.endRun(ctx);
-				} else {
+				if (!queuedRun || input.hasQueuedMessages())
 					outcome = yield* this.runTurns(ctx, systemPrompt, signal, state, queuedRun);
-				}
+				yield* this.announceEnd(ctx);
 				if (input.hasPendingInputs) await input.finishInputs();
 				if (signal.aborted || outcome === "aborted") break;
 				queuedRun = input.hasQueuedMessages();
@@ -238,20 +213,18 @@ export class TurnLoop implements LoopDriver {
 				const settle: { entries: BoundaryDraft[]; continue: boolean } = extensions
 					? await extensions.runBeforeSettle(outcome, ctx)
 					: { entries: [], continue: false };
-				await this.commitBoundaryDrafts(settle.entries, "agent_before_settle", ctx);
-				for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
+				yield* this.commitBoundaryDrafts(settle.entries, "agent_before_settle", ctx);
 				if (signal.aborted) break;
 				if (input.hasPendingInputs) await input.finishInputs();
 				if (!settle.continue && !input.hasQueuedMessages()) break;
 				// An explicit continuation with its own context can answer that first.
 				queuedRun = !settle.continue || !this.hasRunnableContext();
 				if (!this.canContinue()) {
-					if (settle.continue) {
-						extensions?.reportError(
-							"agent_before_settle",
-							"agent_before_settle requested continuation without runnable model context",
-						);
-					}
+					// Nothing is queued, so it was the handler that asked.
+					extensions?.reportError(
+						"agent_before_settle",
+						"agent_before_settle requested continuation without runnable model context",
+					);
 					break;
 				}
 			}
@@ -278,23 +251,22 @@ export class TurnLoop implements LoopDriver {
 		return last !== undefined && last.role !== "assistant";
 	}
 
-	/** Append a boundary handler's drafts in order (custom entries and custom messages). */
-	private async commitBoundaryDrafts(drafts: BoundaryDraft[], event: string, ctx: ExtensionContext): Promise<void> {
+	/**
+	 * Append a boundary handler's drafts in order (custom entries and custom messages). P45: hosts see
+	 * the messages as they land (the TUI draws LSP diagnostics under the turn).
+	 */
+	private async *commitBoundaryDrafts(
+		drafts: BoundaryDraft[],
+		event: string,
+		ctx: ExtensionContext,
+	): AsyncGenerator<AgentEvent> {
 		for (const draft of drafts) {
 			if (draft.type === "custom") {
 				await this.ports.session.appendCustom(draft.customType, draft.data);
 			} else if (draft.type === "custom_message") {
-				const message: CustomMessage = {
-					role: "custom",
-					customType: draft.customType,
-					content: draft.content,
-					display: draft.display ?? true,
-					details: draft.details,
-					timestamp: Date.now(),
-				};
+				const message = customMessage(draft);
 				const committed = await this.ports.commit.commitMessage(message, ctx);
-				// P45: hosts see them as they land (the TUI draws LSP diagnostics under the turn).
-				this.boundaryMessages.push(committed.role === "custom" ? committed : message);
+				yield { type: "user_message", message: committed.role === "custom" ? committed : message };
 			} else {
 				this.ports.hooks.extensions?.reportError(
 					event,
@@ -309,7 +281,7 @@ export class TurnLoop implements LoopDriver {
 	 * each turn polls steering again if none was pending → turn_start (P74: where
 	 * @yophon/tau-ext-compaction compacts) → commits pending messages → requests → runs the tool batch →
 	 * finishTurn → turn_end; steering is polled after turn_end, follow-ups when
-	 * the run would stop. Returns how the run ended; agent_end has fired.
+	 * the run would stop. Returns how the run ended; agent_end is the caller's.
 	 */
 	private async *runTurns(
 		ctx: ExtensionContext,
@@ -340,7 +312,6 @@ export class TurnLoop implements LoopDriver {
 				// the run before the next LLM call instead of waiting to fail inside it.
 				if (signal.aborted) {
 					pendingQueue?.restore(pending);
-					yield* this.endRun(ctx);
 					return "aborted";
 				}
 				if (state.turnIndex >= maxTurnsPerPrompt) {
@@ -373,13 +344,10 @@ export class TurnLoop implements LoopDriver {
 					if (delivered < pending.length) pendingQueue?.restore(pending.slice(delivered));
 				}
 				pending = [];
-				if (signal.aborted) {
-					yield* this.endRun(ctx);
-					return "aborted";
-				}
+				if (signal.aborted) return "aborted";
 
 				// The request is the log's projection: declare prompt/tool changes as a system
-				// message first, then check the projection against a JSON replay of the log.
+				// message first, then check the projection against one rebuilt from the log.
 				await this.declareLoadout(systemPrompt);
 				// The tools this request declares are the ones its calls may use: a tool that
 				// changes mid-batch (registered, deactivated) takes effect from the next request (pi).
@@ -450,7 +418,7 @@ export class TurnLoop implements LoopDriver {
 				const outcome = replyOutcome(assistantMessage, streamFailure);
 				if (outcome !== "completed") {
 					await finishTurn?.({ message: assistantMessage, toolResults: [] }, signal);
-					const again = await this.runTurnEndBoundary(
+					const again = yield* this.runTurnEndBoundary(
 						turnIndex,
 						assistantMessage,
 						messageEntryId,
@@ -460,24 +428,15 @@ export class TurnLoop implements LoopDriver {
 						requested,
 						streamFailure,
 					);
-					for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 					// As after any turn: custom messages sent with triggerTurn:false while it ran land now (pi 0.84.4).
 					await this.landAfterTurn(ctx);
 					if (again) {
-						if (signal.aborted) {
-							yield* this.endRun(ctx);
-							return "aborted";
-						}
+						// An abort meanwhile ends the run at the top.
 						hasMoreToolCalls = true;
 						continue;
 					}
 					state.turnIndex++;
-					if (outcome === "aborted") {
-						yield* this.endRun(ctx);
-						return "aborted";
-					}
-					yield* this.announceEnd(ctx);
-					return "error";
+					return outcome;
 				}
 
 				const toolCalls = toolCallsOf(assistantMessage);
@@ -487,7 +446,7 @@ export class TurnLoop implements LoopDriver {
 					// A length stop may have cut the arguments off: fail every call instead of
 					// running possibly borked ones (pi 0.80.4). tau routes them through the
 					// immediate-result path, like any call that never executes.
-					yield* this.truncatedBatch(toolCalls, ctx, batch);
+					yield* refuseCalls(commit, toolCalls, truncatedToolCallText, ctx, batch);
 				} else {
 					// pi dispatch semantics (agent-loop.ts): global sequential config or any
 					// sequential-marked tool in the batch downgrades the whole batch.
@@ -504,7 +463,7 @@ export class TurnLoop implements LoopDriver {
 				lengthStreak = assistantMessage.stopReason === "length" && toolCalls.length > 0 ? lengthStreak + 1 : 0;
 
 				const decision = await finishTurn?.({ message: assistantMessage, toolResults }, signal);
-				const boundaryContinue = await this.runTurnEndBoundary(
+				const boundaryContinue = yield* this.runTurnEndBoundary(
 					turnIndex,
 					assistantMessage,
 					messageEntryId,
@@ -513,7 +472,6 @@ export class TurnLoop implements LoopDriver {
 					ctx,
 					requested,
 				);
-				for (const message of this.boundaryMessages.splice(0)) yield { type: "user_message", message };
 				state.turnIndex++;
 				// Custom messages sent with triggerTurn:false while the turn ran land now (pi 0.84.4).
 				await this.landAfterTurn(ctx);
@@ -522,10 +480,12 @@ export class TurnLoop implements LoopDriver {
 				// call; end the run instead of spinning to max_turns.
 				const truncatedOut = lengthStreak >= MAX_LENGTH_TRUNCATED_TURNS;
 				if (decision?.action === "end" || truncatedOut) {
-					// P122: the host has the last word, but a dropped request is said, not swallowed.
-					if (boundaryContinue && decision?.action === "end")
-						extensions?.reportError("turn_end", "turn_end asked to continue, but the host's finishTurn ended the run");
-					yield* this.announceEnd(ctx);
+					// P122: the run ends all the same, but a dropped request is said, not swallowed.
+					if (boundaryContinue)
+						extensions?.reportError(
+							"turn_end",
+							`turn_end asked to continue, but ${truncatedOut ? "the output limit cut off too many replies in a row" : "the host's finishTurn ended the run"}`,
+						);
 					return "completed";
 				}
 				explicitContinue = boundaryContinue;
@@ -537,15 +497,14 @@ export class TurnLoop implements LoopDriver {
 				continuedReplies = cutOff ? continuedReplies + 1 : 0;
 				if (cutOff && continuedReplies <= this.settings.continueAfterLength && pending.length === 0) {
 					pendingQueue = undefined; // Synthetic continuation, never returned to either queue.
-					pending.push({
-						role: "custom",
-						customType: CONTINUE_AFTER_LENGTH,
-						content: CONTINUE_AFTER_LENGTH_TEXT,
-						display: false,
-						timestamp: Date.now(),
-					});
+					pending.push(
+						customMessage({
+							customType: CONTINUE_AFTER_LENGTH,
+							content: CONTINUE_AFTER_LENGTH_TEXT,
+							display: false,
+						}),
+					);
 				}
-				if (hasMoreToolCalls || pending.length > 0) explicitContinue = false;
 			}
 
 			// The run would stop here: follow-ups continue it — not an aborted one, which leaves them queued (P78a).
@@ -553,17 +512,11 @@ export class TurnLoop implements LoopDriver {
 			if (followUps.length > 0) {
 				pending = followUps;
 				pendingQueue = input.followUp;
-				explicitContinue = false;
 				continue;
 			}
 			// No natural request was selected: fulfill a turn_end continue with one context-only request.
-			if (explicitContinue) {
-				explicitContinue = false;
-				continue;
-			}
-			break;
+			if (!explicitContinue) break;
 		}
-		yield* this.announceEnd(ctx);
 		return "completed";
 	}
 
@@ -573,7 +526,7 @@ export class TurnLoop implements LoopDriver {
 	 * errored turn, unless the failed reply is still in the history and nothing else changed:
 	 * that would send the same request again.
 	 */
-	private async runTurnEndBoundary(
+	private async *runTurnEndBoundary(
 		turnIndex: number,
 		message: AssistantMessage,
 		messageEntryId: string,
@@ -582,7 +535,7 @@ export class TurnLoop implements LoopDriver {
 		ctx: ExtensionContext,
 		requested: readonly AgentMessage[],
 		failure?: TauError,
-	): Promise<boolean> {
+	): AsyncGenerator<AgentEvent, boolean> {
 		const extensions = this.ports.hooks.extensions;
 		if (!extensions) return false;
 		const outcome = replyOutcome(message, failure);
@@ -590,7 +543,7 @@ export class TurnLoop implements LoopDriver {
 			{ turnIndex, message, toolResults, messageEntryId, toolResultEntryIds, outcome, ...(failure ? { failure } : {}) },
 			ctx,
 		);
-		await this.commitBoundaryDrafts(boundary.entries, "turn_end", ctx);
+		yield* this.commitBoundaryDrafts(boundary.entries, "turn_end", ctx);
 		if (!boundary.continue || outcome === "aborted") return false;
 		if (outcome === "error") {
 			if (!repeatsRequest(requested, this.ports.session.messages)) return true;
@@ -615,28 +568,6 @@ export class TurnLoop implements LoopDriver {
 		this.ended = true;
 		await hooks.extensions?.notifyAgentEnd(session.messages, ctx);
 		yield { type: "agent_end", messages: session.messages };
-	}
-
-	/** End an aborted run or one whose queued input was withdrawn before the first turn. */
-	private async *endRun(ctx: ExtensionContext): AsyncGenerator<AgentEvent> {
-		this.ports.tools.clearNested();
-		yield* this.announceEnd(ctx);
-	}
-
-	private async *truncatedBatch(
-		calls: ToolCall[],
-		ctx: ExtensionContext,
-		batch: ToolBatch,
-	): AsyncGenerator<AgentEvent> {
-		for (const toolCall of calls) {
-			yield { type: "tool_start", toolCall };
-			yield await this.ports.commit.commitToolResult(
-				toolCall,
-				errorResult(truncatedToolCallText(toolCall.name)),
-				ctx,
-				batch,
-			);
-		}
 	}
 }
 
@@ -672,7 +603,7 @@ const STANDARD_CAPABILITIES: LoopCapabilities = /* @__PURE__ */ Object.freeze({
 	tools: true,
 });
 
-/** The standard loop's factory: the default entry (agent.ts) passes it, nothing else imports it. */
+/** The standard loop's factory: the default entry (agent.ts) passes it, and standard.ts exports it. */
 export const createTurnLoop: LoopFactory = /* @__PURE__ */ Object.assign(
 	(ports: LoopPorts, settings: TurnLoopSettings): LoopDriver => new TurnLoop(ports, settings),
 	{ capabilities: STANDARD_CAPABILITIES },
@@ -686,14 +617,21 @@ function lastContextMessage(messages: readonly AgentMessage[]): AgentMessage | u
 	return undefined;
 }
 
+/** What an extension injects or a boundary handler drafts, as the message it becomes: shown unless it says otherwise. */
+function customMessage({
+	customType,
+	content,
+	display = true,
+	details,
+}: Pick<CustomMessage, "customType" | "content"> & Partial<Pick<CustomMessage, "display" | "details">>): CustomMessage {
+	return { role: "custom", customType, content, display, details, timestamp: Date.now() };
+}
+
 /** Text of the latest user/custom message — the "prompt" a resumed run answers. */
 function lastPromptText(messages: readonly AgentMessage[]): string {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
-		if (message.role === "user") return userContentText(message.content);
-		if (message.role === "custom") {
-			return typeof message.content === "string" ? message.content : userContentText(message.content);
-		}
+		if (message.role === "user" || message.role === "custom") return userContentText(message.content);
 	}
 	return "";
 }

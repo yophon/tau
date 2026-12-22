@@ -432,9 +432,10 @@ test("P114: the loop entry has no value path to the agent, the session log, the 
  * abort listeners, the call id and maxTurns checks — docs/specs/phase-114-loop-entry.md has the
  * breakdown). P122 took them to 23,770 and 37,161: failed replies left out of requests, a run left early
  * played to its end, toolResultMessage and the checks that say what is wrong with `tools` and `history`.
- * Growth past these is a decision.
+ * P124 brought them down to 23,227 and 36,016: input handlers, refused calls, custom messages, progress
+ * and the end of a run each had two or more copies of the same code. Growth past these is a decision.
  */
-const LIMITS = { loop: 23_800, tools: 37_200 };
+const LIMITS = { loop: 23_250, tools: 36_050 };
 
 test("P114: bundled, the loop carries no agent, session log, registry or tool batch, within its size limits", async (t) => {
 	const sizes: Record<string, number> = {};
@@ -677,7 +678,7 @@ test("P114: maxTurns must be a number", async () => {
 // Second review (2026-12-15).
 
 test("P114: a consumer that leaves during a tool whose abort listener throws still gets the tool's result stored", async () => {
-	for (const cancelThrows of [false, true]) {
+	for (const brokenSignal of [false, true]) {
 		let finish: () => void = () => {};
 		const gate = new Promise<void>((done) => {
 			finish = done;
@@ -693,7 +694,7 @@ test("P114: a consumer that leaves during a tool whose abort listener throws sti
 				return textResult(String(id));
 			},
 		};
-		// A host signal whose removeEventListener throws makes the cancellation itself throw.
+		// A host signal whose removeEventListener throws: letting go of it fails, the run does not (P124).
 		const broken = {
 			aborted: false,
 			addEventListener() {},
@@ -708,21 +709,16 @@ test("P114: a consumer that leaves during a tool whose abort listener throws sti
 			transport: script([[callOf("a")]]),
 			tools: fixedTools([noisy]),
 			append: (message) => void stored.push(message),
-			...(cancelThrows ? { signal: broken } : {}),
+			...(brokenSignal ? { signal: broken } : {}),
 		});
-		const leave = async () => {
-			for await (const event of loop) {
-				if (event.type === "tool_update") {
-					finish();
-					break;
-				}
+		for await (const event of loop) {
+			if (event.type === "tool_update") {
+				finish();
+				break;
 			}
-		};
-		// Even when cancelling throws, the driver is closed and the batch in flight is recorded.
-		if (cancelThrows) await assert.rejects(leave(), /cannot remove/);
-		else await leave();
+		}
 		const result = stored.at(-1);
-		assert.ok(result?.role === "toolResult" && !result.isError, `cancelThrows=${cancelThrows}`);
+		assert.ok(result?.role === "toolResult" && !result.isError, `brokenSignal=${brokenSignal}`);
 		assert.deepEqual(result.content, [{ type: "text", text: "a" }]);
 	}
 });

@@ -98,7 +98,7 @@ session_shutdown (quit)
 The output shows these rules:
 
 - `input` and `before_agent_start` fire before the user message enters the session; `agent_start` fires after.
-- Each turn starts with `turn_start` and ends with `turn_end`. When the model calls tools, the kernel usually starts another turn with the tool results. It does not in three cases: every tool result in the batch carries `terminate` (see the `tool_call` return value below), the `finishTurn` the host configured on the Agent decides to stop, or the run is cancelled.
+- Each turn starts with `turn_start` and ends with `turn_end`. The exception is a turn cancelled in a `turn_start` handler, before its request: it has no `turn_end`. When the model calls tools, the kernel usually starts another turn with the tool results. It does not in three cases: every tool result in the batch carries `terminate` (see the `tool_call` return value below), the `finishTurn` the host configured on the Agent decides to stop, or the run is cancelled.
 - `message_start` and `message_end` fire for every message written to the session: user messages, custom messages from extensions (including those sent while the Agent is idle), model replies, and tool results. Tell them apart with `event.message.role`. Only model replies have `message_update` between the two. A message the host writes with `agent.appendMessage()` fires neither event.
 - `agent_end` comes before `agent_before_settle`. `agent_settled` is the last event and fires once per prompt. When an `input` handler marks the input as handled, no run starts at all: `agent_start` and `agent_end` do not fire, only `agent_settled` does.
 - The kernel does not fire `session_start` and `session_shutdown` itself. In the example, host code fires them by calling `registry.notifySessionStart()` and `registry.notifySessionShutdown()`. See [Lifecycle](lifecycle.md).
@@ -265,7 +265,7 @@ Both `turn_end` and `agent_before_settle` can ask to continue, for different pur
 - **Do not reset a "once per prompt" flag in `agent_start`.** When `agent_before_settle` asks to continue, a new run starts and fires `agent_start` again: the flag is reset, the handler asks to continue again, and the prompt never ends (the Agent's turn limit, `maxTurnsPerPrompt`, is unlimited by default). Reset it in `before_agent_start`.
 - **`context` fires on every request.** Its changes are not saved, so you add them again for the next request. Besides the requests the loop sends, `ctx.nextRequest()` also runs `context` handlers while it prepares the request content (unless you pass `{ context: false }`).
 - **`message_end` fires for more than model replies.** To handle only model replies, check `event.message.role === "assistant"` first.
-- **Write to the session from a handler with `ctx.writer`, not with the `api` you kept from setup.** After the session changes, actions on the old `api` throw `stale_extension`; see [When a handler throws](handler-errors.md#the-four-cases-of-stale_extension).
+- **Write to the session from a handler with `ctx.writer`, not with the `api` you kept from setup.** After the session changes, actions on the old `api` throw `stale_extension`; see [When a handler throws](handler-errors.md#the-cases-of-stale_extension).
 - **What happens when a handler throws depends on the event.** Errors in notification events are isolated; errors in events such as `context` and `message_end` make `prompt()` throw. The full table is in [When a handler throws](handler-errors.md).
 
 ## Custom events

@@ -66,6 +66,10 @@ unhandledErrors: 0
 | 事件 | 处理器抛错后运行怎样 | 错误去了哪里 |
 | --- | --- | --- |
 | `agent_start`、`turn_start`、`message_start`、`message_update`、`agent_end`、`agent_settled` | 运行照常完成，后面的处理器照常运行 | 报告 |
+| `sendUserMessage` | 扩展在运行中发的用户消息还在经过 `input` 处理器，运行就结束了。这条消息没有排进队列 |
+| `session_write` | 扩展或 Agent 在后台写会话失败，而前面已经有一次失败在等 `agent.flush()` 或下一次提问抛出。第一次失败从那里抛出，其余的在这里报告 |
+| `abort` | 取消信号上的监听函数抛错，或者宿主传入的信号在解除监听时抛错。取消和运行的结局不受影响 |
+| `agent_settled` | 除处理器抛错外，还包括：处理器要求引出的回复没能启动，宿主的 `submitPrompt` 或 `resumeTurn` 抛错 |
 | `turn_end`、`agent_before_settle` | 运行照常完成。抛错的处理器算作没有返回结果，其余处理器的结果仍然生效 | 报告 |
 | `tool_execution_start`、`tool_execution_update`、`tool_execution_end` | 工具照常执行，结果不变 | 报告 |
 | `session_start`、`session_shutdown`、`session_info_changed` | 发起通知的调用正常返回，后面的处理器照常运行 | 报告 |
@@ -159,7 +163,7 @@ for (const failure of quiet.unhandledErrors) console.log(`unhandled: ${failure.e
 | `tool_execution_update` | 接收工具进度的回调抛错，工具结果不受影响 |
 | `setSessionName` | 扩展调用 `api.setSessionName()` 时会话名写入失败。它返回的 Promise 同时被拒绝；通过 `ctx.writer.setSessionName()` 调用时只有 Promise 被拒绝，不报告 |
 | `sendMessage` | 扩展在会话树导航期间发的、要求引出回复的消息，等到导航结束时 Agent 已经被换走，回复没有启动 |
-| `turn_end`、`agent_before_settle` | 除处理器抛错外，还包括几种情况：处理器要求继续，但模型没有新内容可回应；`turn_end` 处理器要求重跑失败的一轮，但请求和刚失败的那次完全相同；`turn_end` 处理器要求继续，但宿主的 `finishTurn` 结束了运行；处理器返回的 `entries` 里有类型不认识的项 |
+| `turn_end`、`agent_before_settle` | 除处理器抛错外，还包括几种情况：处理器要求继续，但模型没有新内容可回应；`turn_end` 处理器要求重跑失败的一轮，但请求和刚失败的那次完全相同；`turn_end` 处理器要求继续，但宿主的 `finishTurn` 结束了运行，或者连续三条回复都在工具调用中途被输出上限截断；处理器返回的 `entries` 里有类型不认识的项 |
 | `context_with_system` | 处理器返回的内容删掉了开头的系统消息。请求仍按返回的内容发出。这个事件的处理器抛错不在此列，那会让 `prompt()` 抛出 |
 
 ## 扩展加载失败怎么发现
@@ -217,18 +221,20 @@ strict load rejected: invalid_extension: 1 extension failed to load: broken: mis
 
 `registry.warnings` 记录的是不算失败的冲突：两个扩展登记了同名工具（保留先登记的）、定义了同名事件，或者注册了[同名命令](tools-and-commands.md#命令)（后注册的那个改用带序号的名字）。
 
-## stale_extension 的四种情况
+## stale_extension 的几种情况
 
 `api` 和 `ctx` 都有有效期。过期之后再调用它们身上会写会话、登记东西或改变运行的方法，会抛出 `TauError`，`code` 是 `"stale_extension"`，消息以 `This extension api/ctx is stale:` 开头，后半句说明是哪一种情况：
 
 | 情况 | 消息里的说明 | 什么失效了 | 怎么改 |
 | --- | --- | --- | --- |
 | 注册表换了 Agent | `it is bound to an agent that is no longer the registry's current one (registry.handover: …)` | 初始化时留下的 `api` 上作用于 Agent 的动作（`sendMessage`、`appendEntry`、`setModel` 等）；前一个 Agent 的 `ctx` 上的 `ctx.writer`、`ctx.tasks.register`、`ctx.abort`、`ctx.shutdown`、`ctx.nextRequest` 和几个 `append…` 方法。扩展本身仍然加载着，`api.on`、`api.registerTool` 照常可用 | 在处理器和工具里用这次调用收到的 `ctx`（`ctx.writer` 作用于当前的 Agent），不要把 `api` 或 `ctx` 存起来以后用 |
+| 注册表正在换 Agent | `its registry is being handed over to another agent (registry.handover)` | 和上一行相同 | 换 Agent 失败时会恢复可用；成功后就是上一行的情况 |
+| 换 Agent 失败 | `it is bound to an agent built during a handover that failed (registry.handover)` | 没换成的那个 Agent 的 `ctx` 上的同一批方法 | 注册表仍属于原来的 Agent，丢掉没换成的那个 |
 | 扩展被卸载 | `the extension was unloaded (registry.unload); what it registered is gone` | 这个扩展的整个 `api` | 停掉还拿着这个 `api` 的后台工作。用 `api.onDispose` 登记清理函数，卸载时会被调用 |
 | 注册表被关闭或替换 | `its registry was disposed (the host loaded a replacement, e.g. on reload, or shut down)` | 这个注册表发出的全部 `api`，以及全部 `ctx` 上的同一批方法 | 重新加载后，扩展的初始化函数会收到新的 `api`，不要继续用旧的。后台工作要登记成[后台任务](background-tasks.md)，关闭时才会被取消和等待 |
 | 扩展初始化失败 | `the extension's setup failed, so it was never loaded (registry.loadErrors has the reason)` | 这个扩展的整个 `api`。它登记的东西从未生效 | 先按 `registry.loadErrors` 里的原因修好初始化 |
 
-第一种最常见：宿主开始新会话、恢复或分叉会话时，会在同一个注册表上换一个 Agent（`registry.handover`），扩展不会重新初始化。示例脚本的最后一段依次触发了这四种情况：
+第一种最常见：宿主开始新会话、恢复或分叉会话时，会在同一个注册表上换一个 Agent（`registry.handover`），扩展不会重新初始化。示例脚本的最后一段触发了表里除换 Agent 途中和换 Agent 失败以外的四种情况：
 
 <!-- snippet: examples/extension/errors-sink.ts#stale -->
 ```ts

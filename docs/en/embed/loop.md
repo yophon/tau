@@ -377,6 +377,8 @@ Points to note:
 | `append` fails | `append`'s error is thrown | The last message stored successfully |
 | `maxTurns` is not a number of at least 1, or `tools` is not a value returned by `fixedTools()` | A `TauError` with `code` `"invalid_options"` is thrown | None |
 
+The lightweight loop has no error sink. When a listener that a tool registered on the cancel signal throws, the other listeners and the run are not affected, and the error is dropped; handle it inside the listener if you need to know.
+
 The lightweight loop does not retry. To retry, call again with the whole history and without `input`, and the model answers again. This works whether the history ends with a failed or a cancelled reply; you do not need to remove that reply first.
 
 Failed and cancelled replies are not sent to the model, so you can keep them in storage for display. See [When things fail](errors.md#the-model-does-not-see-failed-or-cancelled-replies).

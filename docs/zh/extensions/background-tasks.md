@@ -345,7 +345,7 @@ api.onDispose(() => builds.clear(), "builds");
 
 “这个扩展登记的任务”指通过它的处理器或工具收到的 `ctx.tasks` 登记的任务，它的子扩展登记的也算。宿主自己用 `agent.extensionContext()` 拿到的 `ctx`（例如宿主执行斜杠命令时传给命令的那个）不属于任何扩展，经它登记的任务只在关闭注册表时被取消。
 
-等待也可以有期限：`registry.unload(name, { drainDeadline })`，期限的写法和 `close()` 的相同。到期时还有任务没结束的话，`unload` 不再等，也不运行这个扩展的清理函数，并把一条 `TauError("timeout")` 交给宿主的错误接收器（事件名 `extension_unload`），消息里列出没结束的任务。`unload` 本身照常返回。
+等待也可以有期限：`registry.unload(name, { drainDeadline })`，期限的写法和 `close()` 的相同。到期时还有任务没结束的话，`unload` 不再等，这个扩展的清理函数推迟到注册表关闭时运行，并把一条 `TauError("timeout")` 交给宿主的错误接收器（事件名 `extension_unload`），消息里列出没结束的任务。`unload` 本身照常返回。
 
 ## 容易踩的坑
 

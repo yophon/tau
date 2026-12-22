@@ -326,7 +326,7 @@ export interface ExtensionPluginOptions {
 
 /**
  * What an extension's setup receives: the kernel part plus the members the host adds (P71).
- * A host without extension points adds nothing (`H` = {}); the CLI adds @yophon/tau-host-ext's
+ * A host without extension points adds nothing (`H` = NoHostApi); the CLI adds @yophon/tau-host-ext's
  * UiHostApi (shortcuts, renderers, widgets, header and footer items, diagnostics, flags).
  */
 /** The host part of the api when a host adds nothing (P71). */
@@ -470,9 +470,3 @@ export interface ExtensionHostActions {
 	/** The extension context handlers get (P78; the Agent attaches it): host points that run extension code use it. */
 	extensionContext?(): ExtensionContext;
 }
-
-/**
- * Holds everything a set of extensions registered, and runs their handlers
- * with pi's chaining semantics: registration order, transforms chain, blocks
- * short-circuit.
- */

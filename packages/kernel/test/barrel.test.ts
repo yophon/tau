@@ -68,6 +68,7 @@ const INTERNAL = new Set([
 	"no-tools.ts:noToolExecution",
 	// P114: the refusal noToolExecution and the lightweight loop share, and that loop's internal seams.
 	"no-tools.ts:refuseToolCalls",
+	"no-tools.ts:refuseCalls",
 	"loop-commit.ts:LoopCommitLog",
 	"loop-contract.ts:LoopToolSource",
 	"session-coordinator.ts:createSessionLog",
@@ -93,7 +94,7 @@ const INTERNAL = new Set([
 	"loop-ports.ts:loopRunsTools",
 	"loop-input.ts:LoopInputHost",
 	"loop-input.ts:LoopInput",
-	"loop-input.ts:rewrittenInput",
+	"loop-input.ts:handledInput",
 	"nested-calls.ts:NestedCallRecords",
 	"nested-calls.ts:createNestedCalls",
 	"turn-loop.ts:createTurnLoop",

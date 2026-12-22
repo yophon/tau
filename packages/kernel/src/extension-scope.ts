@@ -44,9 +44,18 @@ function staleScopeError(failed: boolean): TauError {
 /**
  * Another agent holds the registry now (registry.handover). The registry was not replaced and its
  * extensions stay loaded: only what was bound to the previous agent — an api's actions, that agent's
- * ctx and its writer — stopped working.
+ * ctx and its writer — stopped working. P124: `switching` while the handover is under way, `refused`
+ * for the agent a failed handover had built.
  */
-export function staleBindingError(): TauError {
+export function staleBindingError(why?: "switching" | "refused"): TauError {
+	if (why === "switching")
+		return stale(
+			"its registry is being handed over to another agent (registry.handover). If the handover fails, it works again; otherwise use the ctx a handler receives.",
+		);
+	if (why === "refused")
+		return stale(
+			"it is bound to an agent built during a handover that failed (registry.handover). The registry stayed with its previous agent; drop this one.",
+		);
 	return stale(
 		"it is bound to an agent that is no longer the registry's current one (registry.handover: the host started, resumed or forked a session). The registry and its extensions are still loaded. In a handler, use the ctx it receives (ctx.writer acts on the current agent), not an api or ctx captured earlier.",
 	);
@@ -149,7 +158,7 @@ export class ExtensionScope {
 	private readonly disposers: Disposer[] = [];
 	private readonly warnings: string[] = [];
 	/** Work held until the tree is published (bus emits made during setup), root only. */
-	private readonly deferred: (() => void)[] = [];
+	private readonly deferred: { scope: ExtensionScope; run: () => void }[] = [];
 	private disposal: Promise<void> | undefined;
 
 	constructor(options: ScopeOptions) {
@@ -158,10 +167,6 @@ export class ExtensionScope {
 		this.factory = options.factory;
 		this.parent = options.parent;
 		this.optional = options.optional === true;
-	}
-
-	get preparing(): boolean {
-		return this.state === "preparing";
 	}
 
 	get published(): boolean {
@@ -242,9 +247,9 @@ export class ExtensionScope {
 		};
 	}
 
-	/** Work that must wait until the whole tree is published (dropped with a failed setup). */
+	/** Work that must wait until the whole tree is published (dropped with a failed setup, an optional child's too). */
 	defer(run: () => void): void {
-		this.root().deferred.push(run);
+		this.root().deferred.push({ scope: this, run });
 	}
 
 	warn(message: string): void {
@@ -312,7 +317,8 @@ export class ExtensionScope {
 
 	/** Run what waited for publication (bus emits made during setup); failures go to `report`. */
 	flush(report: (error: Error) => void): void {
-		for (const run of this.deferred.splice(0)) {
+		for (const { scope, run } of this.deferred.splice(0)) {
+			if (!scope.alive()) continue;
 			try {
 				run();
 			} catch (error) {

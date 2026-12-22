@@ -320,7 +320,7 @@ test("P108: LoopInput refuses at every entry of a queue its loop does not consum
 			},
 		} as unknown as ExtensionRegistry,
 		extensionContext: () => ({}) as ExtensionContext,
-		running: () => true,
+		takesInput: () => true,
 	};
 	const message = { role: "custom", customType: "note", content: "x", display: true, timestamp: 1 } as const;
 	const input = new LoopInput(host, { steeringMode: "all", followUpMode: "all", steering: false });

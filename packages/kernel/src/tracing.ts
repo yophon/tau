@@ -56,6 +56,8 @@ export interface TracerOptions {
  * a tracer that throws is ignored.
  */
 export interface RegistryTracer {
+	/** A prompt or resume took the agent; its input handlers run next (P124). */
+	promptStart(): void;
 	agentStart(): void;
 	/**
 	 * `aborted`: the run's signal had fired, so the run is cancelled whatever its turns did. `failed`:
@@ -63,7 +65,8 @@ export interface RegistryTracer {
 	 */
 	agentEnd(aborted?: boolean, failed?: boolean): void;
 	beforeSettle(outcome: ActivityOutcome): void;
-	settled(aborted: boolean): void;
+	/** The prompt is over; `error` is what left it before its loop ran. */
+	settled(aborted: boolean, error?: Error): void;
 	turnStart(turnIndex: number): void;
 	turnEnd(event: Pick<TurnEndEvent, "outcome" | "failure" | "toolResults">): void;
 	toolStart(call: { toolCallId: string; toolName: string; parentToolCallId?: string }): void;
@@ -282,14 +285,17 @@ class SpanTracer implements Tracer {
 		return this.turn ?? this.run ?? this.prompt;
 	}
 
+	promptStart(): void {
+		// One still open here never settled.
+		this.end(this.prompt ?? this.run, "incomplete");
+		this.prompt = this.start("prompt", "prompt", undefined);
+		this.runs = 0;
+		this.promptOutcome = undefined;
+	}
+
 	agentStart(): void {
-		// A run still open here never settled (its prompt was interrupted before agent_settled).
-		if (this.run) this.end(this.prompt ?? this.run, "incomplete");
-		if (!this.prompt) {
-			this.prompt = this.start("prompt", "prompt", undefined);
-			this.runs = 0;
-			this.promptOutcome = undefined;
-		}
+		// A tracer attached while the prompt was already under way has not seen it start.
+		if (this.run || !this.prompt) this.promptStart();
 		const index = this.runs++;
 		this.run = this.start("run", "run", this.prompt, { index, continuation: index > 0 });
 		this.runOutcome = undefined;
@@ -314,9 +320,10 @@ class SpanTracer implements Tracer {
 		this.promptOutcome = activityOutcome(outcome);
 	}
 
-	settled(aborted: boolean): void {
-		const outcome = aborted ? "cancelled" : this.run ? "incomplete" : (this.promptOutcome ?? "ok");
-		this.end(this.prompt ?? this.run, outcome);
+	settled(aborted: boolean, error?: Error): void {
+		const failure = error && !aborted ? failureOutcome(error) : undefined;
+		const outcome = aborted ? "cancelled" : (failure ?? (this.run ? "incomplete" : (this.promptOutcome ?? "ok")));
+		this.end(this.prompt ?? this.run, outcome, failure && errorCode(error));
 	}
 
 	turnStart(turnIndex: number): void {
@@ -405,7 +412,8 @@ class SpanTracer implements Tracer {
 			drained = true;
 		} catch (error) {
 			span.attributes.events = events;
-			this.end(span, failureOutcome(error), errorCode(error));
+			// A channel that fails to close after its final message: the response is complete.
+			if (!final) this.end(span, failureOutcome(error), errorCode(error));
 			throw error;
 		} finally {
 			span.attributes.events = events;

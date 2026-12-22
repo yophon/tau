@@ -323,17 +323,15 @@ test("P114: a consumer that leaves during a tool whose abort listener throws sti
 	assert.equal(agent.isIdle, true);
 	assert.deepEqual(results(agent.messages).map(textOf), ["a"]);
 
-	// Even when cancelling itself throws, the driver is closed: the batch in flight is recorded.
+	// A host signal that cannot be let go of changes nothing: the batch in flight is recorded.
 	const second = noisyTool();
 	const other = new Agent({ model: { id: "m" }, transport: script([[callOf("b")], "answer"]), tools: [second.noisy] });
-	await assert.rejects(async () => {
-		for await (const event of other.prompt("go", brokenSignal())) {
-			if (event.type === "tool_update") {
-				second.finish();
-				break;
-			}
+	for await (const event of other.prompt("go", brokenSignal())) {
+		if (event.type === "tool_update") {
+			second.finish();
+			break;
 		}
-	}, /cannot remove/);
+	}
 	assert.deepEqual(results(other.messages).map(textOf), ["b"]);
 });
 

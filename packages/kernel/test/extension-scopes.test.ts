@@ -15,7 +15,7 @@ import {
 } from "../src/extensions.ts";
 import type { Tool } from "../src/tools.ts";
 
-declare module "../src/extension-events.ts" {
+declare module "../src/index.ts" {
 	interface ExtensionEventMap {
 		p95_ping: { event: { type: "p95_ping" }; result: undefined };
 	}

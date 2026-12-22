@@ -10,6 +10,7 @@
 // the same way: the tool keeps the object it returned, and neither it nor a tool_result event's
 // consumer can edit what was committed.
 import type { AgentEvent } from "./agent-core.ts";
+import { toError } from "./errors.ts";
 import type { ExtensionContext, ExtensionRegistry } from "./extensions.ts";
 import { copyJson, deepFreeze } from "./message-copy.ts";
 import {
@@ -21,7 +22,7 @@ import {
 } from "./messages.ts";
 import type { NestedCallRecords } from "./nested-calls.ts";
 import { normalizeToolOutcome, type ToolBatch, type ToolOutcome } from "./tool-outcome.ts";
-import type { ToolResult } from "./tools.ts";
+import { errorResult, type ToolResult } from "./tools.ts";
 
 /** The log writer a committer records through (the agent's SessionCoordinator.record fits). */
 export interface LoopCommitLog {
@@ -96,7 +97,8 @@ export class LoopCommitter {
 		ctx: ExtensionContext,
 		batch: ToolBatch,
 	): Promise<AgentEvent> {
-		const { durationMs, usage: ownUsage, terminate, input, ...result } = normalizeToolOutcome(toolCall.name, outcome);
+		const { durationMs, usage: ownUsage, terminate, input, ...returned } = normalizeToolOutcome(toolCall.name, outcome);
+		let result: ToolResult = returned;
 		// The calls this tool made through ctx.executeTool() and their usage (pi).
 		const nested = this.host.nested.take(toolCall.id);
 		const usage = nested?.usage ? (ownUsage ? combineUsage(ownUsage, nested.usage) : nested.usage) : ownUsage;
@@ -120,7 +122,18 @@ export class LoopCommitter {
 		// frozen like a reply: it shares nothing with the object the tool returned, so a tool that keeps
 		// and edits its result changes no history, and finishTurn, turn_end and the tool_result event
 		// read an object none of them can edit.
-		const logged = deepFreeze(copyJson(await this.ended(toolResultMessage, ctx))) as ToolResultMessage;
+		const ended = await this.ended(toolResultMessage, ctx);
+		let logged: ToolResultMessage;
+		try {
+			logged = deepFreeze(copyJson(ended)) as ToolResultMessage;
+		} catch (cause) {
+			// P124: a cycle or a bigint in the details fails this call, not the run and the calls beside it.
+			result = errorResult(
+				`Tool ${toolCall.name} already ran, but its result is not JSON (${toError(cause).message}), so it is withheld.`,
+			);
+			const { details: _details, usage: _usage, ...rest } = toolResultMessage;
+			logged = deepFreeze({ ...rest, content: result.content, isError: true });
+		}
 		const entryId = await this.host.log.record(logged, undefined, ending);
 		batch.messages.push(logged);
 		batch.entryIds.push(entryId);
@@ -139,12 +152,12 @@ export class LoopCommitter {
 }
 
 /** A tool result as its logged message has it (P77a): content, isError and details from the message. */
-function loggedToolResult(result: ToolResult, logged: ToolResultMessage): ToolResult {
-	const { details: _details, isError, ...rest } = result;
+function loggedToolResult(result: ToolResult, logged: ToolResultMessage): ToolResult & { isError: boolean } {
+	const { details: _details, ...rest } = result;
 	return {
 		...rest,
 		content: logged.content,
-		...(isError !== undefined || logged.isError ? { isError: logged.isError } : {}),
+		isError: logged.isError,
 		...(logged.details !== undefined ? { details: logged.details } : {}),
 	};
 }

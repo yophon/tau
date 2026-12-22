@@ -345,7 +345,7 @@ api.onDispose(() => builds.clear(), "builds");
 
 "The tasks this extension registered" are those registered through the `ctx.tasks` that its handlers or tools received, its child extensions' included. A `ctx` the host gets itself with `agent.extensionContext()` (for example, the one the host passes to a slash command it runs) belongs to no extension; tasks registered through it are cancelled only when the registry closes.
 
-The wait can have a deadline too: `registry.unload(name, { drainDeadline })`, written as for `close()`. If some tasks have not finished by the deadline, `unload` stops waiting, does not run this extension's cleanup functions, and hands a `TauError("timeout")` to the host's error sink (event name `extension_unload`), whose message lists the unfinished tasks. `unload` itself returns as usual.
+The wait can have a deadline too: `registry.unload(name, { drainDeadline })`, written as for `close()`. If some tasks have not finished by the deadline, `unload` stops waiting, leaves this extension's cleanup functions until the registry closes, and hands a `TauError("timeout")` to the host's error sink (event name `extension_unload`), whose message lists the unfinished tasks. `unload` itself returns as usual.
 
 ## Common pitfalls
 

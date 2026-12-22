@@ -98,7 +98,8 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 | `capabilities.ts` | 能力接口：`FileSystem`（读写、追加、列目录、stat、删除、cwd）、`Shell`（exec，流式回调）、`BackgroundShell`（start/stop/list，可选的前台 `run` 与 `moveToBackground`）、`ImageProcessor`。全部可选 |
 | **权限** | |
 | **扩展** | |
-| `extensions.ts` | 扩展系统（见下节）：`ExtensionRegistry`（暂存与回滚、失效、内核事件的派发、非内核事件的 `defineEvent`/`channel`/`undefinedEvents`、宿主插口）、`isKernelEvent`。事件、事件表 `ExtensionEventMap` 与 `EventChannel` 在 `extension-events.ts`；`KernelExtensionAPI`/`ExtensionAPI<H>`、上下文、宿主动作 `ExtensionHostActions`、`HostExtensionPoints`/`HostStaging` 在 `extension-types.ts`，由 `extensions.ts` 转出。内核事件的名单和裁决的校验在 `kernel-events.ts`，扩展上下文的拼装和 `hostContext` 的重名检查在 `agent-context.ts`（P122） |
+| `extensions.ts` | 扩展系统（见下节）：`ExtensionRegistry`（暂存与回滚、失效、非内核事件的 `defineEvent`/`channel`/`undefinedEvents`、宿主插口）、`isKernelEvent`。事件、事件表 `ExtensionEventMap` 与 `EventChannel` 在 `extension-events.ts`；`KernelExtensionAPI`/`ExtensionAPI<H>`、上下文、宿主动作 `ExtensionHostActions`、`HostExtensionPoints`/`HostStaging` 在 `extension-types.ts`，由 `extensions.ts` 转出。内核事件的名单和裁决的校验在 `kernel-events.ts`，扩展上下文的拼装和 `hostContext` 的重名检查在 `agent-context.ts`（P122） |
+| `extension-dispatch.ts` | 内部件：`ExtensionRegistry` 的基类 `ExtensionDispatch`，内核事件的派发（全部 `run*`、`notify*`）、错误接收器和追踪的上报（P124 从 `extensions.ts` 拆出） |
 | `extension-scope.ts` | P93 的内部件（不进 barrel）。`SetupScope` 记下一个 setup 的每项注册怎么撤销，失败时倒序撤销，并给它的 api、总线视图和通道做存活检查；`createEventBus` 是普通 map 上的 pi EventBus；`staleExtensionError` |
 | `tracing.ts` | P86 的进程内追踪（span 形状参照 pi telemetry 的 StoredSpan）。`createTracer({ sink, now?, newId? })` 返回 `Tracer`，经 `ExtensionRegistry.setTracer` 挂上。注册表在各分派点报告、包住每次处理器调用，并在 `runPrepareRequest` 最后包住最终通道。没挂时处理器与通道原样调用 |
 | `testing.ts` | 入口 `@yophon/tau-kernel/testing`，内核其他入口不引用它。`scriptedTransport(replies, { chunkSize? })` 是按剧本回复的模型通道：第 n 次请求得到第 n 条回复，回复可以是一段文字、若干工具调用、`{ error }` 或根据请求现算的函数（函数自己抛的错经 `script-faults.ts` 标记，从 `prompt()` 原样抛出，P122）；`requests` 记下收到的请求，`remaining` 是没用掉的步数；剧本用完再被请求时调用本身抛 `invalid_state`。`assistantMessage(reply)` 补齐 `AssistantMessage` 的必填字段。宿主和扩展的测试、示例都用它，不需要密钥 |
@@ -112,7 +113,7 @@ tau 是可嵌入不同 JavaScript 运行环境的编程 Agent 内核。宿主通
 - **队列**：`steer()`/`followUp()` 照抄 pi 的 PendingMessageQueue（`QueueMode = "one-at-a-time" | "all"`）。
 - **续跑**（P81）：由排队消息触发的新运行先取插话，否则取后续消息，第一轮就携带输入。首轮原始请求、扩展显式续跑和同一运行内的工具轮保持各自的顺序。批量交付中断时，只把尚未提交的部分放回原队列头部。
 - **工具执行前**依次过 tool_call 钩子（拦、改参数）、中止检查、参数校验、宿主事件 `tool_start`、`before_tool_execution` 钩子（拿到最终参数、工具和 tool_call 事件对象，可拦，第一个拦下的理由原样成为工具结果；P75，权限包挂在这里）；不装处理器全部放行。工具批次分 sequential（显式配置或批次里有工具要求）与 parallel（缺省，preflight 按源序逐个，执行并发，结果按源序入日志）；write/edit 对同一文件互斥。
-- **事件全序**（有约束力，照抄 pi runLoop；hooks.test.ts / loop-steps.test.ts / parallel-tools.test.ts 断言）：`input → before_agent_start → agent_start` 在循环前；run 开始先拉一次 steering；每轮 `若无待处理消息再拉 steering → turn_start（P74：ext-compaction 在这里压缩，手动请求优先，否则阈值）→ 提交待处理消息 → context → message_start → message_update* → message_end → 工具批次 → finishTurn → turn_end → 拉 steering`；无工具调用且无 steering 时拉 follow-up，都没有则 `agent_end`；队列非空则续跑一个 run（再发 agent_start），否则 `agent_before_settle`（可再要一个 run），最后 `agent_settled`。**扩展先于宿主收到事件**（可改写内容）。
+- **事件全序**（有约束力，照抄 pi runLoop；hooks.test.ts / loop-steps.test.ts / parallel-tools.test.ts 断言）：`input → before_agent_start → agent_start` 在循环前；run 开始先拉一次 steering；每轮 `若无待处理消息再拉 steering → turn_start（P74：ext-compaction 在这里压缩，手动请求优先，否则阈值）→ 提交待处理消息 → context → prepare_request → message_start → message_update* → message_end → 工具批次 → finishTurn → turn_end → 拉 steering`；无工具调用且无 steering 时拉 follow-up，都没有则 `agent_end`；队列非空则续跑一个 run（再发 agent_start），否则 `agent_before_settle`（可再要一个 run），最后 `agent_settled`。**扩展先于宿主收到事件**（可改写内容）。
 - **出错的轮次重跑**（P74）：一轮请求失败后，`turn_end` 处理器返回 `continue`，且请求和上一次不同（把失败的回复移出上下文 `appendContextEdit(id, null)`，或追加了消息，P122），循环就把这一轮再跑一次——不计轮数预算、中间没有 `agent_end`；这时 run 已中止则按中止结束。`turn_end` 的 `failure`（P76）是这次尝试抛出的错误原样（transport 用 `response_end` 交回的 error 消息没有它；流没有最终消息时是内核的 `TauError("stream_error")`）。P78a 起三种失败（抛错、`response_end` 交回 error/aborted、没有最终消息）经 `replyOutcome` 走同一条失败分支：`finishTurn` 的结果不改结局、重跑不计轮数、不取队列、`agent_before_settle` 看到的 outcome 一致；aborted 结局即取消（不再请求、不跑 `agent_before_settle`，`agent_settled.aborted` 也看结局，信号没触发也为真）；中止时已取出、未写入的 steering/follow-up 经 `restorePolled` 回到来源队列。ext-compaction 的溢出恢复（跳过失败的那次、压缩、重跑一次）和 ext-retry 的重试、换模型都挂在这里；都没有时失败就结束这次运行（内核不重试，P76）。
 - **截断续写**（P53，照 yo-agent）：`continueAfterLength` 大于 0 时，回复（不含工具调用）被输出上限截断后，追加一条不显示的自定义消息（`continue_after_length`）请模型接着写，连续最多这么多次；缺省 0，同 pi 截断即止。
 - **摘要模型**（P53）：`createCompaction({ summaryModel })` 给了时（P67 前是 `AgentOptions.summaryModel`），压缩、轮次前半段与分支摘要的请求经 `CompleteRequest.route` 走它，不带 agent 模型的思考等级。
@@ -159,8 +160,8 @@ Agent 总持有一个 SessionStore（不传时用私有的内存库，只有一�
 ```
 用户输入 → input 钩子 → before_agent_start → [prompt/工具有变化时追加 system 消息] → 追加 user 条目
   ↓ 循环（maxTurnsPerPrompt 缺省不限，跨续跑 run 共用）
-  [压缩] → [拉 steering] → turn_start → 提交待处理消息 → [prompt/工具有变化时追加 system 消息]
-  verifyTranscript：JSON 往返重放日志 ≡ messages，否则 invalid_state
+  [拉 steering] → turn_start（ext-compaction 在这里压缩） → 提交待处理消息 → [prompt/工具有变化时追加 system 消息]
+  verifyTranscript：按日志重建的投影 ≡ messages，否则 invalid_state
   context 钩子（作用于副本）→ 滤掉隐藏的声明
   ChatTransport({ messages, model, thinkingLevel, headers })
        缺省 = POST {baseUrl}/chat/completions (stream: true)；Anthropic = POST {baseUrl}/v1/messages；Responses = POST {baseUrl}/responses；Gemini = models/{model}:streamGenerateContent
