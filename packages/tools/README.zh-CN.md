@@ -62,7 +62,7 @@ for await (const event of agent.prompt("What is in this directory?")) {
 
 | 导出 | 说明 |
 | --- | --- |
-| `createCodingTools()` | 按你传入的能力 `{ fs, shell, background, images, powershell }` 建出整套工具。选项有 `readOnly`、`supportsImages`、`contextUsage` |
+| `createCodingTools()` | 按你传入的能力 `{ fs, shell, background, images, powershell }` 建出整套工具（`background` 和 `powershell` 要和 `shell` 一起给）。选项有 `readOnly`、`supportsImages`、`contextUsage` |
 | `createReadTool()`、`createGrepTool()`、`createFindTool()`、`createLsTool()` | 只读的工具，单独取用。参数都是一个 `FileSystem` |
 | `createWriteTool()`、`createEditTool()`、`createApplyPatchTool()` | 会改动文件的工具。参数都是一个 `FileSystem` |
 | `createBashTool()`、`createPowerShellTool()` | 执行命令的工具。参数是一个 `Shell`，要支持后台命令时再给一个 `BackgroundShell` |

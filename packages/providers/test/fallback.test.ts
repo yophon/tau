@@ -17,4 +17,28 @@ describe("P54c model fallback", () => {
 		assert.equal(fallbackReasonOf("Insufficient Balance"), "billing");
 		assert.equal(fallbackReasonOf("the model refused"), undefined);
 	});
+
+	it("server failures are recognized alike by status and by text", () => {
+		for (const status of [500, 502, 503, 504, 520, 524, 529]) {
+			assert.equal(fallbackReasonOf(new HttpError(status, "upstream down")), "overloaded", `HttpError ${status}`);
+			assert.equal(fallbackReasonOf(`HTTP ${status}: upstream down`), "overloaded", `HTTP ${status} as text`);
+			assert.equal(fallbackReasonOf(`Error ${status} from the gateway`), "overloaded", `Error ${status} as text`);
+		}
+	});
+
+	it("a text that names its HTTP status reads as the response with that status", () => {
+		for (const [status, body] of [
+			[400, "bad request"],
+			[400, "network parameter missing"],
+			[401, "bad key"],
+			[402, "pay first"],
+			[404, "no such model"],
+			[429, "slow down"],
+			[429, "insufficient_quota"],
+			[503, "authentication service down"],
+		] as const) {
+			const real = new HttpError(status, body);
+			assert.equal(fallbackReasonOf(real.message), fallbackReasonOf(real), real.message);
+		}
+	});
 });

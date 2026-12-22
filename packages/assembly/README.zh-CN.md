@@ -65,7 +65,7 @@ for await (const event of agent.prompt("Delete note 7")) {
 | --- | --- |
 | `createAssembly()` | 给一个扩展注册表用的标准组合。选项有 `compaction`、`retry`、`permissions`、`providerEvents`、`navigation`、`subagents`、`images` |
 | `assembly.load()` | 得到一个注册表，标准扩展排在你的扩展前后。传 `{ strict: true }` 时，有扩展初始化失败就让加载失败；不传时失败只记进 `registry.loadErrors` |
-| `assembly.createAgent()` | 在这个注册表上建一个 `Agent`：模型通道已经包上模型请求事件和计价，开启了子代理时也一并接好 |
+| `assembly.createAgent()` | 在这个注册表上建一个 `Agent`：模型通道已经包上模型请求事件和计价，开启了子代理时也一并接好。注册表里没有这个组合的标准扩展时会报错 |
 | `assembly.first()`、`assembly.last()` | 要排在你的扩展之前和之后的标准扩展，供自己构造注册表的宿主使用 |
 | `assembly.codingTools()` | 即 `@yophon/tau-tools` 的 `createCodingTools()`，带上这个组合的图片处理器和读文件预算 |
 | `assembly.compaction`、`assembly.retry`、`assembly.navigation`、`assembly.providerEvents` | 已经装好的各个部件，用来直接调用它们（手动压缩、在会话树里跳转）；关掉的那一项是 `undefined` |

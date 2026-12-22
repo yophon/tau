@@ -10,85 +10,122 @@ function buildProviderErrorPattern(patterns: readonly string[]): RegExp {
 	return new RegExp(patterns.join("|"), "i");
 }
 
-// Verbatim from pi ai/utils/retry.ts: subscription/account limits, not transient throttles.
-const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN = buildProviderErrorPattern([
+// One table for both questions asked of a failure's text (P122): retry it (isRetryableAssistantError),
+// and why it failed, for switching models (fallback.ts). The patterns are pi's (ai/utils/retry.ts),
+// grouped by reason; what tau added is marked.
+
+/** Account limits, not transient throttles: never retried, the "billing" reason. */
+export const BILLING_ERROR_PATTERN = buildProviderErrorPattern([
 	"GoUsageLimitError",
 	"FreeUsageLimitError",
 	"Monthly usage limit reached",
 	"available balance",
-	"insufficient_quota",
 	"out of budget",
 	"quota exceeded",
 	"billing",
 	// ChatGPT subscription login (D2 excludes it; kept so the table diffs cleanly against pi).
 	"subscription_sharing_usage_limit_exceeded",
 	"subscription_sharing_workplace_individual_usage_limit_exceeded",
+	// tau additions (P54c; pi has insufficient_quota).
+	"insufficient[ _-]?(?:balance|quota|credit|funds)",
+	"payment required",
 ]);
 
-// Verbatim from pi ai/utils/retry.ts: transient provider/transport failures.
-const RETRYABLE_PROVIDER_ERROR_PATTERN = buildProviderErrorPattern([
-	"overloaded",
-	"server_busy",
-	"servers are currently busy",
-	"currently experiencing high demand",
-	"model is at capacity",
-	"rate.?limit",
-	"too many requests",
-	// A status code, not digits inside a request id or a byte count (pi 1.4, #11057).
-	"(?<![a-z0-9])(?:429|500|502|503|504|520|524)(?![a-z0-9])",
-	// Also "The service is temporarily unavailable" (#10965).
-	"service.?(?:is.?)?(?:temporarily.?)?unavailable",
-	"server.?error",
-	"internal.?error",
-	"provider.?returned.?(?:an.?)?error",
-	"exceeded request buffer limit while retrying upstream",
-	// Gateway failures relaying the upstream (pi 1.3/1.4, #10920).
-	"unable to forward upstream",
-	"upstream.?request.?failed",
-	"upstream_stream_read_error",
-	"stream was interrupted",
-	"http/?2 stream failed",
-	"network.?error",
-	"connection.?error",
-	"connection.?refused",
-	"connection.?lost",
-	"other side closed",
-	"fetch failed",
-	// node-fetch system errors, e.g. an OAuth token refresh; the reason is often empty (#10996).
-	"request to \\S+ failed, reason:",
-	"getaddrinfo",
-	"ENOTFOUND",
-	"EAI_AGAIN",
-	"upstream.?connect",
-	"reset before headers",
-	"socket hang up",
-	"socket connection was closed",
-	"timed? out",
-	"timeout",
-	"terminated",
-	"websocket.?closed",
-	"websocket.?error",
-	"ended without",
-	"stream ended before message_stop",
-	"stream ended before a terminal response event",
-	"http2 request did not get a response",
-	// Codex CLI mid-stream disconnect relayed by proxies (#11057).
-	"stream disconnected before completion",
-	"pending stream has been canceled",
-	"retry delay",
-	"you can retry your request",
-	"try your request again",
-	"please retry your request",
-	"ResourceExhausted",
-	"subscription_sharing_usage_unavailable",
-	"subscription_sharing_user_unavailable",
-	// tau additions: the kernel's own transport wording. Browsers ("Failed to fetch",
-	// Safari "Load failed"), mini-programs and React Native report a dropped
-	// connection only as "Network request failed: …" / "Stream read failed: …",
-	// which none of pi's patterns match.
-	"network request failed",
-	"stream read failed",
-]);
+/** A status code, not digits inside a request id or a byte count (pi 1.4, #11057). */
+const statusCode = (codes: string): string => `(?<![a-z0-9])(?:${codes})(?![a-z0-9])`;
+
+/** tau addition: a word that means a transient failure anywhere but in the body of a refused request (HTTP 4xx). */
+const unlessRefused = (word: string): string => `^(?!HTTP 4\\d\\d\\b)[\\s\\S]*\\b${word}\\b`;
+
+/** Transient failures: retried, and what they are when retrying did not help. The first match names the reason. */
+export const TRANSIENT_ERROR_PATTERNS: readonly {
+	readonly reason: "rate_limit" | "overloaded" | "network";
+	readonly pattern: RegExp;
+}[] = [
+	{
+		reason: "rate_limit",
+		pattern: buildProviderErrorPattern([
+			"rate.?limit",
+			"too many requests",
+			statusCode("429"),
+			"ResourceExhausted",
+			"retry delay",
+		]),
+	},
+	{
+		// The server failed or cannot serve now.
+		reason: "overloaded",
+		pattern: buildProviderErrorPattern([
+			"overloaded",
+			"server_busy",
+			"servers are currently busy",
+			"currently experiencing high demand",
+			"model is at capacity",
+			// 529 is a tau addition (Anthropic's overloaded_error).
+			statusCode("500|502|503|504|520|524|529"),
+			// Also "The service is temporarily unavailable" (#10965).
+			"service.?(?:is.?)?(?:temporarily.?)?unavailable",
+			"server.?error",
+			"internal.?error",
+			"provider.?returned.?(?:an.?)?error",
+			"exceeded request buffer limit while retrying upstream",
+			// Gateway failures relaying the upstream (pi 1.3/1.4, #10920).
+			"unable to forward upstream",
+			"upstream.?request.?failed",
+			"upstream_stream_read_error",
+			"you can retry your request",
+			"try your request again",
+			"please retry your request",
+			"subscription_sharing_usage_unavailable",
+			"subscription_sharing_user_unavailable",
+			unlessRefused("unavailable"),
+		]),
+	},
+	{
+		reason: "network",
+		pattern: buildProviderErrorPattern([
+			"stream was interrupted",
+			"http/?2 stream failed",
+			"network.?error",
+			"connection.?error",
+			"connection.?refused",
+			"connection.?lost",
+			"other side closed",
+			"fetch failed",
+			// node-fetch system errors, e.g. an OAuth token refresh; the reason is often empty (#10996).
+			"request to \\S+ failed, reason:",
+			"getaddrinfo",
+			"ENOTFOUND",
+			"EAI_AGAIN",
+			"upstream.?connect",
+			"reset before headers",
+			"socket hang up",
+			"socket connection was closed",
+			"timed? out",
+			"timeout",
+			"terminated",
+			"websocket.?closed",
+			"websocket.?error",
+			"ended without",
+			"stream ended before message_stop",
+			"stream ended before a terminal response event",
+			"http2 request did not get a response",
+			// Codex CLI mid-stream disconnect relayed by proxies (#11057).
+			"stream disconnected before completion",
+			"pending stream has been canceled",
+			// tau additions: the kernel's own transport wording. Browsers ("Failed to fetch",
+			// Safari "Load failed"), mini-programs and React Native report a dropped
+			// connection only as "Network request failed: …" / "Stream read failed: …",
+			// which none of pi's patterns match.
+			"network request failed",
+			"stream read failed",
+			// tau additions: Node's system error codes, and "The network connection was lost." (Safari, iOS).
+			"ECONNRESET",
+			"ECONNREFUSED",
+			unlessRefused("network"),
+		]),
+	},
+];
 
 // Text patterns of pi ai/utils/overflow.ts: overflow must not be retried
 // (compaction is the cure, not repetition). Omitted: pi's Cerebras bodyless
@@ -230,6 +267,6 @@ export function isRetryableAssistantError(message: AssistantMessage): boolean {
 	if (message.stopReason !== "error" || !message.errorMessage) return false;
 	if (isContextOverflowError(message)) return false;
 	const errorMessage = message.errorMessage;
-	if (NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERN.test(errorMessage)) return false;
-	return RETRYABLE_PROVIDER_ERROR_PATTERN.test(errorMessage);
+	if (BILLING_ERROR_PATTERN.test(errorMessage)) return false;
+	return TRANSIENT_ERROR_PATTERNS.some(({ pattern }) => pattern.test(errorMessage));
 }

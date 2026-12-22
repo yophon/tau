@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type AssistantMessage, emptyUsage } from "@yophon/tau-kernel";
+import { fallbackReasonOf } from "../src/index.ts";
 import { isContextOverflowError, isRetryableAssistantError, retryDelayMs } from "../src/shared/retry.ts";
 
 const failed = (errorMessage: string): AssistantMessage => ({
@@ -67,4 +68,35 @@ test("retry backoff is capped (pi maxAgentDelayMs, default 60s)", () => {
 	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 30), 60_000);
 	assert.equal(retryDelayMs({ baseDelayMs: 2000, maxAgentDelayMs: 5000 }, 3), 5000);
 	assert.equal(retryDelayMs({ baseDelayMs: 2000 }, 2000), 60_000);
+});
+
+test("retries and model switches read one table: a transient failure has a reason, and the reverse", () => {
+	for (const text of [
+		"ECONNRESET",
+		"read ECONNRESET",
+		"connect ECONNREFUSED 127.0.0.1:443",
+		"getaddrinfo ENOTFOUND api.example.com",
+		"The network connection was lost.",
+		"The model is unavailable",
+		"HTTP 529: busy",
+		"HTTP 500: upstream down",
+		"socket hang up",
+		"terminated",
+		"Response stream timed out: no data for 120000ms",
+		"upstream request failed",
+		"Provider returned error",
+		"rate_limit_exceeded",
+	]) {
+		assert.equal(isRetryableAssistantError(failed(text)), true, `retries: ${text}`);
+		assert.notEqual(fallbackReasonOf(text), undefined, `switches: ${text}`);
+	}
+	for (const text of ["insufficient balance", "HTTP 402: pay first", "HTTP 429: Insufficient Balance"]) {
+		assert.equal(isRetryableAssistantError(failed(text)), false, `no retry: ${text}`);
+		assert.equal(fallbackReasonOf(text), "billing", text);
+	}
+	// A 4xx body that happens to say "network" or "unavailable" is still a refused request.
+	for (const text of ["HTTP 400: unknown field network", "HTTP 404: this tool is unavailable for the model"]) {
+		assert.equal(isRetryableAssistantError(failed(text)), false, text);
+		assert.equal(fallbackReasonOf(text), undefined, text);
+	}
 });

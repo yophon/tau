@@ -201,7 +201,7 @@ strict load rejected: invalid_extension: 1 extension failed to load: broken: mis
 | `ExtensionRegistry.load(exts)` | 失败的扩展进 `registry.loadErrors`（每项是 `{ extension, error }`），其余照常加载 |
 | `ExtensionRegistry.load(exts, { strict: true })` | 全部扩展试过一遍之后，只要有一个失败，就释放已经装上的扩展并抛出 `TauError("invalid_extension")`。消息列出每个失败的扩展和原因，`cause` 是第一个错误 |
 | `registry.add(exts)` | 往已有的注册表追加扩展。不抛出，返回 `{ errors, warnings }`，同时累加进 `registry.loadErrors` 和 `registry.warnings`。另一个 `add()` 或 `unload()` 还没结束时再调用，会立刻对每个扩展返回一个 `busy` 错误，这种错误不进 `loadErrors` |
-| `assembly.load(exts, { strict: true })` | [标准组合](built-in.md#yophontau-assembly)的同名选项，在第一个失败处就抛出 |
+| `assembly.load(exts, { strict: true })` | [标准组合](built-in.md#yophontau-assembly)的同名选项，在第一个失败处就抛出同一个错误码，消息只写这一个扩展，`cause` 是它的错误 |
 
 自己嵌入并且扩展是程序的一部分时，用 `strict: true`。要容忍用户自己装的扩展出错时（CLI 就是这样），用默认行为，并把 `loadErrors` 显示给用户。
 

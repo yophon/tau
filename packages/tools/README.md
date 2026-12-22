@@ -62,7 +62,7 @@ It prints `read grep find ls`, then the entries of the current directory. Withou
 
 | Export | What it is |
 | --- | --- |
-| `createCodingTools()` | The whole set for the capabilities you pass: `{ fs, shell, background, images, powershell }`. Options: `readOnly`, `supportsImages`, `contextUsage` |
+| `createCodingTools()` | The whole set for the capabilities you pass: `{ fs, shell, background, images, powershell }` (`background` and `powershell` need `shell`). Options: `readOnly`, `supportsImages`, `contextUsage` |
 | `createReadTool()`, `createGrepTool()`, `createFindTool()`, `createLsTool()` | The tools that only read, one at a time. Each takes a `FileSystem` |
 | `createWriteTool()`, `createEditTool()`, `createApplyPatchTool()` | The tools that change files. Each takes a `FileSystem` |
 | `createBashTool()`, `createPowerShellTool()` | The command tools. Each takes a `Shell` and, for background commands, a `BackgroundShell` |

@@ -168,7 +168,7 @@ A permission mode expresses how much the host trusts the agent. There are six, f
 | `autonomous` | Allow | Allow | Ask | Only high-risk calls ask |
 | `bypass` | Allow | Allow | Allow | No approval by risk. `deny` and `ask` rules still apply |
 
-`resolvePolicyAction(mode, risk)`, exported by the permissions package, returns the base result of this table: allow, ask or deny. For `ci` it returns ask, and the policy then turns every ask into deny, so the table shows the final result.
+`resolvePolicyAction(mode, risk)`, exported by the permissions package, returns the result in this table: `"allow"`, `"ask"` or `"deny"`. It only looks at the mode and the risk; it knows nothing of rules, votes, or the edits inside the working directory that `ci` and `accept-edits` allow.
 
 The "working directory" in `accept-edits` and `ci` is `AgentOptions.capabilities.fs.cwd`. Without a file system capability, only relative paths that do not escape with `..` count as inside the directory.
 
@@ -309,7 +309,7 @@ const policy: ToolPolicy = {
 
 `assess` receives `{ toolName, args, declaredRisk?, cwd?, toolCallId? }` and returns `{ risk, action, reason?, riskText? }`, where `action` is `"allow"`, `"ask"` or `"deny"`. `reason` and `riskText` appear in the question and denial texts; see [The text the model sees](#the-text-the-model-sees). The package also exports `ALLOW_ALL_POLICY`, which allows everything.
 
-**In the standard assembly.** You can pass a policy like the one above to `createToolPermissions()` directly, but not to `createAssembly({ permissions: { policy } })`: there `policy` is a function that returns a `PermissionPolicy`. `PermissionPolicy` is the type `createDefaultPolicy()` returns. Besides `assess` it must have `mode()`, `setMode()`, `deniesAsks()` and `forChild()`, so an object with only `assess` fails `tsc`. Without type checking it runs, but the standard assembly calls `forChild()` when it creates a subagent, and that fails when the method is missing. So install your own policy this way: turn off the standard assembly's approval step and put your own approval extension in the list you give `load()`. The following comes from `examples/embed/approvals-custom.ts`. Email to the company's domain runs directly; any other address asks first:
+**In the standard assembly.** Pass the same policy to `createAssembly({ permissions: { policy } })`, or as `createAgent({ policy })` for one agent only. The following comes from `examples/embed/approvals-custom.ts`. Email to the company's domain runs directly; any other address asks first:
 
 <!-- snippet: examples/embed/approvals-custom.ts#policy -->
 ```ts
@@ -324,15 +324,12 @@ const policy: ToolPolicy = {
 
 <!-- snippet: examples/embed/approvals-custom.ts#install -->
 ```ts
-// `permissions.policy` of createAssembly() wants a PermissionPolicy (the default policy's type, with
-// modes), not a plain ToolPolicy. Turn the standard approval step off and load your own instead.
-const assembly = createAssembly({ permissions: false });
-// Last in the list: it then decides after your other extensions have rewritten or blocked the call,
-// where the standard approval step would sit.
-const registry = await assembly.load([createToolPermissions({ policy, ask })], { strict: true });
+// The standard approval step decides with your policy, for this agent and for its subagents.
+const assembly = createAssembly({ permissions: { policy, ask } });
+const registry = await assembly.load([], { strict: true });
 ```
 
-`load()` places the extensions of the list after the standard ones such as compaction, and before image processing and retries. An approval extension at the end of the list therefore sits where the standard assembly's own approval step would. The model emails `ada@example.com` and then another address, and the scripted user declines the second:
+The model emails `ada@example.com` and then another address, and the scripted user declines the second:
 
 ```text
   ask: send_email({"to":"someone@elsewhere.example"}), medium risk
@@ -340,7 +337,7 @@ const registry = await assembly.load([createToolPermissions({ policy, ask })], {
   Denied by policy: approval declined (medium-risk tool call)
 ```
 
-If you use the `subagents` option, note this: with `permissions: false` the standard assembly no longer installs an approval step in subagents. A subagent's calls still pass through the parent's approval extension, and what the policy denies is still denied. But a call that needs approval is denied rather than asked, because the subagent has no approval step of its own.
+With the `subagents` option, subagents are judged by this policy too. When a subagent's definition names a permission mode, the stricter result of your policy and the default policy in that mode applies. If your policy holds state that a subagent should not share, also implement the optional `forChild()`, which returns the policy for the subagent.
 
 ### Votes from extensions
 

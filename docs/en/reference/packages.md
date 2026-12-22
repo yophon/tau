@@ -39,7 +39,7 @@ The kernel's six entry points:
 
 | Package | Purpose | Runs in | tau dependencies | Subpath entry points |
 |---|---|---|---|---|
-| `@yophon/tau-tools` | Coding tools: `read`, `write`, `edit`, `apply_patch`, `grep`, `find`, `ls`, `bash`, `powershell`, `task_stop`. `createCodingTools()` decides which tools exist from the capabilities the host provides: file tools only with `fs`, `bash` only with `shell`; `powershell` and `task_stop` also need `shell`, so providing only the background command capability or PowerShell registers no tools at all; with `readOnly`, only the read and search tools remain | Pure ES; needs capabilities such as `FileSystem` and `Shell` | `tau-kernel` | `.` |
+| `@yophon/tau-tools` | Coding tools: `read`, `write`, `edit`, `apply_patch`, `grep`, `find`, `ls`, `bash`, `powershell`, `task_stop`. `createCodingTools()` decides which tools exist from the capabilities the host provides: file tools only with `fs`, `bash` only with `shell`; `powershell` and `task_stop` also need `shell`, and providing the background command capability or PowerShell without it throws `invalid_options`; with `readOnly`, only the read and search tools remain | Pure ES; needs capabilities such as `FileSystem` and `Shell` | `tau-kernel` | `.` |
 
 ## Sessions
 

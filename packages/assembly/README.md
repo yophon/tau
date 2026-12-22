@@ -65,7 +65,7 @@ It prints `Deleted note 7`: the approval step asked, `ask` answered yes, and the
 | --- | --- |
 | `createAssembly()` | The standard assembly for one extension registry. Options: `compaction`, `retry`, `permissions`, `providerEvents`, `navigation`, `subagents`, `images` |
 | `assembly.load()` | A registry with the standard extensions around yours. `{ strict: true }` makes a failing extension reject the load; otherwise the failure is recorded in `registry.loadErrors` |
-| `assembly.createAgent()` | An `Agent` over that registry, with its transport wrapped for provider events and prices, and subagents attached when enabled |
+| `assembly.createAgent()` | An `Agent` over that registry, with its transport wrapped for provider events and prices, and subagents attached when enabled. A registry without this assembly's standard extensions is refused |
 | `assembly.first()`, `assembly.last()` | The standard extensions to load before and after your own, for a host that builds the registry itself |
 | `assembly.codingTools()` | `createCodingTools()` of `@yophon/tau-tools`, with this assembly's image processor and read budget |
 | `assembly.compaction`, `assembly.retry`, `assembly.navigation`, `assembly.providerEvents` | The parts that were set up, for calling them directly (manual compaction, navigating the session tree); `undefined` when turned off |

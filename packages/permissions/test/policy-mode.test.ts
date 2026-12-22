@@ -6,8 +6,14 @@ import { Agent, type Tool, toolResultText } from "@yophon/tau-kernel";
 import { childAgents, runSubagent } from "../../ext-subagents/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
-import type { PolicyDecision, ToolPolicy, ToolPolicyCall } from "../src/index.ts";
-import { childPolicy, createDefaultPolicy, createToolPermissions, isPermissionPolicy } from "../src/index.ts";
+import type { PermissionRule, PolicyDecision, ToolPolicy, ToolPolicyCall } from "../src/index.ts";
+import {
+	childPolicy,
+	createDefaultPolicy,
+	createToolPermissions,
+	isPermissionPolicy,
+	parsePermissionRule,
+} from "../src/index.ts";
 import { withPermissions } from "./with-permissions.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -68,6 +74,27 @@ describe("P66 the permission policy holds its mode", () => {
 		assert.equal(child.assess({ toolName: "read", args: { path: "a" } }).action, "allow");
 		assert.equal(verdicts.length, 3, "the parent decided every call");
 		assert.ok(isPermissionPolicy(childPolicy(createDefaultPolicy(), "ci")));
+	});
+
+	it("childPolicy: a foreign parent's child in ci never asks", () => {
+		const child = childPolicy({ assess: () => ({ risk: "low", action: "allow" }) }, "ci");
+		assert.equal(child.assess(bash).action, "ask");
+		assert.equal(child.deniesAsks?.(), "ci mode never asks");
+	});
+
+	it("childPolicy without a mode is the parent's own child policy, or the parent", () => {
+		const snapshot: ToolPolicy = { assess: () => ({ risk: "low", action: "deny" }) };
+		const plain: ToolPolicy = { assess: () => ({ risk: "low", action: "allow" }) };
+		assert.equal(childPolicy(plain), plain);
+		assert.equal(childPolicy({ ...plain, forChild: () => snapshot }), snapshot);
+	});
+
+	it("a permission policy wrapped by the host keeps its rules in a child", () => {
+		const parsed = parsePermissionRule("Bash(npm test)", "allow") as { rule: PermissionRule };
+		const base = createDefaultPolicy({ rules: () => ({ allow: [parsed.rule], ask: [], deny: [] }) });
+		const child = childPolicy({ ...base }, "supervised");
+		assert.equal(child.assess(bash).action, "allow", "the allow rule still decides");
+		assert.equal(childPolicy({ ...base }, "read-only").assess(write).action, "deny");
 	});
 });
 

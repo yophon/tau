@@ -1,7 +1,7 @@
 // The coding tools' own unit tests that lived in packages/kernel/test/tools.test.ts (P68: moved with the tools).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ShellError, toolResultText } from "@yophon/tau-kernel";
+import { ShellError, TauError, toolResultText } from "@yophon/tau-kernel";
 import { createCodingTools as createCodingToolsForEdit, mutationQueueKey } from "../src/index.ts";
 
 test("edit writes newText literally: $ replacement patterns are not interpreted (HF-13)", async () => {
@@ -57,4 +57,17 @@ test("bash stopped by its timeout reports what it printed and how to give it lon
 	assert.match(text, /compiling 2\/3/);
 	assert.match(text, /stopped after the 5s timeout/);
 	assert.match(text, /larger timeoutSeconds/);
+});
+
+test("background or powershell without shell is refused instead of registering nothing", () => {
+	const seam = {} as never;
+	const refusal = (match: RegExp) => (error: unknown) =>
+		error instanceof TauError && error.code === "invalid_options" && match.test(error.message);
+	assert.throws(() => createCodingToolsForEdit({ background: seam }), refusal(/background.*\bshell\b/));
+	assert.throws(() => createCodingToolsForEdit({ powershell: { shell: seam } }), refusal(/powershell.*\bshell\b/));
+	assert.throws(
+		() => createCodingToolsForEdit({ background: seam, powershell: { shell: seam } }, { readOnly: true }),
+		refusal(/background and powershell/),
+	);
+	assert.deepEqual(createCodingToolsForEdit({ background: undefined, powershell: undefined }), []);
 });

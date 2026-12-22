@@ -168,7 +168,7 @@ const agent = new Agent({
 | `autonomous` | 放行 | 放行 | 询问 | 只有高风险的调用才问 |
 | `bypass` | 放行 | 放行 | 放行 | 不按风险审批。`deny` 和 `ask` 规则仍然生效 |
 
-权限包导出的 `resolvePolicyAction(mode, risk)` 返回这张表里“放行、询问、拒绝”的基础结果。对 `ci` 它返回的是询问，再由策略把所有的询问改成拒绝，所以表里写的是最终结果。
+权限包导出的 `resolvePolicyAction(mode, risk)` 返回这张表里的结果：`"allow"`、`"ask"` 或 `"deny"`。它只看档位和风险，不知道规则、投票，也不知道 `ci` 和 `accept-edits` 对工作目录内编辑的放行。
 
 `accept-edits` 和 `ci` 里的“工作目录”是 `AgentOptions.capabilities.fs.cwd`；没有给文件系统能力时，只有不含 `..` 越界的相对路径算在目录内。
 
@@ -309,7 +309,7 @@ const policy: ToolPolicy = {
 
 `assess` 收到 `{ toolName, args, declaredRisk?, cwd?, toolCallId? }`，返回 `{ risk, action, reason?, riskText? }`，`action` 是 `"allow"`、`"ask"` 或 `"deny"`。`reason` 和 `riskText` 会出现在询问和拒绝的文字里，见[模型看到的文字](#模型看到的文字)。包里导出的 `ALLOW_ALL_POLICY` 放行一切。
 
-**用在标准组合里。** 上面这样的策略可以直接交给 `createToolPermissions()`，但不能交给 `createAssembly({ permissions: { policy } })`：那里的 `policy` 是一个返回 `PermissionPolicy` 的函数。`PermissionPolicy` 是 `createDefaultPolicy()` 返回的类型，除了 `assess` 还必须有 `mode()`、`setMode()`、`deniesAsks()` 和 `forChild()`，只有 `assess` 的对象过不了 `tsc`。不做类型检查时它能运行，但标准组合在创建子代理时会调用 `forChild()`，缺了它就会出错。所以自己写的策略这样装：关掉标准组合的审批，把自己的审批扩展放进 `load()` 的列表。下面取自 `examples/embed/approvals-custom.ts`，发给公司域名的邮件直接执行，其他地址先问：
+**用在标准组合里。** 同一个策略直接交给 `createAssembly({ permissions: { policy } })`，或者作为 `createAgent({ policy })` 只给一个 Agent 用。下面取自 `examples/embed/approvals-custom.ts`，发给公司域名的邮件直接执行，其他地址先问：
 
 <!-- snippet: examples/embed/approvals-custom.ts#policy -->
 ```ts
@@ -324,15 +324,12 @@ const policy: ToolPolicy = {
 
 <!-- snippet: examples/embed/approvals-custom.ts#install -->
 ```ts
-// `permissions.policy` of createAssembly() wants a PermissionPolicy (the default policy's type, with
-// modes), not a plain ToolPolicy. Turn the standard approval step off and load your own instead.
-const assembly = createAssembly({ permissions: false });
-// Last in the list: it then decides after your other extensions have rewritten or blocked the call,
-// where the standard approval step would sit.
-const registry = await assembly.load([createToolPermissions({ policy, ask })], { strict: true });
+// The standard approval step decides with your policy, for this agent and for its subagents.
+const assembly = createAssembly({ permissions: { policy, ask } });
+const registry = await assembly.load([], { strict: true });
 ```
 
-`load()` 把列表里的扩展排在压缩等标准扩展之后、图片处理和重试之前，所以放在列表最后的审批扩展和标准组合自己装的审批处在同一个位置。模型先后发给 `ada@example.com` 和另一个地址，剧本里的用户拒绝了第二封：
+模型先后发给 `ada@example.com` 和另一个地址，剧本里的用户拒绝了第二封：
 
 ```text
   ask: send_email({"to":"someone@elsewhere.example"}), medium risk
@@ -340,7 +337,7 @@ const registry = await assembly.load([createToolPermissions({ policy, ask })], {
   Denied by policy: approval declined (medium-risk tool call)
 ```
 
-用了 `subagents` 选项时注意：`permissions: false` 之后，标准组合不再给子代理装审批。子代理的调用仍会经过父 Agent 的这个审批扩展，策略拒绝的照样拒绝，但需要询问的调用因为子代理那边没有审批步骤而被拒绝，不会去问用户。
+用了 `subagents` 选项时，子代理也按这个策略判。子代理的定义里写了权限档位时，取这个策略和该档位的默认策略两者中更严的结果。策略带着自己的状态、不想和子代理共用时，再实现可选的 `forChild()`，返回给子代理用的策略。
 
 ### 扩展的投票
 

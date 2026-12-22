@@ -17,22 +17,25 @@ import {
 	Agent,
 	type AgentOptions,
 	type ChatTransport,
+	createServiceKey,
 	type Extension,
 	type ExtensionContext,
 	type ExtensionRegistry,
 	type ImageProcessor,
 	type InlineExtension,
 	PreflightLock,
+	type ServiceKey,
 	TauError,
 	type Tool,
 } from "@yophon/tau-kernel";
 import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 import {
 	type ApprovalHandler,
+	childPolicy,
 	createDefaultPolicy,
 	createToolPermissions,
-	type PermissionPolicy,
 	type PermissionVoter,
+	type ToolPolicy,
 } from "@yophon/tau-permissions";
 import {
 	createProviderEvents,
@@ -57,11 +60,13 @@ export {
 /** The approval step (P75): the policy and who asks. */
 export interface AssemblyPermissions {
 	/**
-	 * The policy of an agent built without one (and before any agent is built). Default (P117): one
+	 * The policy of an agent built without one (and before any agent is built); a function is read on
+	 * every call and when each child is built, for a host that swaps policies. assess() is enough:
+	 * childPolicy narrows any policy to a child's mode. Default (P117): one
 	 * createDefaultPolicy({ mode: "supervised" }) for the assembly — low-risk calls run (the read
 	 * tools, a tool declaring risk: "low"), everything else asks.
 	 */
-	policy?: () => PermissionPolicy;
+	policy?: ToolPolicy | (() => ToolPolicy);
 	/** Only this host's voter can relax a risk-based approval. */
 	allowVotesFrom?: PermissionVoter;
 	/**
@@ -90,12 +95,11 @@ export interface AssemblyOptions {
 	 */
 	navigation?: boolean;
 	/**
-	 * P75. A function is read by last() and when each child is built. P117: the approval step is part
-	 * of the standard combination — not given (or a function returning nothing), it is installed with
+	 * P75. P117: the approval step is part of the standard combination — not given, it is installed with
 	 * the supervised default policy and nobody to ask but ctx.ui, so a call that needs approval is
-	 * denied where there is no UI. false (also from the function): no approval step, every call runs.
+	 * denied where there is no UI. false: no approval step, every call runs.
 	 */
-	permissions?: false | AssemblyPermissions | (() => AssemblyPermissions | false | undefined);
+	permissions?: false | AssemblyPermissions;
 	/** P77a: shrink the images tool results carry. Default: not registered. */
 	images?: ImageProcessor;
 	/** Register createSubagentsExtension (last in first()), its createAgent this assembly's. Default: the host registers its own. */
@@ -108,8 +112,8 @@ export type AssemblyPricing = ModelPricing | ((model: string) => ModelPricing | 
 export interface AssembledAgentOptions extends AgentOptions {
 	/** Prices for `transport`, applied under the provider events. */
 	pricing?: AssemblyPricing;
-	/** This agent's policy: the registry's approval step decides with it, its children's narrow it (forChild). */
-	policy?: PermissionPolicy;
+	/** This agent's policy: the registry's approval step decides with it, its children's narrow it (childPolicy). */
+	policy?: ToolPolicy;
 	/** More extensions for each child of this agent, after the standard ones and before its retries. */
 	childExtensions?: (request: ChildAgentRequest) => readonly Extension[];
 }
@@ -138,7 +142,8 @@ export interface Assembly {
 	 * agents built over it supports; an entry that needs more fails the load, or is skipped when optional.
 	 * A plain extension in `extensions` is optional: when its setup fails the rest still load and the
 	 * failure is in the registry's `loadErrors`. `strict` (P117): it is required instead, so the first
-	 * failure releases what was loaded and rejects.
+	 * failure releases what was loaded and rejects with TauError("invalid_extension"), as a failure of
+	 * a standard extension always does.
 	 */
 	load(
 		extensions: readonly (AnyExtension | PlanEntry)[],
@@ -153,11 +158,13 @@ export interface Assembly {
 	): Tool[];
 	/**
 	 * An Agent over the registry this assembly was loaded into (`extensions`, or else the one load() returned
-	 * last; with neither, and any standard extension enabled, it throws): `transport` wrapped as transport() does, a
+	 * last; with neither, and any standard extension enabled, it throws, as it does for a registry without
+	 * this assembly's standard extensions): `transport` wrapped as transport() does, a
 	 * preflight lock of its own (unless given) that its children share, and this assembly's subagents
 	 * attached to it — a child's requests skip the provider events (its prices stay), and it runs its own
 	 * compaction (reporting nothing), approval step narrowed to its mode (unless `permissions` is false),
-	 * images and retries (never switching models), in the parent's order.
+	 * images and retries (never switching models), in the parent's order. A registry serves one agent at a
+	 * time: for the next session, registry.handover(() => assembly.createAgent(…)).
 	 */
 	createAgent(options: AssembledAgentOptions): Agent;
 }
@@ -169,6 +176,19 @@ function reader<T extends object>(option: false | Read<T> | undefined): ((ctx?: 
 	return () => fixed;
 }
 
+/** new Agent(), whose refusal of a registry that already has an agent (busy) says how to move on to the next one. */
+function newAgent(options: AgentOptions): Agent {
+	try {
+		return new Agent(options);
+	} catch (error) {
+		if (!(error instanceof TauError) || error.code !== "busy") throw error;
+		throw new TauError(
+			"busy",
+			"This registry already serves an agent. To move it on to another session, use registry.handover(() => assembly.createAgent(…)) while that agent is idle; for a second agent beside it, load() another assembly.",
+		);
+	}
+}
+
 /** The standard combination for one registry (load first() and last() into one registry only). */
 export function createAssembly(options: AssemblyOptions = {}): Assembly {
 	const events = options.providerEvents === false ? undefined : createProviderEvents();
@@ -176,17 +196,28 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 	const children = childAgents();
 	const readCompaction = reader(options.compaction);
 	const readRetry = reader(options.retry);
-	// P117: what an assembly given no policy decides with; one per assembly, as a host's own would be.
-	let standardPolicy: PermissionPolicy | undefined;
-	const defaultPolicy = (): PermissionPolicy => {
-		standardPolicy ??= createDefaultPolicy({ mode: "supervised" });
-		return standardPolicy;
-	};
-	/** The approval step's settings now; undefined only when the host turned it off (P117). */
-	const readPermissions = (): (AssemblyPermissions & { policy: () => PermissionPolicy }) | undefined => {
-		const given = typeof options.permissions === "function" ? options.permissions() : options.permissions;
-		if (given === false) return undefined;
-		return { ...given, policy: given?.policy ?? defaultPolicy };
+	// Not copied: `ask` is read when the step is installed (last()), so a host may know it only by then.
+	/** The approval step's settings; undefined only when the host turned it off (P117). */
+	const permissions = options.permissions === false ? undefined : (options.permissions ?? {});
+	// P117: given no policy, one default policy per assembly, as a host's own would be.
+	const givenPolicy = permissions?.policy ?? createDefaultPolicy({ mode: "supervised" });
+	const policyNow = (): ToolPolicy => (typeof givenPolicy === "function" ? givenPolicy() : givenPolicy);
+	/** What each standard extension provides once it is set up: how createAgent() knows a registry has them. */
+	const installed = new Map<string, ServiceKey<true>>();
+	const standard = (id: string, extension: AnyExtension): PlanEntry => {
+		const key = installed.get(id) ?? createServiceKey<true>(id);
+		installed.set(id, key);
+		const marked =
+			(factory: Extension): Extension =>
+			(api) => {
+				api.provide(key, true);
+				return factory(api);
+			};
+		return {
+			id,
+			extension:
+				typeof extension === "function" ? marked(extension) : { ...extension, factory: marked(extension.factory) },
+		};
 	};
 	/** A summary or fallback model's channel, used for the agent `ctx` belongs to: in that agent's provider events. */
 	const forAgent = (transport: ChatTransport, ctx: ExtensionContext | undefined): ChatTransport =>
@@ -213,7 +244,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 		? (ctx) => (ctx ? compaction.usage(ctx) : undefined)
 		: undefined;
 	// The stable session view identifies the agent which dispatched the hook, including after a rebind.
-	const policies = new WeakMap<object, PermissionPolicy>();
+	const policies = new WeakMap<object, ToolPolicy>();
 	// Ancestor guards see the child's execution context (including its cwd). Resolve the
 	// policy of the parent which created that child, even if another Agent was attached later.
 	const createChildAgent: CreateChildAgent = async (request, ctx) => {
@@ -223,38 +254,36 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 		return child;
 	};
 	const first: PlanEntry[] = [];
-	if (compaction) first.push({ id: "tau:compaction", extension: compaction.extension });
-	if (events) first.push({ id: "tau:provider-events", extension: events.extension });
-	if (navigation) first.push({ id: "tau:navigation", extension: navigation.extension });
+	if (compaction) first.push(standard("tau:compaction", compaction.extension));
+	if (events) first.push(standard("tau:provider-events", events.extension));
+	if (navigation) first.push(standard("tau:navigation", navigation.extension));
 	if (options.subagents)
-		first.push({
-			id: "tau:subagents",
-			extension: createSubagentsExtension({ ...options.subagents, createAgent: createChildAgent }),
-		});
+		first.push(
+			standard("tau:subagents", createSubagentsExtension({ ...options.subagents, createAgent: createChildAgent })),
+		);
 	const last = (tail: readonly AnyExtension[] = []): PlanEntry[] => {
-		const permissions = readPermissions();
 		const entries: PlanEntry[] = [];
 		if (permissions)
-			entries.push({
-				id: "tau:permissions",
-				extension: createToolPermissions({
-					policy: (ctx: ExtensionContext) =>
-						(ctx.sessionManager && policies.get(ctx.sessionManager)) ?? permissions.policy(),
-					ask: permissions.ask,
-					allowVotesFrom: permissions.allowVotesFrom,
-				}),
-			});
-		if (options.images) entries.push({ id: "tau:images", extension: createToolResultImages(options.images) });
+			entries.push(
+				standard(
+					"tau:permissions",
+					createToolPermissions({
+						policy: (ctx: ExtensionContext) => (ctx.sessionManager && policies.get(ctx.sessionManager)) ?? policyNow(),
+						ask: permissions.ask,
+						allowVotesFrom: permissions.allowVotesFrom,
+					}),
+				),
+			);
+		if (options.images) entries.push(standard("tau:images", createToolResultImages(options.images)));
 		for (const [i, extension] of tail.entries())
 			entries.push({ id: typeof extension === "function" ? `tau:tail:${i}` : extension.name, extension });
-		if (retry) entries.push({ id: "tau:retry", extension: retry.extension });
+		if (retry) entries.push(standard("tau:retry", retry.extension));
 		return entries;
 	};
 	/** A child's extensions, in the parent's order. */
 	const childExtensions =
-		(policy: PermissionPolicy | undefined, extra: AssembledAgentOptions["childExtensions"]) =>
+		(policy: ToolPolicy | undefined, extra: AssembledAgentOptions["childExtensions"]) =>
 		(request: ChildAgentRequest): Extension[] => {
-			const permissions = readPermissions();
 			const retrySettings = readRetry?.().retry;
 			return [
 				// The parent's options without its event listener, its summary model outside the provider events.
@@ -269,7 +298,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				...(permissions
 					? [
 							createToolPermissions({
-								policy: (policy ?? permissions.policy()).forChild(request.mode),
+								policy: childPolicy(policy ?? policyNow(), request.mode),
 								ask: permissions.ask,
 								allowVotesFrom: permissions.allowVotesFrom,
 								marks: {
@@ -336,10 +365,20 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 			// Without a registry the agent would run with none of the standard extensions: no approval step, no
 			// retries, and nothing to say so. Take the one load() built; refuse when there is none to take.
 			const extensions = rest.extensions ?? loaded;
-			if (!extensions && first.length + last().length > 0) {
+			const needed = [...first, ...last()].map((entry) => entry.id);
+			if (!extensions && needed.length > 0) {
 				throw new TauError(
 					"invalid_options",
 					"createAgent() needs the registry of this assembly: await assembly.load([...]) first, or pass { extensions } built from first() and last()",
+				);
+			}
+			// Nor over a registry loaded some other way, or by another assembly with its own settings.
+			extensions?.assertActive();
+			const missing = needed.filter((id) => !extensions?.service(installed.get(id) as ServiceKey<true>));
+			if (missing.length > 0) {
+				throw new TauError(
+					"invalid_options",
+					`createAgent({ extensions }) needs a registry with this assembly's standard extensions, and this one lacks ${missing.join(", ")}: pass the registry load() returned, or one built from this assembly's first() and last()`,
 				);
 			}
 			const built: AgentOptions = {
@@ -349,7 +388,7 @@ export function createAssembly(options: AssemblyOptions = {}): Assembly {
 				// Shared with this agent's children: they never run preflight (approvals) for two calls at once (D22-2).
 				preflightLock: rest.preflightLock ?? new PreflightLock(),
 			};
-			const agent = new Agent(built);
+			const agent = newAgent(built);
 			if (policy) policies.set(agent.sessionManager(), policy);
 			children.attach(agent, built, {
 				...(events ? { childTransport: unwrapProviderEvents } : {}),

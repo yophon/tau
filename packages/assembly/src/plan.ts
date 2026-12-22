@@ -11,6 +11,7 @@ import {
 	type HostExtensionPoints,
 	type InlineExtension,
 	type NoHostApi,
+	TauError,
 } from "@yophon/tau-kernel";
 import type { LoopCapabilities } from "@yophon/tau-kernel/compose";
 
@@ -67,7 +68,8 @@ function lacking(wanted: LoopCapabilities | undefined, driver: LoopCapabilities 
 
 /**
  * Validate every edge before calling factories. Use declaration order to break ties. `driver` (P108):
- * an entry that needs what it lacks is unavailable, as a missing one is.
+ * an entry that needs what it lacks is unavailable, as a missing one is. A plan that cannot be
+ * carried out throws TauError("invalid_extension"), as loading it does.
  */
 export function planExtensions<H extends object = NoHostApi>(
 	input: readonly PlanEntry<H>[],
@@ -76,12 +78,15 @@ export function planExtensions<H extends object = NoHostApi>(
 	const nodes = new Map<string, PlanEntry<H>>();
 	const warnings: string[] = [];
 	for (const entry of input) {
-		if (!entry.id.trim()) throw new Error("Empty extension id");
-		if (nodes.has(entry.id)) throw new Error(`Duplicate extension id: ${entry.id}`);
+		if (!entry.id.trim()) throw new TauError("invalid_extension", "Empty extension id");
+		if (nodes.has(entry.id)) throw new TauError("invalid_extension", `Duplicate extension id: ${entry.id}`);
 		const inline = typeof entry.extension === "function" ? undefined : entry.extension.requires;
 		const providers = (entry.needs ?? []).map((need) => {
 			if (typeof need.provider !== "string" || !need.provider.trim() || typeof need.key !== "object" || !need.key)
-				throw new Error(`${entry.id}: a need names its provider's id and the shared service key`);
+				throw new TauError(
+					"invalid_extension",
+					`${entry.id}: a need names its provider's id and the shared service key`,
+				);
 			return need.provider;
 		});
 		// A need's provider is a hard dependency too: ordered, propagated and pinned like a named one.
@@ -110,7 +115,8 @@ export function planExtensions<H extends object = NoHostApi>(
 	const visited = new Set<string>();
 	function dependencies(id: string): void {
 		if (visited.has(id) || unsupported.has(id)) return;
-		if (path.includes(id)) throw new Error(`Dependency cycle: ${cycle([...path.slice(path.indexOf(id)), id])}`);
+		if (path.includes(id))
+			throw new TauError("invalid_extension", `Dependency cycle: ${cycle([...path.slice(path.indexOf(id)), id])}`);
 		path.push(id);
 		for (const dep of nodes.get(id)?.requires ?? []) {
 			if (nodes.has(dep)) dependencies(dep);
@@ -129,7 +135,10 @@ export function planExtensions<H extends object = NoHostApi>(
 		const reason = missing.get(id);
 		if (reason !== undefined) {
 			if (!entry.optional)
-				throw new Error(`${unsupported.has(id) ? "Unsupported" : "Missing"} required extension: ${reason}`);
+				throw new TauError(
+					"invalid_extension",
+					`${unsupported.has(id) ? "Unsupported" : "Missing"} required extension: ${reason}`,
+				);
 			warnings.push(`Skipping optional extension: ${reason}`);
 			edges.delete(id);
 		}
@@ -157,7 +166,10 @@ export function planExtensions<H extends object = NoHostApi>(
 				chain.push(id);
 				id = edges.get(id)?.values().next().value as string;
 			}
-			throw new Error(`Ordering cycle: ${[...chain.slice(chain.indexOf(id)), id].join(" -> ")}`);
+			throw new TauError(
+				"invalid_extension",
+				`Ordering cycle: ${[...chain.slice(chain.indexOf(id)), id].join(" -> ")}`,
+			);
 		}
 		const entry = nodes.get(ready);
 		if (entry) entries.push(entry);
@@ -200,7 +212,7 @@ async function installPlan<H extends object>(
 		for (const entry of plan.entries) {
 			const reason = blocked(entry);
 			if (reason !== undefined) {
-				const error = new Error(reason);
+				const error = new TauError("invalid_extension", reason);
 				if (!entry.optional) throw error;
 				failed.add(entry.id);
 				registry.loadErrors.push({ extension: entry.id, error });
@@ -219,9 +231,11 @@ async function installPlan<H extends object>(
 				continue;
 			}
 			if (!entry.optional)
-				throw new Error(`Required extension ${entry.id} failed: ${failure.error.message}`, {
-					cause: failure.error,
-				});
+				throw new TauError(
+					"invalid_extension",
+					`Required extension ${entry.id} failed: ${failure.error.message}`,
+					failure.error,
+				);
 			failed.add(entry.id);
 		}
 		return registry;

@@ -447,8 +447,10 @@ The tools you get follow from the capabilities you pass:
 | `fs` (file system) | `read`, `grep`, `find`, `ls`, plus `write`, `edit` and `apply_patch` |
 | `shell` | `bash` |
 | `shell` plus `background` | Also `task_stop`, and `bash` can run commands in the background |
-| `shell` plus `powershell` | Also `powershell`. Passing `powershell` without `shell` does not give you this tool |
+| `shell` plus `powershell` | Also `powershell` |
 | `images` (image processing) | No extra tools; `read` uses it to shrink images it reads |
+
+`background` and `powershell` go together with `shell`; passing either without it throws `TauError("invalid_options")`.
 
 `readOnly: true` in the second argument leaves out every tool that changes something, keeping only `read`, `grep`, `find` and `ls`. If you only want some of the tools, use their individual factory functions, such as `createReadTool(fs)` and `createBashTool(shell)`.
 

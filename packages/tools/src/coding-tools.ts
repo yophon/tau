@@ -10,6 +10,7 @@ import {
 	requireString,
 	type Shell,
 	ShellError,
+	TauError,
 	type Tool,
 	type ToolResult,
 	textResult,
@@ -808,7 +809,8 @@ export function createTaskStopTool(background: BackgroundShell, options?: { powe
 /**
  * Build the default coding tool set from whatever capabilities the host
  * provides. Missing capabilities simply mean fewer tools — tau never
- * assumes a filesystem or shell exists. With readOnly (a read-only mode) the mutating
+ * assumes a filesystem or shell exists; `background` and `powershell` come with `shell`,
+ * and without it they are refused (invalid_options). With readOnly (a read-only mode) the mutating
  * tools (write/edit/bash) are not registered at all, so they never reach the
  * request wire; the Agent's policy gate stays as the backstop for tools
  * registered by other paths.
@@ -829,6 +831,13 @@ export function createCodingTools(
 		contextUsage?: ReadToolOptions["contextUsage"];
 	},
 ): Tool[] {
+	const needShell = (["background", "powershell"] as const).filter((name) => capabilities[name] !== undefined);
+	if (!capabilities.shell && needShell.length > 0) {
+		throw new TauError(
+			"invalid_options",
+			`createCodingTools() got ${needShell.join(" and ")} without shell: they add to the bash tool, so pass { shell } too`,
+		);
+	}
 	const readOnly = options?.readOnly === true;
 	const tools: Tool[] = [];
 	if (capabilities.fs) {

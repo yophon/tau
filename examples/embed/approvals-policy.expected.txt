@@ -1,6 +1,6 @@
 read-only    low: allow   medium: deny   high: deny
 supervised   low: allow   medium: ask   high: ask
-ci           low: allow   medium: ask   high: ask
+ci           low: allow   medium: deny   high: deny
 accept-edits low: allow   medium: ask   high: ask
 autonomous   low: allow   medium: allow   high: ask
 bypass       low: allow   medium: allow   high: allow

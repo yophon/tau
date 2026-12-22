@@ -9,6 +9,7 @@ import {
 	type ChatStreamEvent,
 	type ChatTransport,
 	type Extension,
+	ExtensionRegistry,
 	emptyUsage,
 	type FileSystem,
 	HttpError,
@@ -17,12 +18,18 @@ import {
 	type Platform,
 	PreflightLock,
 	SessionRecorder,
+	TauError,
 	type Tool,
 	type TransportRequest,
 	toolResultText,
 } from "@yophon/tau-kernel";
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
-import { createDefaultPolicy, type PermissionMode, type PermissionPolicy } from "@yophon/tau-permissions";
+import {
+	createDefaultPolicy,
+	type PermissionMode,
+	type PermissionPolicy,
+	type ToolPolicy,
+} from "@yophon/tau-permissions";
 import { unwrapProviderEvents } from "@yophon/tau-providers";
 import { InMemorySessionRepo } from "@yophon/tau-sessions";
 import { fakePlatform } from "../../kernel/test/helpers.ts";
@@ -189,13 +196,14 @@ describe("P80 createAssembly: full", () => {
 		});
 		const first = assembly.first();
 		assert.equal(first.length, 4);
-		assert.equal(first[0], assembly.compaction?.extension, "compaction first");
-		assert.equal(first[1], assembly.providerEvents?.extension);
-		assert.equal(first[2], assembly.navigation?.extension);
+		assert.deepEqual(
+			assembly.firstPlan().map((entry) => entry.id),
+			["tau:compaction", "tau:provider-events", "tau:navigation", "tau:subagents"],
+			"compaction first",
+		);
 		const last = assembly.last([tail]);
 		assert.equal(last.length, 4, "approval step, images, tail, retries");
 		assert.equal(last[2], tail, "the host's event stream after the images");
-		assert.equal(last[3], assembly.retry?.extension, "retries last");
 		assert.equal(createAssembly({ images }).last().length, 3, "P117: the approval step is there by default");
 		assert.equal(createAssembly({ images, permissions: false }).last().length, 2, "and gone when turned off");
 		assert.notEqual(assembly.contextUsage, undefined, "read's budget from the compaction");
@@ -335,7 +343,7 @@ it("P96: interleaved child creation uses the caller's transport and policy", asy
 			transport: transport(id, () => reply(id)),
 			policy: {
 				...policy,
-				forChild(mode) {
+				forChild(mode?: PermissionMode) {
 					seen.push(id);
 					return original(mode);
 				},
@@ -475,9 +483,6 @@ describe("P117 createAssembly: the approval step is there unless turned off", ()
 		const assembly = createAssembly({ ...quiet, permissions: false });
 		assert.deepEqual(assembly.last(), []);
 		assert.deepEqual(await outputs(await build(assembly)), ["plain ran", "safe ran"]);
-		const read = createAssembly({ ...quiet, permissions: () => false });
-		assert.deepEqual(read.last(), []);
-		assert.deepEqual(await outputs(await build(read)), ["plain ran", "safe ran"]);
 	});
 
 	it("only ask given: the supervised default policy asks it, with the call's abort signal", async () => {
@@ -504,11 +509,49 @@ describe("P117 createAssembly: the approval step is there unless turned off", ()
 		assert.deepEqual(runs, ["plain", "safe"]);
 	});
 
-	it("a function that returns nothing reads as not given: the default applies", async () => {
-		const assembly = createAssembly({ ...quiet, permissions: () => undefined });
-		assert.equal(assembly.last().length, 1);
-		assert.equal((await outputs(await build(assembly))).at(-1), "safe ran");
-		assert.deepEqual(runs, ["safe"]);
+	it("policy: an object, or a function read at every call; a policy with only assess() will do", async () => {
+		const only = (action: "allow" | "deny"): ToolPolicy => ({ assess: () => ({ risk: "medium", action }) });
+		const fixed = await build(createAssembly({ ...quiet, permissions: { policy: only("allow") } }));
+		assert.deepEqual(await outputs(fixed), ["plain ran", "safe ran"]);
+		let current = only("deny");
+		const read = await build(createAssembly({ ...quiet, permissions: { policy: () => current } }));
+		assert.deepEqual(await outputs(read), [
+			"Denied by policy: medium-risk tool call",
+			"Denied by policy: medium-risk tool call",
+		]);
+		current = only("allow");
+		assert.deepEqual(await outputs(read), ["plain ran", "safe ran"], "the next call reads the policy again");
+	});
+
+	it("a policy with only assess() reaches the children, narrowed to their mode", async () => {
+		const allowAll: ToolPolicy = { assess: () => ({ risk: "medium", action: "allow" }) };
+		const byAssembly = createAssembly({ ...quiet, permissions: { policy: allowAll } });
+		const byAgent = createAssembly(quiet);
+		const parents = [
+			[byAssembly, await build(byAssembly)],
+			[
+				byAgent,
+				byAgent.createAgent({
+					model,
+					platform,
+					transport: calling(),
+					tools: [tool("plain"), tool("safe", "low")],
+					extensions: await byAgent.load([]),
+					policy: allowAll,
+				}),
+			],
+		] as const;
+		for (const [assembly, parent] of parents) {
+			const same = await assembly.createChildAgent({}, parent.extensionContext());
+			assert.deepEqual(await outputs(same), ["plain ran", "safe ran"]);
+			const narrowed = await assembly.createChildAgent({ mode: "read-only" }, parent.extensionContext());
+			assert.deepEqual(await outputs(narrowed), [
+				"Denied by policy: medium-risk tool call in read-only mode",
+				"safe ran",
+			]);
+			const ci = await assembly.createChildAgent({ mode: "ci" }, parent.extensionContext());
+			assert.match((await outputs(ci))[0] ?? "", /and ci mode never asks$/);
+		}
 	});
 
 	it("children inherit it: a child of a default assembly is supervised too; permissions: false frees it", async () => {
@@ -549,9 +592,24 @@ describe("P117 Assembly.load: strict", () => {
 		};
 		await assert.rejects(
 			createAssembly().load([first, broken], { strict: true }),
-			/Required extension extension #2 failed: no config/,
+			(error: unknown) =>
+				error instanceof TauError &&
+				error.code === "invalid_extension" &&
+				error.message === "Required extension extension #2 failed: no config" &&
+				(error.cause as Error).message === "no config",
 		);
 		assert.equal(released, 1);
+	});
+
+	it("a standard or tail extension that fails, and a plan that cannot be ordered, reject with the same code", async () => {
+		const invalid = (match: RegExp) => (error: unknown) =>
+			error instanceof TauError && error.code === "invalid_extension" && match.test(error.message);
+		await assert.rejects(createAssembly().load([], { tail: [broken] }), invalid(/tau:tail:0 failed: no config/));
+		const noop: Extension = () => undefined;
+		await assert.rejects(
+			createAssembly().load([{ id: "a", extension: noop, requires: ["b"] }]),
+			invalid(/Missing required extension: a -> b/),
+		);
 	});
 });
 
@@ -584,6 +642,56 @@ describe("P119 createAgent: the registry is this assembly's", () => {
 
 	it("with standard extensions and no registry it refuses to build an agent", () => {
 		assert.throws(() => createAssembly().createAgent(options), /needs the registry of this assembly/);
+	});
+
+	it("refuses a registry its standard extensions are not in, and names them", async () => {
+		const refusal = (match: RegExp) => (error: unknown) =>
+			error instanceof TauError && error.code === "invalid_options" && match.test(error.message);
+		const foreign = await ExtensionRegistry.load([]);
+		assert.throws(
+			() => createAssembly().createAgent({ ...options, extensions: foreign }),
+			refusal(/lacks tau:compaction, tau:provider-events, tau:navigation, tau:permissions, tau:retry/),
+		);
+		const other = await createAssembly().load([]);
+		assert.throws(
+			() => createAssembly().createAgent({ ...options, extensions: other }),
+			refusal(/the registry load\(\) returned/),
+			"another assembly's registry carries that one's settings",
+		);
+		const assembly = createAssembly();
+		const half = await ExtensionRegistry.load(assembly.first());
+		assert.throws(
+			() => assembly.createAgent({ ...options, extensions: half }),
+			refusal(/lacks tau:permissions, tau:retry/),
+		);
+	});
+
+	it("takes a registry the host built from first() and last(), and a closed one is reported as closed", async () => {
+		const assembly = createAssembly();
+		const registry = await ExtensionRegistry.load([...assembly.first(), ...assembly.last()], { strict: true });
+		assert.ok(assembly.createAgent({ ...options, extensions: registry }) instanceof Agent);
+		await registry.close();
+		assert.throws(
+			() => assembly.createAgent({ ...options, extensions: registry }),
+			(error: unknown) => error instanceof TauError && error.code === "stale_extension",
+		);
+	});
+
+	it("a second agent on the registry is refused with the way to switch; handover() takes it", async () => {
+		const assembly = createAssembly();
+		const registry = await assembly.load([]);
+		const first = assembly.createAgent(options);
+		assert.throws(
+			() => assembly.createAgent(options),
+			(error: unknown) =>
+				error instanceof TauError &&
+				error.code === "busy" &&
+				error.message.includes("registry.handover(() => assembly.createAgent(…))"),
+		);
+		const second = await registry.handover(() => assembly.createAgent(options));
+		assert.notEqual(second, first);
+		assert.throws(() => assembly.createAgent(options), /registry\.handover/);
+		await registry.close();
 	});
 
 	it("stripped down, there is nothing to load and no registry is needed", () => {

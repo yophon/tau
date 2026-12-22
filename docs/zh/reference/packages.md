@@ -39,7 +39,7 @@ tau 拆成 27 个包，都在 `@yophon` 这个命名空间下。这一页一行�
 
 | 包 | 用途 | 适用环境 | 依赖的 tau 包 | 子路径入口 |
 |---|---|---|---|---|
-| `@yophon/tau-tools` | 编码工具：`read`、`write`、`edit`、`apply_patch`、`grep`、`find`、`ls`、`bash`、`powershell`、`task_stop`。`createCodingTools()` 按宿主给的能力决定有哪些工具：有 `fs` 才有文件工具，有 `shell` 才有 `bash`；`powershell` 和 `task_stop` 还要同时有 `shell`，单给后台命令能力或 PowerShell 不会注册任何工具；`readOnly` 时只剩读和搜索类工具 | 纯 ES，需要 `FileSystem`、`Shell` 等能力 | `tau-kernel` | `.` |
+| `@yophon/tau-tools` | 编码工具：`read`、`write`、`edit`、`apply_patch`、`grep`、`find`、`ls`、`bash`、`powershell`、`task_stop`。`createCodingTools()` 按宿主给的能力决定有哪些工具：有 `fs` 才有文件工具，有 `shell` 才有 `bash`；`powershell` 和 `task_stop` 还要同时有 `shell`，单给后台命令能力或 PowerShell 会抛 `invalid_options`；`readOnly` 时只剩读和搜索类工具 | 纯 ES，需要 `FileSystem`、`Shell` 等能力 | `tau-kernel` | `.` |
 
 ## 会话
 
