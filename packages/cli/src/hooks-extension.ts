@@ -430,8 +430,9 @@ export function withHookApprovals(
 				"PermissionRequest",
 				{ tool_name: request.toolName, tool_input: request.args, tool_use_id: request.toolCallId },
 				// The matcher filters on the tool name here too (P44: groups with a matcher never ran).
-				{ match: request.toolName },
+				{ match: request.toolName, ...(signal ? { signal } : {}) },
 			);
+			if (signal?.aborted) return false;
 			const decided = approvalDecision(outcomes);
 			if (decided !== undefined) {
 				noteApprovalSource(request.toolCallId, decided ? "hook_allow" : "hook");

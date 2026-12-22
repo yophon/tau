@@ -339,4 +339,24 @@ describe("hooks at the kernel's events", () => {
 		assert.equal(asked, 1);
 		assert.equal(withHookApprovals(undefined, runner({}, dir).hooks), undefined);
 	});
+
+	it("P125: a cancelled call stops its PermissionRequest hook and is not asked about", async () => {
+		const dir = tempDir();
+		const slow = script(dir, "slow", "setTimeout(() => {}, 20000);");
+		let asked = 0;
+		const approve = withHookApprovals(
+			async () => {
+				asked++;
+				return true;
+			},
+			runner({ PermissionRequest: [group(slow)] }, dir).hooks,
+		);
+		const controller = new AbortController();
+		setTimeout(() => controller.abort(), 300);
+		const started = Date.now();
+		const request = { toolCallId: "c1", toolName: "bash", args: { command: "ls" }, risk: "medium" as const };
+		assert.equal(await approve?.(request, controller.signal as never), false);
+		assert.equal(asked, 0);
+		assert.ok(Date.now() - started < 10_000, "the hook did not run to its end");
+	});
 });

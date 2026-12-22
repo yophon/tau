@@ -26,6 +26,8 @@ const PURE_PACKAGES = [
 	// P123: structured output through an answer tool.
 	{ dir: "ext-output", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-checkpoint", external: ["@yophon/tau-kernel", "@yophon/tau-tools"] },
+	{ dir: "ext-subagents", external: ["@yophon/tau-kernel", "@yophon/tau-host-ext", "@yophon/tau-permissions"] },
+	{ dir: "ext-resources", external: ["@yophon/tau-kernel", "@yophon/tau-host-ext"] },
 	{ dir: "protocol", external: [] },
 	{ dir: "ext-web", external: ["@yophon/tau-kernel"] },
 	{ dir: "ext-memory", external: ["@yophon/tau-kernel"] },
@@ -69,6 +71,7 @@ const BANNED_PATTERNS = [
 const SEAM_ONLY_PATTERNS = [
 	{ pattern: /(?<!\.)\bfetch\s*\(/, reason: "direct fetch call (use Platform.fetch)" },
 	{ pattern: /\bnew\s+TextDecoder\b|\bnew\s+TextEncoder\b/, reason: "direct TextDecoder/TextEncoder (use Platform)" },
+	{ pattern: /\bnew\s+AbortController\b/, reason: "direct AbortController (use the kernel's AbortHandle)" },
 	{ pattern: /\bcrypto\./, reason: "direct crypto access (extend Platform instead)" },
 	{ pattern: /\bsetTimeout\b|\bsetInterval\b/, reason: "direct timer (extend Platform instead)" },
 ];
@@ -83,19 +86,22 @@ function listTsFiles(dir) {
 	return files;
 }
 
+/** Single files of host packages that promise to run anywhere. */
+const PURE_FILES = ["packages/host-browser/src/memory-fs.ts"];
+
 const violations = [];
-for (const { dir, skip = [] } of PURE_PACKAGES) {
-	for (const file of listTsFiles(join(root, "packages", dir, "src"))) {
-		if (skip.some((name) => file.endsWith(name))) continue;
-		const text = readFileSync(file, "utf8");
-		const relPath = relative(root, file);
-		const isSeam = relPath.endsWith("platform.ts");
-		const lines = text.split("\n");
-		for (const { pattern, reason } of [...BANNED_PATTERNS, ...(isSeam ? [] : SEAM_ONLY_PATTERNS)]) {
-			lines.forEach((line, i) => {
-				if (pattern.test(line)) violations.push(`${relPath}:${i + 1}: ${reason}\n    ${line.trim()}`);
-			});
-		}
+const pureFiles = PURE_PACKAGES.flatMap(({ dir, skip = [] }) =>
+	listTsFiles(join(root, "packages", dir, "src")).filter((file) => !skip.some((name) => file.endsWith(name))),
+);
+for (const file of [...pureFiles, ...PURE_FILES.map((file) => join(root, file))]) {
+	const text = readFileSync(file, "utf8");
+	const relPath = relative(root, file);
+	const isSeam = relPath.endsWith("platform.ts");
+	const lines = text.split("\n");
+	for (const { pattern, reason } of [...BANNED_PATTERNS, ...(isSeam ? [] : SEAM_ONLY_PATTERNS)]) {
+		lines.forEach((line, i) => {
+			if (pattern.test(line)) violations.push(`${relPath}:${i + 1}: ${reason}\n    ${line.trim()}`);
+		});
 	}
 }
 

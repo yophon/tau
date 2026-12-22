@@ -93,7 +93,7 @@ async function show(run: AsyncIterable<AgentEvent>): Promise<void> {
 | 事件 | 字段 | 含义 |
 |---|---|---|
 | `auto_retry_start` | `attempt`、`maxAttempts`、`delayMs`、`errorMessage` | 一次请求失败，准备等待 `delayMs` 毫秒后重试。`attempt` 从 1 开始 |
-| `auto_retry_end` | `success: boolean`、`attempt`、`finalError?: string` | 一轮重试结束：重试后成功、被取消，或者次数用完 |
+| `auto_retry_end` | `success: boolean`、`attempt`、`finalError?: string` | 一轮重试结束：重试后成功、被取消，或者次数用完；服务要求等待太久而没有重试时 `attempt` 是 0 |
 
 不是每次失败都会重试，条件见[重试与压缩](../embed/reliability.md)。
 

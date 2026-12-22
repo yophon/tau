@@ -15,7 +15,14 @@ import {
 	type TauAbortSignal,
 	toError,
 } from "@yophon/tau-kernel";
-import { type CommandEnv, commandEnvironment, killProcessTree, type ShellOptions, shellInvocation } from "./shell.ts";
+import {
+	type CommandEnv,
+	commandEnvironment,
+	killProcessTree,
+	type ShellOptions,
+	shellInvocation,
+	stopCommand,
+} from "./shell.ts";
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
@@ -163,9 +170,7 @@ export class NodeBackgroundShell implements BackgroundShell {
 				stdio: ["pipe", "pipe", "pipe"],
 				windowsHide: process.platform === "win32",
 			});
-			const kill = (): void => {
-				if (child.pid) killProcessTree(child.pid);
-			};
+			const kill = (): void => stopCommand(child);
 			const onAbort = (): void => {
 				if (!task) kill();
 			};

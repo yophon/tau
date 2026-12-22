@@ -2,6 +2,8 @@
 // core/mcp-servers.ts mcpNamespace). SHA-256 is written out in pure ES: the
 // purity gate keeps `crypto` out of this package (D5).
 
+import { encodeUtf8 } from "@yophon/tau-kernel";
+
 /** Provider tool names are limited to 64 characters of `[A-Za-z0-9_-]`. */
 export const MAX_TOOL_NAME_LENGTH = 64;
 
@@ -28,19 +30,6 @@ export function createMcpToolName(
 	return `${name.slice(0, MAX_TOOL_NAME_LENGTH - hash.length - 1)}_${hash}`;
 }
 
-function utf8Bytes(text: string): number[] {
-	const bytes: number[] = [];
-	for (const char of text) {
-		const code = char.codePointAt(0) ?? 0;
-		if (code < 0x80) bytes.push(code);
-		else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-		else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-		else
-			bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-	}
-	return bytes;
-}
-
 const K = [
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
 	0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
@@ -54,7 +43,7 @@ const K = [
 
 /** SHA-256 of the UTF-8 encoding of `text`, as lowercase hex (FIPS 180-4). */
 export function sha256Hex(text: string): string {
-	const bytes = utf8Bytes(text);
+	const bytes = [...encodeUtf8(text)];
 	const bitLength = bytes.length * 8;
 	bytes.push(0x80);
 	while (bytes.length % 64 !== 56) bytes.push(0);

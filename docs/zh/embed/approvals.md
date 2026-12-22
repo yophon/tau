@@ -400,7 +400,7 @@ supervised, the handler throws
 - 把确实无害的工具声明为 `risk: "low"`。
 - 换一个更宽松的档位，或者用 `allow` 规则放行需要的调用。无人值守的任务通常选 `ci` 加规则。
 
-一个例外：宿主通过 `AgentOptions.hostContext` 给扩展提供了界面对象 `ctx.ui` 时，没有 `ask` 的审批扩展会改用 `ctx.ui.confirm()` 询问，用户仍然可以批准。自己嵌入时一般直接给 `ask`。
+一个例外：宿主通过 `AgentOptions.hostContext` 给扩展提供了界面对象 `ctx.ui` 时，没有 `ask` 的审批扩展会改用 `ctx.ui.confirm()` 询问，用户仍然可以批准；它的第三个参数里有同一个 `signal`，触发时同样应该把对话框关掉。自己嵌入时一般直接给 `ask`。
 
 ## 模型看到的文字
 

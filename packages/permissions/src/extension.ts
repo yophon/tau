@@ -238,16 +238,17 @@ async function decide(
 		: `Denied by policy: approval declined (${riskText})`;
 }
 
-/** The approval prompt over ctx.ui; no UI means no handler (an ask is denied). ctx.ui.confirm takes no signal. */
+/** The approval prompt over ctx.ui; no UI means no handler (an ask is denied). An abort closes the question. */
 function uiApprovalHandler(ctx: ExtensionContext): ApprovalHandler | undefined {
 	const ui = ctx.ui;
 	if (!ui) return undefined;
-	return (request) => {
+	return (request, signal) => {
 		const summary = JSON.stringify(request.args) ?? "{}";
 		const detail = summary.length > 400 ? `${summary.slice(0, 400)}…` : summary;
 		return ui.confirm(
 			`Allow ${request.toolName}? (${request.risk} risk${request.parentToolCallId === undefined ? "" : ", called by another tool"})`,
 			request.reason ? `${request.reason}\n${detail}` : detail,
+			signal ? { signal } : undefined,
 		);
 	};
 }

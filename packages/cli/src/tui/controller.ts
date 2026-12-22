@@ -120,11 +120,15 @@ export class TuiController {
 			),
 		);
 		this.ui = {
-			confirm: async (title, message) =>
-				(await this.dialogs.pick(message ? `${title} — ${message}` : title, [
-					{ label: "Yes", value: "yes", key: "y" },
-					{ label: "No", value: "no", key: "n" },
-				])) === "yes",
+			confirm: async (title, message, dialog) =>
+				(await this.dialogs.pickDismissable(
+					message ? `${title} — ${message}` : title,
+					[
+						{ label: "Yes", value: "yes", key: "y" },
+						{ label: "No", value: "no", key: "n" },
+					],
+					dialog ?? {},
+				)) === "yes",
 			// An extension asking (ask_user, say) gets the window's attention like an approval (P35).
 			input: (title, placeholder) => {
 				this.attention("question", title);

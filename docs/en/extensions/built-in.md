@@ -202,8 +202,8 @@ The `codemode` tool: the model writes some JavaScript, the script runs in a sand
 
 Connects to MCP servers over Streamable HTTP and registers the servers' tools as tau tools. The basic form of the name is `mcp__<server>__<tool>`. Characters other than letters, digits, and underscores are replaced with underscores; when a name is longer than 64 characters, or clashes with another tool after the replacement, it is shortened and given a hash suffix. It does not depend on Node.
 
-- **Factory function**: `createHttpMcpExtension({ servers, platform, onStatus?, serverNotifications? })`, returns `{ extension, connect }`.
-- **Main options**: each item of `servers` is `{ name, url, headers?, timeoutMs?, exposure?, toolExposure?, riskFromAnnotations?, description? }`; `platform` must be passed explicitly, and every network request goes through it; `serverNotifications` (off by default) keeps a long-lived connection to each server for receiving notifications.
+- **Factory function**: `createHttpMcpExtension({ servers, platform, onStatus?, serverNotifications?, protocolNegotiation? })`, returns `{ extension, connect }`.
+- **Main options**: each item of `servers` is `{ name, url, headers?, timeoutMs?, exposure?, toolExposure?, riskFromAnnotations?, description? }`; `platform` must be passed explicitly, and every network request goes through it; `serverNotifications` (off by default) keeps a long-lived connection to each server for receiving notifications; `protocolNegotiation: "auto"` probes for MCP `2026-07-28` first, while the default `"legacy"` only shakes hands and cannot connect to a server that speaks nothing but the new version.
 - **When it connects**: automatically on `session_start`. When the host does not fire `session_start`, call `connect()` once after the registry loads. Servers that cannot be reached are reported through `onStatus`; nothing throws.
 
 ## @yophon/tau-ext-mcp

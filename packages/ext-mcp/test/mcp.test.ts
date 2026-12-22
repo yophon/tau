@@ -456,3 +456,19 @@ test('P117: without protocolNegotiation the first request is server/discover; "l
 	assert.equal(methods(record("plain"))[0], "initialize");
 	assert.ok(!methods(record("plain")).includes("server/discover"));
 });
+
+test("P125: a server that ends before the handshake is reported with why", async () => {
+	const offline = async (config: McpServerConfig): Promise<string> => {
+		const run = await session([config]);
+		await run.settled();
+		await run.end();
+		return run.statuses.find((status) => status.state === "offline")?.error ?? "";
+	};
+	const crashed = await offline({
+		name: "crash",
+		command: process.execPath,
+		args: ["-e", 'console.error("missing GITHUB_TOKEN"); process.exit(3)'],
+	});
+	assert.match(crashed, /exited with code 3: .*missing GITHUB_TOKEN/);
+	assert.match(await offline({ name: "typo", command: "tau-no-such-command" }), /tau-no-such-command.*ENOENT/);
+});

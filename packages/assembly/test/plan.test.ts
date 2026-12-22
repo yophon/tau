@@ -40,7 +40,7 @@ test("P96: required dependencies and explicit order are stable, with paths for c
 		plan.entries.map((e) => e.id),
 		["a"],
 	);
-	assert.equal(plan.warnings.length, 2);
+	assert.equal(plan.warnings.length, 1, "the skipped one only; its order constraints say nothing more (P125)");
 });
 
 test("P96: validate before setup and skip optional dependents of failed providers", async () => {
@@ -422,4 +422,14 @@ test("P108: tools registered under a driver that runs none are reported, and ass
 	assert.deepEqual(registry.warnings, ["Skipping optional extension: steer (the driver lacks steering input)"]);
 	assert.equal(registry.tools.has("probe"), true);
 	assert.deepEqual((await assembly.load([steer], { driver: { steering: true } })).loadErrors, []);
+});
+
+test("P125: an order constraint on a skipped extension adds no second warning; one on an unknown id still does", async () => {
+	const key = createServiceKey<number>("missing");
+	const registry = await loadPlan([
+		entry("skipped", { needs: [{ provider: "nobody", key }], optional: true }),
+		entry("tail", { after: ["skipped", "never-existed"] }),
+	]);
+	const about = registry.warnings.filter((warning) => warning.startsWith("tail:"));
+	assert.deepEqual(about, ["tail: ignored after constraint on absent never-existed"]);
 });

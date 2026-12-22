@@ -273,6 +273,22 @@ describe("P76: the server's Retry-After", () => {
 	});
 });
 
+describe("P125: a first failure whose Retry-After is too long", () => {
+	it("says so in an auto_retry_end with attempt 0", async () => {
+		const requests: unknown[] = [];
+		const platform = withSleep(fakePlatform([limited("120"), makeSseResponse(textTurn("x"))], requests));
+		const { agent, events } = await retryingAgent({ config: CONFIG, platform });
+		await drain(agent.prompt("hi"), events);
+		assert.equal(requests.length, 1);
+		assert.equal(events.filter((event) => event.type === "auto_retry_start").length, 0);
+		const ends = events.filter((event) => event.type === "auto_retry_end");
+		assert.equal(ends.length, 1);
+		assert.equal(ends[0]?.success, false);
+		assert.equal(ends[0]?.attempt, 0);
+		assert.equal(ends[0]?.finalError, "Server requested 120s retry delay (max: 60s)");
+	});
+});
+
 describe("P76: registered last, its events come where the kernel's came", () => {
 	it("auto_retry_start after every turn_end handler; the success at message_end, after the others'", async () => {
 		const order: string[] = [];

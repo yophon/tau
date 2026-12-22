@@ -74,7 +74,7 @@ The first line is the session header, followed by one event per line:
 | `agent_settled` | `aborted` | The run has fully stopped, with no queued follow-up messages |
 | `compaction_end` | `reason`; `result` on success; `aborted` on failure, possibly with `errorMessage` | Context compaction finishes |
 | `auto_retry_start` | `attempt`, `maxAttempts`, `delayMs`, `errorMessage` | A request failed and is about to be retried |
-| `auto_retry_end` | `success`, `attempt`, `finalError` (on failure) | Retrying finishes |
+| `auto_retry_end` | `success`, `attempt`, `finalError` (on failure) | Retrying finishes; `attempt` 0 means the service asked for too long a wait and nothing was retried |
 | `session_info_changed` | `name` (may be absent) | The session was renamed |
 
 For tool calls made by other tools (for example, tools called inside a script tool), the three `tool_execution_*` events also carry `parentToolCallId`.

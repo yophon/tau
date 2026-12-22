@@ -197,3 +197,19 @@ test("grep, find and ls run on the browser memory filesystem (P26a)", async () =
 	assert.equal(await run("find", { pattern: "*.ts" }), "src/a.ts\nsrc/b.ts");
 	assert.equal(await run("ls", {}), ".gitignore\nbuild/\nsrc/");
 });
+
+test("P125: BrowserMemoryFileSystem needs no TextEncoder", async () => {
+	const encoder = globalThis.TextEncoder;
+	(globalThis as { TextEncoder?: unknown }).TextEncoder = undefined;
+	try {
+		const fs = new BrowserMemoryFileSystem("/app");
+		await fs.writeTextFile("a.txt", "é中😀\ud800");
+		assert.deepEqual(
+			[...(await fs.readBinaryFile("a.txt"))],
+			[0xc3, 0xa9, 0xe4, 0xb8, 0xad, 0xf0, 0x9f, 0x98, 0x80, 0xef, 0xbf, 0xbd],
+		);
+		assert.equal((await fs.stat("a.txt")).size, 12);
+	} finally {
+		globalThis.TextEncoder = encoder;
+	}
+});

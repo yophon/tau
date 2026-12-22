@@ -13,6 +13,7 @@ import type {
 	RegisteredMessageRenderer,
 	RegisteredToolRenderEvent,
 	RegisteredToolRenderer,
+	UiDialogOptions,
 	UiForm,
 } from "@yophon/tau-host-ext";
 import { commandPromptContent } from "@yophon/tau-host-ext";
@@ -64,20 +65,22 @@ const text = (result: UiResult | undefined): string | undefined =>
 
 /** The ui of a hub session (P71: HostUi, with input completion): every dialog is a ui/request to its clients (P56, form and timeouts P57). */
 export function threadUi(route: UiRoute): HostUi & { expectSignIn(): void } {
+	const dismissal = (dialog: UiDialogOptions | undefined) => ({
+		...(dialog?.signal ? { signal: dialog.signal as AbortSignal } : {}),
+		...(dialog?.timeout ? { timeoutMs: dialog.timeout } : {}),
+	});
+	const closes = (dialog: UiDialogOptions | undefined) => (dialog?.timeout ? { timeoutMs: dialog.timeout } : {});
 	return {
-		confirm: async (title, message) =>
-			(await askUi(route, { kind: "confirm", title, ...(message ? { message } : {}) })).confirmed === true,
-		select: async (title, choices, dialog) =>
-			text(
+		confirm: async (title, message, dialog) =>
+			(
 				await askUi(
 					route,
-					{ kind: "select", title, options: choices, ...(dialog?.timeout ? { timeoutMs: dialog.timeout } : {}) },
-					{
-						...(dialog?.signal ? { signal: dialog.signal as AbortSignal } : {}),
-						...(dialog?.timeout ? { timeoutMs: dialog.timeout } : {}),
-					},
-				),
-			),
+					{ kind: "confirm", title, ...(message ? { message } : {}), ...closes(dialog) },
+					dismissal(dialog),
+				)
+			).confirmed === true,
+		select: async (title, choices, dialog) =>
+			text(await askUi(route, { kind: "select", title, options: choices, ...closes(dialog) }, dismissal(dialog))),
 		selectMany: async (title, choices) => {
 			const result = await askUi(route, { kind: "selectMany", title, options: choices });
 			const values = Array.isArray(result.values)

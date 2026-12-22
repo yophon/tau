@@ -17,6 +17,9 @@ const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
 const DEFAULT_CLOSE_TIMEOUT_MS = 2_000;
 /** How long a server gets to exit on its own after stdin closes, before it is sent SIGTERM. */
 const STDIN_CLOSE_GRACE_MS = 500;
+/** How much of the server's stderr goes into the reason it closed. */
+const REASON_LINES = 3;
+const REASON_CHARS = 300;
 const USE_PROCESS_GROUPS = process.platform !== "win32";
 
 /** Process groups of running servers, killed if the host exits without closing them. */
@@ -85,6 +88,9 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 	private stderrBuffer = Buffer.alloc(0);
 	private started = false;
 	private closed = false;
+	/** The process could not be started; on Windows known only after cmd.exe ran (cross-spawn reports it then). */
+	private startFailure: Error | undefined;
+	private exit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
 
 	constructor(options: StdioTransportOptions) {
 		super();
@@ -98,6 +104,21 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 	/** The last `maxStderrBytes` of the server's stderr. */
 	get stderr(): string {
 		return this.stderrBuffer.toString("utf8");
+	}
+
+	closeReason(): string | undefined {
+		if (this.closed) return undefined;
+		if (this.startFailure) return this.startFailure.message;
+		if (!this.exit) return undefined;
+		const { code, signal } = this.exit;
+		const said = this.stderr
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter((line) => line !== "")
+			.slice(-REASON_LINES)
+			.join(" | ")
+			.slice(-REASON_CHARS);
+		return `the server exited ${code === null ? `on ${signal}` : `with code ${code}`}${said ? `: ${said}` : ""}`;
 	}
 
 	async start(): Promise<void> {
@@ -127,6 +148,9 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 		});
 		child.stderr?.on("data", (chunk: Buffer | string) => this.handleStderr(chunk));
 		child.stderr?.on("error", (error) => this.emitError(error));
+		child.on("exit", (code, signal) => {
+			this.exit = { code, signal };
+		});
 		child.on("close", () => {
 			this.child = undefined;
 			if (this.stdoutBuffer.toString("utf8").trim()) {
@@ -149,6 +173,7 @@ export class StdioTransport extends TransportEvents implements McpTransport {
 			child.once("error", onError);
 		});
 		child.on("error", (error) => {
+			if (!this.exit) this.startFailure = error;
 			if (!this.closed) this.emitError(error);
 		});
 	}

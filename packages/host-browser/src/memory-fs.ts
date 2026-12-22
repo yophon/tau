@@ -1,4 +1,12 @@
-import { FileError, type FileErrorCode, type FileInfo, type FileKind, type FileSystem } from "@yophon/tau-kernel";
+import {
+	encodeUtf8,
+	FileError,
+	type FileErrorCode,
+	type FileInfo,
+	type FileKind,
+	type FileSystem,
+	utf8ByteLength,
+} from "@yophon/tau-kernel";
 import { normalizeBrowserPath, parentPath, pathName, splitPath } from "./path.ts";
 
 interface MemoryNodeBase {
@@ -92,7 +100,7 @@ export class BrowserMemoryFileSystem implements FileSystem {
 
 	/** The memory FS stores text, so binary reads return its UTF-8 bytes. */
 	async readBinaryFile(path: string): Promise<Uint8Array> {
-		return new TextEncoder().encode(await this.readTextFile(path));
+		return encodeUtf8(await this.readTextFile(path));
 	}
 
 	async writeTextFile(path: string, content: string): Promise<void> {
@@ -142,7 +150,7 @@ export class BrowserMemoryFileSystem implements FileSystem {
 			path,
 			name,
 			kind: node.kind,
-			size: node.kind === "file" ? new TextEncoder().encode(node.content).byteLength : 0,
+			size: node.kind === "file" ? utf8ByteLength(node.content) : 0,
 			mtimeMs: node.mtimeMs,
 		};
 	}

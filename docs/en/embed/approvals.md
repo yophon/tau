@@ -400,7 +400,7 @@ There are three ways out; pick the one that suits your situation:
 - Declare tools that are genuinely harmless as `risk: "low"`.
 - Switch to a more permissive permission mode, or use `allow` rules to allow the calls you need. Unattended tasks usually use `ci` plus rules.
 
-One exception: when the host provides a UI object `ctx.ui` to extensions through `AgentOptions.hostContext`, an approval extension without `ask` asks through `ctx.ui.confirm()` instead, and the user can still approve. When you embed tau yourself, you usually give `ask` directly.
+One exception: when the host provides a UI object `ctx.ui` to extensions through `AgentOptions.hostContext`, an approval extension without `ask` asks through `ctx.ui.confirm()` instead, and the user can still approve; its third argument carries the same `signal`, and the dialog should likewise be closed when it fires. When you embed tau yourself, you usually give `ask` directly.
 
 ## The text the model sees
 

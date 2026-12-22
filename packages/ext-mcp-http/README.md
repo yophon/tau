@@ -62,7 +62,7 @@ Against the repository's test server (`node test-fixtures/mcp-http-server.mjs --
 | Export | What it is |
 | --- | --- |
 | `createHttpMcpExtension()` | Returns `{ extension, connect }`. `connect()` connects every server that is not connected yet and never rejects because a server is unreachable; `session_start` calls it too |
-| `HttpMcpOptions` | `servers`, `platform` (required: all HTTP goes through it), `onStatus`, `serverNotifications` (keep a stream open per server for tool list changes; off by default) |
+| `HttpMcpOptions` | `servers`, `platform` (required: all HTTP goes through it), `onStatus`, `serverNotifications` (keep a stream open per server for tool list changes; off by default), `protocolNegotiation` (`"auto"` probes for MCP 2026-07-28 first; default `"legacy"`) |
 | `HttpMcpServerConfig` | One server: `name`, `url`, `headers`, `timeoutMs`, `description`, `exposure` and `toolExposure` (`"direct"`, `"deferred"`, `"codemode"` or `"hidden"`), `riskFromAnnotations` |
 | `HttpMcpStatus` | What `onStatus` receives: `server`, `state` (`"connecting"`, `"connected"`, `"offline"`), `toolCount`, `protocolVersion`, `error` |
 | `McpClient` | The protocol client on its own, for code that talks to a server without an agent |

@@ -4,39 +4,13 @@
 // (plugins/components): headers up to 64 KiB, a body up to 32 MiB; going over either,
 // or writing anything that is not a header to stdout, is a protocol error that
 // disconnects the server.
-import { utf8ByteLength } from "@yophon/tau-kernel";
+import { encodeUtf8 } from "@yophon/tau-kernel";
 
 export const MAX_HEADER_BYTES = 64 * 1024;
 export const MAX_BODY_BYTES = 32 * 1024 * 1024;
 
 export class LspProtocolError extends Error {
 	override readonly name = "LspProtocolError";
-}
-
-export function encodeUtf8(text: string): Uint8Array {
-	const bytes = new Uint8Array(utf8ByteLength(text));
-	let at = 0;
-	for (const char of text) {
-		let code = char.codePointAt(0) ?? 0xfffd;
-		// A lone surrogate (3 bytes in utf8ByteLength too) becomes U+FFFD, as TextEncoder does.
-		if (code >= 0xd800 && code <= 0xdfff) code = 0xfffd;
-		if (code < 0x80) {
-			bytes[at++] = code;
-		} else if (code < 0x800) {
-			bytes[at++] = 0xc0 | (code >> 6);
-			bytes[at++] = 0x80 | (code & 0x3f);
-		} else if (code < 0x10000) {
-			bytes[at++] = 0xe0 | (code >> 12);
-			bytes[at++] = 0x80 | ((code >> 6) & 0x3f);
-			bytes[at++] = 0x80 | (code & 0x3f);
-		} else {
-			bytes[at++] = 0xf0 | (code >> 18);
-			bytes[at++] = 0x80 | ((code >> 12) & 0x3f);
-			bytes[at++] = 0x80 | ((code >> 6) & 0x3f);
-			bytes[at++] = 0x80 | (code & 0x3f);
-		}
-	}
-	return bytes;
 }
 
 /** One message, framed. */

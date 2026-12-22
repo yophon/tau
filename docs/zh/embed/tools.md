@@ -124,7 +124,7 @@ const deleteNote: Tool = {
 |---|---|
 | `content` | 模型看到的内容：一组文字块 `{ type: "text", text }` 和图片块 `{ type: "image", data, mimeType }`（`data` 是 base64） |
 | `details` | 给宿主的结构化数据：出现在宿主的 `tool_result` 事件里，并随结果保存在会话里，用于日志和界面。不发给模型。必须能序列化成 JSON |
-| `isError` | 为 `true` 表示这个结果是一次失败。宿主的 `tool_result` 事件和会话记录里都带着这个标记。发给模型时，Anthropic 和 Gemini 两种协议会带上失败标记，OpenAI 的两种协议只发送 `content`。所以要让模型知道失败了，`content` 的文字本身要说清楚 |
+| `isError` | 为 `true` 表示这个结果是一次失败。宿主的 `tool_result` 事件和会话记录里都带着这个标记。发给模型时，Anthropic 和 Gemini 两种协议会带上失败标记；OpenAI 的两种协议没有这个字段，tau 在文字前面加上 `Error: `（文字已经以 error 开头时不加） |
 | `terminate` | 为 `true` 时，这一批调用之后不再为了把工具结果交给模型而发下一次请求，运行就此结束。只有这一批的每个结果都设置了它才生效。如果这时有排队的插话或后续消息，或者有扩展要求继续，运行仍然会接着走 |
 | `usage` | 工具自己调用模型产生的用量（例如工具内部运行了另一个 Agent）。计入会话总用量 |
 | `structuredContent` | 给程序读的结果，配合工具上的 `outputSchema`（描述它的 JSON Schema）使用。读它的是通过 `ctx.executeTool()` 调用这个工具的其他工具，以及扩展的 `tool_result` 处理器。不发给模型，一般的工具不需要它 |

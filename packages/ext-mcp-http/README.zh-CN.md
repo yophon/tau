@@ -62,7 +62,7 @@ for await (const event of agent.prompt("Read hello.txt"))
 | 导出 | 说明 |
 | --- | --- |
 | `createHttpMcpExtension()` | 返回 `{ extension, connect }`。`connect()` 连接所有还没连上的服务器，服务器连不上时也不会拒绝；`session_start` 事件也会调用它 |
-| `HttpMcpOptions` | `servers`、`platform`（必填，所有 HTTP 请求都走它）、`onStatus`、`serverNotifications`（为每个服务器保持一条长连接来接收工具列表的变化，默认关闭） |
+| `HttpMcpOptions` | `servers`、`platform`（必填，所有 HTTP 请求都走它）、`onStatus`、`serverNotifications`（为每个服务器保持一条长连接来接收工具列表的变化，默认关闭）、`protocolNegotiation`（设为 `"auto"` 时先探测 MCP 2026-07-28，默认 `"legacy"`） |
 | `HttpMcpServerConfig` | 一个服务器的配置：`name`、`url`、`headers`、`timeoutMs`、`description`、`exposure` 和 `toolExposure`（`"direct"`、`"deferred"`、`"codemode"` 或 `"hidden"`）、`riskFromAnnotations` |
 | `HttpMcpStatus` | `onStatus` 收到的内容：`server`、`state`（`"connecting"`、`"connected"`、`"offline"`）、`toolCount`、`protocolVersion`、`error` |
 | `McpClient` | 单独使用的协议客户端，供不经过 Agent 直接和服务器通信的代码使用 |

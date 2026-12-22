@@ -74,7 +74,7 @@ tau --mode json -p "What is in this picture?" @screenshot.png
 | `agent_settled` | `aborted` | 运行完全停下，没有排队的后续消息 |
 | `compaction_end` | `reason`；成功时 `result`；失败时 `aborted`，可能有 `errorMessage` | 上下文压缩结束 |
 | `auto_retry_start` | `attempt`、`maxAttempts`、`delayMs`、`errorMessage` | 请求失败，即将重试 |
-| `auto_retry_end` | `success`、`attempt`、`finalError`（失败时） | 重试结束 |
+| `auto_retry_end` | `success`、`attempt`、`finalError`（失败时） | 重试结束；`attempt` 为 0 表示服务要求等待太久，没有重试 |
 | `session_info_changed` | `name`（可能没有） | 会话改了名字 |
 
 由其他工具发起的工具调用（例如脚本工具里调用的工具），三个 `tool_execution_*` 事件另带 `parentToolCallId`。

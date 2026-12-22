@@ -35,7 +35,10 @@ export interface AutoRetryStartEvent {
 	errorMessage: string;
 }
 
-/** Fired when the retry cycle resolves: success after retries, cancellation, or exhaustion. */
+/**
+ * Fired when the retry cycle resolves: success after retries, cancellation, or exhaustion. `attempt` 0,
+ * without an auto_retry_start: a first failure was not retried because the server asked for too long a wait.
+ */
 export interface AutoRetryEndEvent {
 	type: "auto_retry_end";
 	success: boolean;
@@ -169,6 +172,8 @@ export function createRetry(options: RetryOptions | ((ctx?: ExtensionContext) =>
 				// pi: a server asking for longer than the ceiling is not waited for.
 				if (verdict.retryAfterMs !== undefined && maxDelay > 0 && verdict.retryAfterMs > maxDelay) {
 					finalError = `Server requested ${Math.ceil(verdict.retryAfterMs / 1000)}s retry delay (max: ${Math.ceil(maxDelay / 1000)}s)`;
+					// No cycle is open on the first failure: say why it is not waited for all the same.
+					if (attempt === 0) await emitEnd({ success: false, attempt: 0, finalError }, ctx);
 				} else {
 					attempt++;
 					const delayMs = verdict.retryAfterMs ?? retryDelayMs(settings, attempt);

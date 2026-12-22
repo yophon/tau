@@ -19,6 +19,7 @@ import {
 import { createCodingTools } from "@yophon/tau-tools";
 import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import { NodeFileSystem } from "../../host-node/src/index.ts";
+import { encodeUtf8 } from "../../kernel/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import {
@@ -27,7 +28,6 @@ import {
 	DiagnosticRegistry,
 	displayPath,
 	encodeMessage,
-	encodeUtf8,
 	formatDiagnostics,
 	LSP_DIAGNOSTICS_TYPE,
 	LspManager,

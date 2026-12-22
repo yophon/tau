@@ -138,7 +138,7 @@ The failed reply that was retried stays in the session record, but no longer app
 
 This table is a summary. The actual decision has two steps: if the transport attaches a classification to the failure, that is used; if not, the error text is matched against a fixed set of patterns (such as `rate limit`, `overloaded`, `fetch failed`, `timeout`, `ECONNRESET`, and a standalone `429` or `503`). So an error thrown by a transport you wrote is retried only if its text matches one of these patterns. For the full set of patterns, see [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts).
 
-**A failure that cannot be retried does not start retrying.** If it is the first failure of the prompt, the host receives no retry events: it gets a failed reply directly, and the run ends (or, with a fallback model configured, the agent may switch models instead; see below). If it comes after some retries, the host receives an `auto_retry_end` with `success` set to `false`.
+**A failure that cannot be retried does not start retrying.** If it is the first failure of the prompt, the host normally receives no retry events (the exception is a service that asks for too long a wait; see below): it gets a failed reply directly, and the run ends (or, with a fallback model configured, the agent may switch models instead; see below). If it comes after some retries, the host receives an `auto_retry_end` with `success` set to `false`.
 
 ```text
 A failure that is not transient: no retry and no retry event
@@ -200,7 +200,7 @@ A few rules:
 
 - **The waits are real time.** They go through the platform's `sleep` and start at 2 seconds by default. In tests, set `baseDelayMs` low.
 - **No `sleep` on the platform, no retries.** `defaultPlatform()` provides it. If a platform you wrote does not provide `sleep`, the retry extension installs but never retries (fallback models still work).
-- **When the service says how long to wait, follow it.** If the response has a `retry-after-ms` or `Retry-After` header (the former takes precedence), it replaces the backoff delay. If it exceeds `maxAgentDelayMs`, there are no more retries; if some retries already happened, the `finalError` of `auto_retry_end` is `Server requested <N>s retry delay (max: <M>s)`. This check applies only when `maxAgentDelayMs` is greater than 0.
+- **When the service says how long to wait, follow it.** If the response has a `retry-after-ms` or `Retry-After` header (the former takes precedence), it replaces the backoff delay. If it exceeds `maxAgentDelayMs`, there are no more retries, and the `finalError` of `auto_retry_end` is `Server requested <N>s retry delay (max: <M>s)`. When this is the first failure, the event has `attempt` 0 and no `auto_retry_start` came before it. This check applies only when `maxAgentDelayMs` is greater than 0.
 - **A wait can be cancelled.** When the user cancels the run, the wait ends at once and the run ends as cancelled.
 - **It must go last in the registry.** It decides whether to redo a turn after the other extensions have handled it. With the compaction extension, compaction comes first and retries last.
 - **Only failures thrown from the reply stream are retried.** A transport is a function that returns an async iterator. If you write your own, throw failures during iteration (in a transport written as an `async function*`, a `throw` in the function body does this). If the transport function throws synchronously at the moment it is called, before it returns an iterator, the error is thrown from `agent.prompt()`. It neither becomes a failed reply nor gets retried.
@@ -212,7 +212,7 @@ Retry events are not among the events `agent.prompt()` yields; you receive them 
 | Event | Fields | When |
 |---|---|---|
 | `auto_retry_start` | `attempt` (which retry, starting at 1), `maxAttempts`, `delayMs`, `errorMessage` | After deciding to retry, before the wait begins |
-| `auto_retry_end` | `success`, `attempt`, `finalError?` | When this group of retries ends: success, retries used up, or cancelled |
+| `auto_retry_end` | `success`, `attempt`, `finalError?` | When this group of retries ends: success, retries used up, or cancelled; `attempt` 0 means the service asked for too long a wait and nothing was retried |
 
 Note when `auto_retry_end` arrives: on success, it comes only after the retried answer has finished streaming, immediately followed by that answer's `assistant_message`. So do not use it to decide that the answer can start showing. When cancelled, `finalError` is `Retry cancelled`.
 

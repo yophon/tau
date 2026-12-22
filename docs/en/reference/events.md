@@ -93,7 +93,7 @@ Retry extension `createRetry({ onEvent })` (`@yophon/tau-ext-retry`):
 | Event | Fields | Meaning |
 |---|---|---|
 | `auto_retry_start` | `attempt`, `maxAttempts`, `delayMs`, `errorMessage` | A request failed and will be retried after waiting `delayMs` milliseconds. `attempt` starts at 1 |
-| `auto_retry_end` | `success: boolean`, `attempt`, `finalError?: string` | A round of retries ended: the retry succeeded, was cancelled, or ran out of attempts |
+| `auto_retry_end` | `success: boolean`, `attempt`, `finalError?: string` | A round of retries ended: the retry succeeded, was cancelled, or ran out of attempts; `attempt` is 0 when the service asked for too long a wait and nothing was retried |
 
 Not every failure is retried; for the conditions, see [Retries and compaction](../embed/reliability.md).
 

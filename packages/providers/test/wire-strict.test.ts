@@ -11,8 +11,9 @@ import { type ExtensionAPI, ExtensionRegistry } from "../../kernel/src/extension
 import { type AgentMessage, type AssistantMessage, emptyUsage } from "../../kernel/src/messages.ts";
 import type { ChatStreamEvent, TransportRequest } from "../../kernel/src/transport.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
-import { fakePlatform, makeSseResponse } from "../../kernel/test/helpers.ts";
+import { fakePlatform, makeSseResponse, textTurn } from "../../kernel/test/helpers.ts";
 import { streamChatCompletion } from "../src/openai-compat.ts";
+import { buildResponsesRequestBody } from "../src/openai-responses.ts";
 import { withPricing } from "../src/pricing.ts";
 import { createProviderEvents, type ProviderRequest, type ProviderTransport } from "../src/provider-events.ts";
 import { isContextOverflowError, isRetryableAssistantError } from "../src/shared/retry.ts";
@@ -418,4 +419,39 @@ test("api.setModel runs model_select and can be cancelled; ctx.model and ctx.thi
 	api.setThinkingLevel("max");
 	assert.equal(api.getThinkingLevel(), "max");
 	assert.equal(agent.extensionContext().thinkingLevel, "max");
+});
+
+test("P125: OpenAI's protocols have no failure flag, so a failed tool result says it in the text", async () => {
+	const messages = (text: string, isError: boolean): AgentMessage[] => [
+		{ role: "user", content: "go", timestamp: 1 },
+		{
+			role: "toolResult",
+			toolCallId: "t1",
+			toolName: "read",
+			content: [{ type: "text", text }],
+			isError,
+			timestamp: 3,
+		},
+	];
+	const chat = async (text: string, isError: boolean) => {
+		const requests: unknown[] = [];
+		await collect(
+			streamChatCompletion(fakePlatform([makeSseResponse(textTurn("ok"))], requests), config, messages(text, isError)),
+		);
+		const sent = (requests[0] as { messages: { role: string; content: unknown }[] }).messages;
+		return sent.find((message) => message.role === "tool")?.content;
+	};
+	const responses = async (text: string, isError: boolean) =>
+		(
+			buildResponsesRequestBody({ apiKey: "sk-test", model: "gpt-test" }, { messages: messages(text, isError) })
+				.input as {
+				type?: string;
+				output?: unknown;
+			}[]
+		).find((item) => item.type === "function_call_output")?.output;
+	for (const sent of [chat, responses]) {
+		assert.equal(await sent("no such file", true), "Error: no such file");
+		assert.equal(await sent("Error: no such file", true), "Error: no such file");
+		assert.equal(await sent("no such file", false), "no such file");
+	}
 });

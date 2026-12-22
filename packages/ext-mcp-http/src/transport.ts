@@ -39,6 +39,8 @@ export interface McpTransport {
 	onClose(listener: McpTransportCloseListener): () => void;
 	/** The protocol version the server chose in `initialize`. */
 	setProtocolVersion?(version: string): void;
+	/** Why the connection closed by itself, for the message of McpConnectionClosedError; undefined when unknown. */
+	closeReason?(): string | undefined;
 }
 
 /** Listener bookkeeping shared by transports. `emitClose` fires at most once per transport. */

@@ -251,5 +251,5 @@ export type {
 	ToolDefinition,
 	TransportRequest,
 } from "./transport.ts";
-export { createIncrementalUtf8Decoder, utf8ByteLength, utf8CodePointLength } from "./utf8.ts";
+export { createIncrementalUtf8Decoder, encodeUtf8, utf8ByteLength, utf8CodePointLength } from "./utf8.ts";
 export { uuidv7 } from "./uuid.ts";

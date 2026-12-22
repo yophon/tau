@@ -30,7 +30,6 @@ export {
 } from "./extension.ts";
 export {
 	encodeMessage,
-	encodeUtf8,
 	LspProtocolError,
 	MAX_BODY_BYTES,
 	MAX_HEADER_BYTES,

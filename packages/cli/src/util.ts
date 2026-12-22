@@ -5,6 +5,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { createInterface } from "node:readline/promises";
+import type { TauAbortSignal } from "@yophon/tau-kernel";
 
 /**
  * User-level tau directory root. Honors `HOME` when set (tests and sandboxes
@@ -61,11 +62,11 @@ export type Readline = ReturnType<typeof createInterface>;
  * A line from the terminal; undefined once the input has ended (Ctrl+D, a closed pipe), which
  * readline's own question never reports (the promise stays pending and Node exits with 13).
  */
-export function ask(readline: Readline, prompt: string): Promise<string | undefined> {
+export function ask(readline: Readline, prompt: string, signal?: TauAbortSignal): Promise<string | undefined> {
 	return new Promise((resolve) => {
 		const ended = () => resolve(undefined);
 		readline.once("close", ended);
-		readline.question(prompt).then(
+		(signal ? readline.question(prompt, { signal: signal as AbortSignal }) : readline.question(prompt)).then(
 			(answer) => {
 				readline.off("close", ended);
 				resolve(answer);

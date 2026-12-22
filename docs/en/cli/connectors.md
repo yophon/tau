@@ -139,7 +139,7 @@ If any server with `direct` tools is still connecting when the session starts, t
 |---|---|
 | `tau mcp list` | Lists each server, the file it comes from and the credentials it uses. Lines with configuration problems start with `!`, and the exit code is then 1 |
 | `tau mcp list --check` | Also connects to each server once and reports `ok`, the protocol version and the tool count, or `failed: <reason>`. See the notes below |
-| `/mcp` | Shows each server in the session: connected (`●`), connecting (`◐`), not connected (`○`), offline (`✗` with the reason) |
+| `/mcp` | Shows each server in the session: connected (`●`), connecting (`◐`), not connected (`○`), offline (`✗` with the reason; for a local server that ended by itself, the exit code and the last lines of its error output) |
 | `/mcp reconnect <server>` | Reconnects one server. Without a name, reconnects every server that is not connected. It reconnects with the configuration read when the session loaded and does not reread `mcp.json` |
 | `tau --no-mcp` | Loads no MCP servers for this run |
 

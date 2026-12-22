@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { accessSync, existsSync, constants as fsConstants } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { delimiter, isAbsolute, join, resolve, win32 } from "node:path";
@@ -253,6 +253,27 @@ export function killProcessTree(pid: number): void {
 	}
 }
 
+/** How long a command that was stopped may keep its output open once its own process ended. */
+const PIPE_GRACE_MS = 1_000;
+
+/**
+ * Stop a command whose output we read through pipes. Killing the tree can miss a process whose parent
+ * already ended, or one that started while the tree was listed; it holds the pipes, and "close" would
+ * come only when it ends by itself. So once the command's own process is gone, the pipes are given up.
+ */
+export function stopCommand(child: ChildProcess): void {
+	if (child.pid) killProcessTree(child.pid);
+	const giveUp = (): void => {
+		const timer = setTimeout(() => {
+			child.stdout?.destroy();
+			child.stderr?.destroy();
+		}, PIPE_GRACE_MS);
+		child.once("close", () => clearTimeout(timer));
+	};
+	if (child.exitCode !== null || child.signalCode !== null) giveUp();
+	else child.once("exit", giveUp);
+}
+
 /**
  * Variables worked out when each command starts, over the base environment (P43: the CLI's
  * TAU_SESSION_*, pi's PI_* session variables). An undefined value removes an inherited one.
@@ -347,7 +368,7 @@ export class NodeShell implements Shell {
 			});
 
 			const onAbort = (): void => {
-				if (child.pid) killProcessTree(child.pid);
+				stopCommand(child);
 			};
 
 			const settle = (outcome: { ok: true; value: ShellExecResult } | { ok: false; error: ShellError }): void => {
@@ -362,7 +383,7 @@ export class NodeShell implements Shell {
 			if (timeoutMs !== undefined) {
 				timeoutId = setTimeout(() => {
 					timedOut = true;
-					if (child.pid) killProcessTree(child.pid);
+					stopCommand(child);
 				}, timeoutMs);
 			}
 			options?.signal?.addEventListener("abort", onAbort, { once: true });

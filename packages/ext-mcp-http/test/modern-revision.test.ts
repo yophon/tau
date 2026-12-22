@@ -13,6 +13,7 @@ import {
 } from "@yophon/tau-kernel";
 import { createUiHost, type RegisteredCommand, type UiHostApi, uiHostOf } from "../../host-ext/src/index.ts";
 import {
+	createHttpMcpExtension,
 	createMcpServers,
 	encodeHeaderValue,
 	type JsonRpcMessage,
@@ -1034,5 +1035,47 @@ describe("SSE reader cancel", () => {
 		} finally {
 			process.off("unhandledRejection", onUnhandled);
 		}
+	});
+});
+
+describe("P125: createHttpMcpExtension's protocolNegotiation", () => {
+	it("shakes hands by default and asks for 2026-07-28 with auto", async () => {
+		const first = async (protocolNegotiation?: "auto"): Promise<{ methods: string[]; tools: string[] }> => {
+			const methods: string[] = [];
+			const platform = {
+				createUtf8Decoder: createIncrementalUtf8Decoder,
+				fetch: async (_url: string, init: PlatformRequestInit): Promise<PlatformResponse> => {
+					const { id, method } = JSON.parse(String(init.body)) as { id?: number; method: string };
+					methods.push(method);
+					const result =
+						method === "server/discover"
+							? discoverResult()
+							: method === "tools/list"
+								? { resultType: "complete", tools: [{ name: "echo", inputSchema: { type: "object" } }] }
+								: undefined;
+					const body = result ? { jsonrpc: "2.0", id, result } : undefined;
+					return {
+						ok: result !== undefined,
+						status: result ? 200 : 400,
+						headers: { get: (name: string) => (name === "content-type" ? "application/json" : null) },
+						text: async () => (body ? JSON.stringify(body) : "handshake not supported"),
+						body: null,
+					};
+				},
+			} as unknown as Platform;
+			const handle = createHttpMcpExtension({
+				servers: [{ name: "srv", url: "http://mcp.test/mcp" }],
+				platform,
+				...(protocolNegotiation ? { protocolNegotiation } : {}),
+			});
+			const registry = await loadWithHost([handle.extension]);
+			await handle.connect();
+			return { methods, tools: [...registry.tools.keys()] };
+		};
+		assert.equal((await first()).methods[0], "initialize");
+		const auto = await first("auto");
+		assert.equal(auto.methods[0], "server/discover");
+		assert.ok(!auto.methods.includes("initialize"));
+		assert.ok(auto.tools.includes("mcp__srv__echo"));
 	});
 });

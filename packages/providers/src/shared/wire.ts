@@ -11,6 +11,14 @@ export function sanitizeSurrogates(text: string): string {
 }
 
 /**
+ * A tool result's text for the protocols without a field that marks a failure (both of OpenAI's): the
+ * model reads it from the text, unless it already begins that way.
+ */
+export function toolResultText(text: string, isError: boolean): string {
+	return isError && !/^\s*error\b/i.test(text) ? `Error: ${text}` : text;
+}
+
+/**
  * Tool call ids for Chat Completions replay, from pi's normalizeToolCallId:
  * Responses-style `call_id|item_id` ids are sanitized and held to 40 characters
  * (keeping calls that share a call_id distinct); OpenAI's own endpoint caps

@@ -43,7 +43,7 @@ import {
 	resolveTranscript,
 } from "./shared/transcript.ts";
 import { transformMessages } from "./shared/transform.ts";
-import { applyHeaderChanges, responseHeaders, sanitizeSurrogates, shortHash } from "./shared/wire.ts";
+import { applyHeaderChanges, responseHeaders, sanitizeSurrogates, shortHash, toolResultText } from "./shared/wire.ts";
 
 /** The `api` field recorded on assistant messages, as in pi. */
 export const OPENAI_RESPONSES_API = "openai-responses";
@@ -146,15 +146,16 @@ function userItem(content: string | (TextContent | ImageContent)[]): WireItem | 
 }
 
 /** pi convertToolResultOutput: text alone stays a string; images make an input_text/input_image list. */
-function toolResultOutput(content: (TextContent | ImageContent)[]): string | WireItem[] {
+function toolResultOutput(content: (TextContent | ImageContent)[], isError: boolean): string | WireItem[] {
 	const text = content
 		.filter((block): block is TextContent => block.type === "text")
 		.map((block) => block.text)
 		.join("\n");
 	const images = content.filter((block): block is ImageContent => block.type === "image");
 	const hasText = text.trim().length > 0;
-	if (images.length === 0) return sanitizeSurrogates(hasText ? text : "(no tool output)");
-	return [...(hasText ? [{ type: "input_text", text: sanitizeSurrogates(text) }] : []), ...images.map(inputImage)];
+	if (images.length === 0) return toolResultText(sanitizeSurrogates(hasText ? text : "(no tool output)"), isError);
+	const shown = hasText ? sanitizeSurrogates(text) : isError ? "(see attached image)" : "";
+	return [...(shown ? [{ type: "input_text", text: toolResultText(shown, isError) }] : []), ...images.map(inputImage)];
 }
 
 function assistantItems(
@@ -236,7 +237,11 @@ export function messagesToInput(
 				break;
 			case "toolResult": {
 				const [callId] = message.toolCallId.split("|");
-				input.push({ type: "function_call_output", call_id: callId, output: toolResultOutput(message.content) });
+				input.push({
+					type: "function_call_output",
+					call_id: callId,
+					output: toolResultOutput(message.content, message.isError),
+				});
 				break;
 			}
 			case "system":

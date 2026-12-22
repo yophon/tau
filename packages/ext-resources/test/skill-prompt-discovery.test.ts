@@ -159,11 +159,7 @@ describe("P41a: the host's directories, flags and command lists", () => {
 	it("enableSkillCommands off keeps /skill:name out of lists but registered; a second copy in the registry does nothing", async () => {
 		await withTempDir(async (dir) => {
 			await skill(join(dir, "user", "alpha"), "alpha");
-			const hidden = await load(
-				{ defaultSkillPaths: () => [join(dir, "user")], skillCommands: () => false },
-				dir,
-				true,
-			);
+			const hidden = await load({ defaultSkillPaths: () => [join(dir, "user")], skillCommands: false }, dir, true);
 			const command = commandsOf(hidden.registry).get("skill:alpha");
 			assert.ok(command);
 			assert.equal(command.hidden, true);

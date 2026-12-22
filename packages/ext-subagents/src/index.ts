@@ -38,7 +38,7 @@ import type {
 	Tool,
 	Usage,
 } from "@yophon/tau-kernel";
-import { createServiceKey, messageText } from "@yophon/tau-kernel";
+import { AbortHandle, createServiceKey, messageText } from "@yophon/tau-kernel";
 import type { PermissionMode } from "@yophon/tau-permissions";
 import {
 	AGENT_EFFORTS,
@@ -184,7 +184,7 @@ interface SubagentRecord extends BackgroundTask {
 	model?: string;
 	mode?: PermissionMode;
 	messages: AgentMessage[];
-	controller?: AbortController;
+	controller?: AbortHandle;
 	/** The background run in flight (a stopped run is awaited before the agent resumes). */
 	run?: Promise<unknown>;
 	handle?: SubagentHandle;
@@ -619,16 +619,15 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 
 		/** Run a record in the background; its result comes back as a follow-up message. */
 		const runInBackground = (record: SubagentRecord, prompt: string, ctx: ExtensionContext, resumed: boolean): void => {
-			const controller = new AbortController();
+			const controller = new AbortHandle();
 			const task = ctx.tasks?.register(record.id, () => controller.abort());
 			record.controller = controller;
-			// A host AbortSignal satisfies the kernel's structural TauAbortSignal.
-			const run = runRecord(record, prompt, ctx, controller.signal as unknown as TauAbortSignal, undefined, "")
+			const run = runRecord(record, prompt, ctx, controller.signal, undefined, "")
 				.catch(() => undefined)
 				.finally(() => {
 					record.controller = undefined;
 					if (record.run === run) record.run = undefined;
-					if (task?.finish() === false || controller.signal.aborted) return;
+					if (task?.finish() === false || controller.isAborted) return;
 					const label = record.name ? `${record.id} "${record.name}"` : record.id;
 					(ctx.writer ?? api).sendMessage(
 						{

@@ -6,6 +6,7 @@
 // This package is the Streamable HTTP extension; @yophon/tau-ext-mcp builds on
 // the same core and adds a stdio transport for Node hosts.
 import type { Extension, Platform } from "@yophon/tau-kernel";
+import type { McpProtocolNegotiation } from "./client.ts";
 import { StreamableHttpTransport } from "./http.ts";
 import { createMcpServers, type McpServerConfig, type McpServerStatus } from "./servers.ts";
 
@@ -176,6 +177,11 @@ export interface HttpMcpOptions {
 	 * Off by default: mobile hosts keep no idle connection; tools are listed at connect.
 	 */
 	serverNotifications?: boolean;
+	/**
+	 * "auto" asks each server for MCP 2026-07-28 first; "legacy" (default) only shakes hands. Over HTTP a
+	 * probe nobody answers fails the connection instead of falling back, so "auto" suits steady networks.
+	 */
+	protocolNegotiation?: McpProtocolNegotiation;
 }
 
 export interface HttpMcpHandle {
@@ -196,6 +202,7 @@ export function createHttpMcpExtension(options: HttpMcpOptions): HttpMcpHandle {
 		platform,
 		clientInfo: CLIENT_INFO,
 		onStatus: options.onStatus,
+		...(options.protocolNegotiation ? { protocolNegotiation: options.protocolNegotiation } : {}),
 		createTransport: (config) => {
 			if (!config.url) throw new Error(`MCP server "${config.name}" must define url`);
 			return new StreamableHttpTransport({

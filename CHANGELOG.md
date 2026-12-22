@@ -4,6 +4,16 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P125: protocols, extension and host packages)
+- OpenAI Chat Completions and Responses: a failed tool result starts with `Error: ` (unless its text already begins with "error"); these protocols have no failure flag, so the model could not tell.
+- A first failure whose `Retry-After` is over `maxAgentDelayMs` fires `auto_retry_end` with `attempt` 0 and the reason; it ended without one.
+- `ctx.ui.confirm(title, message?, dialog?)` takes `UiDialogOptions` like `select`. Approvals asked through it pass the call's signal, and a `PermissionRequest` hook process is stopped when the call is cancelled.
+- A stdio MCP server that ends by itself is reported with the start failure, or its exit code and the last lines of stderr, instead of `MCP connection closed`. `McpTransport` has an optional `closeReason()`.
+- `createHttpMcpExtension` takes `protocolNegotiation` (default `"legacy"`).
+- A stopped or timed-out command no longer waits for a process the kill missed that still holds its output: one second at most.
+- `assembly.load()`: an extension skipped as optional no longer adds one `ignored after constraint` warning per tail extension.
+- `ext-subagents` and `BrowserMemoryFileSystem` use no host globals. The kernel exports `encodeUtf8` (`@yophon/tau-ext-lsp` no longer does). `ResourcesExtensionOptions.skillCommands` also takes a boolean.
+
 ### Fixed (P124: kernel error paths)
 Runs:
 - A cancel signal from the host that throws while the kernel stops listening to it no longer makes `prompt()` throw or skips `agent_settled`; the error goes to the error sink as `abort`. One that throws while the kernel starts listening fails that call and no longer leaves the agent busy for good.

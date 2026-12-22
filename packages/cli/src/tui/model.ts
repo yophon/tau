@@ -812,7 +812,7 @@ function reduceEvent(previous: UiState, event: HostAgentEvent, at?: number): UiS
 						{
 							kind: "notice",
 							tone: "error",
-							text: `Gave up after ${event.attempt} attempts: ${readableError(event.finalError)}`,
+							text: `${event.attempt === 0 ? "Not retried" : `Gave up after ${event.attempt} attempts`}: ${readableError(event.finalError)}`,
 						},
 					)
 				: state;

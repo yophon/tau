@@ -446,3 +446,32 @@ test("tool_call permission (P35): ask from one handler beats allow from another"
 	assert.equal(asked, 1);
 	assert.equal(executions.length, 1);
 });
+
+test("P125: an abort reaches ctx.ui.confirm, so the host can close the question", async () => {
+	const { tool } = probeTool("bash");
+	const controller = new TestAbortController();
+	let closed = false;
+	const agent = new Agent(
+		withCompat(
+			await withPermissions({
+				config,
+				platform: scripted(toolCallTurn("bash", { command: "npm test" })),
+				tools: [tool],
+				policy: createDefaultPolicy({ mode: "supervised" }),
+				ui: {
+					...fakeUi(true),
+					confirm: (_title, _message, dialog) =>
+						new Promise((resolve) => {
+							dialog?.signal?.addEventListener("abort", () => {
+								closed = true;
+								resolve(false);
+							});
+							controller.abort();
+						}),
+				},
+			}),
+		),
+	);
+	await drain(agent, "go", controller.signal);
+	assert.equal(closed, true);
+});

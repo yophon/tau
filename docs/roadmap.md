@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)和[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)和[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -54,7 +54,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P122](specs/phase-122-interface-cleanup.md) 接口清理：把“能跑、不报错，行为却和直觉不一样”的接口改掉（技术债 #47、#67–#71、#75）。用户 2026-12-21 确认，五处取舍都按推荐做，2026-12-22 完成（D118）。
 - ✅ [P123](specs/phase-123-structured-output.md) 结构化输出：给一个 JSON Schema，提问结束时拿到通过校验的值。新包 `@yophon/tau-ext-output` 和 `tau -p --output-schema`，2026-12-22 完成（D119）。
 - ✅ [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修：还清技术债 #42、#50、#52、#53、#54、#60，拆分 `extensions.ts`，通读内核并修掉查出的问题。九处行为取舍由用户定，六处改、三处不改，列在规格书里。2026-12-22 完成（D120）。
-- ⬜ P125 协议、扩展包与宿主包的债：#39、#56、#57、#59、#73；`ext-subagents` 和 `BrowserMemoryFileSystem` 直接用全局接口（#72 里不依赖发布的部分）；`ext-resources` 的 `skillCommands` 只收函数；`move-to-background.test.ts` 的超时用例满载时卡满 60 秒，查是不是没杀掉子进程。规格书未写。
+- ✅ [P125](specs/phase-125-protocol-and-package-debt.md) 协议、扩展包与宿主包的债：还清 #39、#56、#57、#59、#73 和 #72 里不依赖发布的部分；停止命令时漏杀的后代不再拖住它。2026-12-22 完成（D121）。
 - ⬜ P126 命令行的债：#38、#46、#48、#58、#74、#76。规格书未写。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
@@ -487,19 +487,16 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 | 36 | `smoke:browser:runtime`（浏览器里跑内核与 OPFS）在 CI 上超时过一次（20 秒内 Chrome 没报结果，stderr 只有 dbus 的报错），重跑通过（P59 文档提交的 CI，run 40064221954）；之后没再出现 | CI 偶尔红一次 | P62f 已把超时放宽到 40 秒，超时报错带上页面何时发出第一个模型请求；再出现时看它卡在页面加载还是模型那边 |
 | 37 | `scripts/` 里几处在 Windows 上用 `shell: true` 跑 `npm.cmd` 并传参数数组（smoke-pack、build-packages、publish），Node 24 报 DEP0190 弃用警告（P62） | 以后的 Node 可能改成报错；发布与 pack smoke 在 Windows 上跑不了 | 动发布脚本时把命令与参数自己拼成一条带引号的命令行，或改用 `npm.cmd` 的绝对路径不经 shell |
 | 38 | `tau serve remote on`/`off` 重启常驻服务时只带默认参数，上次 `tau serve start -m …` 给的参数丢了；`restart` 用这次命令行给的（P62g 查到） | 用 `-m` 等参数起的服务，开关远程访问后换回缺省模型 | 启动参数记进 `daemon.json`，`remote on\|off` 与不带参数的 `restart` 沿用 |
-| 39 | Windows 上 stdio MCP 服务器的命令找不到时（包括 P64 起参数写进 `command` 的配置），显示的原因只有「MCP connection closed」：cross-spawn 经 cmd.exe 启动，cmd.exe 起来了才发现找不到，ENOENT 走传输层的错误事件，「不是内部或外部命令」进了服务器的 stderr（P64 查到） | 配错了不容易看出是命令写错 | 连接在初始化前就关闭时，原因里带上传输层的错误或 stderr 的最后几行 |
 | 44 | Windows 的 CI 上 `cli/test/p55.test.ts` 的检查点清理用例，CLI 子进程启动 171 ms 就以 `0xC000001D`（非法指令）退出、没有输出（P77b 的 CI run 48790815542；本机和 ubuntu 都过，重跑全绿） | 只碰到过一次，看起来是 runner 上 node 进程的原生崩溃，和代码无关 | 再出现就把子进程的退出码和 stderr 打进断言信息，查是不是同一台 runner、同一个 node 版本 |
 | 46 | CLI 的 `navigation-host.ts` 用两种办法找注册表的导航：`/tree` 按 Agent（工作区建 Agent 时 `attachNavigation`），分叉和换会话前的两个事件按注册表（P79 的 `treeNavigationOf`）（P79 实施时查到） | 同一件事两套查法，没有行为差别 | `navigateTree` 改用 `treeNavigationOf`，删掉 `attachNavigation` 和工作区里那一行 |
 | 48 | 任务运行时 TUI 自己的重绘把测试进程的事件循环占去约 60–70%（空闲机器上 5 ms 定时器 3 秒只跑 59–76 次，界面空闲时 185 次；每次按键约 80–90 ms）——#41 TUI 用例超时的真正来源（P78b 实施时用临时探针量到，探针已删） | 全量测试负载下 TUI 用例的每步 I/O 都排在重绘后面；真实终端里的代价没量过 | 量一下真实终端里运行中的重绘频率与耗时，看是否该节流 `packages/cli/src/tui` 的刷新 |
 | 55 | RN 和微信小程序没有真机验证：P115 只跑到平台适配器和打包产物（裸 QuickJS 加假 `wx.request`、Node 的 fetch）。expo/fetch、Hermes、真实 `wx.request` 和小程序基础库没有参与 | 真机上的网络流式、取消和编码行为靠推断 | 用户有空时各跑一次 `test-fixtures/scenarios` 的四个场景 |
-| 56 | `createHttpMcpExtension`（`ext-mcp-http`，移动端和浏览器用）不能选协议探测，固定走旧握手（P117 只改了 Node 的 `createMcpExtension`） | 只支持 MCP 2026-07-28 的 HTTP 服务器在移动端和浏览器宿主上连不上 | 给它加 `protocolNegotiation` 选项，默认仍是旧握手（HTTP 下探测无回应不回退，弱网风险大） |
-| 57 | `Assembly.load()` 给每个收尾项加 `after: 所有中间项`，中间项因驱动不支持被跳过时，每个收尾项各出一条 `ignored after constraint on absent …` 警告；P117 起默认多一个收尾项（审批） | 自定义驱动加可选扩展时警告成倍出现 | 收尾项的顺序约束只对实际装上的中间项生成 |
 | 58 | CLI 的审计按工具调用 id 区分调用，父子代理共用一张表：id 相同时父轮的 `turn_end` 会把子代理还在等审批的调用记成 `policy_deny`；子代理被拒的调用只在父代理一轮结束时写账本（P117 修审批残留时发现，前一条实测约 6 次出现 1 次，后一条是读代码推断） | 真实模型的调用 id 一般不重复，影响面未评估 | 审计的键加上发起调用的 Agent |
-| 59 | `ctx.ui.confirm` 不收取消信号：没给 `ask`、靠 `ctx.ui` 审批的宿主，调用被取消后对话框收不回；PermissionRequest 钩子进程同样收不到 | 只影响自己实现 `ctx.ui` 而不给 `ask` 的宿主 | `host-ext` 的 `UiCapability.confirm` 加可选的信号参数 |
-| 72 | 包与发布：npm 上只有 10 个包且同号不同码；包导出 `.ts` 源码迫使使用方跟着配 tsconfig；CLI 的主入口一引入就启动；`host-ext` 的 `./ui` 不完整；`cross-spawn` 缺声明；两个包主入口导出过多；`ext-subagents`、`BrowserMemoryFileSystem` 用了全局接口却标称纯 ES；MCP 客户端版本写死 | 外部使用者现在只能从克隆安装；裸引擎里个别功能会失败。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 发 0.3.0 时一并处理（用户决定何时发） |
-| 73 | 模型协议：`isError` 在 OpenAI 两种协议下不传；配了备用模型后密钥失效也悄悄换模型；`Retry-After` 超限的原因第一次失败时看不到；小程序适配器发现不了迟到的非 2xx | 个别失败不重试或原因不可见。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 逐条修，各带测试 |
+| 72 | 包与发布：npm 上只有 10 个包且同号不同码；包导出 `.ts` 源码迫使使用方跟着配 tsconfig；CLI 的主入口一引入就启动；`host-ext` 的 `./ui` 不完整；`cross-spawn` 缺声明；两个包主入口导出过多；MCP 客户端版本写死 | 外部使用者现在只能从克隆安装。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | 发 0.3.0 时一并处理（用户决定何时发） |
 | 74 | CLI：常驻服务与同进程运行在十处行为不一致（`TAU_MODEL`、`-m`、审计入口、工具集、启动诊断等）；二十多种写错的输入被悄悄忽略；十处帮助文字与行为不符 | 用户照帮助文字操作得不到预期结果，写错配置没有提示。全量见 [P119 实施记录](specs/phase-119-docs.md#写文档时发现的代码问题) | CLI 专门排一个阶段；帮助文字里的文档路径 P120 改成网站地址 |
 | 76 | P121 实施中发现、没有处理的：协议的 `thread/fork`、`thread/import` 没有 `permissionMode`；用户的 `!` 命令的 shell 不随 worktree 移动；`ext-lsp` 用 `ctx.cwd` 解析相对路径，移动那一轮是旧目录；第三方扩展调 `process.cwd()` 在常驻服务里拿到服务的目录；常驻服务模式下 `/trust` 只记在内存里的决定到不了服务进程。全量见 [P121 实施记录](specs/phase-121-security-and-delivery.md#另外发现没有处理的) | 少见路径上的行为和单进程 TUI 不一致 | 遇到实际问题再改；扩展文档可以先提醒用会话提供的目录而不是 `process.cwd()` |
+
+（P125 还清：#39、#56、#57、#59、#73。逐条见 [P125](specs/phase-125-protocol-and-package-debt.md)，其中四处有意不改。）
 
 （P124 还清：#42、#50、#52、#53、#54、#60。逐条见 [P124](specs/phase-124-kernel-debt.md)。）
 

@@ -202,8 +202,8 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 
 通过 Streamable HTTP 连接 MCP 服务器，把服务器的工具登记成 tau 的工具，名字的基本形式是 `mcp__<服务器名>__<工具名>`。字母、数字、下划线以外的字符会被换成下划线；超过 64 个字符或者换完之后和别的工具重名时，名字会被截短并加上一段哈希后缀。不依赖 Node。
 
-- **工厂函数**：`createHttpMcpExtension({ servers, platform, onStatus?, serverNotifications? })`，返回 `{ extension, connect }`。
-- **主要选项**：`servers` 的每一项是 `{ name, url, headers?, timeoutMs?, exposure?, toolExposure?, riskFromAnnotations?, description? }`；`platform` 必须显式传入，所有网络请求都走它；`serverNotifications`（默认关）为每个服务器保持一条接收通知的长连接。
+- **工厂函数**：`createHttpMcpExtension({ servers, platform, onStatus?, serverNotifications?, protocolNegotiation? })`，返回 `{ extension, connect }`。
+- **主要选项**：`servers` 的每一项是 `{ name, url, headers?, timeoutMs?, exposure?, toolExposure?, riskFromAnnotations?, description? }`；`platform` 必须显式传入，所有网络请求都走它；`serverNotifications`（默认关）为每个服务器保持一条接收通知的长连接；`protocolNegotiation` 设为 `"auto"` 时先探测 MCP `2026-07-28`，默认 `"legacy"` 只握手，只支持新版本的服务器连不上。
 - **连接时机**：`session_start` 时自动连接。宿主不触发 `session_start` 时，在注册表加载之后调用一次 `connect()`。连不上的服务器通过 `onStatus` 报告，不抛错。
 
 ## @yophon/tau-ext-mcp

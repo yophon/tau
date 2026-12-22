@@ -148,7 +148,8 @@ export function planExtensions<H extends object = NoHostApi>(
 		for (const dir of ["before", "after"] as const) {
 			for (const target of entry[dir] ?? []) {
 				if (!edges.has(target)) {
-					warnings.push(`${id}: ignored ${dir} constraint on absent ${target}`);
+					// One that was skipped has its own warning already.
+					if (!nodes.has(target)) warnings.push(`${id}: ignored ${dir} constraint on absent ${target}`);
 					continue;
 				}
 				const [later, earlier] = dir === "before" ? [target, id] : [id, target];

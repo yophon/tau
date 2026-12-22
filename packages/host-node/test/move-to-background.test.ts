@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { type BackgroundTaskInfo, ShellError } from "@yophon/tau-kernel";
 import { NodeBackgroundShell } from "../src/background.ts";
+import { NodeShell } from "../src/shell.ts";
 
 const node = JSON.stringify(process.execPath.replaceAll("\\", "/"));
 
@@ -119,6 +120,49 @@ describe("P39d: NodeBackgroundShell.run", () => {
 			(error: unknown) => error instanceof ShellError && error.code === "timeout",
 		);
 		assert.equal(gateway.list().length, 0);
+	});
+
+	it("P125: a process the kill missed does not hold a stopped command", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "tau-fg-"));
+		// The holder keeps the command's output open but is no longer in its process tree: its parent ended.
+		const pidFile = join(dir, "holder.pid").replace(/\\/g, "/");
+		const between = script(
+			dir,
+			"between",
+			`import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const holder = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] });
+writeFileSync(${JSON.stringify(pidFile)}, String(holder.pid));
+holder.unref();`,
+		);
+		const top = script(
+			dir,
+			"top",
+			`import { spawn } from "node:child_process";
+spawn(process.execPath, [${JSON.stringify(between)}], { stdio: "inherit" });
+setTimeout(() => {}, 30000);`,
+		);
+		const command = `${node} ${top}`;
+		try {
+			for (const run of [
+				() => new NodeBackgroundShell(dir, { dir: join(dir, "tasks") }).run(command, { timeoutSeconds: 3 }),
+				() => new NodeShell(dir).exec(command, { timeoutSeconds: 3 }),
+			]) {
+				const started = Date.now();
+				await assert.rejects(run(), (error: unknown) => error instanceof ShellError && error.code === "timeout");
+				const took = Date.now() - started;
+				const pid = Number(readFileSync(pidFile, "utf8"));
+				process.kill(pid, 0);
+				process.kill(pid);
+				assert.ok(took < 20_000, `took ${took} ms`);
+			}
+		} finally {
+			try {
+				process.kill(Number(readFileSync(pidFile, "utf8")));
+			} catch {
+				// Already gone.
+			}
+		}
 	});
 
 	it("an abort stops a foreground command, and task_stop stops a moved one", async () => {

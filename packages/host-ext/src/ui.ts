@@ -42,7 +42,8 @@ export interface UiDialogOptions {
  * extensions must degrade gracefully.
  */
 export interface UiCapability {
-	confirm(title: string, message?: string): Promise<boolean>;
+	/** `dialog.signal` closes the question, which is then answered false. */
+	confirm(title: string, message?: string, dialog?: UiDialogOptions): Promise<boolean>;
 	input(title: string, placeholder?: string): Promise<string | undefined>;
 	/** `options` (pi, P45): hosts that cannot dismiss a dialog ignore it. */
 	select(title: string, options: string[], dialog?: UiDialogOptions): Promise<string | undefined>;

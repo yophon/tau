@@ -36,7 +36,13 @@ import {
 	TOOL_RESULT_IMAGES_TEXT,
 } from "./shared/transcript.ts";
 import { transformMessages } from "./shared/transform.ts";
-import { applyHeaderChanges, normalizeToolCallId, responseHeaders, sanitizeSurrogates } from "./shared/wire.ts";
+import {
+	applyHeaderChanges,
+	normalizeToolCallId,
+	responseHeaders,
+	sanitizeSurrogates,
+	toolResultText,
+} from "./shared/wire.ts";
 
 export interface OpenAICompatConfig {
 	/** Base URL up to and including the version segment, e.g. "https://api.openai.com/v1". */
@@ -235,7 +241,11 @@ function toWireMessage(message: AgentMessage, replayEmptyReasoning: boolean): Re
 			return wire;
 		}
 		case "toolResult":
-			return { role: "tool", tool_call_id: message.toolCallId, content: toolResultContentToWire(message.content) };
+			return {
+				role: "tool",
+				tool_call_id: message.toolCallId,
+				content: toolResultText(toolResultContentToWire(message.content), message.isError),
+			};
 		case "system":
 			// Only reached with midConversationSystemMessages; otherwise the transcript is collapsed first.
 			return { role: "system", content: sanitizeSurrogates(renderSystemMessageUpdate(message)) };

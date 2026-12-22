@@ -27,11 +27,11 @@
 
 tau 只实现 MCP 的客户端一侧。协议核心在 `@yophon/tau-ext-mcp-http`（纯 ES，任何环境都能跑），`@yophon/tau-ext-mcp` 在它上面加了 stdio 传输和 OAuth 登录（需要 Node）。CLI 里怎么配置见[连接外部服务](../cli/connectors.md)。
 
-下表写的是协议核心（`createMcpServers()`）和 Node 入口（`createMcpExtension()`）的能力。纯 ES 包的简化入口 `createHttpMcpExtension()` 只有服务列表、`platform`、状态回调和是否保持通知流四个选项：工具、资源、提示词和固定请求头可用，征询、根目录、`2026-07-28` 协商和 OAuth 没有对应的选项。在浏览器或小程序里要用这几项，直接调用 `createMcpServers(options)`：必填的是 `servers`、`platform`、`clientInfo`（`{ name, version }`，报给服务端的客户端名）和 `createTransport`（为一个服务配置返回一个传输层，HTTP 用 `new StreamableHttpTransport({ url, platform, headers })`）；`elicit`、`roots`、`protocolNegotiation` 是可选项。它返回 `{ extension, connect, close }`：`extension` 加载进注册表，`connect()` 发起连接（宿主发了 `session_start` 时会自动连，没发就要自己调一次），`close()` 断开全部连接。
+下表写的是协议核心（`createMcpServers()`）和 Node 入口（`createMcpExtension()`）的能力。纯 ES 包的简化入口 `createHttpMcpExtension()` 有五个选项：服务列表、`platform`、状态回调、是否保持通知流，以及是否探测 `2026-07-28`（`protocolNegotiation`）。工具、资源、提示词和固定请求头可用，征询、根目录和 OAuth 没有对应的选项。在浏览器或小程序里要用这几项，直接调用 `createMcpServers(options)`：必填的是 `servers`、`platform`、`clientInfo`（`{ name, version }`，报给服务端的客户端名）和 `createTransport`（为一个服务配置返回一个传输层，HTTP 用 `new StreamableHttpTransport({ url, platform, headers })`）；`elicit`、`roots`、`protocolNegotiation` 等是可选项。它返回 `{ extension, connect, close }`：`extension` 加载进注册表，`connect()` 发起连接（宿主发了 `session_start` 时会自动连，没发就要自己调一次），`close()` 断开全部连接。
 
 | 能力 | 支持程度 | 说明 | 主要缺口 |
 |---|---|---|---|
-| 协议版本 | 完整 | 握手时提出 `2025-11-25`，接受服务端选择 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`。`protocolNegotiation` 为 `"auto"` 时先用 `server/discover` 探测 `2026-07-28`（无握手、每个请求自带版本和能力），对方明确表示不支持时退回握手。HTTP 上探测超时、鉴权失败（401/403）和服务端故障（5xx）不算“不支持”，这次连接按失败处理；服务端列出的版本里没有 tau 支持的，连接报错 | 纯 ES 的 `createHttpMcpExtension()` 没有这个选项，固定走握手；`"auto"` 是 `tau-ext-mcp` 和 CLI 的默认值 |
+| 协议版本 | 完整 | 握手时提出 `2025-11-25`，接受服务端选择 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`。`protocolNegotiation` 为 `"auto"` 时先用 `server/discover` 探测 `2026-07-28`（无握手、每个请求自带版本和能力），对方明确表示不支持时退回握手。HTTP 上探测超时、鉴权失败（401/403）和服务端故障（5xx）不算“不支持”，这次连接按失败处理；服务端列出的版本里没有 tau 支持的，连接报错 | 无。`"auto"` 是 `tau-ext-mcp` 和 CLI 的默认值；纯 ES 的 `createHttpMcpExtension()` 默认 `"legacy"`（只握手），因为弱网下探测超时会让连接失败 |
 | 工具 | 完整 | 分页列出、调用、进度通知、取消、列表变化后重新注册；工具以 `mcp__<服务名>__<工具名>` 注册，名字里字母、数字、下划线以外的字符换成 `_`，过长或者替换后重名时末尾换成一段哈希；支持输出结构（`outputSchema` 和 `structuredContent`）；可以按服务端的标注调高风险等级 | 无 |
 | 资源 | 部分 | 列出资源和资源模板、读取资源，通过 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` 三个工具交给模型；输入框里的 `@服务名:地址` 引用；列表变化通知 | 没有单个资源的更新订阅（`resources/subscribe`） |
 | 提示词 | 完整 | 列出和获取；每个提示词注册成 `/mcp__<服务名>__<提示词名>` 命令（名字里不能出现在命令里的字符换成 `_`，替换规则和工具名的不同，连字符保留） | 要宿主的 `api` 上有 `registerCommand`（由 `@yophon/tau-host-ext` 的命令表提供），没有时提示词不会被注册 |

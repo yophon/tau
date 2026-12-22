@@ -2,7 +2,7 @@
 // standard Mcp-Method / Mcp-Name headers, and tool parameters a server marks with
 // `x-mcp-header` mirrored as Mcp-Param-{Name}. Values that are not plain header-safe ASCII
 // travel as the spec's Base64 sentinel `=?base64?…?=`.
-import { encodeBase64 } from "@yophon/tau-kernel";
+import { encodeBase64, encodeUtf8 } from "@yophon/tau-kernel";
 import { isObject } from "./jsonrpc.ts";
 
 /** Methods whose `params.name` (or `params.uri`) is mirrored into Mcp-Name. */
@@ -18,20 +18,6 @@ const PLAIN = /^(?:[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?)?$/;
 /** RFC 9110 token (`1*tchar`): what an `x-mcp-header` name may be. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const HEADER_TYPES = new Set(["string", "integer", "boolean"]);
-
-function encodeUtf8(text: string): Uint8Array {
-	const bytes: number[] = [];
-	for (const char of text) {
-		const code = char.codePointAt(0) ?? 0;
-		if (code < 0x80) bytes.push(code);
-		else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-		else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-		else {
-			bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-		}
-	}
-	return Uint8Array.from(bytes);
-}
 
 /** A header value as the spec sends it: plain when safe, otherwise the Base64 sentinel. */
 export function encodeHeaderValue(value: string): string {

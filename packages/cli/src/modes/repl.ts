@@ -41,9 +41,9 @@ export type ApprovalChoice = "once" | "always" | "deny";
 
 export function createUi(readline: Readline): UiCapability {
 	return {
-		confirm: async (title, message) => {
+		confirm: async (title, message, dialog) => {
 			if (message) console.log(dim(message));
-			const answer = await ask(readline, `${title} [y/N] `);
+			const answer = await ask(readline, `${title} [y/N] `, dialog?.signal);
 			return /^y(es)?$/i.test(answer?.trim() ?? "");
 		},
 		input: async (title) => {
@@ -253,7 +253,8 @@ export async function runTurn(agent: Agent, input: UserContent | null, readline:
 				break;
 			case "auto_retry_end":
 				if (!event.success && event.finalError !== undefined) {
-					process.stdout.write(dim(`[retry gave up after ${event.attempt}: ${firstLine(event.finalError, 120)}]\n`));
+					const what = event.attempt === 0 ? "not retried" : `retry gave up after ${event.attempt}`;
+					process.stdout.write(dim(`[${what}: ${firstLine(event.finalError, 120)}]\n`));
 				}
 				break;
 			case "tool_result": {

@@ -109,6 +109,9 @@ async function runPrompt(input: string): Promise<void> {
 				break;
 			case "assistant_message": {
 				if (messageText(event.message) !== "") appendTranscript("\n");
+				if (event.message.stopReason === "error") {
+					appendTranscript(`[error] ${event.message.errorMessage ?? "The request failed"}\n`);
+				}
 				break;
 			}
 			default:
@@ -134,9 +137,11 @@ requireElement(form, "#prompt-form").addEventListener("submit", (event) => {
 	if (prompt === "") return;
 	const button = requireElement(runButton, "#run");
 	button.disabled = true;
-	void runPrompt(prompt).finally(() => {
-		button.disabled = false;
-	});
+	void runPrompt(prompt)
+		.catch((error: unknown) => appendTranscript(`[error] ${error instanceof Error ? error.message : String(error)}\n`))
+		.finally(() => {
+			button.disabled = false;
+		});
 });
 
 void refreshFileList();

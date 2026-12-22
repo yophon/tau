@@ -1140,7 +1140,7 @@ test("supervised headless denies tool calls instead of hanging", async () => {
 			assert.ok(cli.output().includes("Denied by policy: approval required"), cli.output());
 			assert.ok(!cli.output().includes("denied-42"), cli.output());
 			// The denial (not the command output) went back to the model.
-			assert.ok(cli.output().includes("model saw: Denied by policy"), cli.output());
+			assert.ok(cli.output().includes("model saw: Error: Denied by policy"), cli.output());
 		} finally {
 			await mock.close();
 		}
@@ -1399,7 +1399,7 @@ test("settings rules and --allowed-tools decide in -p; the audit names the rule 
 			assert.equal(await cli.waitForExit(), 0, cli.output());
 			const results = toolMessages(mock.requests[3]);
 			assert.match(results[0], /allowed-42/, "allow rule ran it without a UI");
-			assert.match(results[1], /^Denied by policy: Bash\(curl \*\) \(deny rule in ~\/\.tau\/settings\.json\)/);
+			assert.match(results[1], /^Error: Denied by policy: Bash\(curl \*\) \(deny rule in ~\/\.tau\/settings\.json\)/);
 			assert.doesNotMatch(results[2], /Denied/, "--allowed-tools");
 			const ledger = await readFile(
 				join(home, ".tau", "audit", (await import("node:fs")).readdirSync(join(home, ".tau", "audit"))[0]),

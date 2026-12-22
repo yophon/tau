@@ -60,8 +60,6 @@ function downgradeUnsupportedImages(messages: AgentMessage[], target: TransformT
  *   its signature or field name belongs to another protocol — and is dropped: sent as
  *   text, the new model took it for part of its reply (pi 1.3); text and tool calls of a
  *   different model lose their signatures (pi);
- * - errored/aborted assistant turns are skipped (dangling tool calls, partial
- *   thinking) so the model resumes from the last valid state;
  * - every tool call gets a result: orphaned calls receive a synthetic
  *   "No result provided" error result before the next assistant turn.
  */

@@ -119,7 +119,7 @@ export interface ResourcesExtensionOptions {
 	/** P41 (pi -np): only the explicit prompt paths load. */
 	noPrompts?: Flag;
 	/** P41 (pi enableSkillCommands): false keeps /skill:name out of command lists; typing it still works. */
-	skillCommands?: () => boolean;
+	skillCommands?: Flag;
 }
 
 const readList = (list: PathList | undefined): string[] => (typeof list === "function" ? list() : (list ?? []));
@@ -711,7 +711,7 @@ export function createResourcesExtension(options: ResourcesExtensionOptions = {}
 				}
 				// `/skill:<name> [args]` sends the skill to the model (pi _expandSkillCommand); with
 				// enableSkillCommands off (pi) the command stays out of command lists but still works.
-				const listed = options.skillCommands?.() !== false;
+				const listed = options.skillCommands === undefined || readFlag(options.skillCommands);
 				for (const skill of resources.skills) {
 					commandsOf(api).registerCommand?.(`skill:${skill.name}`, {
 						description: skill.description,

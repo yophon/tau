@@ -138,7 +138,7 @@ The same kind of failure, read the wrong way
 
 这张表是概括。实际的判断分两步：模型通道给失败附带了分类时用它；没有分类时，用错误文字去匹配一组固定的写法（例如 `rate limit`、`overloaded`、`fetch failed`、`timeout`、`ECONNRESET`、独立出现的 `429` 或 `503`）。所以自己写的模型通道抛出的错误，文字要落在这些写法里才会被重试。完整的写法见 [`packages/providers/src/shared/retry.ts`](../../../packages/providers/src/shared/retry.ts)。
 
-**一次不可重试的失败不会开始重试。** 如果它是这次提问遇到的第一个失败，宿主不会收到任何重试事件：直接收到一条出错的回复，然后运行结束（配了备用模型时可能改为切换模型，见下文）。如果它出现在几次重试之后，宿主会收到一个 `success` 为 `false` 的 `auto_retry_end`。
+**一次不可重试的失败不会开始重试。** 如果它是这次提问遇到的第一个失败，宿主一般不会收到重试事件（例外是服务要求等待太久，见下文）：直接收到一条出错的回复，然后运行结束（配了备用模型时可能改为切换模型，见下文）。如果它出现在几次重试之后，宿主会收到一个 `success` 为 `false` 的 `auto_retry_end`。
 
 ```text
 A failure that is not transient: no retry and no retry event
@@ -200,7 +200,7 @@ The second turn of a run fails once: the first turn's text is kept
 
 - **等待是真实的时间。** 等待通过平台的 `sleep` 进行，默认从 2 秒起。测试里把 `baseDelayMs` 设小。
 - **平台没有 `sleep` 时不重试。** `defaultPlatform()` 提供了它。自己写的平台不提供 `sleep` 时，重试扩展装上也不会重试（备用模型仍然可用）。
-- **服务给了等待时间时听服务的。** 响应带 `retry-after-ms` 或 `Retry-After` 头时（前者优先），用它代替退避时间。如果它超过 `maxAgentDelayMs`，就不再重试；此前已经重试过的话，`auto_retry_end` 的 `finalError` 是 `Server requested <N>s retry delay (max: <M>s)`。这项检查只在 `maxAgentDelayMs` 大于 0 时进行。
+- **服务给了等待时间时听服务的。** 响应带 `retry-after-ms` 或 `Retry-After` 头时（前者优先），用它代替退避时间。如果它超过 `maxAgentDelayMs`，就不再重试，`auto_retry_end` 的 `finalError` 是 `Server requested <N>s retry delay (max: <M>s)`。如果这是第一次失败，这个事件的 `attempt` 是 0，前面没有 `auto_retry_start`。这项检查只在 `maxAgentDelayMs` 大于 0 时进行。
 - **等待期间可以取消。** 用户取消运行时等待立即结束，运行以取消告终。
 - **必须放在注册表的最后。** 它要在其他扩展处理完这一轮之后再决定是否重来。有压缩扩展时，压缩在前，重试在后。
 - **只重试从回复流里抛出的失败。** 模型通道是一个返回异步迭代器的函数。自己写模型通道时，失败要在迭代过程中抛出（用 `async function*` 写的通道，函数体里的 `throw` 就是这样）。通道函数如果在被调用的那一刻、还没有返回迭代器时就同步抛错，这个错误从 `agent.prompt()` 抛出，既不会变成出错的回复，也不会被重试。
@@ -212,7 +212,7 @@ The second turn of a run fails once: the first turn's text is kept
 | 事件 | 字段 | 什么时候 |
 |---|---|---|
 | `auto_retry_start` | `attempt`（第几次重试，从 1 开始）、`maxAttempts`、`delayMs`、`errorMessage` | 决定重试、开始等待之前 |
-| `auto_retry_end` | `success`、`attempt`、`finalError?` | 这一组重试结束：成功、次数用完或被取消 |
+| `auto_retry_end` | `success`、`attempt`、`finalError?` | 这一组重试结束：成功、次数用完或被取消；`attempt` 为 0 表示服务要求等待太久，没有重试 |
 
 注意 `auto_retry_end` 的时机：成功时，它在重试得到的回答流完之后才到，紧接着是那条回答的 `assistant_message`。所以不要用它来判断“可以开始显示回答了”。被取消时 `finalError` 是 `Retry cancelled`。
 

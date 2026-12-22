@@ -468,7 +468,10 @@ export class McpClient {
 			transport.onMessage((message) => this.handleMessage(message)),
 			// Transport errors are reported only; pending requests fail when the transport closes.
 			transport.onError((error) => this.emitError(error)),
-			transport.onClose(() => this.markClosed(new McpConnectionClosedError())),
+			transport.onClose(() => {
+				const reason = transport.closeReason?.();
+				this.markClosed(new McpConnectionClosedError(reason ? `MCP connection closed: ${reason}` : undefined));
+			}),
 		];
 		const { era, ...requestOptions } = options;
 		const probe = era === undefined && this.options.protocolNegotiation === "auto";
