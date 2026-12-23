@@ -17,6 +17,7 @@ import { createUiHost } from "@yophon/tau-host-ext";
 import { defaultPlatform, type ExtensionContext, ExtensionRegistry } from "@yophon/tau-kernel";
 import { matchPermissionRules, type PermissionRules, parsePermissionRule } from "@yophon/tau-permissions";
 import { mockTextTurn, mockToolCallTurn, startMockOpenAI } from "../../../test-fixtures/mock-openai.ts";
+import { effectsOf } from "../../permissions/test/builtin.ts";
 import {
 	addServerToUserConfig,
 	createLspHost,
@@ -128,7 +129,15 @@ async function editFile(registry: ExtensionRegistry, cwd: string, ui: UiCapabili
 		capabilities: { platform: defaultPlatform() },
 	} as unknown as ExtensionContext;
 	await registry.runToolResult(
-		{ type: "tool_result", toolCallId: "c1", toolName: "write", input: { path }, content: [], isError: false },
+		{
+			type: "tool_result",
+			toolCallId: "c1",
+			toolName: "write",
+			input: { path },
+			...effectsOf("write"),
+			content: [],
+			isError: false,
+		},
 		ctx,
 	);
 	// The dialog runs beside the tool result.

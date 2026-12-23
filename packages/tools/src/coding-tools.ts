@@ -12,6 +12,7 @@ import {
 	ShellError,
 	TauError,
 	type Tool,
+	type ToolEffects,
 	type ToolResult,
 	textResult,
 	utf8CodePointLength,
@@ -304,6 +305,7 @@ function largeReadBudget(usage: ReadContextUsage | undefined): { tokens: number 
 export function createReadTool(fs: FileSystem, imageOptions: ReadToolOptions = {}): Tool {
 	return {
 		name: "read",
+		effects: { changes: "nothing" },
 		promptSnippet: "Read file contents",
 		promptGuidelines: ["Use read to examine files instead of cat or sed."],
 		description:
@@ -385,10 +387,17 @@ function readLarge(
 	return textResult(out.join("\n") + note);
 }
 
+/** write and edit change the one file in `path`. */
+const PATH_EFFECTS: ToolEffects = {
+	changes: "files",
+	paths: (args) => (typeof args.path === "string" && args.path !== "" ? [args.path] : []),
+};
+
 /** The write tool (P68: exported on its own). */
 export function createWriteTool(fs: FileSystem): Tool {
 	return {
 		name: "write",
+		effects: PATH_EFFECTS,
 		promptSnippet: "Create or overwrite files",
 		promptGuidelines: ["Use write only for new files or complete rewrites."],
 		description: "Write content to a file, creating it (and parent directories) or overwriting it entirely.",
@@ -478,6 +487,7 @@ function applyLocated(content: string, located: readonly LocatedEdit[]): string 
 export function createEditTool(fs: FileSystem): Tool {
 	return {
 		name: "edit",
+		effects: PATH_EFFECTS,
 		promptSnippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
 		// pi 1.x edit guidelines, verbatim.
 		promptGuidelines: [
@@ -570,6 +580,7 @@ It is important to remember:
 export function createApplyPatchTool(fs: FileSystem): Tool {
 	return {
 		name: "apply_patch",
+		effects: { changes: "files", paths: (args) => patchTargets(args.input) },
 		promptSnippet: "Edit, add, delete or rename several files in one patch (Codex's format)",
 		description: APPLY_PATCH_DESCRIPTION,
 		parameters: {
@@ -658,6 +669,7 @@ export function createPowerShellTool(shell: Shell, background?: BackgroundShell)
 function createShellTool(shell: Shell, background: BackgroundShell | undefined, variant: ShellToolVariant): Tool {
 	return {
 		name: variant.name,
+		effects: { command: (args) => (typeof args.command === "string" ? args.command : undefined) },
 		...(variant.promptSnippet ? { promptSnippet: variant.promptSnippet } : {}),
 		...(variant.promptGuidelines ? { promptGuidelines: variant.promptGuidelines } : {}),
 		description:
@@ -796,7 +808,7 @@ export function createTaskStopTool(background: BackgroundShell, options?: { powe
 			properties: { task_id: { type: "string", description: 'The task ID, e.g. "b1"' } },
 			required: ["task_id"],
 		},
-		risk: "low",
+		effects: { changes: "agent" },
 		execute: wrapExecute(async (args) => {
 			const task = await background.stop(requireString(args, "task_id"));
 			return {

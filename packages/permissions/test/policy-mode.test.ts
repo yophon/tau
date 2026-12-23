@@ -14,11 +14,17 @@ import {
 	isPermissionPolicy,
 	parsePermissionRule,
 } from "../src/index.ts";
+import { effectsOf } from "./builtin.ts";
 import { withPermissions } from "./with-permissions.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
-const write: ToolPolicyCall = { toolName: "write", args: { path: "src/a.ts", content: "x" }, cwd: "/work" };
-const bash: ToolPolicyCall = { toolName: "bash", args: { command: "npm test" } };
+const write: ToolPolicyCall = {
+	toolName: "write",
+	...effectsOf("write"),
+	args: { path: "src/a.ts", content: "x" },
+	cwd: "/work",
+};
+const bash: ToolPolicyCall = { toolName: "bash", ...effectsOf("bash"), args: { command: "npm test" } };
 
 describe("P66 the permission policy holds its mode", () => {
 	it("starts in supervised, setMode applies to the next assess, a one-off mode does not stick", () => {
@@ -71,7 +77,7 @@ describe("P66 the permission policy holds its mode", () => {
 		const child = childPolicy(foreign, "read-only");
 		assert.equal(child.assess(write).action, "deny", "read-only denies the write the parent allows");
 		assert.equal(child.assess(bash).action, "deny", "the parent's own deny stands");
-		assert.equal(child.assess({ toolName: "read", args: { path: "a" } }).action, "allow");
+		assert.equal(child.assess({ toolName: "read", ...effectsOf("read"), args: { path: "a" } }).action, "allow");
 		assert.equal(verdicts.length, 3, "the parent decided every call");
 		assert.ok(isPermissionPolicy(childPolicy(createDefaultPolicy(), "ci")));
 	});

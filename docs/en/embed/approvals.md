@@ -146,14 +146,16 @@ The default policy is created by `createDefaultPolicy()`. It judges a call in th
 
 ### Where risk comes from
 
-| Call | Risk |
-|---|---|
-| `read`, `grep`, `find`, `ls`, `listDir` | Low |
-| `write`, `edit`, `apply_patch` | Medium; high when the target is a protected path (`.git`, `.ssh`, `.env*` and others) |
-| `bash`, `powershell` | Medium; high when the command matches a dangerous pattern (`rm -rf`, `sudo`, `git push --force` and others) |
-| Other tools, including yours | The `risk` declared on the tool; medium if none is declared |
+Risk comes from the `effects` declared on the tool, never from the tool's name:
 
-So how your tool is treated depends on the `risk` you write on it; see [Custom tools](tools.md#risk-markers) for how. The first three rows are recognized by tool name and correspond to the tools in `@yophon/tau-tools`. For the full list of protected paths and dangerous commands, see the [CLI permissions page](../cli/permissions.md#protected-paths-and-dangerous-commands).
+| `effects` declared on the tool | Risk |
+|---|---|
+| `changes: "nothing"` or `"agent"` (such as `read`, `grep`) | Low |
+| `changes: "files"` (such as `write`, `edit`) | Medium; high when `paths` contains a protected path (`.git`, `.ssh`, `.env*` and others) |
+| `changes: "anything"`, or nothing written (such as `bash`) | Medium; high when the command given by `command` matches a dangerous pattern (`rm -rf`, `sudo`, `git push --force` and others) |
+| `risk` written as well | Replaces the base level above; protected paths and dangerous commands stay high |
+
+When `paths` or `command` throws, or returns something other than text, the call counts as high risk. Your tools are treated the same way as those in `@yophon/tau-tools`; see [Custom tools](tools.md#declaring-effects) for how to write it. For the full list of protected paths and dangerous commands, see the [CLI permissions page](../cli/permissions.md#protected-paths-and-dangerous-commands).
 
 ### Permission modes and risk
 
@@ -164,7 +166,7 @@ A permission mode expresses how much the host trusts the agent. There are six, f
 | `read-only` | Allow | Deny | Deny | Read only |
 | `supervised` | Allow | Ask | Ask | The default mode |
 | `ci` | Allow | Deny | Deny | For unattended runs: anything that would ask is denied, and `ask` is never called. File edits inside the working directory are allowed directly, under the same conditions as `accept-edits` |
-| `accept-edits` | Allow | Ask | Ask | Like `supervised`, but file edits inside the working directory (`write`, `edit`, `apply_patch`, `memory_write`) are allowed directly. Edits outside the directory still ask; edits to protected paths are high risk and still ask even inside the directory |
+| `accept-edits` | Allow | Ask | Ask | Like `supervised`, but file edits inside the working directory (`write`, `edit`, `apply_patch`, and extension tools that declare which files they change) are allowed directly. Edits outside the directory still ask; edits to protected paths are high risk and still ask even inside the directory |
 | `autonomous` | Allow | Allow | Ask | Only high-risk calls ask |
 | `bypass` | Allow | Allow | Allow | No approval by risk. `deny` and `ask` rules still apply |
 
@@ -301,13 +303,13 @@ How rules behave under each permission mode: `deny` denies in every mode; `ask` 
 ```ts
 const policy: ToolPolicy = {
 	assess: (call) => ({
-		risk: call.declaredRisk ?? "medium",
+		risk: declaredRisk(call.effects),
 		action: call.toolName.startsWith("delete_") ? "ask" : "allow",
 	}),
 };
 ```
 
-`assess` receives `{ toolName, args, declaredRisk?, cwd?, toolCallId? }` and returns `{ risk, action, reason?, riskText? }`, where `action` is `"allow"`, `"ask"` or `"deny"`. `reason` and `riskText` appear in the question and denial texts; see [The text the model sees](#the-text-the-model-sees). The package also exports `ALLOW_ALL_POLICY`, which allows everything.
+`assess` receives `{ toolName, args, effects?, cwd?, toolCallId? }` and returns `{ risk, action, reason?, riskText? }`, where `action` is `"allow"`, `"ask"` or `"deny"`. `reason` and `riskText` appear in the question and denial texts; see [The text the model sees](#the-text-the-model-sees). The package also exports `declaredRisk(effects)`, which gives the base level of a declaration without looking at paths and commands, and `ALLOW_ALL_POLICY`, which allows everything.
 
 **In the standard assembly.** Pass the same policy to `createAssembly({ permissions: { policy } })`, or as `createAgent({ policy })` for one agent only. The following comes from `examples/embed/approvals-custom.ts`. Email to the company's domain runs directly; any other address asks first:
 
@@ -317,7 +319,7 @@ const policy: ToolPolicy = {
 const policy: ToolPolicy = {
 	assess: (call) => {
 		const internal = call.toolName === "send_email" && String(call.args.to).endsWith("@example.com");
-		return { risk: call.declaredRisk ?? "medium", action: internal ? "allow" : "ask" };
+		return { risk: declaredRisk(call.effects), action: internal ? "allow" : "ask" };
 	},
 };
 ```
@@ -387,8 +389,8 @@ When a call needs a question but the approval extension has no `ask`, the call i
 ```text
 supervised, no ask handler
   list_inbox: list_inbox ran
-  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
-  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
+  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 
 supervised, the handler throws
   send_email: Denied by policy: approval failed (the approval dialog failed to open)
@@ -397,7 +399,7 @@ supervised, the handler throws
 There are three ways out; pick the one that suits your situation:
 
 - Give the approval extension an `ask`.
-- Declare tools that are genuinely harmless as `risk: "low"`.
+- Give read-only tools `effects: { changes: "nothing" }`, and tools that change something but are genuinely harmless `effects: { risk: "low" }`.
 - Switch to a more permissive permission mode, or use `allow` rules to allow the calls you need. Unattended tasks usually use `ci` plus rules.
 
 One exception: when the host provides a UI object `ctx.ui` to extensions through `AgentOptions.hostContext`, an approval extension without `ask` asks through `ctx.ui.confirm()` instead, and the user can still approve; its third argument carries the same `signal`, and the dialog should likewise be closed when it fires. When you embed tau yourself, you usually give `ask` directly.
@@ -411,7 +413,7 @@ A blocked call does not make the run fail. The model receives an error result wi
 | The policy denies directly (the permission mode does not allow it, or a `deny` rule matches) | `Denied by policy: <risk description>` |
 | The user declines (`ask` returns `false`) | `Denied by policy: approval declined (<risk description>)` |
 | The run is cancelled while waiting for an answer | `Denied by policy: approval cancelled (<risk description>)` |
-| A question is needed but there is nobody to ask | `Denied by policy: approval required (<risk description>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.` |
+| A question is needed but there is nobody to ask | `Denied by policy: approval required (<risk description>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.` |
 | A question is needed but the permission mode is `ci` | `Denied by policy: approval required (<risk description>), and ci mode never asks` |
 | `ask` threw an error | `Denied by policy: approval failed (<error message>)` |
 

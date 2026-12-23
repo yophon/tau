@@ -152,8 +152,9 @@ export function createBuildWatch(options: BuildWatchOptions = {}): Extension {
 				properties: { target: { type: "string", description: 'What to build, for example "app"' } },
 				required: ["target"],
 			},
-			// For the approval step, when the host installed one: a build runs commands, so it asks first.
-			risk: "medium",
+			// For the approval step, when the host installed one: a build may change anything (the default),
+			// so it asks first.
+			effects: { changes: "anything" },
 			// The second argument is the run's abort signal. A background build must outlive the run that
 			// started it, so it is not used here; the build has its own AbortController below.
 			async execute(args, _signal, _onUpdate, ctx) {

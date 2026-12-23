@@ -77,5 +77,5 @@ await run("timeoutMs: 60", { toolScheduling: { timeoutMs: 60 } });
 await run('toolExecution: "sequential"', { toolExecution: "sequential" });
 
 // One tool asks for it: a batch that contains a call to such a tool runs one call at a time.
-await run('executionMode: "sequential" on the tool', {}, { ...saveFile, executionMode: "sequential" });
+await run("effects: { exclusive: true } on the tool", {}, { ...saveFile, effects: { exclusive: true } });
 // #endregion

@@ -1,6 +1,6 @@
 # 注册工具和命令
 
-扩展用 `api.registerTool` 注册模型可以调用的工具。这一页讲工具的各个部分：参数、返回值、进度、取消、风险标记、执行方式，以及工具怎样调用别的工具。最后讲命令：命令是宿主提供的扩展点，不是内核的，写法上要让扩展在没有命令的宿主里也能加载。
+扩展用 `api.registerTool` 注册模型可以调用的工具。这一页讲工具的各个部分：参数、返回值、进度、取消、影响声明、执行方式，以及工具怎样调用别的工具。最后讲命令：命令是宿主提供的扩展点，不是内核的，写法上要让扩展在没有命令的宿主里也能加载。
 
 下面是一个完整的工具，取自示例里的 `build-watch` 扩展。它启动一次后台构建并立刻返回：
 
@@ -15,8 +15,9 @@ api.registerTool({
 		properties: { target: { type: "string", description: 'What to build, for example "app"' } },
 		required: ["target"],
 	},
-	// For the approval step, when the host installed one: a build runs commands, so it asks first.
-	risk: "medium",
+	// For the approval step, when the host installed one: a build may change anything (the default),
+	// so it asks first.
+	effects: { changes: "anything" },
 	// The second argument is the run's abort signal. A background build must outlive the run that
 	// started it, so it is not used here; the build has its own AbortController below.
 	async execute(args, _signal, _onUpdate, ctx) {
@@ -52,8 +53,7 @@ api.registerTool({
 | `description` | 是 | 给模型看的说明，模型据此决定什么时候调用 |
 | `parameters` | 是 | 参数的 JSON Schema，必须是一个对象。常见写法是 `{ type: "object", properties: { … }, required: [ … ] }`：`properties` 逐个描述参数（类型和给模型看的说明），`required` 列出必填参数的名字；没有参数的工具写 `{ type: "object", properties: {} }`。`parameters` 不是对象时 `registerTool` 抛 `TauError("invalid_tool")`，扩展加载失败 |
 | `execute` | 是 | 执行函数，见下一节 |
-| `risk` | 否 | 风险标记，供审批步骤使用，见[风险标记](#风险标记) |
-| `executionMode` | 否 | `"sequential"` 表示这个工具不能和别的工具同时执行，见[执行方式](#执行方式) |
+| `effects` | 否 | 声明这个工具会改动什么、能不能和别的工具同时执行，见[影响声明](#影响声明)和[执行方式](#执行方式) |
 | `exposure` | 否 | 模型怎样接触到这个工具，默认 `"direct"`：声明给模型，模型直接调用。其余取值（`"model-only"`、`"codemode"`、`"deferred"`、`"hidden"`）用于工具搜索、脚本调用这类场景，见 [`tools.ts`](../../../packages/kernel/src/tools.ts) 里 `ToolExposure` 的说明 |
 | `outputSchema` | 否 | 结果里 `structuredContent` 的 JSON Schema |
 | `promptSnippet`、`promptGuidelines` | 否 | 留给宿主拼系统提示词用的一行简介和若干条使用建议。内核不读它们。CLI 的默认系统提示词会列出当前声明给模型的工具的 `promptSnippet`（每个工具一行，没有写的只列名字）和 `promptGuidelines`。用户替换了整个系统提示词时两者都不加 |
@@ -109,11 +109,13 @@ api.registerTool({
 		properties: { targets: { type: "array", items: { type: "string" }, description: "The targets to build" } },
 		required: ["targets"],
 	},
-	// Low on its own: every start_build call it makes is assessed separately.
-	risk: "low",
-	// When the model calls several tools in one reply they normally run in parallel. A reply that
-	// contains a "sequential" tool runs all of its calls one at a time instead.
-	executionMode: "sequential",
+	effects: {
+		// Low on its own: every start_build call it makes is assessed separately.
+		risk: "low",
+		// When the model calls several tools in one reply they normally run in parallel. A reply that
+		// contains an exclusive tool runs all of its calls one at a time instead.
+		exclusive: true,
+	},
 	async execute(args, signal, onUpdate, ctx) {
 		if (!ctx?.executeTool) return errorResult("build_all needs an agent");
 		const targets = args.targets as string[];
@@ -140,24 +142,24 @@ api.registerTool({
 
 想让工作在这一次运行结束之后继续，就不要把它绑在 `signal` 上，而是登记成[后台任务](background-tasks.md)。本页开头的 `start_build` 就是这样做的。
 
-## 风险标记
+## 影响声明
 
-`risk` 取 `"low"`、`"medium"` 或 `"high"`，不写时按 `"medium"` 处理。它是内核 `Tool` 类型里的字段，但内核本身不读，读它的是审批步骤（`@yophon/tau-permissions`，[标准组合](../embed/standard-assembly.md)和 CLI 都装了它）。没有装审批步骤的 Agent 里，所有工具调用都直接执行。
+`effects` 说明一次调用会做什么，字段的完整说明见[自定义工具](../embed/tools.md#影响声明)。读它的主要是审批步骤（`@yophon/tau-permissions`，[标准组合](../embed/standard-assembly.md)和 CLI 都装了它）；检查点和语言服务器扩展也靠它知道哪些文件被改了。没有装审批步骤的 Agent 里，所有工具调用都直接执行。
 
-默认的审批策略只对它不认识的工具读 `risk`，扩展注册的工具一般属于这一类。对内置的几个工具名，策略自己判定风险，不看工具上的 `risk`：`read`、`listDir`、`grep`、`find`、`ls` 固定为低风险；`write`、`edit`、`apply_patch` 和 `bash`、`powershell` 按名字和参数判定为中或高风险。所以给一个叫 `bash` 的工具写 `risk: "low"` 不起作用。
+审批步骤在默认的 `supervised` 档位下这样处理：
 
-对读 `risk` 的工具，审批步骤在默认的 `supervised` 档位下这样处理：
-
-| 工具的 `risk` | 处理 |
+| 工具的声明 | 处理 |
 | --- | --- |
-| `"low"` | 直接执行 |
-| `"medium"`（或者没写）、`"high"` | 先询问宿主。没有人可问时拒绝，模型收到 `Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. …` |
+| `changes: "nothing"`、`changes: "agent"`，或 `risk: "low"` | 直接执行 |
+| 其他，包括没有声明 | 先询问宿主。没有人可问时拒绝，模型收到 `Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. …` |
 
-所以只读、没有副作用的工具应当声明 `risk: "low"`，否则在没有审批界面的宿主里它一次都执行不了。其余档位和规则见[审批](../embed/approvals.md)。
+所以只读、没有副作用的工具应当声明 `effects: { changes: "nothing" }`，否则在没有审批界面的宿主里它一次都执行不了。会改文件的工具应当声明 `changes: "files"` 并给出 `paths`：这样在 `accept-edits` 档位下，改工作目录里的文件不用问，CLI 的检查点也能退回它的改动。
+
+工具叫什么名字不影响处理：没有声明的工具，取名叫 `read` 也要问。写了 `risk: "low"` 的工具，碰到受保护的路径或危险命令时仍然按高风险处理。其余档位和规则见[审批](../embed/approvals.md)。
 
 ## 执行方式
 
-模型在一次回复里调用多个工具时，内核默认并行执行它们。工具标了 `executionMode: "sequential"` 时，只要这一批调用里有它，整批就改成逐个执行。会修改共享状态、不能和别的调用交错的工具用这个标记。
+模型在一次回复里调用多个工具时，内核默认并行执行它们。工具声明了 `effects: { exclusive: true }` 时，只要这一批调用里有它，整批就改成逐个执行。会修改共享状态、不能和别的调用交错的工具用这个标记。
 
 ## 工具的上下文
 
@@ -297,7 +299,7 @@ const runCommand = async (name: string): Promise<void> => {
 ## 容易踩的坑
 
 - **`ctx` 是第四个参数。** 用不到 `signal` 和 `onUpdate` 时也要占位，写成 `execute(args, _signal, _onUpdate, ctx)`。
-- **工具不声明 `risk` 时按中等风险处理。** 在带审批的宿主里它会被询问，没有人可问时被拒绝。
+- **工具不声明 `effects` 时按中等风险处理。** 在带审批的宿主里它会被询问，没有人可问时被拒绝。
 - **`start_build` 这样的后台工具不要用 `signal` 控制后台工作。** 这次运行结束或被取消后，`signal` 的使命就结束了；后台工作要用自己的取消手段，并登记成后台任务。
 - **两个扩展注册同名工具时，先登记的生效。** 冲突记在 `registry.warnings` 里，不会报错。
 - **直接依赖 `api.registerCommand` 的扩展在没有命令的宿主里加载失败**，因为调用了一个不存在的方法。用上面的可选调用。

@@ -33,8 +33,8 @@ const tool = (name: string, risk?: RiskLevel): Tool => ({
 	name,
 	description: `Example tool ${name}.`,
 	parameters: { type: "object", properties: { to: { type: "string" } } },
-	// The policy reads `risk` for tools it does not know by name. Not declared: "medium".
-	...(risk ? { risk } : {}),
+	// The policy goes by what the tool declares. Nothing declared: "medium".
+	...(risk ? { effects: { risk } } : {}),
 	execute: async () => textResult(`${name} ran`),
 });
 const tools = [tool("list_inbox", "low"), tool("send_email"), tool("delete_mailbox", "high")];

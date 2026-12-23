@@ -52,8 +52,7 @@ const shape = (tool: Tool) => ({
 	parameters: tool.parameters,
 	promptSnippet: tool.promptSnippet,
 	promptGuidelines: tool.promptGuidelines,
-	risk: tool.risk,
-	executionMode: tool.executionMode,
+	effects: JSON.stringify(tool.effects),
 	defaultActive: tool.defaultActive,
 });
 

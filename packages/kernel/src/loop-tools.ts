@@ -54,7 +54,7 @@ export function fixedTools(
 			computeLoadout: () => ({ declared: [...active.values()].map(toToolDeclaration), hidden: new Set() }),
 			requestTools: () => ({
 				has: (name) => active.has(name),
-				executionMode: (name) => active.get(name)?.executionMode,
+				isExclusive: (name) => active.get(name)?.effects?.exclusive === true,
 			}),
 			runSequential: (calls, _view, ctx, signal, batch) => runner.runSequential(calls, active, ctx, signal, batch),
 			runParallel: (calls, _view, ctx, signal, batch) => runner.runParallel(calls, active, ctx, signal, batch),

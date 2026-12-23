@@ -220,8 +220,7 @@ export class NestedToolCallRunner {
 		};
 		const record = scope.recorder.start(toolCall);
 		const tools = this.host.getTools();
-		const exclusive =
-			!scope.holdsQueue && (this.host.isSequential() || tools.get(name)?.executionMode === "sequential");
+		const exclusive = !scope.holdsQueue && (this.host.isSequential() || tools.get(name)?.effects?.exclusive === true);
 		let release: (() => void) | undefined;
 		if (exclusive) {
 			const previous = this.queueTail;

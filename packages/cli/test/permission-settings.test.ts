@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import type { UiCapability } from "@yophon/tau-host-ext";
 import { type ApprovalRequest, matchPermissionRules } from "@yophon/tau-permissions";
+import { effectsOf } from "../../permissions/test/builtin.ts";
 import { createPermissionsExtension, permissionsText } from "../src/permission-commands.ts";
 import {
 	bashRulePattern,
@@ -40,7 +41,7 @@ function request(
 	args: Record<string, unknown>,
 	extra: Partial<ApprovalRequest> = {},
 ): ApprovalRequest {
-	return { toolCallId: "t1", toolName, args, risk: "medium", ...extra };
+	return { toolCallId: "t1", toolName, args, ...effectsOf(toolName), risk: "medium", ...extra };
 }
 
 function hasGit(): boolean {

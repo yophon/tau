@@ -8,6 +8,7 @@ export {
 	type AppliedFile,
 	applyChunks,
 	applyPatch,
+	changedFiles,
 	PatchApplyError,
 	type PatchChunk,
 	type PatchHunk,

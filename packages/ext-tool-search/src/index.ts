@@ -386,7 +386,7 @@ export function createToolSearchTool(options: ToolSearchToolOptions = {}): Tool 
  */
 export function createToolSearchExtension(): Extension {
 	return (api) => {
-		api.registerTool({ ...createToolSearchTool({ tools: api }), risk: "low" });
+		api.registerTool({ ...createToolSearchTool({ tools: api }), effects: { changes: "agent" } });
 	};
 }
 

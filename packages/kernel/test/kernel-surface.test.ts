@@ -232,7 +232,7 @@ test("P100: a driver from the compose entry answers, and its tool port hands out
 		name: "echo",
 		description: "echo",
 		parameters: { type: "object", properties: {} },
-		executionMode: "sequential",
+		effects: { exclusive: true },
 		execute: async () => textResult("ran"),
 	};
 	let view: RequestTools | undefined;
@@ -262,9 +262,9 @@ test("P100: a driver from the compose entry answers, and its tool port hands out
 	);
 
 	assert.ok(view && Object.isFrozen(view));
-	assert.deepEqual(Object.keys(view).sort(), ["executionMode", "has"]);
+	assert.deepEqual(Object.keys(view).sort(), ["has", "isExclusive"]);
 	assert.equal(view.has("echo"), true);
-	assert.equal(view.executionMode("echo"), "sequential");
+	assert.equal(view.isExclusive("echo"), true);
 	assert.deepEqual(
 		declared.map((tool) => Object.keys(tool).sort()),
 		[["description", "name", "parameters"]],
@@ -281,7 +281,7 @@ test("P100: a request view the port did not make is refused before any call runs
 				try {
 					ports.tools.runSequential(
 						[],
-						{ has: () => false, executionMode: () => undefined },
+						{ has: () => false, isExclusive: () => false },
 						ports.hooks.context(),
 						undefined,
 						{

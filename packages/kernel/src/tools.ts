@@ -101,27 +101,46 @@ export interface ToolInfo {
 	promptSnippet?: string;
 	promptGuidelines?: readonly string[];
 	reachesTools?: (input: Record<string, unknown>) => "all" | readonly string[];
+	effects?: Readonly<ToolEffects>;
 	source: "builtin" | "extension";
 }
 
 export type ToolUpdateStream = "stdout" | "stderr";
 
-/** Mirrors pi's ToolExecutionMode (agent/types.ts). */
+/** How a batch of calls runs (AgentOptions.toolExecution; pi's ToolExecutionMode). */
 export type ToolExecutionMode = "sequential" | "parallel";
+
+/**
+ * What a call of a tool does to the world (P128): said once, by the tool. Permissions
+ * (@yophon/tau-permissions), checkpoints and diagnostics read it; the kernel reads only `exclusive`.
+ * Nothing declared means anything may happen.
+ */
+export interface ToolEffects {
+	/**
+	 * The most a call can change. "nothing": it only looks. "agent": the agent's own state, such as its
+	 * tasks, memory, reminders and subagents. "files": the files `paths` names. "anything" (default): all else.
+	 */
+	changes?: "nothing" | "agent" | "files" | "anything";
+	/** With changes "files": the files this call changes, as given (relative to the working directory or absolute). */
+	paths?: (args: Readonly<Record<string, unknown>>) => string[];
+	/** The shell command this call runs, for policies that look at commands. */
+	command?: (args: Readonly<Record<string, unknown>>) => string | undefined;
+	/** How risky a call is, where `changes` does not say it: "medium" for a fetch that can carry data out. */
+	risk?: "low" | "medium" | "high";
+	/**
+	 * The call runs alone: a batch with one such call runs one call at a time (pi's executionMode
+	 * "sequential"). Tools are concurrent otherwise; write and edit queue per file instead.
+	 */
+	exclusive?: boolean;
+}
 
 /**
  * A tool the agent can run. Packages may add fields by declaration merging; the kernel passes the
  * object on as it is.
  */
 export interface Tool extends ToolDefinition {
-	/**
-	 * pi semantics: "sequential" means this tool must execute one at a time —
-	 * any such tool in a batch downgrades the whole batch to sequential
-	 * execution (pi agent-loop.ts dispatch). Absent = follows the agent's
-	 * toolExecution mode (default parallel). Built-in tools stay unmarked,
-	 * mirroring pi: write/edit rely on the per-file mutation queue instead.
-	 */
-	executionMode?: ToolExecutionMode;
+	/** What a call does to the world, and whether it runs alone. See {@link ToolEffects}. */
+	effects?: ToolEffects;
 	/**
 	 * JSON Schema of `structuredContent` in successful results (pi 0.99.0). Tools that
 	 * declare it should always set `structuredContent`.
@@ -149,11 +168,6 @@ export interface Tool extends ToolDefinition {
 	 * orchestrate others list the callable tools in their own description.
 	 */
 	prepareLoadout?: (loadout: ToolLoadout) => ToolLoadoutChanges | undefined;
-	/**
-	 * How risky the tool says it is. The kernel does not read it; permission policies do
-	 * (@yophon/tau-permissions' default policy, for tools it does not classify itself).
-	 */
-	risk?: "low" | "medium" | "high";
 	/** One-line snippet for a host's tool list in the system prompt (pi). */
 	promptSnippet?: string;
 	/** Guideline bullets a host adds to the system prompt while the tool is declared (pi). */
@@ -210,6 +224,7 @@ export function toToolInfo(tool: Tool, source: ToolInfo["source"]): ToolInfo {
 		...(tool.promptSnippet ? { promptSnippet: tool.promptSnippet } : {}),
 		...(tool.promptGuidelines ? { promptGuidelines: [...tool.promptGuidelines] } : {}),
 		...(tool.reachesTools ? { reachesTools: tool.reachesTools } : {}),
+		...(tool.effects ? { effects: { ...tool.effects } } : {}),
 		source,
 	};
 }

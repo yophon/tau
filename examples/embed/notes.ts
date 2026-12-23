@@ -52,8 +52,8 @@ export function createNoteTools(store: NoteStore): Tool[] {
 		description: "List every note with its id.",
 		// `parameters` is a JSON Schema object. A tool without arguments still declares an empty one.
 		parameters: { type: "object", properties: {} },
-		// Read-only, so "low": the default policy runs low-risk calls without asking.
-		risk: "low",
+		// It only looks, so the default policy runs it without asking.
+		effects: { changes: "nothing" },
 		async execute() {
 			const notes = store.all();
 			// textResult() builds the result the model reads.
@@ -72,8 +72,8 @@ export function createNoteTools(store: NoteStore): Tool[] {
 			required: ["id"],
 		},
 		// Destructive, so "high": in the default (supervised) mode the user is asked before it runs.
-		// A tool that declares no risk counts as "medium", which is also asked about.
-		risk: "high",
+		// A tool that declares nothing counts as "medium", which is also asked about.
+		effects: { risk: "high" },
 		async execute(args) {
 			// The arguments were already checked against `parameters`, so `id` is a string here.
 			const id = String(args.id);
@@ -93,7 +93,7 @@ export function createNoteTools(store: NoteStore): Tool[] {
 			properties: { query: { type: "string", description: "Word to look for, case-insensitive" } },
 			required: ["query"],
 		},
-		risk: "low",
+		effects: { changes: "nothing" },
 		// The second argument fires when the run is cancelled; the third reports progress to the host.
 		async execute(args, signal, onUpdate) {
 			const query = String(args.query).toLowerCase();

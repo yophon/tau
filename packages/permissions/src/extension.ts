@@ -126,7 +126,7 @@ export type ApprovalHandler = (request: ApprovalRequest, signal?: TauAbortSignal
  * and so does the developer whose embedding has no approval UI yet: it names the three ways out.
  */
 const NO_HANDLER_ADVICE =
-	'Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.';
+	"Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.";
 
 export interface ToolPermissionsOptions {
 	/** The policy; a function is read on every call (a host that swaps policies, e.g. per session). */
@@ -183,7 +183,7 @@ async function decide(
 	const decision = policy.assess({
 		toolName: event.toolName,
 		args,
-		declaredRisk: event.tool.risk,
+		...(event.tool.effects ? { effects: event.tool.effects } : {}),
 		toolCallId: event.toolCallId,
 		...(cwd !== undefined ? { cwd } : {}),
 	});
@@ -218,6 +218,7 @@ async function decide(
 		toolCallId: event.toolCallId,
 		toolName: event.toolName,
 		args,
+		...(event.tool.effects ? { effects: event.tool.effects } : {}),
 		risk: decision.risk,
 		reason: ownAsk ? decision.reason : (decision.reason ?? riskText),
 		...(decision.rule ? { rule: decision.rule } : {}),

@@ -131,7 +131,7 @@ Calls blocked by the permission extension (`@yophon/tau-permissions`) start with
 | Text | Situation |
 |---|---|
 | `Denied by policy: <reason>` | The policy denied the call outright: it matched a deny rule, or the current permission mode does not allow calls at this risk level |
-| `Denied by policy: approval required (<reason>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.` | Approval is required, but the host provided no `ask` and there is no interface to ask through |
+| `Denied by policy: approval required (<reason>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.` | Approval is required, but the host provided no `ask` and there is no interface to ask through |
 | `Denied by policy: approval required (<reason>), and <explanation>` | Approval is required, and the current permission mode does not allow asking (in `ci` mode the explanation is `ci mode never asks`) |
 | `Denied by policy: approval declined (<reason>)` | The user was asked and declined |
 | `Denied by policy: approval cancelled (<reason>)` | The run was cancelled while the approval prompt was still open, and nobody answered |

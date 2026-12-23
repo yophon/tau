@@ -25,11 +25,11 @@ The mode decides what happens when no rule matches. tau first gives every call a
 
 | Risk | Which calls |
 |---|---|
-| Low | `read`, `grep`, `find`, `ls` |
-| Medium | `write`, `edit`, `apply_patch`; `bash`, `powershell`; other tools that declare no risk |
-| High | Writes to protected paths (see below); `bash` and `powershell` commands that match a dangerous command pattern (see below) |
+| Low | `read`, `grep`, `find`, `ls`; other tools that declare they change nothing, or only the session's own state |
+| Medium | `write`, `edit`, `apply_patch` and other tools that declare they change files; `bash`, `powershell`; tools that declare nothing |
+| High | Writes to protected paths (see below); commands that match a dangerous command pattern (see below) |
 
-Other tools (from extensions and MCP servers) are handled according to the risk the tool declares.
+The level comes from what the tool declares, never from its name: extension tools are handled the same way as built-in ones, and an extension tool that declares nothing but calls itself `read` is still asked about. Tools from MCP servers go by `toolRisk` in the [connector configuration](connectors.md).
 
 Then the mode decides:
 
@@ -37,7 +37,7 @@ Then the mode decides:
 |---|---|---|---|---|
 | `read-only` | Run | Deny | Deny | Read only. When you start in this mode, the tools that write files and run commands are not offered to the model at all; see "Starting in `read-only`" below |
 | `supervised` | Run | Ask | Ask | The default mode |
-| `accept-edits` | Run | Ask | Ask | Like `supervised`, but file edits inside the working directory (`write`, `edit`, `apply_patch`, `memory_write`) run directly; edits outside it still ask |
+| `accept-edits` | Run | Ask | Ask | Like `supervised`, but file edits inside the working directory (`write`, `edit`, `apply_patch`, and extension tools that declare which files they change) run directly; edits outside it still ask |
 | `ci` | Run | Deny | Deny | Allows the same calls as `accept-edits` and denies everything else that would ask, so no approval ever pops up. For unattended runs |
 | `autonomous` | Run | Run | Ask | Only high-risk calls ask |
 | `bypass` | Run | Run | Run | No risk-based approval. `deny` and `ask` rules still apply |
@@ -193,7 +193,7 @@ So an `ask` rule guarantees that the call is not let through directly by an `all
 
 ## Protected paths and dangerous commands
 
-**Protected paths.** Writing to the following paths with `write`, `edit` or `apply_patch` is high risk, and `allow` rules have no effect on it (for the result in each mode, see "How a call is judged" above):
+**Protected paths.** Writing to the following paths with `write`, `edit`, `apply_patch` or an extension tool that declares which files it changes is high risk, and `allow` rules have no effect on it (for the result in each mode, see "How a call is judged" above):
 
 - Any path with a component that is `.git` or `.ssh`, or whose name starts with `.env` (`.env`, `.env.local`, `config/.env.prod`)
 - `.tau/settings.json` and `.tau/settings.local.json` (permission rules live here, so the model cannot quietly loosen its own permissions)
@@ -227,7 +227,7 @@ The second option comes in two forms. Check which one it is before you choose:
 | Text | Appears in | What it does | What it affects |
 |---|---|---|---|
 | `Always allow in this project: <rule>` | Approvals for commands, network requests and other tools | Saves the rule after the colon in `allow` in the project's `.tau/settings.local.json` | Allows only calls that match this rule. Lasts indefinitely: later sessions in this project no longer ask, until you remove the rule with `/permissions` or by hand |
-| `Allow all edits this session` | Approvals for `edit`, `write` and `apply_patch` | Switches the current session to the `accept-edits` mode and saves nothing | No later file edit inside the working directory asks in this session, not just edits to that one file. It ends with the session; to take it back earlier, use `/mode supervised` |
+| `Allow all edits this session` | Approvals for `edit`, `write`, `apply_patch` and other tools that declare they change files | Switches the current session to the `accept-edits` mode and saves nothing | No later file edit inside the working directory asks in this session, not just edits to that one file. It ends with the session; to take it back earlier, use `/mode supervised` |
 
 The rule that `Always allow in this project` saves depends on the tool:
 

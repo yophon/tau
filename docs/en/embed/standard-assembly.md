@@ -54,7 +54,7 @@ With no options:
 | Image processing | Off | Shrinks images in tool results |
 | Subagents | Off | Lets the model hand a task to another agent |
 
-Compared with constructing `Agent` directly, the thing to watch most is approval: the standard assembly includes approval by default, so a custom tool that does not declare `risk: "low"` is denied, not run, when there is nobody to ask. This is a deliberate safe default. "Nobody to ask" means no `ask` was given and the host did not provide `ctx.ui` through `hostContext`. For the three ways out, see [Approvals](approvals.md#when-there-is-nobody-to-ask).
+Compared with constructing `Agent` directly, the thing to watch most is approval: the standard assembly includes approval by default, so a custom tool that does not declare its effects (`effects`) is denied, not run, when there is nobody to ask. This is a deliberate safe default. "Nobody to ask" means no `ask` was given and the host did not provide `ctx.ui` through `hostContext`. For the three ways out, see [Approvals](approvals.md#when-there-is-nobody-to-ask).
 
 ## Options
 
@@ -168,7 +168,7 @@ The second extension is not installed and leaves only a record in `loadErrors`. 
 2. The defaults, with two extensions of the host's own
   not loaded: extension #2: could not read its config file
   [audit] send_email({"to":"ada@example.com"})
-  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 ```
 
 ## `createAgent()`: creating the agent

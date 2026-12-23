@@ -295,6 +295,7 @@ function truncateLine(line: string): { text: string; truncated: boolean } {
 export function createGrepTool(fs: FileSystem): Tool {
 	return {
 		name: "grep",
+		effects: { changes: "nothing" },
 		promptSnippet: "Search file contents for patterns (respects .gitignore)",
 		description: `Search file contents for a pattern. Returns matching lines with file paths and line numbers. Respects .gitignore. Output is truncated to ${GREP_DEFAULT_LIMIT} matches or ${MAX_OUTPUT_CHARS / 1024}KB (whichever is hit first). Long lines are truncated to ${GREP_MAX_LINE_LENGTH} chars.`,
 		parameters: {
@@ -396,6 +397,7 @@ export function createGrepTool(fs: FileSystem): Tool {
 export function createFindTool(fs: FileSystem): Tool {
 	return {
 		name: "find",
+		effects: { changes: "nothing" },
 		promptSnippet: "Find files by glob pattern (respects .gitignore)",
 		description: `Search for files by glob pattern. Returns matching file paths relative to the search directory. Respects .gitignore. Output is truncated to ${FIND_DEFAULT_LIMIT} results or ${MAX_OUTPUT_CHARS / 1024}KB (whichever is hit first).`,
 		parameters: {
@@ -448,6 +450,7 @@ export function createFindTool(fs: FileSystem): Tool {
 export function createLsTool(fs: FileSystem): Tool {
 	return {
 		name: "ls",
+		effects: { changes: "nothing" },
 		promptSnippet: "List directory contents",
 		description: `List directory contents. Returns entries sorted alphabetically, with '/' suffix for directories. Includes dotfiles. Output is truncated to ${LS_DEFAULT_LIMIT} entries or ${MAX_OUTPUT_CHARS / 1024}KB (whichever is hit first).`,
 		parameters: {

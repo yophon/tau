@@ -8,7 +8,7 @@
 
 import type { CommandHostApi } from "@yophon/tau-host-ext/commands";
 import type { Extension, ExtensionAPI, ExtensionContext, FileSystem, Platform } from "@yophon/tau-kernel";
-import { patchTargets } from "@yophon/tau-tools";
+import { changedFiles } from "@yophon/tau-tools";
 import type { LspSpawn } from "./client.ts";
 import type { LspServerConfig } from "./config.ts";
 import { diagnosticsSummary, formatDiagnostics } from "./diagnostics.ts";
@@ -63,8 +63,6 @@ export interface LspExtensionHandle {
 	/** The session moved (P46, a worktree): servers of the old directory stop; the next use starts them in `cwd`. */
 	moveTo(cwd: string): Promise<void>;
 }
-
-const EDIT_TOOLS = new Set(["edit", "write", "apply_patch"]);
 
 const STATE_LABELS: Record<LspServerStatus["state"], string> = {
 	idle: "not started",
@@ -137,7 +135,7 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 				fs: () => fs,
 				cwd: currentCwd,
 			}),
-			risk: "low",
+			effects: { changes: "nothing" },
 		});
 	};
 
@@ -174,26 +172,21 @@ export function createLspExtension(options: LspExtensionOptions): LspExtensionHa
 			current.syncAfterEdit(path).catch(() => {});
 		};
 		extensionApi.on("tool_result", async (event, ctx) => {
-			if (!EDIT_TOOLS.has(event.toolName) || event.isError) return undefined;
+			// P128: every tool that says which files it changes, an extension's own included.
+			const targets = event.isError ? [] : changedFiles(event.effects, event.input);
+			if (targets.length === 0) return undefined;
 			fs = fs ?? ctx.capabilities?.fs;
 			// P126: the host's paths follow a move into a worktree at once; ctx.cwd is read when the run starts.
 			const base = ctx.capabilities?.paths?.cwd || ctx.cwd || currentCwd();
-			if (event.toolName !== "apply_patch") {
-				const input = event.input.path;
-				if (typeof input === "string" && input !== "") noteEdit(resolvePath(base, input), ctx);
-				return undefined;
-			}
-			// P126: the files a patch left behind; those it deleted or moved away are gone.
+			// P126: the files the call left behind; those it deleted or moved away are gone.
 			const files = ctx.capabilities?.fs ?? fs;
-			for (const target of patchTargets(event.input.input)) {
+			for (const target of targets) {
 				const path = resolvePath(base, target);
-				if (
-					await files?.stat(path).then(
-						(info) => info.kind === "file",
-						() => false,
-					)
-				)
-					noteEdit(path, ctx);
+				const gone = await files?.stat(path).then(
+					(info) => info.kind !== "file",
+					() => true,
+				);
+				if (!gone) noteEdit(path, ctx);
 			}
 			return undefined;
 		});

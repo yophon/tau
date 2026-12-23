@@ -15,6 +15,7 @@ import {
 import { createPermissionVoter, votePermission } from "../src/extension.ts";
 import type { ApprovalRequest, RiskLevel } from "../src/index.ts";
 import { createDefaultPolicy, createToolPermissions } from "../src/index.ts";
+import { effectsOf } from "./builtin.ts";
 import { withPermissions } from "./with-permissions.ts";
 
 const config = { baseUrl: "https://fake.test/v1", model: "fake" };
@@ -34,7 +35,7 @@ function probeTool(name: string, risk?: RiskLevel): { tool: Tool; executions: Re
 			properties: { command: { type: "string" }, path: { type: "string" }, content: { type: "string" } },
 			required: name === "bash" ? ["command"] : [],
 		},
-		risk,
+		effects: risk ? { risk } : effectsOf(name).effects,
 		execute: async (args) => {
 			executions.push(args);
 			return { content: [{ type: "text", text: "executed" }] };
@@ -220,8 +221,8 @@ test("registerTool risk declaration: low skips supervised approval, high forces 
 	const high = probeTool("deploy");
 	const registry = await ExtensionRegistry.load([
 		(api) => {
-			api.registerTool({ ...low.tool, risk: "low" });
-			api.registerTool({ ...high.tool, risk: "high" });
+			api.registerTool({ ...low.tool, effects: { changes: "nothing" } });
+			api.registerTool({ ...high.tool, effects: { risk: "high" } });
 		},
 	]);
 	const agent = new Agent(

@@ -430,7 +430,10 @@ export function createSchedulerExtension(options: SchedulerExtensionOptions): Sc
 			},
 		];
 		for (const { tool, active } of tools) {
-			extensionApi.registerTool({ ...(active ? tool : { ...tool, defaultActive: false }), risk: "low" });
+			extensionApi.registerTool({
+				...(active ? tool : { ...tool, defaultActive: false }),
+				effects: { changes: "agent" },
+			});
 		}
 
 		commandsOf(extensionApi).registerCommand?.("loop", {

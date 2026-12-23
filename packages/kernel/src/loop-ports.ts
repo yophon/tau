@@ -168,7 +168,7 @@ export function buildLoopPorts(parts: LoopPortParts): LoopPorts {
 				const tools: ReadonlyMap<string, Tool> = runsTools ? toolState.activeTools() : new Map();
 				const view: RequestTools = Object.freeze({
 					has: (name: string) => tools.has(name),
-					executionMode: (name: string) => tools.get(name)?.executionMode,
+					isExclusive: (name: string) => tools.get(name)?.effects?.exclusive === true,
 				});
 				requests.set(view, tools);
 				return view;

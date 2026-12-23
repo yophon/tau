@@ -366,6 +366,7 @@ export class ToolBatchRunner {
 				type: "tool_call",
 				...ids,
 				input: args,
+				...(tool.effects ? { effects: tool.effects } : {}),
 			};
 			let decision: Awaited<ReturnType<ExtensionRegistry["runToolCall"]>>;
 			try {
@@ -569,6 +570,7 @@ export class ToolBatchRunner {
 						type: "tool_result",
 						...ids,
 						input: args,
+						...(tool.effects ? { effects: tool.effects } : {}),
 						content: result.content,
 						...(result.details !== undefined ? { details: result.details } : {}),
 						isError: result.isError === true,

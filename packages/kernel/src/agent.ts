@@ -26,7 +26,7 @@ const STANDARD_PARTS: AgentParts = { loop: createTurnLoop, session: createSessio
  * tool batch → turn_end → drain steering.
  *
  * Tool batch ordering depends on the execution mode (P18). Sequential (explicit
- * config, or any tool in the batch marked executionMode:"sequential"): per tool
+ * config, or any tool in the batch with effects.exclusive): per tool
  * [tool_call → tool_execution_start → tool_execution_update* →
  * tool_execution_end → tool_result], one tool at a time. Parallel (default,
  * pi's): [tool_call → tool_execution_start] serially in source order for the

@@ -78,7 +78,7 @@ The approval step before tool calls. The kernel itself has no notion of permissi
 
 - **Factory function**: `createToolPermissions({ policy, ask?, allowVotesFrom?, marks? })`, returns the extension. `policy` is usually the return value of `createDefaultPolicy({ mode })`.
 - **Main options**: `policy` decides whether each call is allowed, asked about, or denied. `ask(request, signal)` is the host's prompt UI and returns `true` for approval. Without `ask`, `ctx.ui.confirm` is used; when neither exists, every call that needs confirmation is denied.
-- **Permission modes**: the `mode` of `createDefaultPolicy` can be `"read-only"`, `"supervised"` (the default), `"ci"`, `"accept-edits"`, `"autonomous"`, or `"bypass"`. A tool can declare its own risk with the field `risk: "low" | "medium" | "high"` for the policy to consider. The field is part of the kernel's `Tool` type, but this package is what reads it, so without the package it has no effect.
+- **Permission modes**: the `mode` of `createDefaultPolicy` can be `"read-only"`, `"supervised"` (the default), `"ci"`, `"accept-edits"`, `"autonomous"`, or `"bypass"`. Risk comes from the `effects` a tool declares, not from its name; see [Declaring effects](../embed/tools.md#declaring-effects).
 - **Events it subscribes to**: `before_tool_execution` (decides and asks), `context_with_system` (removes tools that are disabled outright from the tool declarations in the request).
 - **Order**: after your own extensions; see above.
 - **Details**: [Approvals](../embed/approvals.md); for writing rules in the CLI, see [Permissions](../cli/permissions.md).
@@ -140,7 +140,7 @@ Counting details: identical calls repeated within one reply count once (that is 
 
 ## @yophon/tau-ext-checkpoint
 
-File checkpoints. Each run started by a user message creates a checkpoint (only when `backendFor` returned a backend). Before the three file tools `write`, `edit`, and `apply_patch` first change a file, the original is saved. Restoring a checkpoint reverts every file changed after it. Changes made through `bash` or outside tau are not recorded.
+File checkpoints. Each run started by a user message creates a checkpoint (only when `backendFor` returned a backend). Before a tool that declares which files it changes (`effects.paths`, as `write`, `edit`, and `apply_patch` do) first changes a file, the original is saved. Restoring a checkpoint reverts every file changed after it. Changes made through `bash` or outside tau are not recorded.
 
 - **Factory function**: `createCheckpointExtension({ backendFor })`, returns the extension. `backendFor(sessionId, workspace)` returns the storage backend for the session; returning `undefined` means no checkpoints.
 - **Ready-made backend**: `createFileBackupBackend({ workspace, store })`. Both arguments are tau file system interfaces: `workspace` holds the project files, and `store` is where backups go. The backend's `list()` lists checkpoints and `restore(id)` restores one; the host calls them.

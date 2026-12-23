@@ -381,7 +381,8 @@ export function createBackgroundExtension(
 						};
 					}
 				},
-				risk: "high",
+				// A command left running unwatched: always worth asking, whatever it is.
+				effects: { risk: "high" },
 			});
 		};
 		const { monitor } = options;

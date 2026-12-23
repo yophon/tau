@@ -11,7 +11,7 @@ import { join } from "node:path";
 import type { AssistantMessage, Extension, ExtensionContext, ToolResultMessage } from "@yophon/tau-kernel";
 import {
 	type ApprovalHandler,
-	createDefaultPolicy,
+	declaredRisk,
 	type PolicyDecision,
 	type RiskLevel,
 	type ToolPolicyCall,
@@ -231,8 +231,6 @@ export function classifyRefusal(text: string): DecisionSource {
 	return "policy_deny";
 }
 
-const policy = createDefaultPolicy();
-const BUILTIN = new Set(["read", "grep", "find", "ls", "write", "edit", "bash", "powershell"]);
 const isExternal = (name: string) => name.startsWith("mcp__") || name === "web_fetch" || name === "web_search";
 
 export interface AuditContext {
@@ -247,6 +245,8 @@ export interface AuditContext {
 
 interface PendingCall {
 	name: string;
+	/** What the tool declares; a call the policy decided has the policy's grade instead. */
+	risk?: RiskLevel;
 	runId: string;
 	summary?: string;
 	startedAt: number;
@@ -281,9 +281,7 @@ export function createAuditExtension(context: AuditContext): { extension: Extens
 		// A hook's approval does not get past the policy's own denials (P35): the refusal decides.
 		if (refusal !== undefined && decided?.source === "hook_allow") decided = undefined;
 		const source: DecisionSource = decided?.source ?? (refusal !== undefined ? classifyRefusal(refusal) : "mode");
-		const risk =
-			decided?.risk ??
-			(BUILTIN.has(entry.name) ? policy.assess({ toolName: entry.name, args: {} }, "supervised").risk : undefined);
+		const risk = decided?.risk ?? entry.risk;
 		context.ledger.write({
 			...base(entry.runId),
 			kind: "tool",
@@ -353,8 +351,10 @@ export function createAuditExtension(context: AuditContext): { extension: Extens
 				const same = others === calls ? undefined : others.get(event.toolCallId);
 				if (same) same.decided ??= context.approvals.take(event.toolCallId);
 			}
+			// A tool that declares nothing is not graded: the ledger does not guess.
 			calls.set(event.toolCallId, {
 				name: event.toolName,
+				...(event.effects ? { risk: declaredRisk(event.effects) } : {}),
 				runId: run?.id ?? lastRunId,
 				...(context.details === "summary" ? { summary: summarizeToolArgs(event.toolName, event.input) } : {}),
 				startedAt: Date.now(),

@@ -120,7 +120,7 @@ export const todoExtension: CliExtension = (api) => {
 			const text = todos.length === 0 ? "The todo list is empty." : `Todo list updated:\n${formatTodos(todos)}`;
 			return { content: [{ type: "text", text }] };
 		},
-		risk: "low",
+		effects: { changes: "agent" },
 	});
 
 	api.registerCommand("todos", {

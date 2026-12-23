@@ -15,6 +15,7 @@ import {
 	parsePermissionRule,
 	parsePowerShellCommand,
 } from "../../permissions/src/index.ts";
+import { effectsOf } from "../../permissions/test/builtin.ts";
 
 // P78: P40d's tree navigation tests moved to packages/sessions/test/navigation.test.ts.
 
@@ -35,7 +36,7 @@ function rules(spec: { allow?: string[]; ask?: string[]; deny?: string[] }): Per
 }
 
 const decide = (set: PermissionRules, command: string) =>
-	matchPermissionRules(set, { toolName: "powershell", args: { command } })?.kind;
+	matchPermissionRules(set, { toolName: "powershell", ...effectsOf("powershell"), args: { command } })?.kind;
 
 describe("P40b: PowerShell commands taken apart", () => {
 	it("splits at | ; && || and line breaks, resolves aliases, keeps quoted separators", () => {
@@ -112,7 +113,11 @@ describe("P40b: PowerShell permission rules (Claude Code)", () => {
 	it("Bash rules do not cover PowerShell, nor PowerShell rules bash", () => {
 		assert.equal(decide(rules({ allow: ["Bash(ls *)"] }), "ls"), undefined);
 		assert.equal(
-			matchPermissionRules(rules({ allow: ["PowerShell(ls *)"] }), { toolName: "bash", args: { command: "ls" } }),
+			matchPermissionRules(rules({ allow: ["PowerShell(ls *)"] }), {
+				toolName: "bash",
+				...effectsOf("bash"),
+				args: { command: "ls" },
+			}),
 			undefined,
 		);
 	});
@@ -125,7 +130,15 @@ describe("P40b: PowerShell permission rules (Claude Code)", () => {
 describe("P40b: the powershell tool's risk", () => {
 	it("risk is bash's: medium, high for a dangerous command", () => {
 		const policy = createDefaultPolicy();
-		assert.equal(policy.assess({ toolName: "powershell", args: { command: "Get-Date" } }, "supervised").risk, "medium");
-		assert.equal(policy.assess({ toolName: "powershell", args: { command: "rm -rf /" } }, "supervised").risk, "high");
+		assert.equal(
+			policy.assess({ toolName: "powershell", ...effectsOf("powershell"), args: { command: "Get-Date" } }, "supervised")
+				.risk,
+			"medium",
+		);
+		assert.equal(
+			policy.assess({ toolName: "powershell", ...effectsOf("powershell"), args: { command: "rm -rf /" } }, "supervised")
+				.risk,
+			"high",
+		);
 	});
 });

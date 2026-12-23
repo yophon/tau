@@ -146,14 +146,16 @@ const agent = new Agent({
 
 ### 风险从哪里来
 
-| 调用 | 风险 |
-|---|---|
-| `read`、`grep`、`find`、`ls`、`listDir` | 低 |
-| `write`、`edit`、`apply_patch` | 中；目标是受保护的路径（`.git`、`.ssh`、`.env*` 等）时为高 |
-| `bash`、`powershell` | 中；命令匹配危险模式（`rm -rf`、`sudo`、`git push --force` 等）时为高 |
-| 其他工具，包括你写的 | 工具上声明的 `risk`；没有声明时为中 |
+风险来自工具上的 `effects` 声明，不看工具叫什么名字：
 
-所以你的工具怎样被对待，取决于你在工具上写的 `risk`，写法见[自定义工具](tools.md#风险标记)。前三行是按工具名识别的，对应 `@yophon/tau-tools` 里的工具；受保护路径和危险命令的完整清单见 [CLI 的权限页](../cli/permissions.md#保护路径与危险命令)。
+| 工具声明的 `effects` | 风险 |
+|---|---|
+| `changes: "nothing"` 或 `"agent"`（例如 `read`、`grep`） | 低 |
+| `changes: "files"`（例如 `write`、`edit`） | 中；`paths` 里有受保护的路径（`.git`、`.ssh`、`.env*` 等）时为高 |
+| `changes: "anything"`，或者没有写（例如 `bash`） | 中；`command` 给出的命令匹配危险模式（`rm -rf`、`sudo`、`git push --force` 等）时为高 |
+| 另外写了 `risk` | 用它代替上面的基本等级；受保护的路径和危险命令仍然为高 |
+
+`paths` 或 `command` 抛错、返回的不是文字时，这次调用按高风险处理。你写的工具和 `@yophon/tau-tools` 里的工具受到同样的对待，写法见[自定义工具](tools.md#影响声明)。受保护路径和危险命令的完整清单见 [CLI 的权限页](../cli/permissions.md#保护路径与危险命令)。
 
 ### 档位和风险
 
@@ -164,7 +166,7 @@ const agent = new Agent({
 | `read-only` | 放行 | 拒绝 | 拒绝 | 只读 |
 | `supervised` | 放行 | 询问 | 询问 | 默认档位 |
 | `ci` | 放行 | 拒绝 | 拒绝 | 给无人值守的运行用：凡是需要询问的一律拒绝，从不调用 `ask`。工作目录内的文件编辑直接放行，条件同 `accept-edits` |
-| `accept-edits` | 放行 | 询问 | 询问 | 在 `supervised` 的基础上，工作目录内的文件编辑（`write`、`edit`、`apply_patch`、`memory_write`）直接放行。目录之外的编辑仍然询问；目标是受保护路径的编辑属于高风险，即使在目录内也仍然询问 |
+| `accept-edits` | 放行 | 询问 | 询问 | 在 `supervised` 的基础上，工作目录内的文件编辑（`write`、`edit`、`apply_patch`，以及声明了会改哪些文件的扩展工具）直接放行。目录之外的编辑仍然询问；目标是受保护路径的编辑属于高风险，即使在目录内也仍然询问 |
 | `autonomous` | 放行 | 放行 | 询问 | 只有高风险的调用才问 |
 | `bypass` | 放行 | 放行 | 放行 | 不按风险审批。`deny` 和 `ask` 规则仍然生效 |
 
@@ -301,13 +303,13 @@ supervised with rules
 ```ts
 const policy: ToolPolicy = {
 	assess: (call) => ({
-		risk: call.declaredRisk ?? "medium",
+		risk: declaredRisk(call.effects),
 		action: call.toolName.startsWith("delete_") ? "ask" : "allow",
 	}),
 };
 ```
 
-`assess` 收到 `{ toolName, args, declaredRisk?, cwd?, toolCallId? }`，返回 `{ risk, action, reason?, riskText? }`，`action` 是 `"allow"`、`"ask"` 或 `"deny"`。`reason` 和 `riskText` 会出现在询问和拒绝的文字里，见[模型看到的文字](#模型看到的文字)。包里导出的 `ALLOW_ALL_POLICY` 放行一切。
+`assess` 收到 `{ toolName, args, effects?, cwd?, toolCallId? }`，返回 `{ risk, action, reason?, riskText? }`，`action` 是 `"allow"`、`"ask"` 或 `"deny"`。`reason` 和 `riskText` 会出现在询问和拒绝的文字里，见[模型看到的文字](#模型看到的文字)。包里导出的 `declaredRisk(effects)` 给出声明对应的基本等级，不检查路径和命令；`ALLOW_ALL_POLICY` 放行一切。
 
 **用在标准组合里。** 同一个策略直接交给 `createAssembly({ permissions: { policy } })`，或者作为 `createAgent({ policy })` 只给一个 Agent 用。下面取自 `examples/embed/approvals-custom.ts`，发给公司域名的邮件直接执行，其他地址先问：
 
@@ -317,7 +319,7 @@ const policy: ToolPolicy = {
 const policy: ToolPolicy = {
 	assess: (call) => {
 		const internal = call.toolName === "send_email" && String(call.args.to).endsWith("@example.com");
-		return { risk: call.declaredRisk ?? "medium", action: internal ? "allow" : "ask" };
+		return { risk: declaredRisk(call.effects), action: internal ? "allow" : "ask" };
 	},
 };
 ```
@@ -387,8 +389,8 @@ supervised with votes from an extension
 ```text
 supervised, no ask handler
   list_inbox: list_inbox ran
-  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
-  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
+  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 
 supervised, the handler throws
   send_email: Denied by policy: approval failed (the approval dialog failed to open)
@@ -397,7 +399,7 @@ supervised, the handler throws
 出路有三条，按你的场景选：
 
 - 给审批扩展一个 `ask`。
-- 把确实无害的工具声明为 `risk: "low"`。
+- 给只读的工具写上 `effects: { changes: "nothing" }`；会改东西但确实无害的，写 `effects: { risk: "low" }`。
 - 换一个更宽松的档位，或者用 `allow` 规则放行需要的调用。无人值守的任务通常选 `ci` 加规则。
 
 一个例外：宿主通过 `AgentOptions.hostContext` 给扩展提供了界面对象 `ctx.ui` 时，没有 `ask` 的审批扩展会改用 `ctx.ui.confirm()` 询问，用户仍然可以批准；它的第三个参数里有同一个 `signal`，触发时同样应该把对话框关掉。自己嵌入时一般直接给 `ask`。
@@ -411,7 +413,7 @@ supervised, the handler throws
 | 策略直接拒绝（档位不允许，或命中 `deny` 规则） | `Denied by policy: <风险说明>` |
 | 用户拒绝（`ask` 返回 `false`） | `Denied by policy: approval declined (<风险说明>)` |
 | 等待回答时运行被取消 | `Denied by policy: approval cancelled (<风险说明>)` |
-| 需要询问但没有人可问 | `Denied by policy: approval required (<风险说明>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.` |
+| 需要询问但没有人可问 | `Denied by policy: approval required (<风险说明>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.` |
 | 需要询问但档位是 `ci` | `Denied by policy: approval required (<风险说明>), and ci mode never asks` |
 | `ask` 抛出了错误 | `Denied by policy: approval failed (<错误信息>)` |
 

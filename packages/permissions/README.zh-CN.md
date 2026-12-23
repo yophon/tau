@@ -43,7 +43,7 @@ import { Agent, defaultPlatform, ExtensionRegistry, type Tool, textResult, toolR
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
 import { createDefaultPolicy, createToolPermissions } from "@yophon/tau-permissions";
 
-// No `risk` on the tool, so it counts as medium; the default mode, supervised, asks before medium and high calls.
+// The tool does not declare what it does (`effects`), so it counts as medium; the default mode, supervised, asks before medium and high calls.
 const parameters = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
 const execute: Tool["execute"] = async (args) => textResult(`Deleted note ${args.id}`);
 const tools: Tool[] = [{ name: "delete_note", description: "Delete a note.", parameters, execute }];
@@ -77,6 +77,6 @@ for await (const event of agent.prompt("Delete note 7")) {
 ## 文档
 
 - [审批：策略、档位、`ask`，以及没人可问时怎么办](../../docs/zh/embed/approvals.md)
-- [自定义工具和 `risk` 字段](../../docs/zh/embed/tools.md)
+- [自定义工具和影响声明](../../docs/zh/embed/tools.md#影响声明)
 - [CLI 里的权限规则](../../docs/zh/cli/permissions.md)
 - [内置扩展和加载顺序](../../docs/zh/extensions/built-in.md)

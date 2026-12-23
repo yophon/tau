@@ -30,8 +30,8 @@ ci: nothing is asked
 
 supervised, no ask handler
   list_inbox: list_inbox ran
-  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
-  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  send_email: Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
+  delete_mailbox: Denied by policy: approval required (high-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 
 supervised, the handler throws
   send_email: Denied by policy: approval failed (the approval dialog failed to open)

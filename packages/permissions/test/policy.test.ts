@@ -8,6 +8,7 @@ import {
 	resolvePolicyAction,
 	stricterMode,
 } from "../src/policy.ts";
+import { effectsOf } from "./builtin.ts";
 
 test("mode × risk matrix covers every combination", () => {
 	const expected: Record<PermissionMode, Record<RiskLevel, PolicyAction>> = {
@@ -28,13 +29,14 @@ test("mode × risk matrix covers every combination", () => {
 
 const policy = createDefaultPolicy();
 
-function riskOf(toolName: string, args: Record<string, unknown>, declaredRisk?: RiskLevel): RiskLevel {
-	return policy.assess({ toolName, args, declaredRisk }, "supervised").risk;
+function riskOf(toolName: string, args: Record<string, unknown>, risk?: RiskLevel): RiskLevel {
+	const effects = { ...effectsOf(toolName).effects, ...(risk ? { risk } : {}) };
+	return policy.assess({ toolName, args, effects }, "supervised").risk;
 }
 
 test("read tools are low; plain write/edit/bash are medium", () => {
 	assert.equal(riskOf("read", { path: ".env" }), "low");
-	assert.equal(riskOf("listDir", { path: ".git" }), "low");
+	assert.equal(riskOf("ls", { path: ".git" }), "low");
 	assert.equal(riskOf("write", { path: "src/main.ts", content: "x" }), "medium");
 	assert.equal(riskOf("edit", { path: "README.md", oldText: "a", newText: "b" }), "medium");
 	assert.equal(riskOf("bash", { command: "ls -la" }), "medium");
@@ -100,23 +102,28 @@ test("benign lookalike commands stay medium", () => {
 });
 
 test("high-risk decisions carry a reason; deny/ask propagate through assess", () => {
-	const decision = policy.assess({ toolName: "bash", args: { command: "sudo rm -rf /" } }, "supervised");
+	const decision = policy.assess(
+		{ toolName: "bash", ...effectsOf("bash"), args: { command: "sudo rm -rf /" } },
+		"supervised",
+	);
 	assert.equal(decision.risk, "high");
 	assert.equal(decision.action, "ask");
 	assert.ok(decision.reason?.includes("command matches"));
 
-	const denied = policy.assess({ toolName: "write", args: { path: "x.ts", content: "" } }, "read-only");
+	const denied = policy.assess(
+		{ toolName: "write", ...effectsOf("write"), args: { path: "x.ts", content: "" } },
+		"read-only",
+	);
 	assert.equal(denied.action, "deny");
 
-	const bypassed = policy.assess({ toolName: "bash", args: { command: "rm -rf /" } }, "bypass");
+	const bypassed = policy.assess({ toolName: "bash", ...effectsOf("bash"), args: { command: "rm -rf /" } }, "bypass");
 	assert.equal(bypassed.action, "allow");
 });
 
-test("declared risk applies to unknown tools only", () => {
+test("a declared risk grades a call, but never lowers a protected path or a dangerous command", () => {
 	assert.equal(riskOf("mcp_search", {}), "medium"); // undeclared extension tool
 	assert.equal(riskOf("mcp_search", {}, "low"), "low");
 	assert.equal(riskOf("deploy", {}, "high"), "high");
-	// Built-in rules cannot be lowered by declaration.
 	assert.equal(riskOf("bash", { command: "rm -rf /" }, "low"), "high");
 	assert.equal(riskOf("write", { path: ".env", content: "" }, "low"), "high");
 });
@@ -127,24 +134,35 @@ test("custom protected paths and dangerous patterns append to the defaults", () 
 		dangerousPatterns: [/\bterraform\s+destroy\b/],
 	});
 	assert.equal(
-		custom.assess({ toolName: "write", args: { path: "secrets/api.txt", content: "" } }, "supervised").risk,
+		custom.assess(
+			{ toolName: "write", ...effectsOf("write"), args: { path: "secrets/api.txt", content: "" } },
+			"supervised",
+		).risk,
 		"high",
 	);
 	assert.equal(
-		custom.assess({ toolName: "bash", args: { command: "terraform destroy -auto-approve" } }, "supervised").risk,
+		custom.assess(
+			{ toolName: "bash", ...effectsOf("bash"), args: { command: "terraform destroy -auto-approve" } },
+			"supervised",
+		).risk,
 		"high",
 	);
 	// Defaults still apply.
-	assert.equal(custom.assess({ toolName: "write", args: { path: ".env", content: "" } }, "supervised").risk, "high");
-	assert.equal(custom.assess({ toolName: "bash", args: { command: "ls" } }, "supervised").risk, "medium");
+	assert.equal(
+		custom.assess({ toolName: "write", ...effectsOf("write"), args: { path: ".env", content: "" } }, "supervised").risk,
+		"high",
+	);
+	assert.equal(
+		custom.assess({ toolName: "bash", ...effectsOf("bash"), args: { command: "ls" } }, "supervised").risk,
+		"medium",
+	);
 });
 
 test("accept-edits allows edits inside the working directory and asks for the rest (P26d)", () => {
 	const assess = (toolName: string, args: Record<string, unknown>, cwd = "/work/proj") =>
-		policy.assess({ toolName, args, cwd }, "accept-edits").action;
+		policy.assess({ toolName, args, ...effectsOf(toolName), cwd }, "accept-edits").action;
 	assert.equal(assess("write", { path: "src/a.ts", content: "x" }), "allow");
 	assert.equal(assess("edit", { path: "/work/proj/src/a.ts", edits: [] }), "allow");
-	assert.equal(assess("memory_write", { content: "a fact" }), "allow");
 	assert.equal(assess("write", { path: "../other/a.ts", content: "x" }), "ask");
 	assert.equal(assess("write", { path: "/etc/hosts", content: "x" }), "ask");
 	assert.equal(assess("write", { path: ".env", content: "x" }), "ask", "protected paths still ask");

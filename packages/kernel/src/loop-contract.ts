@@ -114,7 +114,8 @@ export interface LoopModelPort {
  */
 export interface RequestTools {
 	has(name: string): boolean;
-	executionMode(name: string): ToolExecutionMode | undefined;
+	/** Whether calls of the tool run alone (ToolEffects.exclusive). */
+	isExclusive(name: string): boolean;
 }
 
 /** Tools: the loadout to declare, the request view, batches through preflight, and nested-call cleanup. */

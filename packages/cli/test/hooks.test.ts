@@ -61,7 +61,7 @@ function probe(name = "bash"): { tool: Tool; runs: Record<string, unknown>[] } {
 			name,
 			description: "probe",
 			parameters: { type: "object", properties: { command: { type: "string" } } },
-			risk: "medium",
+			effects: { risk: "medium" },
 			execute: async (args) => {
 				runs.push(args);
 				return { content: [{ type: "text", text: `ran ${String(args.command)}` }] };

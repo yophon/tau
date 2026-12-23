@@ -176,7 +176,7 @@ export function createLspTool(context: LspToolContext): Tool {
 		description: LSP_TOOL_DESCRIPTION,
 		// A const JSON Schema literal; its readonly literal type is narrower than the tool's schema type.
 		parameters: LSP_TOOL_PARAMETERS as unknown as Tool["parameters"],
-		risk: "low",
+		effects: { changes: "nothing" },
 		promptSnippet: "Code intelligence from language servers: definitions, references, hover, symbols, call hierarchy",
 		async execute(args) {
 			const operation = args.operation as LspOperation;

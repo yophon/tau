@@ -136,7 +136,7 @@ function withoutTools(commit: Parameters<LoopToolSource>[0]): LoopToolPort {
 		clearPending() {},
 		clearNested() {},
 		computeLoadout: () => ({ declared: [], hidden: new Set() }),
-		requestTools: () => ({ has: () => false, executionMode: () => undefined }),
+		requestTools: () => ({ has: () => false, isExclusive: () => false }),
 		runSequential: refuse,
 		runParallel: refuse,
 	};

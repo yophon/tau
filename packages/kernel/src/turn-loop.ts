@@ -446,10 +446,9 @@ export class TurnLoop implements LoopDriver {
 					yield* refuseCalls(commit, toolCalls, truncatedToolCallText, ctx, batch);
 				} else {
 					// pi dispatch semantics (agent-loop.ts): global sequential config or any
-					// sequential-marked tool in the batch downgrades the whole batch.
+					// exclusive tool in the batch downgrades the whole batch.
 					const forceSequential =
-						this.settings.toolExecution === "sequential" ||
-						toolCalls.some((tc) => toolSnapshot.executionMode(tc.name) === "sequential");
+						this.settings.toolExecution === "sequential" || toolCalls.some((tc) => toolSnapshot.isExclusive(tc.name));
 					yield* forceSequential || toolCalls.length <= 1
 						? tools.runSequential(toolCalls, toolSnapshot, ctx, signal, batch)
 						: tools.runParallel(toolCalls, toolSnapshot, ctx, signal, batch);

@@ -131,7 +131,7 @@ interface FailureInfo {
 | 文字 | 情况 |
 |---|---|
 | `Denied by policy: <原因>` | 策略直接拒绝：命中了拒绝规则，或者当前档位不允许这个风险等级的调用 |
-| `Denied by policy: approval required (<原因>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.` | 需要审批，但宿主没有提供 `ask`，也没有界面可问 |
+| `Denied by policy: approval required (<原因>), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.` | 需要审批，但宿主没有提供 `ask`，也没有界面可问 |
 | `Denied by policy: approval required (<原因>), and <说明>` | 需要审批，而当前档位不允许询问（`ci` 档位的说明是 `ci mode never asks`） |
 | `Denied by policy: approval declined (<原因>)` | 问了，用户拒绝 |
 | `Denied by policy: approval cancelled (<原因>)` | 审批提示还挂着时运行被取消，没有人回答 |

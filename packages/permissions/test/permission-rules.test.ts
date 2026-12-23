@@ -18,6 +18,7 @@ import {
 	parseShellCommand,
 } from "../src/permission-rules.ts";
 import { createDefaultPolicy, isInsideCwd, type PermissionMode } from "../src/policy.ts";
+import { effectsOf } from "./builtin.ts";
 import { withPermissions } from "./with-permissions.ts";
 
 function rules(spec: Partial<Record<PermissionRuleKind, string[]>>, options: { base?: string; source?: string } = {}) {
@@ -36,7 +37,7 @@ const CWD = "/work/proj";
 const HOME = "/home/me";
 
 function decide(set: PermissionRules, toolName: string, args: Record<string, unknown>, cwd = CWD) {
-	return matchPermissionRules(set, { toolName, args, cwd, home: HOME })?.kind;
+	return matchPermissionRules(set, { toolName, args, ...effectsOf(toolName), cwd, home: HOME })?.kind;
 }
 
 test("bash patterns follow Claude Code's table", () => {
@@ -272,7 +273,7 @@ test("precedence: deny → ask → allow; modes; protected paths; dangerous comm
 	});
 	const policy = createDefaultPolicy({ rules: () => set });
 	const action = (toolName: string, args: Record<string, unknown>, mode: PermissionMode) =>
-		policy.assess({ toolName, args, cwd: CWD }, mode).action;
+		policy.assess({ toolName, args, ...effectsOf(toolName), cwd: CWD }, mode).action;
 	assert.equal(action("bash", { command: "curl x" }, "bypass"), "deny", "deny in every mode");
 	assert.equal(action("bash", { command: "git push --force origin main" }, "autonomous"), "ask");
 	assert.equal(action("bash", { command: "git push --force origin main" }, "bypass"), "ask", "ask even in bypass");
@@ -280,9 +281,15 @@ test("precedence: deny → ask → allow; modes; protected paths; dangerous comm
 	assert.equal(action("bash", { command: "rm -rf build" }, "autonomous"), "allow", "allow covers dangerous commands");
 	assert.equal(action("edit", { path: "src/a.ts" }, "read-only"), "deny", "allow does not lift read-only");
 	assert.equal(action("edit", { path: ".git/config" }, "supervised"), "ask", "never pre-approves protected paths");
-	const decision = policy.assess({ toolName: "edit", args: { path: ".git/config" }, cwd: CWD }, "supervised");
+	const decision = policy.assess(
+		{ toolName: "edit", ...effectsOf("edit"), args: { path: ".git/config" }, cwd: CWD },
+		"supervised",
+	);
 	assert.equal(decision.protectedPath, ".git");
-	const denied = policy.assess({ toolName: "bash", args: { command: "curl x" }, cwd: CWD }, "supervised");
+	const denied = policy.assess(
+		{ toolName: "bash", ...effectsOf("bash"), args: { command: "curl x" }, cwd: CWD },
+		"supervised",
+	);
 	assert.deepEqual(denied.rule, { kind: "deny", text: "Bash(curl *)" });
 	assert.equal(policy.deniesTool?.("bash"), false);
 	assert.equal(createDefaultPolicy({ rules: () => rules({ deny: ["Bash"] }) }).deniesTool?.("bash"), true);
@@ -292,7 +299,7 @@ test("precedence: deny → ask → allow; modes; protected paths; dangerous comm
 test("accept-edits: .. cannot escape the working directory; additional directories count (P37a)", () => {
 	const policy = createDefaultPolicy({ workingDirectories: () => ["/work/shared"] });
 	const action = (path: string, cwd = CWD) =>
-		policy.assess({ toolName: "edit", args: { path }, cwd }, "accept-edits").action;
+		policy.assess({ toolName: "edit", ...effectsOf("edit"), args: { path }, cwd }, "accept-edits").action;
 	assert.equal(action("/work/proj/../other/x.ts"), "ask", "the escape the research found");
 	assert.equal(action("D:/proj/../other/x.ts", "D:/proj"), "ask");
 	assert.equal(action("/d/proj/x.ts", "D:/proj"), "allow", "Git Bash spelling of the cwd");
@@ -302,8 +309,10 @@ test("accept-edits: .. cannot escape the working directory; additional directori
 	assert.equal(action("/work/sharedother/x"), "ask");
 	assert.equal(action(".tau/x/../settings.local.json"), "ask", "protected entry behind a .. (review fix)");
 	assert.equal(
-		policy.assess({ toolName: "write", args: { path: ".tau/x/../settings.json" }, cwd: CWD }, "accept-edits")
-			.protectedPath,
+		policy.assess(
+			{ toolName: "write", ...effectsOf("write"), args: { path: ".tau/x/../settings.json" }, cwd: CWD },
+			"accept-edits",
+		).protectedPath,
 		".tau/settings.json",
 	);
 	assert.equal(isInsideCwd("D:\\Proj\\sub\\..\\x.ts", "d:\\proj"), true);

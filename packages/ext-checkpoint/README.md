@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## When to use it
 
-Use it when the model edits files and the user should be able to undo what a prompt did. It is an extension for an `Agent` from [`@yophon/tau-kernel`](../kernel/README.md) that runs the file tools of [`@yophon/tau-tools`](../tools/README.md). Every prompt starts a checkpoint. Before `write`, `edit` or `apply_patch` first touches a file in that checkpoint, the extension stores the file's content, or the fact that it did not exist. Restoring a checkpoint writes those files back, deletes the ones that were new, and drops the later checkpoints.
+Use it when the model edits files and the user should be able to undo what a prompt did. It is an extension for an `Agent` from [`@yophon/tau-kernel`](../kernel/README.md) that runs the file tools of [`@yophon/tau-tools`](../tools/README.md). Every prompt starts a checkpoint. Before a tool that declares which files it changes (`effects.paths`: `write`, `edit`, `apply_patch`, and your own) first touches a file in that checkpoint, the extension stores the file's content, or the fact that it did not exist. Restoring a checkpoint writes those files back, deletes the ones that were new, and drops the later checkpoints.
 
 Changes made through `bash`, or outside tau, are not tracked. The extension only records: listing checkpoints and restoring one are calls your host makes on the backend (`list()` and `restore(id)`). The tau CLI already loads this extension and restores through its `/rewind` command.
 
@@ -66,7 +66,6 @@ It prints `two { restored: [ '/project/a.txt' ], deleted: [] } one`: the file af
 | `CheckpointBackend` | The interface of a backend (`begin`, `recordBefore`, `list`, `restore`), for one that stores checkpoints another way |
 | `CheckpointInfo`, `CheckpointFile` | What `list()` returns: the checkpoint's id, the first line of its prompt, its time and the files it holds |
 | `RestoreResult` | What `restore()` returns: the paths written back and the paths deleted |
-| `trackedPaths()` | The files a call of `write`, `edit` or `apply_patch` is about to change |
 
 ## Documentation
 

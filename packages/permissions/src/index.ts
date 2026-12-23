@@ -51,6 +51,7 @@ export {
 export {
 	ALLOW_ALL_POLICY,
 	type ApprovalRequest,
+	declaredRisk,
 	type PolicyAction,
 	type PolicyDecision,
 	type RiskLevel,

@@ -43,7 +43,7 @@ import { Agent, defaultPlatform, ExtensionRegistry, type Tool, textResult, toolR
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
 import { createDefaultPolicy, createToolPermissions } from "@yophon/tau-permissions";
 
-// No `risk` on the tool, so it counts as medium; the default mode, supervised, asks before medium and high calls.
+// The tool does not declare what it does (`effects`), so it counts as medium; the default mode, supervised, asks before medium and high calls.
 const parameters = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
 const execute: Tool["execute"] = async (args) => textResult(`Deleted note ${args.id}`);
 const tools: Tool[] = [{ name: "delete_note", description: "Delete a note.", parameters, execute }];
@@ -77,6 +77,6 @@ It prints `Denied by policy: approval declined (medium-risk tool call in supervi
 ## Documentation
 
 - [Approvals: policy, modes, `ask`, and what happens when nobody can be asked](../../docs/en/embed/approvals.md)
-- [Custom tools and the `risk` field](../../docs/en/embed/tools.md)
+- [Custom tools and declaring effects](../../docs/en/embed/tools.md#declaring-effects)
 - [Permission rules in the CLI](../../docs/en/cli/permissions.md)
 - [Built-in extensions and their load order](../../docs/en/extensions/built-in.md)

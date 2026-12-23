@@ -11,9 +11,15 @@
  * pattern exhaustiveness.
  */
 
-import { patchTargets } from "@yophon/tau-tools";
 import { canonicalPath, deniesWholeTool, matchPermissionRules, type PermissionRules } from "./permission-rules.ts";
-import type { PolicyAction, PolicyDecision, RiskLevel, ToolPolicy, ToolPolicyCall } from "./types.ts";
+import {
+	declaredRisk,
+	type PolicyAction,
+	type PolicyDecision,
+	type RiskLevel,
+	type ToolPolicy,
+	type ToolPolicyCall,
+} from "./types.ts";
 
 /** How much the host trusts the agent. createDefaultPolicy starts in supervised. */
 export type PermissionMode = "read-only" | "supervised" | "ci" | "accept-edits" | "autonomous" | "bypass";
@@ -118,17 +124,6 @@ const DEFAULT_DANGEROUS_PATTERNS: readonly DangerousPattern[] = [
 	},
 ];
 
-/** Argument keys probed for target paths on write/edit-shaped calls (content fields are deliberately excluded). */
-const PATH_PROBE_KEYS = ["path", "file_path", "file", "filename", "dest", "target"] as const;
-
-/** Argument keys probed for the command text on bash-shaped calls. */
-const COMMAND_PROBE_KEYS = ["command", "cmd", "script"] as const;
-
-const READ_TOOLS = new Set(["read", "listDir", "grep", "find", "ls"]);
-const WRITE_TOOLS = new Set(["write", "edit", "apply_patch"]);
-/** Tools accept-edits allows without asking (inside the working directory, off protected paths). */
-const ACCEPT_EDITS_TOOLS = new Set(["write", "edit", "apply_patch", "memory_write"]);
-
 /**
  * Whether a target path stays inside `cwd`: relative without escaping, or absolute
  * under it. Paths are compared in canonical form (P37a): `.`/`..` folded, and on
@@ -162,8 +157,6 @@ function isInsideWorkingDirectories(path: string, cwd: string | undefined, extra
 		return resolved === base || resolved.startsWith(`${base}/`);
 	});
 }
-/** Shell tools: medium, high when the command matches a dangerous pattern (P40b: powershell like bash). */
-const BASH_TOOLS = new Set(["bash", "powershell"]);
 
 /** Lower-cased segments with `.` and `..` folded (P37a: `.tau/x/../settings.json` is the protected file it writes). */
 function pathSegments(path: string): string[] {
@@ -195,20 +188,6 @@ function pathHitsEntry(segments: string[], entrySegments: string[]): boolean {
 		return true;
 	}
 	return false;
-}
-
-/** The files an edit-shaped call writes: apply_patch names them in its patch (P55a), the others in path arguments. */
-function editTargets(call: Pick<ToolPolicyCall, "toolName" | "args">): string[] {
-	return call.toolName === "apply_patch" ? patchTargets(call.args.input) : probeStrings(call.args, PATH_PROBE_KEYS);
-}
-
-function probeStrings(args: Record<string, unknown>, keys: readonly string[]): string[] {
-	const found: string[] = [];
-	for (const key of keys) {
-		const value = args[key];
-		if (typeof value === "string" && value !== "") found.push(value);
-	}
-	return found;
 }
 
 export interface DefaultPolicyOptions {
@@ -280,10 +259,11 @@ export function childPolicy(parent: ToolPolicy, mode?: PermissionMode): ToolPoli
 }
 
 /**
- * The default static policy: read tools are low; write/edit are medium unless
- * the target hits a protected path (high); bash is medium unless the command
- * matches a dangerous pattern (high); unknown tools take their declared risk,
- * defaulting to medium. Options append to (never replace) the built-in lists.
+ * The default static policy, from what each tool declares (P128, ToolEffects): a tool that changes
+ * nothing, or only the agent's own state, is low; one that changes files is medium, or high when a path
+ * is protected; anything else is medium, or high when its command matches a dangerous pattern. A
+ * declared risk replaces the low or medium, never the high. Options append to (never replace) the
+ * built-in lists.
  *
  * Permission rules (P37a, Claude Code) come first: deny denies and ask asks in
  * every mode; allow allows in supervised, accept-edits and autonomous (dangerous
@@ -300,38 +280,40 @@ export function createDefaultPolicy(options?: DefaultPolicyOptions): PermissionP
 		...(options?.dangerousPatterns ?? []).map((pattern) => ({ pattern, label: "custom dangerous pattern" })),
 	];
 
-	const classify = (call: ToolPolicyCall): { risk: RiskLevel; reason?: string; protectedPath?: string } => {
-		if (READ_TOOLS.has(call.toolName)) return { risk: "low" };
-		if (WRITE_TOOLS.has(call.toolName)) {
-			for (const target of editTargets(call)) {
-				const segments = pathSegments(target);
-				for (const { entry, segments: entrySegments } of protectedEntries) {
-					if (pathHitsEntry(segments, entrySegments)) {
-						return {
-							risk: "high",
-							reason: `"${target}" touches protected path "${entry}"`,
-							protectedPath: entry,
-						};
-					}
-				}
-			}
-			return { risk: "medium" };
+	/** P128: from what the tool declares, never from its name; `targets` are the files the call changes. */
+	const classify = (
+		call: ToolPolicyCall,
+	): { risk: RiskLevel; reason?: string; protectedPath?: string; targets?: readonly string[] } => {
+		const { effects } = call;
+		let targets: readonly string[] | undefined;
+		let command: string | undefined;
+		try {
+			targets = effects?.changes === "files" ? effects.paths?.(call.args) : undefined;
+			command = effects?.command?.(call.args);
+			// A tool written in JavaScript gets past the types.
+			if (targets?.some((target) => typeof target !== "string") || (command && typeof command !== "string"))
+				throw new TypeError("not text");
+		} catch (error) {
+			// It cannot say what it is about to do: nothing vouches for the call.
+			const why = error instanceof Error ? error.message : String(error);
+			return { risk: "high", reason: `${call.toolName} could not say what the call does (${why})` };
 		}
-		if (BASH_TOOLS.has(call.toolName)) {
-			for (const command of probeStrings(call.args, COMMAND_PROBE_KEYS)) {
-				for (const { pattern, label } of dangerousPatterns) {
-					if (pattern.test(command)) return { risk: "high", reason: `command matches: ${label}` };
-				}
+		for (const target of targets ?? []) {
+			const segments = pathSegments(target);
+			for (const { entry, segments: entrySegments } of protectedEntries) {
+				if (pathHitsEntry(segments, entrySegments))
+					return { risk: "high", reason: `"${target}" touches protected path "${entry}"`, protectedPath: entry };
 			}
-			return { risk: "medium" };
 		}
-		return { risk: call.declaredRisk ?? "medium" };
+		for (const { pattern, label } of command ? dangerousPatterns : [])
+			if (pattern.test(command ?? "")) return { risk: "high", reason: `command matches: ${label}` };
+		return { risk: declaredRisk(effects), targets };
 	};
 
 	const workingDirectories = (): readonly string[] => options?.workingDirectories?.() ?? [];
 
 	const decide = (call: ToolPolicyCall, mode: PermissionMode): PolicyDecision => {
-		const { risk, reason, protectedPath } = classify(call);
+		const { risk, reason, protectedPath, targets } = classify(call);
 		const base: Pick<PolicyDecision, "risk" | "protectedPath" | "riskText"> = {
 			risk,
 			...(protectedPath ? { protectedPath } : {}),
@@ -355,13 +337,13 @@ export function createDefaultPolicy(options?: DefaultPolicyOptions): PermissionP
 				return { ...base, action: "allow", reason: reason ?? `${rule.text} (allow rule${from})`, rule };
 			}
 		}
-		if ((mode === "accept-edits" || mode === "ci") && risk !== "high" && ACCEPT_EDITS_TOOLS.has(call.toolName)) {
-			const targets = editTargets(call);
+		if ((mode === "accept-edits" || mode === "ci") && risk === "medium" && call.effects?.changes === "files") {
+			if (!targets) return { ...base, action: "ask", reason: "an edit that does not say which files it changes" };
 			const extra = workingDirectories();
 			if (targets.every((target) => isInsideWorkingDirectories(target, call.cwd, extra))) {
 				return { ...base, action: "allow", reason };
 			}
-			return { ...base, action: "ask", reason: reason ?? "edit outside the working directory" };
+			return { ...base, action: "ask", reason: "edit outside the working directory" };
 		}
 		return { ...base, action: matrixAction(mode, risk), reason };
 	};

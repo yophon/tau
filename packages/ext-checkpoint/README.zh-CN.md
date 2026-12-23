@@ -6,7 +6,7 @@
 
 ## 什么时候用它
 
-模型会改文件，而你想让用户能撤销某次提问造成的改动时用它。它是一个扩展，给 [`@yophon/tau-kernel`](../kernel/README.zh-CN.md) 的 `Agent` 用，配合 [`@yophon/tau-tools`](../tools/README.zh-CN.md) 的文件工具。每次提问开始一个检查点。`write`、`edit`、`apply_patch` 在这个检查点里第一次改动某个文件之前，扩展先存下文件的内容，或者记下它原本不存在。恢复一个检查点时，这些文件被写回，当时新建的文件被删除，之后的检查点被丢弃。
+模型会改文件，而你想让用户能撤销某次提问造成的改动时用它。它是一个扩展，给 [`@yophon/tau-kernel`](../kernel/README.zh-CN.md) 的 `Agent` 用，配合 [`@yophon/tau-tools`](../tools/README.zh-CN.md) 的文件工具。每次提问开始一个检查点。声明了会改哪些文件（`effects.paths`）的工具（`write`、`edit`、`apply_patch` 和你自己写的）在这个检查点里第一次改动某个文件之前，扩展先存下文件的内容，或者记下它原本不存在。恢复一个检查点时，这些文件被写回，当时新建的文件被删除，之后的检查点被丢弃。
 
 通过 `bash` 做的改动和 tau 之外的改动不在记录范围内。扩展只负责记录：列出检查点和恢复检查点，是宿主对后端发起的调用（`list()` 和 `restore(id)`）。tau 的 CLI 已经装了这个扩展，并通过 `/rewind` 命令恢复。
 
@@ -66,7 +66,6 @@ console.log(await fs.readTextFile("a.txt"), await backend.restore(checkpoint.id)
 | `CheckpointBackend` | 后端的接口（`begin`、`recordBefore`、`list`、`restore`），想用别的方式存检查点时实现它 |
 | `CheckpointInfo`、`CheckpointFile` | `list()` 的返回值：检查点的 id、提问的第一行、时间、包含的文件 |
 | `RestoreResult` | `restore()` 的返回值：写回的路径和删除的路径 |
-| `trackedPaths()` | `write`、`edit`、`apply_patch` 的一次调用将要改动哪些文件 |
 
 ## 文档
 

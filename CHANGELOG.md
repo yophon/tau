@@ -4,6 +4,13 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Changed (P128: a tool says once what it does)
+- **Breaking:** `Tool.effects` replaces `Tool.risk` and `Tool.executionMode`. `effects: { changes, paths, command, risk, exclusive }` says what a call changes (`"nothing"`, `"agent"`, `"files"`, `"anything"`), which files, which shell command it runs, and whether it must run alone. `risk: "low"` becomes `effects: { changes: "nothing" }` or `effects: { risk: "low" }`; `executionMode: "sequential"` becomes `effects: { exclusive: true }`.
+- **Breaking:** `ToolPolicyCall.effects` replaces `declaredRisk`; the new `declaredRisk(effects)` gives the level. `ApprovalRequest`, `ToolInfo` and the `tool_call` and `tool_result` events carry `effects`. The loop contract has `isExclusive(name)` instead of `executionMode(name)`. `changedFiles(effects, args)` in `@yophon/tau-tools` replaces `trackedPaths()` of `@yophon/tau-ext-checkpoint`.
+- The default policy goes by the declaration, never by the tool's name. An extension tool called `read` that declares nothing is asked about; it used to run. An extension's own editing tool gets the protected-path check, runs unasked inside the working directory in `accept-edits` and `ci`, and is covered by checkpoints and language server diagnostics.
+- `context_inspect`, `context_recall`, `context_prune`, `context_compact` and `read_tool_result` no longer ask for approval: they touch only what the model sees.
+- The audit log has a `risk` for every tool that declares its effects.
+
 ### Fixed (P127: found by simulating faults)
 - A session file whose last write failed half way (a full disk) could not be opened again after the next message.
 - A refusal (4xx, 5xx) whose body never ends no longer hangs the run; the stall timeout covers it.

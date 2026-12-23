@@ -264,7 +264,6 @@ export function createAskUserExtension(host: AskUserHost): CliExtension {
 				},
 				required: ["questions"],
 			},
-			executionMode: "sequential",
 			execute: async (args, signal, _onUpdate, ctx): Promise<ToolResult> => {
 				let questions: AskQuestion[];
 				try {
@@ -310,7 +309,7 @@ export function createAskUserExtension(host: AskUserHost): CliExtension {
 					details: { id: pending.id, questions: questions.map((q) => q.question) },
 				};
 			},
-			risk: "low",
+			effects: { changes: "nothing", exclusive: true },
 		});
 
 		api.registerShortcut("ask_user", {

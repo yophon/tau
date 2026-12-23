@@ -12,6 +12,7 @@ import {
 	type PermissionRules,
 	parsePermissionRule,
 } from "../../permissions/src/index.ts";
+import { effectsOf } from "../../permissions/test/builtin.ts";
 import { emptyUsage } from "../src/messages.ts";
 
 const wrap = (body: string): string => `*** Begin Patch\n${body}\n*** End Patch`;
@@ -35,12 +36,12 @@ describe("P55a apply_patch: permissions see every path in the patch", () => {
 	it("accept-edits allows inside the working directory and asks outside it", () => {
 		const policy = createDefaultPolicy();
 		const action = (args: Record<string, unknown>, mode: PermissionMode) =>
-			policy.assess({ toolName: "apply_patch", args, cwd: CWD }, mode).action;
+			policy.assess({ toolName: "apply_patch", ...effectsOf("apply_patch"), args, cwd: CWD }, mode).action;
 		assert.equal(action(patch("src/b.ts"), "accept-edits"), "allow");
 		assert.equal(action(patch("../elsewhere.ts"), "accept-edits"), "ask");
 		assert.equal(action(patch("src/b.ts"), "read-only"), "deny");
 		const protectedCall = policy.assess(
-			{ toolName: "apply_patch", args: patch(".git/config"), cwd: CWD },
+			{ toolName: "apply_patch", ...effectsOf("apply_patch"), args: patch(".git/config"), cwd: CWD },
 			"autonomous",
 		);
 		assert.equal(protectedCall.risk, "high");
@@ -50,7 +51,7 @@ describe("P55a apply_patch: permissions see every path in the patch", () => {
 	it("Edit rules apply to each path of the patch", () => {
 		const policy = createDefaultPolicy({ rules: () => rules({ deny: ["Edit(secrets/**)"], allow: ["Edit(src/**)"] }) });
 		const action = (args: Record<string, unknown>) =>
-			policy.assess({ toolName: "apply_patch", args, cwd: CWD }, "supervised").action;
+			policy.assess({ toolName: "apply_patch", ...effectsOf("apply_patch"), args, cwd: CWD }, "supervised").action;
 		assert.equal(action(patch("secrets/key.txt")), "deny");
 		assert.equal(action({ input: wrap("*** Add File: src/a.ts\n+x") }), "allow");
 	});

@@ -76,7 +76,7 @@ function testHost() {
 	const outer: Tool = {
 		name: "outer",
 		description: "Calls probe",
-		risk: "low",
+		effects: { risk: "low" },
 		parameters: { type: "object", properties: {} },
 		execute: async (_args, _signal, _onUpdate, ctx) => {
 			if (!ctx?.executeTool) throw new Error("no tool context");

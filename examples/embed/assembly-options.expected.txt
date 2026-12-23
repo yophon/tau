@@ -3,7 +3,7 @@
 2. The defaults, with two extensions of the host's own
   not loaded: extension #2: could not read its config file
   [audit] send_email({"to":"ada@example.com"})
-  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 3. Parts turned off
   sent to ada@example.com
 4. Subagents

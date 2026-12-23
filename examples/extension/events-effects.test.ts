@@ -436,9 +436,9 @@ test("a tool marked sequential: each call is checked, run and committed before t
 		api.on("tool_result", (event) => void order.push(`tool_result ${event.toolCallId}`));
 	};
 	const registry = await ExtensionRegistry.load([watch], { strict: true });
-	const slow = (executionMode?: "sequential"): Tool => ({
+	const slow = (exclusive?: boolean): Tool => ({
 		...echoTool(),
-		...(executionMode ? { executionMode } : {}),
+		...(exclusive ? { effects: { exclusive } } : {}),
 	});
 	const twoCalls = () =>
 		scriptedTransport([
@@ -466,7 +466,7 @@ test("a tool marked sequential: each call is checked, run and committed before t
 	const sequential = new Agent({
 		model: { id: "scripted" },
 		transport: twoCalls(),
-		tools: [slow("sequential")],
+		tools: [slow(true)],
 		extensions: other,
 	});
 	for await (const _event of sequential.prompt("go")) {

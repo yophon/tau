@@ -167,7 +167,7 @@ const agent = assembly.createAgent({ platform, model: { id: model }, transport }
 
 `assembly.load` 把你的扩展排在标准组合的前半部分（压缩等）之后、后半部分（审批、重试）之前。用标准组合时有两点要知道：
 
-- **默认带审批。** 标准组合会在工具执行前判断是否需要确认。扩展注册的工具不声明 `risk` 时按中等风险处理，需要确认；宿主没有提供 `ask`，也没有界面可问时，这次调用被拒绝，模型收到以 `Denied by policy: approval required` 开头的错误结果。只读的工具应当声明 `risk: "low"`，写法见[注册工具和命令](tools-and-commands.md#风险标记)。
+- **默认带审批。** 标准组合会在工具执行前判断是否需要确认。扩展注册的工具不声明 `effects` 时按中等风险处理，需要确认；宿主没有提供 `ask`，也没有界面可问时，这次调用被拒绝，模型收到以 `Denied by policy: approval required` 开头的错误结果。只读的工具应当声明 `effects: { changes: "nothing" }`，写法见[注册工具和命令](tools-and-commands.md#影响声明)。
 - **`assembly.load` 也有 `strict` 选项。** 不传时，你的扩展加载失败只记在 `registry.loadErrors`；传 `{ strict: true }` 后，遇到第一个失败的扩展就抛出。
 
 标准组合装了哪些扩展、各自的选项，见[标准组合](../embed/standard-assembly.md)和[内置扩展包一览](built-in.md)。

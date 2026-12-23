@@ -216,11 +216,11 @@ class Simulation {
 		});
 		return [
 			tool("record", {}, async (args) => textResult(`已记录 ${String(args.op)}`)),
-			tool("look", { risk: "low" }, async () => textResult("长文本。".repeat(random.int(1, 200)))),
-			tool("photo", { risk: "low" }, async () => ({
+			tool("look", { effects: { changes: "nothing" } }, async () => textResult("长文本。".repeat(random.int(1, 200)))),
+			tool("photo", { effects: { changes: "nothing" } }, async () => ({
 				content: [{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }],
 			})),
-			tool("broken", { executionMode: random.pick(["sequential", "parallel"] as const) }, async () => {
+			tool("broken", { effects: { exclusive: random.chance(0.5) } }, async () => {
 				throw new Error("这个工具坏了");
 			}),
 		];

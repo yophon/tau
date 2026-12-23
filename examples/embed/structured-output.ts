@@ -17,7 +17,7 @@ const readTicket: Tool = {
 	name: "read_ticket",
 	description: "Read a support ticket by its number.",
 	parameters: { type: "object", properties: { number: { type: "integer" } }, required: ["number"] },
-	risk: "low",
+	effects: { changes: "nothing" },
 	execute: async () => textResult("Ticket 7: the export button does nothing in Safari. Three customers wrote in."),
 };
 

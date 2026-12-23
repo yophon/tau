@@ -76,7 +76,7 @@ export function createPushNotificationExtension(
 					sentAt: new Date(now()).toISOString(),
 				});
 			},
-			risk: "low",
+			effects: { changes: "nothing" },
 		});
 	};
 }

@@ -17,8 +17,8 @@ const listNotes: Tool = {
 	description: "List every note with its id.",
 	// `parameters` is a JSON Schema object. A tool without arguments still declares an empty one.
 	parameters: { type: "object", properties: {} },
-	// Read-only, so "low": the default policy runs low-risk calls without asking.
-	risk: "low",
+	// It only looks, so the default policy runs it without asking.
+	effects: { changes: "nothing" },
 	async execute() {
 		const notes = store.all();
 		// textResult() builds the result the model reads.
@@ -43,8 +43,7 @@ For a minimal example you can run directly, see [Quick start](../guide/quickstar
 | `description` | Yes | A description for the model, which uses it to decide when to use the tool |
 | `parameters` | Yes | The JSON Schema for the arguments. It must be an object. For a tool without arguments, write `{ type: "object", properties: {} }` |
 | `execute` | Yes | The function that runs the tool; see below |
-| `executionMode` | No | Set to `"sequential"` to mean this tool must not run at the same time as other calls; see [Concurrency and order](#concurrency-and-order) |
-| `risk` | No | A risk marker for the approval extension; see [Risk markers](#risk-markers) |
+| `effects` | No | Declares what this tool changes and whether it may run at the same time as other calls; see [Declaring effects](#declaring-effects) |
 
 The signature of `execute`:
 
@@ -84,8 +83,8 @@ const deleteNote: Tool = {
 		required: ["id"],
 	},
 	// Destructive, so "high": in the default (supervised) mode the user is asked before it runs.
-	// A tool that declares no risk counts as "medium", which is also asked about.
-	risk: "high",
+	// A tool that declares nothing counts as "medium", which is also asked about.
+	effects: { risk: "high" },
 	async execute(args) {
 		// The arguments were already checked against `parameters`, so `id` is a string here.
 		const id = String(args.id);
@@ -216,7 +215,7 @@ const searchNotes: Tool = {
 		properties: { query: { type: "string", description: "Word to look for, case-insensitive" } },
 		required: ["query"],
 	},
-	risk: "low",
+	effects: { changes: "nothing" },
 	// The second argument fires when the run is cancelled; the third reports progress to the host.
 	async execute(args, signal, onUpdate) {
 		const query = String(args.query).toLowerCase();
@@ -307,7 +306,7 @@ await run("timeoutMs: 60", { toolScheduling: { timeoutMs: 60 } });
 await run('toolExecution: "sequential"', { toolExecution: "sequential" });
 
 // One tool asks for it: a batch that contains a call to such a tool runs one call at a time.
-await run('executionMode: "sequential" on the tool', {}, { ...saveFile, executionMode: "sequential" });
+await run("effects: { exclusive: true } on the tool", {}, { ...saveFile, effects: { exclusive: true } });
 ```
 
 `run()` is a helper in the example: it creates an agent with the given options and has the model send the three calls above. The start and end order and the final results under the six settings:
@@ -353,7 +352,7 @@ toolExecution: "sequential"
   start a.txt (40 ms)
   end   a.txt (40 ms)
   results: saved a.txt | saved b.txt | saved a.txt
-executionMode: "sequential" on the tool
+effects: { exclusive: true } on the tool
   start a.txt (90 ms)
   end   a.txt (90 ms)
   start b.txt (10 ms)
@@ -368,7 +367,7 @@ There are three levels of control over concurrency:
 | Mechanism | Where it goes | Effect |
 |---|---|---|
 | `toolExecution: "sequential"` | `AgentOptions` | All tool calls of this agent run one at a time. The default is `"parallel"` |
-| `executionMode: "sequential"` | On the tool | If any call in a batch is to such a tool, the whole batch runs one call at a time |
+| `effects: { exclusive: true }` | On the tool | If any call in a batch is to such a tool, the whole batch runs one call at a time |
 | `toolScheduling` | `AgentOptions` | Adds limits on top of parallel execution; see the table below |
 
 `toolScheduling` has four fields, all optional:
@@ -382,14 +381,23 @@ There are three levels of control over concurrency:
 
 Timeouts are cooperative, like cancellation: a tool that ignores `signal` keeps its concurrency slot and resource key until it returns. When a field has an invalid value (for example `maxConcurrency: 0`, or `timeoutMs` set when the platform has no `sleep`), constructing the agent throws `TauError("invalid_options")`.
 
-## Risk markers
+## Declaring effects
 
-The `risk` field on a tool declares how risky the tool is: `"low"`, `"medium"` or `"high"`. The approval extension uses it to decide whether a call runs directly, asks the user first, or is denied; see [Approvals](approvals.md). Above, `delete_note` declares `"high"` and `list_notes` declares `"low"`.
+`effects` on a tool says what a call does. The approval extension uses it to decide whether a call runs directly, asks the user first or is denied; the checkpoint and language server extensions use it to know which files changed; the kernel uses it to decide what may run in parallel. Every field is optional:
 
-There are two things to know about this field:
+| Field | Purpose |
+|---|---|
+| `changes` | What a call changes: `"nothing"`; `"agent"`, only the agent's own state (todos, memory, scheduled tasks); `"files"`, only the files given by `paths`; `"anything"`, no telling. Leaving it out means `"anything"` |
+| `paths(args)` | With `"files"`: returns the paths of the files this call changes; relative paths are relative to the working directory |
+| `command(args)` | For a tool that runs a shell command: returns that command, which the approval extension checks for danger |
+| `risk` | `"low"`, `"medium"` or `"high"`. Only for when `changes` does not tell the risk, such as a tool that sends email |
+| `exclusive` | `true` means the tool must not run at the same time as other calls; see [Concurrency and order](#concurrency-and-order) |
 
-- **It has no effect without the approval extension.** The kernel itself does not read `risk`. When you construct an `Agent` without approval, calls run without asking no matter what `risk` says.
-- **Your own tools count as `"medium"` if they leave it out.** The default permission policy first looks at the tool name: it knows every tool in `@yophon/tau-tools` and ignores their `risk`. Only for tools it does not know (that is, the tools you write) does it read `risk`, treating a missing value as medium risk, and in the default permission mode medium-risk calls ask the user first. So a read-only custom tool should state `risk: "low"` explicitly; otherwise every call triggers approval.
+For example, a read-only tool declares `effects: { changes: "nothing" }`, and a tool that edits a file declares `effects: { changes: "files", paths: (args) => [String(args.path)] }`.
+
+- **Only `exclusive` works without extensions.** The kernel just passes the other fields on. When you construct an `Agent` without approval, calls run without asking no matter what is declared.
+- **Leaving it out means being asked.** A tool that declares nothing counts as medium risk, so in the default permission mode every call triggers approval. For the risk each declaration gives, see [Approvals](approvals.md#where-risk-comes-from).
+- **Declare the truth.** It is the tool author's statement; the kernel does not check what the tool really does.
 
 ## Ready-made tools
 
@@ -446,7 +454,7 @@ The tools you get follow from the capabilities you pass:
 
 `readOnly: true` in the second argument leaves out every tool that changes something, keeping only `read`, `grep`, `find` and `ls`. If you only want some of the tools, use their individual factory functions, such as `createReadTool(fs)` and `createBashTool(shell)`.
 
-These tools can read and write files and run any command. **Install [approval](approvals.md) before you give an agent `write`, `edit`, `apply_patch` or `bash`.** The default permission policy knows them by name: read tools are low risk, writing files and running commands are medium risk, and writing to protected paths such as `.git` or `.env` and dangerous commands such as `rm -rf` are high risk. For the full list, see the [CLI permissions page](../cli/permissions.md#protected-paths-and-dangerous-commands).
+These tools can read and write files and run any command. **Install [approval](approvals.md) before you give an agent `write`, `edit`, `apply_patch` or `bash`.** They all declare what they change, and the default permission policy goes by that: read tools are low risk, writing files and running commands are medium risk, and writing to protected paths such as `.git` or `.env` and dangerous commands such as `rm -rf` are high risk. For the full list, see the [CLI permissions page](../cli/permissions.md#protected-paths-and-dangerous-commands).
 
 In a browser, the file system capability comes from `@yophon/tau-host-browser`, and there is no shell; see [Browser](../platforms/browser.md).
 

@@ -346,7 +346,7 @@ test("a server without the tools capability is not asked for tools; its resource
 	assert.deepEqual(methods, ["initialize", "notifications/initialized"]);
 	for (const name of ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]) {
 		assert.equal(s.tool(name).exposure, "direct");
-		assert.equal(s.tool(name).risk, "low", "read only");
+		assert.equal(s.tool(name).effects?.changes, "nothing", "read only");
 	}
 	await s.handle.close();
 });

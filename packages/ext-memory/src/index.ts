@@ -330,7 +330,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 					return failureText(error);
 				}
 			},
-			risk: "low",
+			effects: { changes: "agent" },
 		});
 
 		api.registerTool({
@@ -365,7 +365,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 					return failureText(error);
 				}
 			},
-			risk: "low",
+			effects: { changes: "agent" },
 		});
 
 		api.registerTool({
@@ -396,7 +396,7 @@ export function createMemoryExtension(options: MemoryExtensionOptions): Extensio
 					return failureText(error);
 				}
 			},
-			risk: "low",
+			effects: { changes: "nothing" },
 		});
 
 		commandsOf(api).registerCommand?.("remember", {

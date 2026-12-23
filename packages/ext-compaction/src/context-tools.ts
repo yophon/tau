@@ -220,6 +220,7 @@ export function createContextTools(options: ContextToolsOptions = {}): ContextTo
 
 	const inspect: Tool = {
 		name: "context_inspect",
+		effects: { changes: "nothing" },
 		description:
 			"List the tool results in your context on this branch: entry id, tool, size and state, plus overall context usage. Use the ids with context_prune, context_compact and context_recall.",
 		parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -255,6 +256,7 @@ export function createContextTools(options: ContextToolsOptions = {}): ContextTo
 
 	const prune: Tool = {
 		name: "context_prune",
+		effects: { changes: "agent" },
 		description:
 			"Replace old tool outputs you no longer need with a short placeholder. The originals stay in the session; context_recall reads them back.",
 		parameters: {
@@ -283,6 +285,7 @@ export function createContextTools(options: ContextToolsOptions = {}): ContextTo
 
 	const compact: Tool = {
 		name: "context_compact",
+		effects: { changes: "agent" },
 		description:
 			"Replace a group of tool outputs with your own summary of them. The first id carries the summary, the others point to it; the originals stay recallable.",
 		parameters: {
@@ -315,6 +318,7 @@ export function createContextTools(options: ContextToolsOptions = {}): ContextTo
 
 	const recall: Tool = {
 		name: "context_recall",
+		effects: { changes: "nothing" },
 		description:
 			"Read back the original output of a tool result you pruned or compacted (also after the conversation was compacted), in bounded slices.",
 		parameters: {

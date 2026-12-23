@@ -78,7 +78,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 
 - **工厂函数**：`createToolPermissions({ policy, ask?, allowVotesFrom?, marks? })`，返回扩展。`policy` 通常是 `createDefaultPolicy({ mode })` 的返回值。
 - **主要选项**：`policy` 决定每个调用是放行、询问还是拒绝；`ask(request, signal)` 是宿主的询问界面，返回 `true` 表示同意。没有 `ask` 时改用 `ctx.ui.confirm`，两者都没有时需要确认的调用一律拒绝。
-- **档位**：`createDefaultPolicy` 的 `mode` 可以是 `"read-only"`、`"supervised"`（默认）、`"ci"`、`"accept-edits"`、`"autonomous"`、`"bypass"`。工具可以用 `risk: "low" | "medium" | "high"` 字段自报风险，供策略参考。字段在内核的 `Tool` 类型里，读它的是本包，不装就不起作用。
+- **档位**：`createDefaultPolicy` 的 `mode` 可以是 `"read-only"`、`"supervised"`（默认）、`"ci"`、`"accept-edits"`、`"autonomous"`、`"bypass"`。风险由工具的 `effects` 声明得出，不看工具名，写法见[影响声明](../embed/tools.md#影响声明)。
 - **订阅的事件**：`before_tool_execution`（判断和询问）、`context_with_system`（把整个被禁用的工具从请求的工具声明里去掉）。
 - **顺序**：放在你自己的扩展之后，见上文。
 - **详情**：[审批](../embed/approvals.md)；CLI 的规则写法见[权限](../cli/permissions.md)。
@@ -140,7 +140,7 @@ const agent = new Agent({ model: { id: "your-model" }, transport, extensions: re
 
 ## @yophon/tau-ext-checkpoint
 
-文件检查点。每次由用户消息开始的运行建立一个检查点（`backendFor` 返回了后端才建）；`write`、`edit`、`apply_patch` 这三个文件工具第一次改动某个文件之前，先保存它的原样。恢复一个检查点会把此后改过的文件全部还原。通过 `bash` 或 tau 之外做的改动不在记录范围内。
+文件检查点。每次由用户消息开始的运行建立一个检查点（`backendFor` 返回了后端才建）；声明了会改哪些文件（`effects.paths`）的工具（`write`、`edit`、`apply_patch`，也包括你自己写的）第一次改动某个文件之前，先保存它的原样。恢复一个检查点会把此后改过的文件全部还原。通过 `bash` 或 tau 之外做的改动不在记录范围内。
 
 - **工厂函数**：`createCheckpointExtension({ backendFor })`，返回扩展。`backendFor(sessionId, workspace)` 返回这个会话的存储后端，返回 `undefined` 表示不做检查点。
 - **现成的后端**：`createFileBackupBackend({ workspace, store })`，两个参数都是 tau 的文件系统接口：`workspace` 是项目文件，`store` 是放备份的地方。后端的 `list()` 列出检查点，`restore(id)` 执行恢复，由宿主调用。

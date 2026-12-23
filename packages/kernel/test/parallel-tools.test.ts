@@ -82,7 +82,7 @@ test("explicit sequential config keeps executions strictly ordered", async () =>
 test("a sequential-marked tool downgrades the whole batch (pi dispatch semantics)", async () => {
 	const markers: string[] = [];
 	const plain = markerTool("plain", markers);
-	const solo = { ...markerTool("solo", markers), executionMode: "sequential" as const };
+	const solo = { ...markerTool("solo", markers), effects: { exclusive: true } };
 	const agent = twoToolAgent([plain, solo]);
 	for await (const _event of agent.prompt("go")) {
 		// drain

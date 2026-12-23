@@ -9,7 +9,7 @@ const sendEmail: Tool = {
 	name: "send_email",
 	description: "Send an email.",
 	parameters: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
-	// No `risk` declared: "medium", which the default policy asks about.
+	// No `effects` declared: "medium" risk, which the default policy asks about.
 	execute: async (args) => textResult(`sent to ${args.to}`),
 };
 const script = () =>

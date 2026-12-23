@@ -4,7 +4,7 @@
 // wrapper), chunk location with decreasing strictness, line endings kept per line, files
 // applied in order with earlier changes left in place when a later one fails (Codex
 // scenario 015). Deviation: the failure result also names the files already changed.
-import type { FileSystem } from "@yophon/tau-kernel";
+import type { FileSystem, ToolEffects } from "@yophon/tau-kernel";
 import { editDiff, type LocatedEdit } from "./edit-diff.ts";
 
 const BEGIN_PATCH = "*** Begin Patch";
@@ -236,6 +236,21 @@ export function patchTargets(patch: unknown): string[] {
 		return parsePatch(patch).flatMap((hunk) =>
 			hunk.kind === "update" && hunk.movePath !== undefined ? [hunk.path, hunk.movePath] : [hunk.path],
 		);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The files a call changes, for extensions that follow edits (P128): none when its tool does not say,
+ * also when its `paths` fails. Following along must not cost the call its result; permissions, which
+ * must not let such a call through, look at the declaration themselves.
+ */
+export function changedFiles(effects: ToolEffects | undefined, args: Readonly<Record<string, unknown>>): string[] {
+	if (effects?.changes !== "files") return [];
+	try {
+		const paths: unknown = effects.paths?.(args);
+		return Array.isArray(paths) ? paths.filter((path) => typeof path === "string" && path !== "") : [];
 	} catch {
 		return [];
 	}

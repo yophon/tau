@@ -112,7 +112,7 @@ describe("P36a: bash run_in_background and task_stop", () => {
 		const unknown = await tool(tools, "task_stop").execute({ task_id: "b9" });
 		assert.equal(unknown.isError, true);
 		assert.match(toolResultText(unknown), /No background task b9/);
-		assert.equal(tool(tools, "task_stop").risk, "low");
+		assert.equal(tool(tools, "task_stop").effects?.changes, "agent");
 	});
 
 	it("without a background shell there is no parameter and no task_stop; read-only has neither", async () => {

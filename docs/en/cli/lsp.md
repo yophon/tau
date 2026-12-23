@@ -82,7 +82,7 @@ A few rules:
 - When the turn's tool calls finish, tau waits for new diagnostics for those files: 150 milliseconds after the last diagnostic arrives, and at most 5 seconds in total. It then hands the new issues to the model as a message. The TUI shows a line `Found N new diagnostic issues in M files`; press Ctrl+O to expand the full text.
 - Diagnostics that arrive later are delivered when the next turn's tool calls finish, or, if this reply has no more tool calls, with your next message.
 - The same issue is not reported again until the file is changed next time. All four levels, errors, warnings, information and hints, are sent to the model.
-- Only changes made with the `edit`, `write` and `apply_patch` tools are synced to the server. Files changed with `bash` or git are not synced until tau next changes them with one of these three, or queries them with the `lsp` tool.
+- Only changes made with the `edit`, `write` and `apply_patch` tools, and with extension tools that declare which files they change, are synced to the server. Files changed with `bash` or git are not synced until tau next changes them with one of these tools, or queries them with the `lsp` tool.
 
 ### The `lsp` tool
 

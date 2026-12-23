@@ -14,7 +14,7 @@ import type {
 } from "./messages.ts";
 import type { TauAbortSignal } from "./platform.ts";
 import type { ServiceKey } from "./services.ts";
-import type { Tool, ToolResult } from "./tools.ts";
+import type { Tool, ToolEffects, ToolResult } from "./tools.ts";
 import type { ChatStreamEvent, ChatTransport } from "./transport.ts";
 
 /** Handler signature, as in pi: returning undefined/void means "no opinion". */
@@ -318,6 +318,8 @@ export interface ToolCallEvent {
 	toolCallId: string;
 	toolName: string;
 	input: Record<string, unknown>;
+	/** What the tool says a call does (P128). */
+	effects?: Readonly<ToolEffects>;
 	/** Set when another tool (for example a codemode script) issued this call. */
 	parentToolCallId?: string;
 }
@@ -380,6 +382,8 @@ export interface ToolResultEvent {
 	/** Set when another tool issued this call. */
 	parentToolCallId?: string;
 	input: Record<string, unknown>;
+	/** What the tool says a call does (P128). */
+	effects?: Readonly<ToolEffects>;
 	content: (TextContent | ImageContent)[];
 	details?: JsonValue;
 	isError: boolean;

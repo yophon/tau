@@ -13,6 +13,7 @@ import {
 import {
 	applyChunks,
 	applyPatch,
+	changedFiles,
 	createCodingTools,
 	PatchApplyError,
 	parsePatch,
@@ -109,6 +110,20 @@ describe("P55a apply_patch: parsing (Codex parser.rs)", () => {
 		]);
 		assert.deepEqual(patchTargets("not a patch"), []);
 		assert.deepEqual(patchTargets(undefined), []);
+	});
+
+	it("P128: changedFiles takes the files from a declaration, and none when it does not say or fails", () => {
+		const args = { path: "a.ts" };
+		assert.deepEqual(changedFiles({ changes: "files", paths: (input) => [String(input.path)] }, args), ["a.ts"]);
+		assert.deepEqual(changedFiles({ changes: "files" }, args), []);
+		assert.deepEqual(changedFiles({ paths: () => ["a.ts"] }, args), [], "only with changes: files");
+		assert.deepEqual(changedFiles(undefined, args), []);
+		const failing = () => {
+			throw new Error("no idea");
+		};
+		assert.deepEqual(changedFiles({ changes: "files", paths: failing }, args), []);
+		const wrong = (() => "a.ts") as unknown as () => string[];
+		assert.deepEqual(changedFiles({ changes: "files", paths: wrong }, args), []);
 	});
 });
 

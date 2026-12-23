@@ -59,7 +59,7 @@ tau audit --json                              # raw records, one JSON object per
 | 记录 | 内容 |
 |---|---|
 | 运行开始、运行结束（`kind: "run"`，`phase` 为 `start` 或 `end`） | 入口 `host`；触发者 `trigger`；工作目录 `workspace`；会话文件和结束时所在的条目 id `session`（会话没有存档文件时没有这个字段）。结束记录另有：模型 `model`；输入、输出、缓存读写的 token 数 `usage`；费用 `cost`；结果 `status`（`ok`、`error`、`aborted`）；耗时 `durationMs`；工具调用数 `toolCalls` |
-| 工具调用（`kind: "tool"`） | 工具名 `name`；风险 `risk`；参数摘要 `summary`；决定来源和命中的规则 `decision`；是否属于对外工具 `external`；耗时 `durationMs`；是否成功 `ok`。`risk` 只在内置的文件和命令工具、经过规则或审批的调用上有；`summary` 在 `audit.details` 为 `none` 时没有 |
+| 工具调用（`kind: "tool"`） | 工具名 `name`；风险 `risk`；参数摘要 `summary`；决定来源和命中的规则 `decision`；是否属于对外工具 `external`；耗时 `durationMs`；是否成功 `ok`。`risk` 只在声明了影响（`effects`）的工具、经过规则或审批的调用上有；`summary` 在 `audit.details` 为 `none` 时没有 |
 
 每条记录还有 `at`（毫秒时间戳）、`runId`（同一次运行的记录共用一个）、`host` 和 `pid`。用 `--json` 输出时，一次运行的开始记录、工具调用记录、结束记录各占一行，靠 `runId` 对应起来。
 

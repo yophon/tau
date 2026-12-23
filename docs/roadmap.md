@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)、[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)、[P126 命令行的债](specs/phase-126-cli-debt.md)和[P127 故障模拟与提示词缓存检查](specs/phase-127-fault-simulation.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)、[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)、[P126 命令行的债](specs/phase-126-cli-debt.md)、[P127 故障模拟与提示词缓存检查](specs/phase-127-fault-simulation.md)和[P128 工具的影响只说一遍](specs/phase-128-tool-effects.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -57,6 +57,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P125](specs/phase-125-protocol-and-package-debt.md) 协议、扩展包与宿主包的债：还清 #39、#56、#57、#59、#73 和 #72 里不依赖发布的部分；停止命令时漏杀的后代不再拖住它。2026-12-22 完成（D121）。
 - ✅ [P126](specs/phase-126-cli-debt.md) 命令行的债：还清 #38、#46、#48、#58、#74、#76。连着常驻服务和自己一个进程的行为一致，写错的配置和参数有提示，帮助文字对得上，界面运行时重绘更省。2026-12-22 完成（D122）。
 - ✅ [P127](specs/phase-127-fault-simulation.md) 故障模拟与提示词缓存检查：用种子随机制造断流、卡住、限流、写盘失败、中止和进程退出，查出并修掉 8 个错误；四种协议的提示词缓存没有意外失效。2026-12-22 完成（D123）。
+- ✅ [P128](specs/phase-128-tool-effects.md) 工具的影响只说一遍：工具用一份 `effects` 说清会改什么、跑什么命令、能不能并行，权限、检查点、语言服务器和并行都从它得出，不再按工具名认。2026-12-22 完成（D124）。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
@@ -463,7 +464,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 
 建议先做第 3 条（成本最低、最快出数据）。第 2 条依赖第 1 条。
 
-- **工具效果声明**：K 组「参数没收完就先动手」、M 组「一切皆可撤销」「锁屏审批」以及并行执行，问的都是「这个工具会对世界做什么」，而 tau 现在用四套互不相干的机制各答一部分：`risk` 标量只给权限策略用（`kernel/src/policy.ts:24`），`executionMode` 只给批量执行用（`kernel/src/tools.ts:112`），只读工具按名字硬编码（`kernel/src/policy.ts:299`），MCP 注解只在打开配置时能调高 risk（`ext-mcp-http/src/servers.ts:599`）。统一成一份结构化声明（读写范围、联网、幂等、补偿），可以依赖参数（`reachesTools` 是先例）；权限、调度、提前执行、撤销、审批摘要都从它推导，写范围不重叠的写操作也能并行。边界：MCP 规范说注解只是提示，不受信任时只能收紧、不能放宽；`bash` 的效果没法静态知道，分词器只能缩小范围。第一步：内置工具对四套机制列表找重叠和矛盾，再加 `effects` 只推导出 `risk`、行为不变，推导不一致处就是 bug。
+- **工具效果声明**（P128 已做：改什么、哪些文件、什么命令、独占；没做的是联网、幂等、补偿这几项声明，以及由它推导提前执行、撤销和按写范围并行。下面是立项前的记录）：K 组「参数没收完就先动手」、M 组「一切皆可撤销」「锁屏审批」以及并行执行，问的都是「这个工具会对世界做什么」，而 tau 现在用四套互不相干的机制各答一部分：`risk` 标量只给权限策略用（`kernel/src/policy.ts:24`），`executionMode` 只给批量执行用（`kernel/src/tools.ts:112`），只读工具按名字硬编码（`kernel/src/policy.ts:299`），MCP 注解只在打开配置时能调高 risk（`ext-mcp-http/src/servers.ts:599`）。统一成一份结构化声明（读写范围、联网、幂等、补偿），可以依赖参数（`reachesTools` 是先例）；权限、调度、提前执行、撤销、审批摘要都从它推导，写范围不重叠的写操作也能并行。边界：MCP 规范说注解只是提示，不受信任时只能收紧、不能放宽；`bash` 的效果没法静态知道，分词器只能缩小范围。第一步：内置工具对四套机制列表找重叠和矛盾，再加 `effects` 只推导出 `risk`、行为不变，推导不一致处就是 bug。
 - **任务级授权（pledge 式）**：照 OpenBSD `pledge(2)`（2015）和 `unveil(2)`（2018）：任务开始时按计划给出清单（例如只写 `src/`、`tests/`，只跑 `npm test`、`tsc`，不联网），用户批一次，harness 传缩小了权限的 fs 和 shell 强制执行，越界停下来问，清单只能缩小、任务结束作废。解决 Backlog D 记的「周期任务用 bash 每次都要主人批一次」。和权限模式（全局长期）、allow 规则（按项目长期）的区别是按任务、由计划提出、机器执行、到期作废。风险：清单太宽被随手批准；缓解：任务结束对比申请了什么和实际用了什么。第一步：只做执行那一半，给一个定时任务手写清单，看能不能去掉那些审批。
 - **按模型换编辑格式（hashline）**：Can Bölük 2026-02《I Improved 15 LLMs at Coding in One Afternoon. Only the Harness Changed》，只换编辑格式，常被引用的一组是 Grok Code Fast 1 编辑成功率 6.7% → 68.3%（二手转述的数字不完全一致）。`read` 给每行加短哈希，编辑引用哈希而不复述原文，文件被改过就拒绝。出自 pi 的 fork oh-my-pi；tau 和本地 pi v1.4.0 都没有。正好补 RWKV 调研发现的「小模型精确复述弱」，K 组浏览器本地模型、L 组专属小模型都用得上。注意编辑后锚点会过时（同一文件合并成一次调用或改完重读），`read` 输出会变长。第一步：照 `apply_patch` 的接法做成可选工具，用每阶段收尾的 DeepSeek 模型，按原文的机械改动法比较 `edit`、`apply_patch`、hashline 三种格式。
 

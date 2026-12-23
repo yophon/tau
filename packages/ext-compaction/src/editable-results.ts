@@ -171,6 +171,7 @@ export function createEditableResults(options: EditableResultsOptions = {}): Edi
 
 	const tool: Tool = {
 		name: TOOL_NAME,
+		effects: { changes: "nothing" },
 		description:
 			"Read a page of a large tool output that your context shows only as a preview (it names the id). The full output stays in the session.",
 		parameters: {

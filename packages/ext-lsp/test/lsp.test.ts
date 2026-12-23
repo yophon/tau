@@ -22,6 +22,7 @@ import { NodeFileSystem } from "../../host-node/src/index.ts";
 import { encodeUtf8 } from "../../kernel/src/index.ts";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
+import { effectsOf } from "../../permissions/test/builtin.ts";
 import {
 	createLspExtension,
 	createLspTool,
@@ -876,11 +877,21 @@ test("P126 extension: a patch's files are synced where the session works now, no
 	const input =
 		"*** Begin Patch\n*** Update File: a.ts\n@@\n-const a = 1;\n+const a = 2;\n*** Delete File: gone.ts\n*** End Patch";
 	const result = { type: "tool_result", toolCallId: "c", content: [], isError: false } as const;
-	await registry.runToolResult({ ...result, toolName: "apply_patch", input: { input } } as never, ctx);
-	await registry.runToolResult({ ...result, toolName: "edit", input: { path: "a.ts" } } as never, ctx);
+	await registry.runToolResult(
+		{ ...result, toolName: "apply_patch", input: { input }, ...effectsOf("apply_patch") } as never,
+		ctx,
+	);
+	await registry.runToolResult(
+		{ ...result, toolName: "edit", input: { path: "a.ts" }, ...effectsOf("edit") } as never,
+		ctx,
+	);
+	// P128: an extension's own editing tool counts; one whose declaration fails keeps its result.
+	const own = { changes: "files", paths: (args: { to: string }) => [args.to] };
+	await registry.runToolResult({ ...result, toolName: "save", input: { to: "a.ts" }, effects: own } as never, ctx);
+	await registry.runToolResult({ ...result, toolName: "save", input: null, effects: own } as never, ctx);
 	assert.deepEqual(
 		unserved,
-		[join(moved, "a.ts"), join(moved, "a.ts")].map((path) => resolvePath(moved, path)),
+		[join(moved, "a.ts"), join(moved, "a.ts"), join(moved, "a.ts")].map((path) => resolvePath(moved, path)),
 	);
 	for (const dir of [cwd, moved]) await rm(dir, { recursive: true, force: true });
 });

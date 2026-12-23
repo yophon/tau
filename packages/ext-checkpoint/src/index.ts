@@ -5,7 +5,7 @@
 // bash or outside tau are not. Storage goes through a CheckpointBackend so another one (yo-agent's
 // shadow git, which also catches bash changes) can be offered later (the user's ask).
 import { type Extension, type FileSystem, userContentText } from "@yophon/tau-kernel";
-import { mutationQueueKey, patchTargets } from "@yophon/tau-tools";
+import { changedFiles, mutationQueueKey } from "@yophon/tau-tools";
 
 export interface CheckpointFile {
 	/** Absolute, normalised path (forward slashes). */
@@ -167,13 +167,6 @@ export function createFileBackupBackend(options: { workspace: FileSystem; store:
 	};
 }
 
-/** The files a call of a tracked tool is about to change. */
-export function trackedPaths(toolName: string, input: Record<string, unknown>): string[] {
-	if (toolName === "apply_patch") return patchTargets(input.input);
-	if (toolName === "write" || toolName === "edit") return typeof input.path === "string" ? [input.path] : [];
-	return [];
-}
-
 /**
  * Track checkpoints for the session the extension runs in. `backendFor` gives the backend of a
  * session id over the session's workspace files (undefined: checkpoints off).
@@ -196,9 +189,10 @@ export function createCheckpointExtension(options: {
 			current = { backend, id: leaf.id };
 			await backend.begin(leaf.id, { label: text.slice(0, 120), timestamp: leaf.message.timestamp });
 		});
-		api.on("tool_call", async (event) => {
+		// P128: whatever tool says which files it changes, with the arguments it will get.
+		api.on("before_tool_execution", async (event) => {
 			if (!current) return undefined;
-			for (const path of trackedPaths(event.toolName, event.input))
+			for (const path of changedFiles(event.tool.effects, event.input))
 				await current.backend.recordBefore(current.id, path);
 			return undefined;
 		});

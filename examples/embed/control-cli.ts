@@ -24,7 +24,7 @@ const listFiles: Tool = {
 	name: "list_files",
 	description: "List the files of a folder.",
 	parameters: { type: "object", properties: { folder: { type: "string" } }, required: ["folder"] },
-	risk: "low",
+	effects: { changes: "nothing" },
 	async execute(args, signal, onUpdate) {
 		onUpdate?.(`listing ${String(args.folder)}`);
 		await new Promise((resolve) => setTimeout(resolve, 10));
@@ -35,7 +35,7 @@ const deleteFiles: Tool = {
 	name: "delete_files",
 	description: "Delete files.",
 	parameters: { type: "object", properties: { paths: { type: "array", items: { type: "string" } } } },
-	risk: "high",
+	effects: { risk: "high" },
 	execute: async () => textResult("Deleted."),
 };
 

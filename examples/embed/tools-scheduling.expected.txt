@@ -38,7 +38,7 @@ toolExecution: "sequential"
   start a.txt (40 ms)
   end   a.txt (40 ms)
   results: saved a.txt | saved b.txt | saved a.txt
-executionMode: "sequential" on the tool
+effects: { exclusive: true } on the tool
   start a.txt (90 ms)
   end   a.txt (90 ms)
   start b.txt (10 ms)

@@ -169,7 +169,7 @@ class Submission<T> {
 			name: OUTPUT_TOOL,
 			description: `${this.spec.description ? `${this.spec.description}\n\n` : ""}Hand in your final answer with this tool once your work is done. Call it once, with the complete answer; an answer given as text is not read.`,
 			parameters: this.parameters,
-			risk: "low",
+			effects: { changes: "agent" },
 			...(exposure ? { exposure } : {}),
 			execute: (args) => this.submit(args),
 		};

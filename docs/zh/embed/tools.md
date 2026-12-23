@@ -17,8 +17,8 @@ const listNotes: Tool = {
 	description: "List every note with its id.",
 	// `parameters` is a JSON Schema object. A tool without arguments still declares an empty one.
 	parameters: { type: "object", properties: {} },
-	// Read-only, so "low": the default policy runs low-risk calls without asking.
-	risk: "low",
+	// It only looks, so the default policy runs it without asking.
+	effects: { changes: "nothing" },
 	async execute() {
 		const notes = store.all();
 		// textResult() builds the result the model reads.
@@ -43,8 +43,7 @@ const agent = new Agent({ platform, model, transport, tools: [listNotes] });
 | `description` | 是 | 给模型看的说明。模型根据它决定什么时候用这个工具 |
 | `parameters` | 是 | 参数的 JSON Schema，必须是一个对象。没有参数时写 `{ type: "object", properties: {} }` |
 | `execute` | 是 | 执行函数，见下 |
-| `executionMode` | 否 | 写 `"sequential"` 表示这个工具不能和别的调用同时运行，见[并发与顺序](#并发与顺序) |
-| `risk` | 否 | 风险标记，供审批扩展使用，见[风险标记](#风险标记) |
+| `effects` | 否 | 声明这个工具会改动什么、能不能和别的调用同时运行，见[影响声明](#影响声明) |
 
 `execute` 的签名：
 
@@ -84,8 +83,8 @@ const deleteNote: Tool = {
 		required: ["id"],
 	},
 	// Destructive, so "high": in the default (supervised) mode the user is asked before it runs.
-	// A tool that declares no risk counts as "medium", which is also asked about.
-	risk: "high",
+	// A tool that declares nothing counts as "medium", which is also asked about.
+	effects: { risk: "high" },
 	async execute(args) {
 		// The arguments were already checked against `parameters`, so `id` is a string here.
 		const id = String(args.id);
@@ -216,7 +215,7 @@ const searchNotes: Tool = {
 		properties: { query: { type: "string", description: "Word to look for, case-insensitive" } },
 		required: ["query"],
 	},
-	risk: "low",
+	effects: { changes: "nothing" },
 	// The second argument fires when the run is cancelled; the third reports progress to the host.
 	async execute(args, signal, onUpdate) {
 		const query = String(args.query).toLowerCase();
@@ -307,7 +306,7 @@ await run("timeoutMs: 60", { toolScheduling: { timeoutMs: 60 } });
 await run('toolExecution: "sequential"', { toolExecution: "sequential" });
 
 // One tool asks for it: a batch that contains a call to such a tool runs one call at a time.
-await run('executionMode: "sequential" on the tool', {}, { ...saveFile, executionMode: "sequential" });
+await run("effects: { exclusive: true } on the tool", {}, { ...saveFile, effects: { exclusive: true } });
 ```
 
 `run()` 是示例里的辅助函数，它用给定的选项建一个 Agent，让模型发出上面那三个调用。六种设置下的开始、结束顺序和最终结果：
@@ -353,7 +352,7 @@ toolExecution: "sequential"
   start a.txt (40 ms)
   end   a.txt (40 ms)
   results: saved a.txt | saved b.txt | saved a.txt
-executionMode: "sequential" on the tool
+effects: { exclusive: true } on the tool
   start a.txt (90 ms)
   end   a.txt (90 ms)
   start b.txt (10 ms)
@@ -368,7 +367,7 @@ executionMode: "sequential" on the tool
 | 手段 | 写在哪里 | 效果 |
 |---|---|---|
 | `toolExecution: "sequential"` | `AgentOptions` | 这个 Agent 的所有工具调用都逐个执行。默认是 `"parallel"` |
-| `executionMode: "sequential"` | 工具上 | 一批调用里只要有一个调用了这样的工具，整批就逐个执行 |
+| `effects: { exclusive: true }` | 工具上 | 一批调用里只要有一个调用了这样的工具，整批就逐个执行 |
 | `toolScheduling` | `AgentOptions` | 在并行的前提下加限制，见下表 |
 
 `toolScheduling` 有四个字段，都可以不写：
@@ -382,14 +381,23 @@ executionMode: "sequential" on the tool
 
 超时和取消一样是协作式的：不理会 `signal` 的工具会一直占着它的并发名额和资源键，直到自己返回。字段的值不合法时（例如 `maxConcurrency: 0`，或者平台没有 `sleep` 却设置了 `timeoutMs`），构造 Agent 时抛出 `TauError("invalid_options")`。
 
-## 风险标记
+## 影响声明
 
-工具上的 `risk` 字段声明这个工具的风险：`"low"`、`"medium"` 或 `"high"`。审批扩展用它决定一次调用是直接执行、先问用户还是拒绝，见[审批](approvals.md)。上面的 `delete_note` 声明了 `"high"`，`list_notes` 声明了 `"low"`。
+工具上的 `effects` 说明一次调用会做什么。审批扩展用它决定直接执行、先问用户还是拒绝，检查点和语言服务器扩展用它知道哪些文件被改了，内核用它决定能不能并行。字段都可以不写：
 
-关于这个字段有两点要知道：
+| 字段 | 作用 |
+|---|---|
+| `changes` | 会改动什么：`"nothing"` 什么都不改；`"agent"` 只改 Agent 自己的状态（待办、记忆、定时任务）；`"files"` 只改 `paths` 给出的文件；`"anything"` 说不准。不写按 `"anything"` |
+| `paths(args)` | 配合 `"files"`：返回这次调用会改动的文件路径，相对路径相对工作目录 |
+| `command(args)` | 工具执行 shell 命令时返回那条命令，审批扩展会检查它是否危险 |
+| `risk` | `"low"`、`"medium"` 或 `"high"`。只在 `changes` 说明不了风险时写，例如会发邮件的工具 |
+| `exclusive` | `true` 表示不能和别的调用同时运行，见[并发与顺序](#并发与顺序) |
 
-- **不装审批扩展时它不起作用。** 内核自己不读 `risk`。只构造 `Agent` 而没有审批时，不管 `risk` 写什么，调用都不经询问地执行。
-- **你自己的工具不写就是 `"medium"`。** 默认的权限策略先按工具名判断：`@yophon/tau-tools` 里的工具它都认识，不看它们的 `risk`。它不认识的工具（也就是你写的工具）才读 `risk`，没写时按中风险处理，而默认档位下中风险的调用要先问用户。所以只读的自定义工具应当明确写 `risk: "low"`，否则每次调用都会触发审批。
+例如一个只读的工具写 `effects: { changes: "nothing" }`，一个改文件的工具写 `effects: { changes: "files", paths: (args) => [String(args.path)] }`。
+
+- **只有 `exclusive` 在没有扩展时起作用。** 其余字段内核只负责转交。只构造 `Agent` 而没有审批时，不管声明了什么，调用都不经询问地执行。
+- **不写就要问。** 没有声明的工具按中风险处理，默认档位下每次调用都会触发审批。各种声明对应的风险见[审批](approvals.md#风险从哪里来)。
+- **声明要如实。** 它是工具作者的说明，内核不会核对工具实际做了什么。
 
 ## 现成的工具包
 
@@ -446,7 +454,7 @@ The note says to ship the release on Friday.
 
 第二个参数的 `readOnly: true` 去掉所有会改动东西的工具，只留下 `read`、`grep`、`find`、`ls`。只想要其中几个工具时，用各自的工厂函数，例如 `createReadTool(fs)`、`createBashTool(shell)`。
 
-这些工具能读写文件、执行任意命令。**在给 Agent 加上 `write`、`edit`、`apply_patch`、`bash` 之前，先装上[审批](approvals.md)。** 默认的权限策略按工具名认识它们：读类工具是低风险，写文件和执行命令是中风险，写入 `.git`、`.env` 这类受保护的路径和 `rm -rf` 这类危险命令是高风险。完整的清单见 [CLI 的权限页](../cli/permissions.md#保护路径与危险命令)。
+这些工具能读写文件、执行任意命令。**在给 Agent 加上 `write`、`edit`、`apply_patch`、`bash` 之前，先装上[审批](approvals.md)。** 它们都声明了自己会改动什么，默认的权限策略据此判断：读类工具是低风险，写文件和执行命令是中风险，写入 `.git`、`.env` 这类受保护的路径和 `rm -rf` 这类危险命令是高风险。完整的清单见 [CLI 的权限页](../cli/permissions.md#保护路径与危险命令)。
 
 在浏览器里，文件系统能力来自 `@yophon/tau-host-browser`，没有 Shell，见[浏览器](../platforms/browser.md)。
 

@@ -5,7 +5,7 @@ import { createCodingTools } from "@yophon/tau-tools";
 import { withCompat } from "../../kernel/test/compat.ts";
 import { fakePlatform, makeSseResponse, multiToolCallTurn, textTurn, toolCallTurn } from "../../kernel/test/helpers.ts";
 import { InMemorySessionRepo } from "../../sessions/src/index.ts";
-import { createCheckpointExtension, createFileBackupBackend, trackedPaths } from "../src/index.ts";
+import { createCheckpointExtension, createFileBackupBackend } from "../src/index.ts";
 
 /** Files in a map under `cwd`; paths are kept as given (absolute here). */
 function memoryFs(cwd: string, files: Record<string, string> = {}): FileSystem & { files: Map<string, string> } {
@@ -88,15 +88,6 @@ describe("P55c file-backup backend", () => {
 			"later checkpoints are dropped",
 		);
 	});
-
-	it("knows which paths each tool changes", () => {
-		assert.deepEqual(trackedPaths("edit", { path: "a" }), ["a"]);
-		assert.deepEqual(trackedPaths("write", { path: "b", content: "" }), ["b"]);
-		assert.deepEqual(trackedPaths("apply_patch", { input: "*** Begin Patch\n*** Delete File: c\n*** End Patch" }), [
-			"c",
-		]);
-		assert.deepEqual(trackedPaths("bash", { command: "rm a" }), []);
-	});
 });
 
 describe("P55c the extension in an agent", () => {
@@ -152,5 +143,59 @@ describe("P55c the extension in an agent", () => {
 		assert.ok(seen.length > 0 && seen.every((id) => id === seen[0]));
 		await backend.restore(list[0]?.id as string);
 		assert.deepEqual(Object.fromEntries(workspace.files), { "/w/a.txt": "one\n" });
+	});
+
+	it("P128: covers any tool that says which files it changes, and no call that was refused", async () => {
+		const workspace = memoryFs("/w", { "/w/a.txt": "one\n", "/w/b.txt": "two\n" });
+		const backend = createFileBackupBackend({ workspace, store: memoryFs("/store") });
+		const registry = await ExtensionRegistry.load([
+			(api) => {
+				api.on("before_tool_execution", (event) =>
+					event.input.path === "b.txt" ? { block: true, reason: "not this one" } : undefined,
+				);
+			},
+			createCheckpointExtension({ backendFor: () => backend }),
+		]);
+		const platform = fakePlatform([
+			makeSseResponse(
+				multiToolCallTurn([
+					{ name: "shout", args: { path: "a.txt" }, id: "s1" },
+					{ name: "shout", args: { path: "b.txt" }, id: "s2" },
+				]),
+			),
+			makeSseResponse(textTurn("done")),
+		]);
+		const agent = new Agent(
+			withCompat({
+				config: { baseUrl: "http://mock/v1", apiKey: "k", model: "m" },
+				platform,
+				session: await SessionRecorder.open(await new InMemorySessionRepo(platform, "/w").create()),
+				extensions: registry,
+				tools: [
+					{
+						name: "shout",
+						description: "Upper-case a file",
+						parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+						effects: { changes: "files", paths: (args) => [String(args.path)] },
+						execute: async (args) => {
+							const text = await workspace.readTextFile(String(args.path));
+							await workspace.writeTextFile(String(args.path), text.toUpperCase());
+							return { content: [{ type: "text", text: "ok" }] };
+						},
+					},
+				],
+			}),
+		);
+		for await (const _ of agent.prompt("louder")) {
+			// drain
+		}
+		assert.equal(workspace.files.get("/w/a.txt"), "ONE\n");
+		const [checkpoint] = await backend.list();
+		assert.deepEqual(
+			checkpoint?.files.map((file) => file.path),
+			["/w/a.txt"],
+		);
+		await backend.restore(checkpoint?.id as string);
+		assert.equal(workspace.files.get("/w/a.txt"), "one\n");
 	});
 });

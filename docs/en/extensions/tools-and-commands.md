@@ -1,6 +1,6 @@
 # Registering tools and commands
 
-Extensions register tools the model can call with `api.registerTool`. This page covers each part of a tool: parameters, return value, progress, cancellation, risk marker, execution mode, and how a tool calls other tools. It ends with commands. Commands are an extension point of the host, not of the kernel, so write them in a way that still lets the extension load in a host without commands.
+Extensions register tools the model can call with `api.registerTool`. This page covers each part of a tool: parameters, return value, progress, cancellation, declared effects, execution mode, and how a tool calls other tools. It ends with commands. Commands are an extension point of the host, not of the kernel, so write them in a way that still lets the extension load in a host without commands.
 
 Here is a complete tool, taken from the `build-watch` extension in the example. It starts a background build and returns right away:
 
@@ -15,8 +15,9 @@ api.registerTool({
 		properties: { target: { type: "string", description: 'What to build, for example "app"' } },
 		required: ["target"],
 	},
-	// For the approval step, when the host installed one: a build runs commands, so it asks first.
-	risk: "medium",
+	// For the approval step, when the host installed one: a build may change anything (the default),
+	// so it asks first.
+	effects: { changes: "anything" },
 	// The second argument is the run's abort signal. A background build must outlive the run that
 	// started it, so it is not used here; the build has its own AbortController below.
 	async execute(args, _signal, _onUpdate, ctx) {
@@ -52,8 +53,7 @@ api.registerTool({
 | `description` | Yes | A description for the model, which uses it to decide when to call the tool |
 | `parameters` | Yes | The JSON Schema for the arguments; it must be an object. The usual form is `{ type: "object", properties: { … }, required: [ … ] }`: `properties` describes each argument (its type and a description for the model), and `required` lists the names of the required ones. A tool with no arguments uses `{ type: "object", properties: {} }`. When `parameters` is not an object, `registerTool` throws `TauError("invalid_tool")` and the extension fails to load |
 | `execute` | Yes | The function that runs the tool; see the next section |
-| `risk` | No | Risk marker used by the approval step; see [Risk markers](#risk-markers) |
-| `executionMode` | No | `"sequential"` means the tool cannot run at the same time as other tools; see [Execution mode](#execution-mode) |
+| `effects` | No | Declares what the tool changes and whether it may run at the same time as other tools; see [Declaring effects](#declaring-effects) and [Execution mode](#execution-mode) |
 | `exposure` | No | How the model reaches the tool. The default `"direct"` declares the tool to the model, which calls it directly. The other values (`"model-only"`, `"codemode"`, `"deferred"`, `"hidden"`) are for cases such as tool search and calls from scripts; see the description of `ToolExposure` in [`tools.ts`](../../../packages/kernel/src/tools.ts) |
 | `outputSchema` | No | The JSON Schema for `structuredContent` in the result |
 | `promptSnippet`, `promptGuidelines` | No | A one-line summary and a list of usage tips that the host can use when building the system prompt. The kernel does not read them. The CLI's default system prompt lists, for the tools currently declared to the model, each `promptSnippet` on a line of its own (a tool without one is only named) and then the `promptGuidelines`. A system prompt the user replaced gets neither |
@@ -109,11 +109,13 @@ api.registerTool({
 		properties: { targets: { type: "array", items: { type: "string" }, description: "The targets to build" } },
 		required: ["targets"],
 	},
-	// Low on its own: every start_build call it makes is assessed separately.
-	risk: "low",
-	// When the model calls several tools in one reply they normally run in parallel. A reply that
-	// contains a "sequential" tool runs all of its calls one at a time instead.
-	executionMode: "sequential",
+	effects: {
+		// Low on its own: every start_build call it makes is assessed separately.
+		risk: "low",
+		// When the model calls several tools in one reply they normally run in parallel. A reply that
+		// contains an exclusive tool runs all of its calls one at a time instead.
+		exclusive: true,
+	},
 	async execute(args, signal, onUpdate, ctx) {
 		if (!ctx?.executeTool) return errorResult("build_all needs an agent");
 		const targets = args.targets as string[];
@@ -140,24 +142,24 @@ api.registerTool({
 
 To keep work going after the run ends, do not tie it to `signal`; register it as a [background task](background-tasks.md) instead. That is what `start_build` at the top of this page does.
 
-## Risk markers
+## Declaring effects
 
-`risk` is `"low"`, `"medium"` or `"high"`; when absent it is treated as `"medium"`. It is a field of the kernel's `Tool` type, but the kernel itself does not read it. The approval step does (`@yophon/tau-permissions`, installed by both [the standard assembly](../embed/standard-assembly.md) and the CLI). In an Agent without an approval step, every tool call runs directly.
+`effects` says what a call does; for every field see [Custom tools](../embed/tools.md#declaring-effects). Its main reader is the approval step (`@yophon/tau-permissions`, installed by both [the standard assembly](../embed/standard-assembly.md) and the CLI); the checkpoint and language server extensions also use it to know which files changed. In an Agent without an approval step, every tool call runs directly.
 
-The default approval policy reads `risk` only for tools it does not recognise, which usually includes tools registered by extensions. For a handful of built-in tool names, the policy assesses risk itself and ignores the tool's `risk`: `read`, `listDir`, `grep`, `find` and `ls` are always low risk; `write`, `edit`, `apply_patch`, `bash` and `powershell` are assessed as medium or high risk by name and arguments. So writing `risk: "low"` on a tool called `bash` has no effect.
+In the default `supervised` permission mode, the approval step handles calls like this:
 
-For tools whose `risk` it reads, the approval step handles calls like this in the default `supervised` permission mode:
-
-| The tool's `risk` | Handling |
+| What the tool declares | Handling |
 | --- | --- |
-| `"low"` | Runs directly |
-| `"medium"` (or absent), `"high"` | Asks the host first. When there is nobody to ask, the call is denied and the model receives `Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. …` |
+| `changes: "nothing"`, `changes: "agent"`, or `risk: "low"` | Runs directly |
+| Anything else, including no declaration | Asks the host first. When there is nobody to ask, the call is denied and the model receives `Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. …` |
 
-So a read-only tool with no side effects should declare `risk: "low"`; otherwise it can never run in a host without an approval interface. For the other permission modes and rules, see [Approvals](../embed/approvals.md).
+So a read-only tool with no side effects should declare `effects: { changes: "nothing" }`; otherwise it can never run in a host without an approval interface. A tool that edits files should declare `changes: "files"` and give `paths`: then edits inside the working directory need no approval in `accept-edits` mode, and the CLI's checkpoints can undo them.
+
+A tool's name makes no difference: a tool that declares nothing is asked about even if it is called `read`. A tool with `risk: "low"` still counts as high risk when it touches a protected path or runs a dangerous command. For the other permission modes and rules, see [Approvals](../embed/approvals.md).
 
 ## Execution mode
 
-When the model calls several tools in one reply, the kernel runs them in parallel by default. When a tool is marked `executionMode: "sequential"`, any batch that contains it runs all of its calls one at a time. Use this marker for tools that modify shared state and must not interleave with other calls.
+When the model calls several tools in one reply, the kernel runs them in parallel by default. When a tool declares `effects: { exclusive: true }`, any batch that contains it runs all of its calls one at a time. Use this marker for tools that modify shared state and must not interleave with other calls.
 
 ## The tool context
 
@@ -297,7 +299,7 @@ An extension written only for the CLI can be typed as `Extension<UiHostApi>` (`U
 ## Common pitfalls
 
 - **`ctx` is the fourth argument.** Even when you do not use `signal` and `onUpdate`, keep their places: `execute(args, _signal, _onUpdate, ctx)`.
-- **A tool without a `risk` declaration is treated as medium risk.** In a host with approval it is asked about, and when there is nobody to ask it is denied.
+- **A tool without an `effects` declaration is treated as medium risk.** In a host with approval it is asked about, and when there is nobody to ask it is denied.
 - **Do not use `signal` to control background work in a tool like `start_build`.** Once the run ends or is cancelled, `signal` has done its job. Background work needs its own way to cancel and should be registered as a background task.
 - **When two extensions register tools with the same name, the first one registered wins.** The conflict is recorded in `registry.warnings`; no error is raised.
 - **An extension that depends directly on `api.registerCommand` fails to load in a host without commands**, because it calls a method that does not exist. Use the optional call shown above.

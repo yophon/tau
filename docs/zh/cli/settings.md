@@ -86,7 +86,7 @@
 | `images.blockImages` | 不向模型发送任何图片，替换成文字 `Image reading is disabled.` | `false` | 是 | 重读 |
 | `codemode.mode`、`codemode.inlineBudget` | `codemode` 工具启用后怎样向模型列出其他工具：`mode` 取 `on` 或 `only`，`inlineBudget` 是工具声明占用的 token 预算。脚本同时最多运行 2 个，多出的排队最多等 60 秒；环境变量 `TAU_CODEMODE_MAX_WORKERS` 修改上限 | `on`、3000 | 是 | 重读 |
 | `loopDetection` | 模型连续 5 次发出相同的工具调用（名字和参数都相同），或者一段 2 到 5 个调用的序列连续重复 5 遍时，拦下并结束这一轮。同一个调用连续出现第 3 次时先提醒模型一次；重复的序列没有提醒，到第 5 遍直接结束。同一条回复里的几个相同调用只算一次。`/loop-detection on`、`off` 只改当前会话 | `false` | 是 | 重读 |
-| `checkpoints` | 模型用 `write`、`edit`、`apply_patch` 修改一个文件之前，先把这个文件备份下来。备份按提问分组，`/rewind` 可以把文件退回到某次提问之前的样子。备份在 `~/.tau/checkpoints/<会话>`，30 天没有变动的在启动时删除。`bash` 造成的改动不备份 | `true` | 是 | 重读 |
+| `checkpoints` | 模型用 `write`、`edit`、`apply_patch`（或声明了会改哪些文件的扩展工具）修改一个文件之前，先把这个文件备份下来。备份按提问分组，`/rewind` 可以把文件退回到某次提问之前的样子。备份在 `~/.tau/checkpoints/<会话>`，30 天没有变动的在启动时删除。`bash` 造成的改动不备份 | `true` | 是 | 重读 |
 | `permissions` | 权限规则和默认档位，见[权限](permissions.md) | 无 | 是（有限制） | 下一次工具调用 |
 | `hooks` | 钩子，见[钩子](hooks.md) | 无 | 是 | 重读 |
 

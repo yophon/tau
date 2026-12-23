@@ -18,7 +18,7 @@ function deleteNote(): Tool {
 			required: ["id"],
 		},
 		// The policy of the approval step reads this. Without an approval step it has no effect.
-		risk: "high",
+		effects: { risk: "high" },
 		async execute(args) {
 			const id = String(args.id);
 			if (!notes.delete(id)) return errorResult(`There is no note with id ${id}.`);
@@ -31,8 +31,8 @@ export const approval: Scenario = {
 	id: "approval",
 	title: { en: "Approval", zh: "审批" },
 	summary: {
-		en: 'The model calls `delete_note`, declared `risk: "high"`. On the right, press Allow or Decline.',
-		zh: '模型调用声明了 `risk: "high"` 的 `delete_note`。在右栏点“允许”或“拒绝”。',
+		en: 'The model calls `delete_note`, declared `effects: { risk: "high" }`. On the right, press Allow or Decline.',
+		zh: '模型调用声明了 `effects: { risk: "high" }` 的 `delete_note`。在右栏点“允许”或“拒绝”。',
 	},
 	notes: {
 		loop: {

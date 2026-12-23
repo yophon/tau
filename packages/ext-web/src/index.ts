@@ -348,8 +348,9 @@ export function createWebSearchTool(config: WebSearchConfig, options: WebExtensi
  */
 export function createWebExtension(options: WebExtensionOptions = {}): Extension {
 	return (api) => {
-		api.registerTool({ ...createWebFetchTool(options), risk: "medium" });
-		if (options.search) api.registerTool({ ...createWebSearchTool(options.search, options), risk: "low" });
+		api.registerTool({ ...createWebFetchTool(options), effects: { changes: "nothing", risk: "medium" } });
+		if (options.search)
+			api.registerTool({ ...createWebSearchTool(options.search, options), effects: { changes: "nothing" } });
 	};
 }
 

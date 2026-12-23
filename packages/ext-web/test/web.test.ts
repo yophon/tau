@@ -267,7 +267,7 @@ describe("web_search", () => {
 		assert.deepEqual([...bare.tools.keys()], ["web_fetch"]);
 		const full = await ExtensionRegistry.load([createWebExtension({ search: { provider: "exa", apiKey: "k" } })]);
 		assert.deepEqual([...full.tools.keys()], ["web_fetch", "web_search"]);
-		assert.equal((full.tools.get("web_fetch") as { risk?: string }).risk, "medium");
-		assert.equal((full.tools.get("web_search") as { risk?: string }).risk, "low");
+		assert.equal(full.tools.get("web_fetch")?.effects?.risk, "medium");
+		assert.deepEqual(full.tools.get("web_search")?.effects, { changes: "nothing" });
 	});
 });

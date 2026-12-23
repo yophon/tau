@@ -103,7 +103,7 @@ session_shutdown (quit)
 - `agent_end` 在 `agent_before_settle` 之前。`agent_settled` 是最后一个，一次提问触发一次。`input` 处理器把输入标成已处理时运行根本没有开始，不触发 `agent_start`、`agent_end`，只触发 `agent_settled`。
 - `session_start`、`session_shutdown` 不是内核自己触发的，示例里是宿主代码调用 `registry.notifySessionStart()` 和 `registry.notifySessionShutdown()` 触发的。见[生命周期](lifecycle.md)。
 
-一次回复里有多个工具调用时，默认是并行方式：内核先按顺序对每个调用依次触发 `tool_call`、`before_tool_execution`、`tool_execution_start`，然后这些工具同时执行（`tool_execution_update`、`tool_execution_end`、`tool_result` 按各自完成的先后触发），最后按调用顺序把结果逐条写入会话（`message_start`、`message_end`）。这一批里只要有一个工具标了 `executionMode: "sequential"`，或者宿主把 Agent 配成串行执行，整批就改为逐个处理：一个调用从 `tool_call` 走到结果写入会话，才轮到下一个。
+一次回复里有多个工具调用时，默认是并行方式：内核先按顺序对每个调用依次触发 `tool_call`、`before_tool_execution`、`tool_execution_start`，然后这些工具同时执行（`tool_execution_update`、`tool_execution_end`、`tool_result` 按各自完成的先后触发），最后按调用顺序把结果逐条写入会话（`message_start`、`message_end`）。这一批里只要有一个工具标了 `effects: { exclusive: true }`，或者宿主把 Agent 配成串行执行，整批就改为逐个处理：一个调用从 `tool_call` 走到结果写入会话，才轮到下一个。
 
 ## 每个事件什么时候触发、带什么字段
 
@@ -121,12 +121,12 @@ session_shutdown (quit)
 | `message_start` | 一条消息开始。模型回复在流式输出开始时触发，此时 `content` 为空、`stopReason` 是 `"pending"`；其他消息紧挨着 `message_end` 触发 | `message` |
 | `message_update` | 模型回复流式输出的每个增量 | `message`：到目前为止的回复；`event`：这次的增量，`event.type` 是 `text_delta`、`reasoning_delta`、`tool_call_delta` 或 `tool_call` |
 | `message_end` | 一条消息定稿，写入会话之前 | `message` |
-| `tool_call` | 模型发起的工具调用，在参数校验之前。未知的工具名和解析不了的参数不会走到这里 | `toolCallId`、`toolName`；`input`：参数，可以原地修改；`parentToolCallId`：这个调用由另一个工具发起时才有 |
+| `tool_call` | 模型发起的工具调用，在参数校验之前。未知的工具名和解析不了的参数不会走到这里 | `toolCallId`、`toolName`；`input`：参数，可以原地修改；`effects`：工具的影响声明；`parentToolCallId`：这个调用由另一个工具发起时才有 |
 | `before_tool_execution` | 全部 `tool_call` 处理器跑完、参数校验通过之后，工具执行之前。审批就做在这里 | `toolCallId`、`toolName`；`input`：最终参数，已冻结；`tool`：注册的工具对象；`call`：`tool_call` 处理器看到的那个事件对象；`signal`；`parentToolCallId`；`inherited`：父 Agent 的注册表替子代理的调用运行这个事件时为 `true` |
 | `tool_execution_start` | 工具即将执行。被拦下的调用没有这个事件 | `toolCallId`、`toolName`、`args`、`parentToolCallId` |
 | `tool_execution_update` | 工具通过 `onUpdate` 报告了一段进度 | `toolCallId`、`toolName`、`args`、`partialOutput`；`stream`：`"stdout"` 或 `"stderr"`；`parentToolCallId` |
 | `tool_execution_end` | 工具的 `execute` 返回或抛错 | `toolCallId`、`toolName`；`result`：工具返回的结果；`durationMs`；`parentToolCallId` |
-| `tool_result` | 工具执行之后，结果写入会话之前。被拦下的调用没有这个事件 | `toolCallId`、`toolName`、`input`、`content`、`isError`；`details`、`usage`、`structuredContent`（工具给了才有）；`parentToolCallId` |
+| `tool_result` | 工具执行之后，结果写入会话之前。被拦下的调用没有这个事件 | `toolCallId`、`toolName`、`input`、`content`、`isError`；`effects`：工具的影响声明；`details`、`usage`、`structuredContent`（工具给了才有）；`parentToolCallId` |
 | `turn_end` | 一轮结束：这一轮的工具结果都已写入会话。请求失败的那一轮也触发 | `turnIndex`；`message`：这一轮的模型回复；`toolResults`；`messageEntryId`、`toolResultEntryIds`：它们在会话日志里的条目编号；`outcome`：`"completed"`、`"error"` 或 `"aborted"`；`failure`：模型通道抛出的错误（请求失败时）；`entries`、`continue`：前面的处理器已经给出的结果 |
 | `agent_end` | 一次运行结束，包括失败、取消和抛错 | `messages`：整个对话；`error`：`prompt()` 即将抛出的错误，运行因抛错而结束时才有 |
 | `agent_before_settle` | `agent_end` 之后、没有排队的消息时。被取消的运行不触发 | `outcome`；`entries`、`continue`：含义同 `turn_end` |

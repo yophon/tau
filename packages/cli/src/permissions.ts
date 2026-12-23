@@ -63,7 +63,6 @@ export interface HostApprovalRequest extends ApprovalRequest {
 export const openAlwaysOptions = new Map<string, AlwaysOption>();
 
 const KINDS: readonly PermissionRuleKind[] = ["allow", "ask", "deny"];
-const EDIT_TOOLS = new Set(["write", "edit", "apply_patch"]);
 const RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const LOCAL_SETTINGS = join(".tau", "settings.local.json");
 const LOCAL_EXCLUDE = "**/.tau/settings.local.json";
@@ -301,7 +300,7 @@ export class WorkspacePermissions {
 		if (request.protectedPath) return undefined;
 		// An ask rule asks before any allow is looked at: a saved allow could never take effect.
 		if (request.rule?.kind === "ask") return undefined;
-		if (EDIT_TOOLS.has(request.toolName)) {
+		if (request.effects?.changes === "files") {
 			// A subagent's mode is fixed when it starts: switching the session's would not reach it.
 			if (request.subagent || !this.options.acceptEdits) return undefined;
 			// Only supervised gains from accept-edits; never lower autonomous or bypass to it.
@@ -566,7 +565,7 @@ export function migrateLegacyPermissions(home: string): string | undefined {
 	for (const entry of entries) {
 		if (entry.action !== "allow" || typeof entry.tool !== "string") continue;
 		const tool = entry.tool;
-		if (EDIT_TOOLS.has(tool)) continue;
+		if (["write", "edit", "apply_patch"].includes(tool)) continue;
 		const rule =
 			tool === "bash" ? "Bash" : tool === "web_fetch" ? "WebFetch" : tool === "web_search" ? "WebSearch" : tool;
 		if (!rules.includes(rule)) rules.push(rule);

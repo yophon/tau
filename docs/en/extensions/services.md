@@ -39,8 +39,8 @@ api.registerTool({
 	name: "build_status",
 	description: "How many background builds are running right now.",
 	parameters: { type: "object", properties: {} },
-	// Only reads: with the standard approval step, a "low" tool runs without asking.
-	risk: "low",
+	// Only looks: with the standard approval step, such a tool runs without asking.
+	effects: { changes: "nothing" },
 	async execute(_args, _signal, _onUpdate, ctx) {
 		// Look the service up each time it is needed. Do not keep the value from setup: it is
 		// undefined until the provider is loaded, and again once the provider is unloaded.

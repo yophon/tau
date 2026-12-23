@@ -25,11 +25,11 @@
 
 | 风险 | 哪些调用 |
 |---|---|
-| 低 | `read`、`grep`、`find`、`ls` |
-| 中 | `write`、`edit`、`apply_patch`；`bash`、`powershell`；没有声明风险的其他工具 |
-| 高 | 写入保护路径（见下文）；命中危险命令模式的 `bash`、`powershell` 命令（见下文） |
+| 低 | `read`、`grep`、`find`、`ls`；其他声明了不改动任何东西、或只改动会话自身状态的工具 |
+| 中 | `write`、`edit`、`apply_patch`，以及其他声明了会改文件的工具；`bash`、`powershell`；什么都没有声明的工具 |
+| 高 | 写入保护路径（见下文）；命中危险命令模式的命令（见下文） |
 
-其他工具（扩展和 MCP 服务器提供的）按工具自己声明的风险处理。
+等级来自工具自己的声明，不看工具叫什么名字：扩展提供的工具和内置工具按同样的办法处理，一个什么都没声明、却取名叫 `read` 的扩展工具照样要问。MCP 服务器提供的工具按[连接器配置](connectors.md)里的 `toolRisk` 处理。
 
 然后按档位决定：
 
@@ -37,7 +37,7 @@
 |---|---|---|---|---|
 | `read-only` | 执行 | 拒绝 | 拒绝 | 只读。以这个档位启动时，写文件和运行命令的工具根本不提供给模型，见下文“以 `read-only` 启动” |
 | `supervised` | 执行 | 问 | 问 | 默认档位 |
-| `accept-edits` | 执行 | 问 | 问 | 在 `supervised` 的基础上，工作目录内的文件编辑（`write`、`edit`、`apply_patch`、`memory_write`）直接执行；目录之外的编辑仍然问 |
+| `accept-edits` | 执行 | 问 | 问 | 在 `supervised` 的基础上，工作目录内的文件编辑（`write`、`edit`、`apply_patch`，以及声明了会改哪些文件的扩展工具）直接执行；目录之外的编辑仍然问 |
 | `ci` | 执行 | 拒绝 | 拒绝 | 放行的范围和 `accept-edits` 相同，其余需要问的一律拒绝，从不弹出审批。用于无人值守的运行 |
 | `autonomous` | 执行 | 执行 | 问 | 只有高风险调用才问 |
 | `bypass` | 执行 | 执行 | 执行 | 不按风险审批。`deny` 和 `ask` 规则仍然生效 |
@@ -193,7 +193,7 @@ Windows 上装有 PowerShell 时，tau 另有一个 `powershell` 工具。
 
 ## 保护路径与危险命令
 
-**保护路径。** 用 `write`、`edit`、`apply_patch` 写下面这些路径属于高风险，`allow` 规则对它不起作用（各档位下的结果见上文“一次调用怎么判”）：
+**保护路径。** 用 `write`、`edit`、`apply_patch` 或声明了会改哪些文件的扩展工具写下面这些路径，属于高风险，`allow` 规则对它不起作用（各档位下的结果见上文“一次调用怎么判”）：
 
 - 路径里任何一级是 `.git`、`.ssh`，或以 `.env` 开头的名字（`.env`、`.env.local`、`config/.env.prod`）
 - `.tau/settings.json`、`.tau/settings.local.json`（权限规则在这里，模型不能悄悄放宽自己的权限）
@@ -227,7 +227,7 @@ Windows 上装有 PowerShell 时，tau 另有一个 `powershell` 工具。
 | 文字 | 出现在 | 做了什么 | 影响到哪里 |
 |---|---|---|---|
 | `Always allow in this project: <规则>` | 命令、网络请求和其他工具的审批 | 把冒号后面的规则存进项目的 `.tau/settings.local.json` 的 `allow` | 只放行匹配这条规则的调用。长期有效，这个项目以后的会话都不再问，直到你用 `/permissions` 或手工删掉规则 |
-| `Allow all edits this session` | `edit`、`write`、`apply_patch` 的审批 | 把当前会话切到 `accept-edits` 档位，不保存任何东西 | 这个会话里之后所有在工作目录内的文件编辑都不再问，不限于刚才那个文件。会话结束就失效；想提前收回，用 `/mode supervised` |
+| `Allow all edits this session` | `edit`、`write`、`apply_patch` 和其他声明了会改文件的工具的审批 | 把当前会话切到 `accept-edits` 档位，不保存任何东西 | 这个会话里之后所有在工作目录内的文件编辑都不再问，不限于刚才那个文件。会话结束就失效；想提前收回，用 `/mode supervised` |
 
 `Always allow in this project` 保存的规则按工具这样取：
 

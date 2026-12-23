@@ -54,7 +54,7 @@ const agent = assembly.createAgent({
 | 图片处理 | 关 | 缩小工具结果里的图片 |
 | 子代理 | 关 | 让模型把任务派给另一个 Agent |
 
-和直接构造 `Agent` 相比，最需要注意的是审批：标准组合默认带审批，一个没有声明 `risk: "low"` 的自定义工具在没有人可问的情况下会被拒绝，而不是执行。这是有意的安全默认值。“没有人可问”指的是既没有给 `ask`，宿主也没有通过 `hostContext` 提供 `ctx.ui`；三条出路见[审批](approvals.md#没有人可问时)。
+和直接构造 `Agent` 相比，最需要注意的是审批：标准组合默认带审批，一个没有声明影响（`effects`）的自定义工具在没有人可问的情况下会被拒绝，而不是执行。这是有意的安全默认值。“没有人可问”指的是既没有给 `ask`，宿主也没有通过 `hostContext` 提供 `ctx.ui`；三条出路见[审批](approvals.md#没有人可问时)。
 
 ## 选项
 
@@ -168,7 +168,7 @@ await registry.close();
 2. The defaults, with two extensions of the host's own
   not loaded: extension #2: could not read its config file
   [audit] send_email({"to":"ada@example.com"})
-  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.
+  Denied by policy: approval required (medium-risk tool call in supervised mode), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.
 ```
 
 ## `createAgent()`：创建 Agent

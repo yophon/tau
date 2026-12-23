@@ -4,7 +4,9 @@
  * only has hooks, and createToolPermissions (extension.ts) is the approval step as an
  * extension on `before_tool_execution`. Without it installed every call runs.
  */
-/** A tool's self-declared risk (`risk` on the tool, below); the default policy reads it for tools it does not classify itself. */
+import type { ToolEffects } from "@yophon/tau-kernel";
+
+/** How risky a call is, as a policy grades it. */
 export type RiskLevel = "low" | "medium" | "high";
 
 export type PolicyAction = "allow" | "ask" | "deny";
@@ -25,12 +27,12 @@ export interface PolicyDecision {
 	riskText?: string;
 }
 
-/** A tool call as the policy sees it: name, (hook-rewritten) arguments, and any self-declared risk. */
+/** A tool call as the policy sees it: name, (hook-rewritten) arguments, and what the tool says it does. */
 export interface ToolPolicyCall {
 	toolName: string;
 	args: Record<string, unknown>;
-	/** Risk the tool declares (`risk` on the tool). */
-	declaredRisk?: RiskLevel;
+	/** What the tool says a call does (`effects` on the tool). Absent: it may do anything. */
+	effects?: Readonly<ToolEffects>;
 	/** The working directory edits are relative to. */
 	cwd?: string;
 	/** The call being assessed, for hosts that record which rule decided it (P37a). */
@@ -58,6 +60,8 @@ export interface ApprovalRequest {
 	toolCallId: string;
 	toolName: string;
 	args: Record<string, unknown>;
+	/** What the tool says a call does (`effects` on the tool). */
+	effects?: Readonly<ToolEffects>;
 	risk: RiskLevel;
 	reason?: string;
 	/** The ask rule that forced the approval, if one did (P37a). */
@@ -72,7 +76,12 @@ export interface ApprovalRequest {
 	detached?: boolean;
 }
 
+/** The risk a tool's declaration amounts to, before its paths and command are looked at (P128). */
+export function declaredRisk(effects: Readonly<ToolEffects> | undefined): RiskLevel {
+	return effects?.risk ?? (effects?.changes === "nothing" || effects?.changes === "agent" ? "low" : "medium");
+}
+
 /** Allows every call (what an agent without createToolPermissions does anyway). */
 export const ALLOW_ALL_POLICY: ToolPolicy = {
-	assess: (call) => ({ risk: call.declaredRisk ?? "medium", action: "allow" }),
+	assess: (call) => ({ risk: declaredRisk(call.effects), action: "allow" }),
 };

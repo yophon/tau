@@ -419,19 +419,19 @@ it("P98: inherited preflight uses the spawning parent's policy and fails closed 
 
 describe("P117 createAssembly: the approval step is there unless turned off", () => {
 	const ADVICE =
-		'Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.';
+		"Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.";
 	const runs: string[] = [];
 	const tool = (name: string, risk?: "low"): Tool => ({
 		name,
 		description: name,
 		parameters: { type: "object", properties: {} },
-		...(risk ? { risk } : {}),
+		...(risk ? { effects: { risk } } : {}),
 		execute: async () => {
 			runs.push(name);
 			return { content: [{ type: "text", text: `${name} ran` }] };
 		},
 	});
-	/** One reply calling `plain` (no declared risk) and `safe` (risk: "low"), then a closing text. */
+	/** One reply calling `plain` (no declared risk) and `safe` (declared low risk), then a closing text. */
 	const calling = (): ChatTransport => {
 		let step = 0;
 		return transport("tools", () => {

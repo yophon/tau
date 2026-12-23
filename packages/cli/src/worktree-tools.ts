@@ -260,7 +260,7 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 					details: { worktreePath: session.path, worktreeBranch: session.branch },
 				};
 			},
-			risk: "low",
+			effects: { risk: "low" },
 		});
 
 		api.registerTool({
@@ -326,7 +326,8 @@ export function createWorktreeToolsExtension(host: WorktreeHost): Extension {
 					},
 				};
 			},
-			risk: "low",
+			// Removing work asks the user itself (below).
+			effects: { risk: "low" },
 		});
 
 		// Removing a worktree that holds work throws it away: the user decides (not in bypass mode).

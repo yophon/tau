@@ -286,7 +286,7 @@ export function createSessionSearchExtension(getRoots: () => readonly SessionRoo
 					return failureText(error);
 				}
 			},
-			risk: "low",
+			effects: { changes: "nothing" },
 		});
 
 		api.registerTool({
@@ -316,7 +316,7 @@ export function createSessionSearchExtension(getRoots: () => readonly SessionRoo
 					return failureText(error);
 				}
 			},
-			risk: "low",
+			effects: { changes: "nothing" },
 		});
 	};
 }

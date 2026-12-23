@@ -144,7 +144,7 @@ test("P114: only the last result of a batch whose every result asks to end is fi
 	const sequential = await run({
 		input: "go",
 		transport: script([[callOf("a"), callOf("b")]]),
-		tools: fixedTools([{ ...tool(true), executionMode: "sequential" }]),
+		tools: fixedTools([{ ...tool(true), effects: { exclusive: true } }]),
 	});
 	assert.deepEqual(sequential.stored.slice(-2), [
 		["a", false],
@@ -592,7 +592,7 @@ test("P114: a cancelled batch whose results carry no terminate is not final, and
 	// Sequential: the first call cancels the run, so the second never starts and gets the abort error.
 	const cancelling: Tool = {
 		...tool(true, ran),
-		executionMode: "sequential",
+		effects: { exclusive: true },
 		execute: async ({ id }) => {
 			ran.push(String(id));
 			controller.abort();

@@ -4,7 +4,7 @@
 import { createAssembly } from "@yophon/tau-assembly";
 import { type Tool, textResult, toolResultText } from "@yophon/tau-kernel";
 import { scriptedTransport } from "@yophon/tau-kernel/testing";
-import type { ApprovalHandler, ToolPolicy } from "@yophon/tau-permissions";
+import { type ApprovalHandler, declaredRisk, type ToolPolicy } from "@yophon/tau-permissions";
 
 const sendEmail: Tool = {
 	name: "send_email",
@@ -24,7 +24,7 @@ const ask: ApprovalHandler = async (request) => {
 const policy: ToolPolicy = {
 	assess: (call) => {
 		const internal = call.toolName === "send_email" && String(call.args.to).endsWith("@example.com");
-		return { risk: call.declaredRisk ?? "medium", action: internal ? "allow" : "ask" };
+		return { risk: declaredRisk(call.effects), action: internal ? "allow" : "ask" };
 	},
 };
 // #endregion

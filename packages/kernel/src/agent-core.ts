@@ -152,7 +152,7 @@ export interface AgentOptions {
 	 * Tool batch execution mode (P18, mirrors pi AgentLoopConfig.toolExecution).
 	 * Default "parallel" — pi's default: preflight (tool_call, before_tool_execution) stays
 	 * sequential in source order, then allowed tools execute concurrently. Any
-	 * tool marked executionMode:"sequential" in a batch downgrades that whole
+	 * tool with effects.exclusive in a batch downgrades that whole
 	 * batch to sequential (pi dispatch semantics).
 	 */
 	toolExecution?: ToolExecutionMode;

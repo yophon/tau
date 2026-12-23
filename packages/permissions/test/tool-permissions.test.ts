@@ -152,7 +152,7 @@ describe("P75 createToolPermissions", () => {
 				},
 			},
 			[multiToolCallTurn([{ name: "deploy" }, { name: "look", id: "call_2" }]), textTurn("done")],
-			[probe("deploy", runs, { risk: "medium" }), probe("look", runs, { risk: "low" })],
+			[probe("deploy", runs, { effects: { risk: "medium" } }), probe("look", runs, { effects: { risk: "low" } })],
 		);
 		const texts = results(await drain(agent));
 		assert.equal(asked, 0, "ci never asks");
@@ -180,7 +180,7 @@ describe("P75 createToolPermissions", () => {
 		const headless = await agentWith({ policy: asking }, [toolCallTurn("t", {}), textTurn("done")], [probe("t", [])]);
 		// P117: with nobody to ask, the denial names what the host can change.
 		assert.deepEqual(results(await drain(headless)), [
-			'Denied by policy: approval required (because), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare the tool risk: "low", or use a more permissive mode.',
+			"Denied by policy: approval required (because), but no approval handler is available. Only the host can change this: give the approval step an ask handler, declare what the tool changes (effects), or use a more permissive mode.",
 		]);
 	});
 
@@ -250,7 +250,11 @@ describe("P75 createToolPermissions", () => {
 				multiToolCallTurn([{ name: "w1" }, { name: "w2", id: "call_2" }, { name: "h3", id: "call_3" }]),
 				textTurn("done"),
 			],
-			[probe("w1", runs, { risk: "low" }), probe("w2", runs, { risk: "low" }), probe("h3", runs, { risk: "high" })],
+			[
+				probe("w1", runs, { effects: { risk: "low" } }),
+				probe("w2", runs, { effects: { risk: "low" } }),
+				probe("h3", runs, { effects: { risk: "high" } }),
+			],
 		);
 		const texts = results(await drain(agent, controller.signal));
 		assert.deepEqual(runs, []);
@@ -272,13 +276,13 @@ describe("P75 createToolPermissions", () => {
 			[multiToolCallTurn([{ name: "a1" }, { name: "h2", id: "call_2" }]), textTurn("done")],
 			[
 				probe("a1", [], {
-					executionMode: "sequential",
+					effects: { exclusive: true },
 					execute: async () => {
 						later.abort();
 						return { content: [{ type: "text", text: "a1 ran" }] };
 					},
 				}),
-				probe("h2", [], { risk: "high" }),
+				probe("h2", [], { effects: { risk: "high" } }),
 			],
 		);
 		await drain(sequential, later.signal);
@@ -410,7 +414,7 @@ describe("P75 createToolPermissions", () => {
 		const requests: ApprovalRequest[] = [];
 		const said: string[] = [];
 		const script: Extension = (api) => {
-			api.registerTool({ ...probe("danger", [], { exposure: "codemode" }), risk: "high" });
+			api.registerTool({ ...probe("danger", [], { exposure: "codemode" }), effects: { risk: "high" } });
 			api.registerTool({
 				...probe("script", [], {
 					execute: async (_args, _signal, _onUpdate, ctx) => {
@@ -419,7 +423,7 @@ describe("P75 createToolPermissions", () => {
 						return { content: [{ type: "text", text: "ok" }] };
 					},
 				}),
-				risk: "low",
+				effects: { risk: "low" },
 			});
 		};
 		const agent = await agentWith(

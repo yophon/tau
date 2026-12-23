@@ -833,7 +833,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 				},
 				// Spawning only delegates: every call a subagent makes passes the permissions the
 				// host gives children (P75: childExtensions), in a mode no more permissive than the parent's.
-				risk: "low",
+				effects: { changes: "agent" },
 			});
 		};
 
@@ -884,7 +884,7 @@ export function createSubagentsExtension(options: SubagentsOptions = {}): Extens
 						details: { id: record.id, delivered: "resume" },
 					};
 				},
-				risk: "low",
+				effects: { changes: "agent" },
 			});
 		}
 

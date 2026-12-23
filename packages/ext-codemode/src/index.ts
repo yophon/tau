@@ -784,7 +784,7 @@ export function createCodemodeExtension(options: CodemodeExtensionOptions): Exte
 	return (api: ExtensionAPI) => {
 		api.registerTool({
 			...createCodemodeTool(options, (customType, data) => api.appendEntry(customType, data)),
-			risk: "low",
+			effects: { changes: "agent" },
 		});
 	};
 }

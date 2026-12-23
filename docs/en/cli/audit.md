@@ -59,7 +59,7 @@ The log lives under `~/.tau/audit/`, one file per day named `YYYY-MM-DD.jsonl` (
 | Record | Content |
 |---|---|
 | Run start and run end (`kind: "run"`, `phase` is `start` or `end`) | Entry point `host`; trigger `trigger`; working directory `workspace`; session file and the entry ID it ended on, `session` (absent when the session has no saved file). The end record also has: model `model`; input, output, and cache read/write token counts `usage`; cost `cost`; result `status` (`ok`, `error`, `aborted`); duration `durationMs`; number of tool calls `toolCalls` |
-| Tool call (`kind: "tool"`) | Tool name `name`; risk `risk`; argument summary `summary`; decision source and matched rule `decision`; whether it is an external tool `external`; duration `durationMs`; success `ok`. `risk` is present only for the built-in file and command tools and for calls that went through rules or approval; `summary` is absent when `audit.details` is `none` |
+| Tool call (`kind: "tool"`) | Tool name `name`; risk `risk`; argument summary `summary`; decision source and matched rule `decision`; whether it is an external tool `external`; duration `durationMs`; success `ok`. `risk` is present only for tools that declare their effects (`effects`) and for calls that went through rules or approval; `summary` is absent when `audit.details` is `none` |
 
 Every record also has `at` (a millisecond timestamp), `runId` (shared by all records of the same run), `host`, and `pid`. With `--json`, a run's start record, tool call records, and end record each take one line, and `runId` ties them together.
 

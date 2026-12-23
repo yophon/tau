@@ -590,7 +590,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 			const destructive = state.config.riskFromAnnotations === true && info.annotations?.destructiveHint === true;
 			const declared = declaredToolRisk(state.config.toolRisk, info.name);
 			const risk = destructive ? "high" : declared;
-			target.registerTool(risk ? { ...definition, risk } : definition);
+			target.registerTool(risk ? { ...definition, effects: { risk } } : definition);
 		}
 		state.tools = current;
 		// Tools cannot be unregistered: tools the server dropped become hidden. Offered again,
@@ -658,7 +658,7 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 			where,
 		});
 		// Read only, like reading a file (pi readOnlyHint).
-		for (const tool of tools) target.registerTool({ ...tool, risk: "low" });
+		for (const tool of tools) target.registerTool({ ...tool, effects: { changes: "nothing" } });
 		const session = sessionCtx?.writer ?? target;
 		if (wasDirect) session.setActiveTools(session.getActiveTools().filter((name) => !RESOURCE_TOOL_NAMES.has(name)));
 	};
@@ -803,7 +803,10 @@ export function createMcpServers(options: McpServersOptions): McpServersHandle {
 	const registerWaitTool = (target: ExtensionAPI): void => {
 		if (waitToolRegistered || options.waitTool === false) return;
 		waitToolRegistered = true;
-		target.registerTool({ ...createWaitTool(states, lastStatus, options.platform.sleep), risk: "low" });
+		target.registerTool({
+			...createWaitTool(states, lastStatus, options.platform.sleep),
+			effects: { changes: "nothing" },
+		});
 	};
 
 	/** Wait for these servers' connections in flight, until `signal` aborts. */

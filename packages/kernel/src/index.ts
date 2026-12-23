@@ -228,6 +228,7 @@ export {
 	optionalNumber,
 	requireString,
 	type Tool,
+	type ToolEffects,
 	type ToolExecutionMode,
 	type ToolExposure,
 	type ToolInfo,
