@@ -89,8 +89,7 @@ export class TurnLoop implements LoopDriver {
 		await session.recoverInterruptedBatch();
 		const held = input.takeNextTurn();
 		input.restoreNextTurn(held);
-		const last = lastContextMessage(session.messages.filter(isSent));
-		if ((!last || last.role === "assistant") && held.length === 0 && !input.hasQueuedMessages())
+		if (!endsOpen(session.messages.filter(isSent)) && held.length === 0 && !input.hasQueuedMessages())
 			throw new TauError("invalid_state", "Nothing to resume: the conversation is empty or already answered");
 		const ctx = hooks.context();
 		const systemPrompt = await this.applyBeforeAgentStart(lastPromptText(session.messages), ctx);
@@ -186,7 +185,7 @@ export class TurnLoop implements LoopDriver {
 		systemPrompt: string,
 		signal: TauAbortSignal,
 	): AsyncGenerator<AgentEvent, ActivityOutcome> {
-		const { input, hooks, run: boundary } = this.ports;
+		const { input, hooks, run: boundary, session } = this.ports;
 		const extensions = hooks.extensions;
 		boundary.enterLoop();
 		// What an earlier run left, or a tool's late executeTool(), belongs to no call of this run.
@@ -194,11 +193,14 @@ export class TurnLoop implements LoopDriver {
 		this.ended = false;
 		const state = { turnIndex: 0 };
 		let outcome: ActivityOutcome = "completed";
-		let queuedRun = false;
+		let queuedRun: boolean;
 		try {
 			// Custom messages held for "the next turn" (sendMessage deliverAs:"nextTurn")
 			// enter the conversation before this run's first LLM call, as in pi.
 			await this.land(input.takeNextTurn(), (left) => input.restoreNextTurn(left), ctx);
+			// P127: a resume that only the queue gives a reason for starts with what is queued. A request
+			// without it would end with the model's own answer, which some endpoints refuse.
+			queuedRun = !endsOpen(session.messages.filter(isSent)) && input.hasQueuedMessages();
 			for (let run = 0; ; run++) {
 				this.ended = false;
 				if (run > 0) await extensions?.notifyAgentStart(ctx);
@@ -218,7 +220,7 @@ export class TurnLoop implements LoopDriver {
 				if (input.hasPendingInputs) await input.finishInputs();
 				if (!settle.continue && !input.hasQueuedMessages()) break;
 				// An explicit continuation with its own context can answer that first.
-				queuedRun = !settle.continue || !this.hasRunnableContext();
+				queuedRun = !settle.continue || !endsOpen(session.messages);
 				if (!this.canContinue()) {
 					// Nothing is queued, so it was the handler that asked.
 					extensions?.reportError(
@@ -243,12 +245,7 @@ export class TurnLoop implements LoopDriver {
 
 	/** Whether a request now has something to answer: the context does not end with the assistant, or messages are queued. */
 	private canContinue(): boolean {
-		return this.hasRunnableContext() || this.ports.input.hasQueuedMessages();
-	}
-
-	private hasRunnableContext(): boolean {
-		const last = lastContextMessage(this.ports.session.messages);
-		return last !== undefined && last.role !== "assistant";
+		return endsOpen(this.ports.session.messages) || this.ports.input.hasQueuedMessages();
 	}
 
 	/**
@@ -609,12 +606,10 @@ export const createTurnLoop: LoopFactory = /* @__PURE__ */ Object.assign(
 	{ capabilities: STANDARD_CAPABILITIES },
 );
 
-/** The last message that is not a system message. */
-function lastContextMessage(messages: readonly AgentMessage[]): AgentMessage | undefined {
-	for (let i = messages.length - 1; i >= 0; i--) {
-		if (messages[i].role !== "system") return messages[i];
-	}
-	return undefined;
+/** Whether the last message that is not a system message is there to be answered. */
+function endsOpen(messages: readonly AgentMessage[]): boolean {
+	const said = messages.filter((message) => message.role !== "system");
+	return said.length > 0 && said[said.length - 1].role !== "assistant";
 }
 
 /** What an extension injects or a boundary handler drafts, as the message it becomes: shown unless it says otherwise. */

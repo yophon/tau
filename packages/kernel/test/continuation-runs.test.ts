@@ -242,3 +242,30 @@ describe("P81 continuation runs", () => {
 		});
 	}
 });
+
+it("P127: a resume that only the queue gives a reason for sends the queued message first", async () => {
+	const ends: string[] = [];
+	let stop = true;
+	const { agent, run } = await scenario(
+		async (agent, number) => {
+			ends.push(agent.messages.at(-1)?.role ?? "");
+			if (number === 1) await agent.followUp("later");
+			return "stop";
+		},
+		[
+			(api) => {
+				// Cancelled once the reply is whole: the run ends before it takes the follow-up.
+				api.on("turn_end", (_event, ctx) => {
+					if (stop) ctx.abort?.();
+				});
+			},
+		],
+	);
+	await run();
+	stop = false;
+	assert.equal(agent.messages.at(-1)?.role, "assistant");
+	for await (const _event of agent.resume()) {
+		// drained
+	}
+	assert.deepEqual(ends, ["user", "user"], "one request, which ends with what was queued");
+});

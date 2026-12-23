@@ -5,14 +5,11 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	describeError,
 	emptyUsage,
 	type ImageContent,
 	type JsonObject,
 	type Platform,
-	type PlatformResponse,
 	renderSystemMessageUpdate,
-	SseParser,
 	type StopReason,
 	type TauAbortSignal,
 	TauError,
@@ -24,9 +21,8 @@ import {
 	uuidv7,
 } from "@yophon/tau-kernel";
 import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
-import { httpFailure } from "./shared/failure.ts";
+import { requestEvents } from "./shared/event-stream.ts";
 import { parseToolCallArguments } from "./shared/json.ts";
-import { withStallTimeout } from "./shared/stall.ts";
 import {
 	BRANCH_SUMMARY_PREFIX,
 	BRANCH_SUMMARY_SUFFIX,
@@ -36,13 +32,7 @@ import {
 	TOOL_RESULT_IMAGES_TEXT,
 } from "./shared/transcript.ts";
 import { transformMessages } from "./shared/transform.ts";
-import {
-	applyHeaderChanges,
-	normalizeToolCallId,
-	responseHeaders,
-	sanitizeSurrogates,
-	toolResultText,
-} from "./shared/wire.ts";
+import { applyHeaderChanges, normalizeToolCallId, sanitizeSurrogates, toolResultText } from "./shared/wire.ts";
 
 export interface OpenAICompatConfig {
 	/** Base URL up to and including the version segment, e.g. "https://api.openai.com/v1". */
@@ -392,37 +382,6 @@ export async function* streamChatCompletion(
 	// before_provider_request (P40d, pi) may replace the body.
 	const payload = options?.onPayload ? await options.onPayload(body) : body;
 
-	let response: PlatformResponse;
-	try {
-		response = await withStallTimeout(
-			platform.fetch(url, {
-				method: "POST",
-				headers,
-				body: JSON.stringify(payload),
-				signal: options?.signal,
-			}),
-			platform,
-			config.stallTimeoutMs,
-			"Waiting for response headers",
-		);
-	} catch (cause) {
-		// An aborted fetch surfaces as the platform's own abort rejection; report it as ours.
-		throwIfAborted(options?.signal, "Request aborted");
-		if (cause instanceof TauError && cause.code === "timeout") throw cause;
-		throw new TauError("network_error", `Network request failed: ${describeError(cause)}`, cause);
-	}
-	await options?.onResponse?.({ status: response.status, headers: responseHeaders(response) });
-	if (!response.ok) {
-		throw await httpFailure(response);
-	}
-	if (!response.body) {
-		throw new TauError("stream_error", "Response has no body stream");
-	}
-
-	const reader = response.body.getReader();
-	const decoder = platform.createUtf8Decoder();
-	const parser = new SseParser();
-
 	// Content blocks accumulate in arrival order; raw tool-call fragments are
 	// attributed as in pi's ensureToolCallBlock (index first, then id, else a new
 	// call; id and name are set once) and parsed once complete.
@@ -526,41 +485,34 @@ export async function* streamChatCompletion(
 		}
 	};
 
+	const pieces = requestEvents(platform, {
+		url,
+		headers,
+		payload,
+		signal: options?.signal,
+		stallTimeoutMs: config.stallTimeoutMs,
+		onResponse: options?.onResponse,
+	});
 	try {
 		while (!done) {
-			throwIfAborted(options?.signal, "Request aborted");
-			let readResult: { done: boolean; value?: Uint8Array };
+			let piece: Awaited<ReturnType<typeof pieces.next>>;
 			try {
-				readResult = await withStallTimeout(reader.read(), platform, config.stallTimeoutMs, "Response stream");
-			} catch (cause) {
-				// Reads interrupted by abort reject with the platform's own error; report it as ours.
-				throwIfAborted(options?.signal, "Request aborted");
-				if (cause instanceof TauError && cause.code === "timeout") throw cause;
-				throw new TauError("stream_error", `Stream read failed: ${describeError(cause)}`, cause);
+				piece = await pieces.next();
+			} catch (error) {
+				// After finish_reason only the usage and [DONE] are left: a connection that breaks or goes
+				// quiet there takes nothing of the reply with it.
+				if (finishReason === undefined || options?.signal?.aborted) throw error;
+				break;
 			}
-			const { done: readerDone, value } = readResult;
-			if (readerDone) break;
-			if (!value) continue;
-			for (const event of parser.push(decoder.decode(value))) {
+			if (piece.done) break;
+			for (const event of piece.value) {
 				processData(event.data);
 				if (done) break;
 			}
 			yield* pendingEvents.splice(0);
 		}
-		const tail = decoder.flush();
-		if (!done && tail.length > 0) {
-			for (const event of parser.push(tail)) processData(event.data);
-		}
-		if (!done) {
-			for (const event of parser.flush()) processData(event.data);
-		}
-		yield* pendingEvents.splice(0);
 	} finally {
-		try {
-			await reader.cancel();
-		} catch {
-			// The stream is already finished or errored; nothing to cancel.
-		}
+		await pieces.return(undefined);
 	}
 
 	throwIfAborted(options?.signal, "Request aborted");

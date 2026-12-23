@@ -14,13 +14,10 @@ import {
 	type AgentMessage,
 	type AssistantMessage,
 	type ChatStreamEvent,
-	describeError,
 	emptyUsage,
 	type ImageContent,
 	type JsonObject,
 	type Platform,
-	type PlatformResponse,
-	SseParser,
 	type StopReason,
 	type TauAbortSignal,
 	TauError,
@@ -32,9 +29,8 @@ import {
 	type Usage,
 } from "@yophon/tau-kernel";
 import type { ProviderRequest, ProviderTransport } from "./provider-events.ts";
-import { httpFailure } from "./shared/failure.ts";
+import { requestEvents } from "./shared/event-stream.ts";
 import { parseToolCallArguments } from "./shared/json.ts";
-import { withStallTimeout } from "./shared/stall.ts";
 import {
 	BRANCH_SUMMARY_PREFIX,
 	BRANCH_SUMMARY_SUFFIX,
@@ -43,7 +39,7 @@ import {
 	resolveTranscript,
 } from "./shared/transcript.ts";
 import { transformMessages } from "./shared/transform.ts";
-import { applyHeaderChanges, responseHeaders, sanitizeSurrogates, shortHash, toolResultText } from "./shared/wire.ts";
+import { applyHeaderChanges, sanitizeSurrogates, shortHash, toolResultText } from "./shared/wire.ts";
 
 /** The `api` field recorded on assistant messages, as in pi. */
 export const OPENAI_RESPONSES_API = "openai-responses";
@@ -421,31 +417,6 @@ export function createOpenAIResponsesTransport(
 		const body = buildResponsesRequestBody(config, request);
 		const payload = request.onPayload ? await request.onPayload(body) : body;
 
-		let response: PlatformResponse;
-		try {
-			response = await withStallTimeout(
-				platform.fetch(`${baseUrl}/responses`, {
-					method: "POST",
-					headers,
-					body: JSON.stringify(payload),
-					signal: request.signal,
-				}),
-				platform,
-				config.stallTimeoutMs,
-				"Waiting for response headers",
-			);
-		} catch (cause) {
-			throwIfAborted(request.signal);
-			if (cause instanceof TauError && cause.code === "timeout") throw cause;
-			throw new TauError("network_error", `Network request failed: ${describeError(cause)}`, cause);
-		}
-		await request.onResponse?.({ status: response.status, headers: responseHeaders(response) });
-		if (!response.ok) throw await httpFailure(response);
-		if (!response.body) throw new TauError("stream_error", "Response has no body stream");
-
-		const reader = response.body.getReader();
-		const decoder = platform.createUtf8Decoder();
-		const parser = new SseParser();
 		const content: (TextContent | ThinkingContent | StreamingToolCall)[] = [];
 		const slots = new Map<number, Slot>();
 		const reasoningById = new Map<string, ThinkingContent>();
@@ -616,37 +587,20 @@ export function createOpenAIResponsesTransport(
 			}
 		};
 
-		try {
-			while (!terminal) {
-				throwIfAborted(request.signal);
-				let readResult: { done: boolean; value?: Uint8Array };
-				try {
-					readResult = await withStallTimeout(reader.read(), platform, config.stallTimeoutMs, "Response stream");
-				} catch (cause) {
-					throwIfAborted(request.signal);
-					if (cause instanceof TauError) throw cause;
-					throw new TauError("stream_error", `Stream read failed: ${describeError(cause)}`, cause);
-				}
-				if (readResult.done) break;
-				if (!readResult.value) continue;
-				for (const sse of parser.push(decoder.decode(readResult.value))) {
-					handleEvent(sse.data);
-					if (terminal) break;
-				}
-				yield* pending.splice(0);
-			}
-			if (!terminal) {
-				const tail = decoder.flush();
-				if (tail.length > 0) for (const sse of parser.push(tail)) handleEvent(sse.data);
-				for (const sse of parser.flush()) handleEvent(sse.data);
+		for await (const events of requestEvents(platform, {
+			url: `${baseUrl}/responses`,
+			headers,
+			payload,
+			signal: request.signal,
+			stallTimeoutMs: config.stallTimeoutMs,
+			onResponse: request.onResponse,
+		})) {
+			for (const sse of events) {
+				handleEvent(sse.data);
+				if (terminal) break;
 			}
 			yield* pending.splice(0);
-		} finally {
-			try {
-				await reader.cancel();
-			} catch {
-				// The stream is already finished or errored; nothing to cancel.
-			}
+			if (terminal) break;
 		}
 
 		if (!terminal) throw new TauError("stream_error", "OpenAI Responses stream ended before a terminal response event");

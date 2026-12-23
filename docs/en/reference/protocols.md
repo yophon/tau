@@ -79,6 +79,14 @@ The table below describes the capabilities of the protocol core (`createMcpServe
 
 **Prompt caching.** By default (`cacheControl: "auto"`), the Anthropic protocol's transport sets ephemeral cache markers on the system prompt, the last tool definition and the last message of the conversation; with `"off"` it sets none. The third marker is set only when, after conversion to the Anthropic format, the last message has the user role; tool results also have the user role in that format, so the marker can land on a tool result. A single request can ask not to write the cache with `cacheRetention: "none"`, which is what the compaction extension's summary requests do. All four protocols record the cache hits the server reports in `usage.cacheRead`; Anthropic and the two OpenAI protocols also record cache writes in `usage.cacheWrite`. In cost tracking, each of the two is charged at its own price.
 
+A cache compares the start of the request in the order tools, system prompt, messages, and only the part that is the same is a hit. Asking again, calling tools, retrying after a failure, opening the session again, and side questions made with `nextRequest()` only add to the end of the previous request. These operations invalidate the cache, so the next request writes it again:
+
+- The declared tools change: `tool_search` loads a tool, `setActiveTools()` is called, or an MCP server connects or disconnects. Tools come first, so everything is written again.
+- The system prompt changes, for example when an extension returns different text from `before_agent_start` each time.
+- Compaction: the tools and the system prompt stay, and the messages change from the first one on.
+- Switching models: each model has its own cache. When you switch back, the start that model saw has not changed.
+- Changing the thinking level: the content sent stays the same, but Anthropic drops its cache of the messages; the tools and the system prompt stay cached.
+
 **Tracing.** A "span" is a record of an operation with a start and end time. The kernel's `createTracer({ sink })` creates a tracer, where `sink` is a function you provide. It is called once when each span ends, and receives the span object (kind, name, start and end times, outcome, parent span, attributes). Once you install it with `registry.setTracer(tracer)` on the extension registry the Agent uses, each prompt, run, turn, model request, tool execution and extension handler produces one span. Spans contain no arguments, prompts, results or error text; on failure they carry only the error code. Most attributes are labels with few possible values (tool name, model name); the exception is that tool spans carry `toolCallId` (and `parentToolCallId` for nested calls), which differs for every call. To feed OpenTelemetry, convert the spans yourself in `sink`.
 
 ## Related

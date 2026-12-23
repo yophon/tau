@@ -357,3 +357,34 @@ test("a name given before the first message is on disk; a session nothing was wr
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("an entry after a write that failed half way starts on a line of its own (P127)", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "tau-session-full-disk-"));
+	try {
+		const fs = new NodeFileSystem(dir);
+		const append = fs.appendFile.bind(fs);
+		let full = false;
+		fs.appendFile = async (path, text) => {
+			if (!full) return append(path, text);
+			await append(path, text.slice(0, 40));
+			throw new Error("ENOSPC: no space left on device");
+		};
+		const repo = new JsonlSessionRepo(fs, fakePlatform([]), dir, "/test");
+		const store = await repo.create();
+		const recorder = await SessionRecorder.open(store);
+		await recorder.recordMessage({ role: "user", content: "one", timestamp: 1 });
+		full = true;
+		await assert.rejects(() => recorder.recordMessage({ role: "user", content: "two", timestamp: 2 }));
+		full = false;
+		await recorder.recordMessage({ role: "user", content: "three", timestamp: 3 });
+		await recorder.recordMessage({ role: "user", content: "four", timestamp: 4 });
+		const [listed] = await repo.list();
+		const { messages } = await restoreSession(await repo.open(listed));
+		assert.deepEqual(
+			messages.map((message) => messageText(message)),
+			["one", "three", "four"],
+		);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

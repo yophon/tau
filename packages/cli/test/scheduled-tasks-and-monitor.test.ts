@@ -410,12 +410,13 @@ describe("the monitor tool", () => {
 		await h.until(() => h.messages.some((message) => /expired/.test(message.content)), "the expiry notice");
 		assert.match(h.messages.at(-1)?.content ?? "", /"quiet" expired after 1 min .*; 0 events\]$/);
 
-		const before = h.messages.length;
-		const started = await h.tool.execute({ command: forever, description: "stopped" });
+		// Its own deadline is far away: on a busy machine one second passes before the stop is through.
+		const calm = await monitorHarness(60_000);
+		const started = await calm.tool.execute({ command: forever, description: "stopped" });
 		const id = /Monitor (b\d+)/.exec(started.content[0]?.type === "text" ? started.content[0].text : "")?.[1] ?? "";
-		await h.shell.stop(id);
+		await calm.shell.stop(id);
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		assert.equal(h.messages.length, before);
+		assert.deepEqual(calm.messages, []);
 	});
 
 	it("a firehose is stopped once it passes the notifications a minute allows", async () => {

@@ -77,9 +77,12 @@ export function retryAfterMs(headers: { get(name: string): string | null } | und
 	return undefined;
 }
 
-/** The HttpError a protocol throws for a non-OK response, with the server's Retry-After attached. */
-export async function httpFailure(response: PlatformResponse): Promise<HttpError> {
-	const error = new HttpError(response.status, await response.text());
+/**
+ * The HttpError a protocol throws for a non-OK response, with the server's Retry-After attached.
+ * `text`: the body, when the caller read it already.
+ */
+export async function httpFailure(response: PlatformResponse, text?: string): Promise<HttpError> {
+	const error = new HttpError(response.status, text ?? (await response.text()));
 	const wait = retryAfterMs(response.headers);
 	return wait !== undefined ? annotateFailure(error, { retryAfterMs: wait }) : error;
 }

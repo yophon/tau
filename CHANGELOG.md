@@ -4,6 +4,16 @@ All notable changes to the tau packages (`@yophon/tau-*`, lockstep-versioned).
 
 ## [Unreleased]
 
+### Fixed (P127: found by simulating faults)
+- A session file whose last write failed half way (a full disk) could not be opened again after the next message.
+- A refusal (4xx, 5xx) whose body never ends no longer hangs the run; the stall timeout covers it.
+- A request that got no response headers in time is closed; it stayed open next to its retry.
+- A connection cut in the middle of an event is reported as a stream without its ending, which is retried, instead of a parse error, which is not.
+- Anthropic: an empty 200 response is an error, not an empty reply. Replies name the model that was asked for, not the configured one.
+- OpenAI Chat Completions: a connection that breaks or stalls after `finish_reason` no longer discards the reply.
+- `agent.resume()` with only queued messages to answer sends them in its first request.
+- `httpFailure(response, text?)` takes the body when the caller has read it.
+
 ### Changed (P126: the command line)
 Sessions in the resident server behave as in their own process:
 - `tau serve remote on|off` and `restart` without options keep the options the server was started with. A server started with `--api-key` asks for `restart -k`: keys are not written to files.

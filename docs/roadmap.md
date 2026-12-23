@@ -1,6 +1,6 @@
 # tau 路线图
 
-> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)、[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)和[P126 命令行的债](specs/phase-126-cli-debt.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
+> 最后更新于 2026-12-22。[P122 接口清理](specs/phase-122-interface-cleanup.md)、[P123 结构化输出](specs/phase-123-structured-output.md)、[P124 内核技术债与精修](specs/phase-124-kernel-debt.md)、[P125 协议与扩展包的债](specs/phase-125-protocol-and-package-debt.md)、[P126 命令行的债](specs/phase-126-cli-debt.md)和[P127 故障模拟与提示词缓存检查](specs/phase-127-fault-simulation.md)完成。P117–P119 完成（易用性测试暴露的接口问题；按主题整理测试和文档；按读者重写文档，中英双语各 60 页），P120 完成（文档网站 https://yophon.github.io/tau/ 、API 参考、在线实验台、复测）。P121 完成（写文档时查出的安全问题和后台结果送达，技术债 #61–#66）。P113–P115 完成：会话日志契约收窄到 3 个必需成员，轻量循环成为公开入口，同一组场景在 Node、两代 QuickJS、headless Chromium、小程序打包产物和 RN 适配器下跑通。tau 对外有两种主要用法（轻量循环 `@yophon/tau-kernel/loop`、默认 `Agent`）和一个高级入口（`@yophon/tau-kernel/compose`、`/standard` 自选部件）。本轮内核改造（P78a–P116）到 [P116 冻结与交付](specs/phase-116-freeze.md) 结束，gopan 已于 2026-12-16 按[迁移说明](archive/2026-12-15/migration.md)同步到 P121（gopan 提交 `2aa969c`，随 3.37.0）。P94–P100 完成微内核第一轮改造，优先保证零运行时依赖、跨平台和扩展能力。P89–P91 的可编辑工作上下文是可选实验，后续评测和改造暂停，相关讨论见 [FreeHand 实验备忘](archive/2026-12-14/freehand-context.md)。
 > 状态标记：✅ 完成 · 🚧 进行中 · ⬜ 未开始 · ⏸ 搁置/重定位
 > **执行与归档流程见 [development.md](zh/internals/development.md)**（规格书先行 → 实现 → DoD 验证 → 文档归档），此处不重复。每阶段动工前先写 `docs/specs/phase-<N>-<slug>.md`。
 
@@ -56,6 +56,7 @@ gopan 已于 2026-12-16 从 P63 同步到 P121（gopan 提交 `2aa969c`，随 3.
 - ✅ [P124](specs/phase-124-kernel-debt.md) 内核技术债与精修：还清技术债 #42、#50、#52、#53、#54、#60，拆分 `extensions.ts`，通读内核并修掉查出的问题。九处行为取舍由用户定，六处改、三处不改，列在规格书里。2026-12-22 完成（D120）。
 - ✅ [P125](specs/phase-125-protocol-and-package-debt.md) 协议、扩展包与宿主包的债：还清 #39、#56、#57、#59、#73 和 #72 里不依赖发布的部分；停止命令时漏杀的后代不再拖住它。2026-12-22 完成（D121）。
 - ✅ [P126](specs/phase-126-cli-debt.md) 命令行的债：还清 #38、#46、#48、#58、#74、#76。连着常驻服务和自己一个进程的行为一致，写错的配置和参数有提示，帮助文字对得上，界面运行时重绘更省。2026-12-22 完成（D122）。
+- ✅ [P127](specs/phase-127-fault-simulation.md) 故障模拟与提示词缓存检查：用种子随机制造断流、卡住、限流、写盘失败、中止和进程退出，查出并修掉 8 个错误；四种协议的提示词缓存没有意外失效。2026-12-22 完成（D123）。
 
 发 0.3.0 不在这四个阶段里，复测通过后由用户决定。
 
@@ -408,7 +409,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 
 都没立项，第一步写在每条末尾。我当时的前三名：确定性模拟测试、Hardened JS、兼容性测试。
 
-- **确定性模拟测试与录制回放**：内核只经过 Platform 和外界打交道，可以照 FoundationDB、TigerBeetle VOPR 的做法：用带种子的假 Platform 模拟断流、卡住、429、多字节字符被切断、任意时刻中止，专门打重试、中止、压缩、回退这些路径，同一个种子百分之百复现。录下一次真实会话的全部 Platform I/O，就能在任何引擎里一模一样地重放（复现 bug、回归测试）。缺口：`Date.now` 直接用、没走接缝，要补一个 `now()`；工具侧的 I/O 要在能力接口上一起录。第一步：写一个带种子的假 Platform，测「流式到一半时中止」这一条路径。
+- **确定性模拟测试与录制回放**（模拟部分 P127 已做；录制回放没做）：内核只经过 Platform 和外界打交道，可以照 FoundationDB、TigerBeetle VOPR 的做法：用带种子的假 Platform 模拟断流、卡住、429、多字节字符被切断、任意时刻中止，专门打重试、中止、压缩、回退这些路径，同一个种子百分之百复现。录下一次真实会话的全部 Platform I/O，就能在任何引擎里一模一样地重放（复现 bug、回归测试）。缺口：`Date.now` 直接用、没走接缝，要补一个 `now()`；工具侧的 I/O 要在能力接口上一起录。第一步：写一个带种子的假 Platform，测「流式到一半时中止」这一条路径。
 - **Hardened JS 运行不可信插件**：Agoric 的 SES（`lockdown()`、`Compartment`）是纯 ES 实现的，MetaMask 的 LavaMoat 就建在它上面。用它代替 Backlog G「不可信插件宿主」原本的 Worker 隔离，在 QuickJS、小程序里也能用；权限顺势从「按规则匹配命令字符串」变成「手上有哪些可以缩小权限的句柄」（只读 fs、限定目录、网络白名单）。第一步：查 SES 能不能在 QuickJS 里跑（没把握）。
 - **agent 内核的兼容性测试**：仿照 test262 和 WinterTC（Ecma TC55），把 `Platform` 契约和 agent loop 的事件契约写成很薄的规范，配一套能在任何引擎里跑的测试，tau 做参考实现。`smoke:quickjs` 就是第一个用例。第一步：把 `test-fixtures/quickjs/vm-entry.ts` 的断言抽成独立测试包，在 Node、QuickJS、浏览器上各跑一遍。
 - **会话轨迹互转**：在已经能读 pi v3 JSONL 的基础上，接 Claude Code 的 JSONL、Codex 的 rollout、dsh 的 session log。用途：把别家的会话导进 tau 接着跑、拿同一段真实轨迹对照不同 harness、当评测数据集。第一步：写一个只读导入器，从 Claude Code 转到 tau（本机有大量样本）。
@@ -423,7 +424,7 @@ P53 总计划里没做的几项，常驻 tau 那条线之后再看：
 当时最想做的三条：使用分析、前缀稳定性检查、浏览器本地模型。
 
 - **工具参数没收完就先动手**：边收边解析不完整的工具参数 JSON，只读工具（`read`、`grep`、`ls`）在关键字段齐了就先执行，有副作用的工具绝不提前。模型越快越有用。第一步：让 SSE 解析器暴露不完整的工具参数，量 `path` 平均比整个调用早多少毫秒到齐。
-- **前缀稳定性检查**：提示缓存被意外打破，用户察觉不到，成本却能翻几倍（pi 1.4.0 的 changelog 修过「延迟加载工具时 OpenAI Responses 每次丢缓存」）。跑一组标准操作（加载工具、切换模型、压缩、加载技能），断言相邻两轮请求的前缀字节一致，或只在预期的位置变化。第一步：测试里存下每一轮的请求体，比较最长公共前缀。
+- **前缀稳定性检查**（P127 已做）：提示缓存被意外打破，用户察觉不到，成本却能翻几倍（pi 1.4.0 的 changelog 修过「延迟加载工具时 OpenAI Responses 每次丢缓存」）。跑一组标准操作（加载工具、切换模型、压缩、加载技能），断言相邻两轮请求的前缀字节一致，或只在预期的位置变化。第一步：测试里存下每一轮的请求体，比较最长公共前缀。
 - **常用脚本沉淀成工具**：照 Voyager（2023，Minecraft 里自己写代码、把技能存成函数库）的思路，跨会话反复出现的相似 codemode 脚本，经用户确认后存成命名工具。沉淀下来的是能审查的代码。第一步：统计会话记录里 codemode 脚本的重复程度。
 - **浏览器里跑本地模型**：WebGPU 加页面内的 OpenAI 兼容接口（如 MLC 的 WebLLM），写一个调页面内模型的 `ChatTransport`，得到不需要 key、不需要服务器、断网也能用的网页 agent，顺带解决 I 组零安装网页 agent 的 CORS 和没有 key 两个卡点。第一步：接进 `examples/browser/`，看工具调用能不能跑通。
 - **agent blame**：提交时用 git trailer 或 notes 记下「会话 + 条目」，`tau blame file:line` 直接跳到当时那一轮对话。第一步：edit 写文件时把会话 ID、条目 ID 和修改的行号区间记进 checkpoint，先能查。

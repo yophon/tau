@@ -211,7 +211,7 @@ class JsonlSessionStore implements SessionStore {
 	 * --continue to pick (pi 0.99.0, HF-16).
 	 */
 	private persisted: boolean;
-	/** The loaded file lacks a final newline (crash mid-write); the first append adds one (pi 0.84.4). */
+	/** The file may lack a final newline (a crash or a failed write mid-line); the next append adds one (pi 0.84.4). */
 	private missingNewline: boolean;
 
 	constructor(
@@ -315,6 +315,9 @@ class JsonlSessionStore implements SessionStore {
 		await this.checkAppend(entry);
 		if (this.persisted) {
 			const prefix = this.missingNewline ? "\n" : "";
+			// Until the write succeeded the file may end in part of this line (a full disk): the next entry
+			// then starts on a line of its own, instead of being lost together with what is left of this one.
+			this.missingNewline = true;
 			await this.fs.appendFile(this.filePath, `${prefix}${JSON.stringify(entry)}\n`);
 			this.missingNewline = false;
 		} else {

@@ -72,6 +72,8 @@
 - **e2e 验证**：本地 mock OpenAI 服务器（node:http 返回 SSE）+ 真 CLI 全链路。mock 脚本放 scratchpad/临时目录，不入库；固定复用的场景应沉淀为入库的 test fixture。交互路径用 tmux 驱动（`tmux new-session -d` → `send-keys` → `capture-pane`）。
 - **host-node 测试**：真实 tmpdir 上跑 fs/shell。
 - **TUI 测试**：CLI 的 TUI 基于 Ink（D31）；TUI 的单测和集成测试用 ink-testing-library（`packages/cli/test/tui-*.test.ts`），真终端行为由 `npm run smoke:tui`（tmux）覆盖。Windows 本机在 WSL 里跑：`wsl.exe -e bash scripts/smoke-tui-wsl.sh`（P48，原技术债 #22：`scripts/wsl-copy.sh` 先把仓库 rsync 到 WSL 自己的 `~/.cache/tau-smoke/tau`，并把 `node_modules/@yophon/*` 的工作区链接改指副本内部（P62：否则按包名的导入仍经 `/mnt/d`），再跑；环境变量这样带进去：`wsl.exe -e env SMOKE_TUI_MODE=inline SMOKE_ONLY=p47 bash scripts/smoke-tui-wsl.sh`）
+- **故障模拟（P127）**：`packages/assembly/test/fault-simulation.test.ts` 用种子驱动假模型、假网络、假磁盘和虚拟时钟（`test-fixtures/simulation/`），随机断流、卡住、限流、写盘失败、中止、进程退出，检查会话不丢、工具不重复执行、连接放开。改了协议、重试、压缩、会话写入或循环，另跑一次 `node scripts/simulate-faults.mjs --seeds 2000`（约一分钟，不进 CI）；出错时用它给出的 `--seed N` 重放并打印过程。改动会让同一个种子走出另一段过程，所以查出的每个错误另写一条单独的回归测试。
+- **提示词缓存（P127）**：`packages/cli/test/prompt-cache.test.ts` 比较相邻两次请求的开头，四种协议各跑一遍；`prompt-cache-cli.test.ts` 对整个 CLI 做同样的检查。有意改变开头时，改断言并更新 `reference/protocols.md` 里会变化的操作。
 - 新功能 = 内核单测 + 至少一条 e2e 路径；bug 修复 = 先写复现测试。
 
 ## 代码风格与约定
